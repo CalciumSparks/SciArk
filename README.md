@@ -462,10 +462,10 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、渲染进程严格 TypeScript 检查。
-- `pnpm test`：38 个单元测试覆盖：
+- `pnpm test`：39 个单元测试覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
-  - RIS / BibTeX / DOI 解析与 GB18030 题录解码；
+  - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
   - 列类型推断、数据清洗、CSV 转义；
   - 图表聚合、直方图与相关热图构建；
   - humanizer-zh 模板腔检测、数字/引文保真守卫与 JSON 容错；
@@ -473,6 +473,7 @@ node scripts/mock-ai-server.mjs
   - AI JSON 容错解析。
 - 生产包 smoke test：`file://` 加载、懒加载页面 chunk、SQLite 访问。
 - 本地 loopback mock 服务验证：AI 流式返回、多角色顺序、停止与错误、工作流落库。
+- **真实验收**：真实 DeepSeek Key、真实校园 WebVPN 与知网、真实课题「钠电池阳极材料综述」的完整走查，含 64 条开放题录检索、20 篇入藏、三智能体综述、知网 EndNote 导入与写作舱起草。记录见 [真实验收](./docs/ACCEPTANCE.md)。
 - 独立视觉与 UX 走查记录见 [设计说明](./docs/DESIGN.md) 与 [双评审记录](./docs/REVIEW.md)。
 - 统计 p 值曾发现分布参数调用错误，已通过已知数值测试锁定并修复；这不是“指标”，而是本项目质量流程的一部分。
 
@@ -488,6 +489,7 @@ node scripts/mock-ai-server.mjs
 - **自学习依赖采纳信号**：没有采纳就不会生成正面规则；清空经验只删除受管块，保留用户手写补充。
 - **无云同步/多人协作**：本地优先，暂不提供团队共享与并发编辑。
 - **知识检索不是语义向量检索**：当前使用本地关键词/中文 n-gram 评分；对高度同义的提问可能漏召回。
+- **出版社更正记录会被当作独立题录**：Crossref 上的更正/勘误条目（如期刊更正页）按现有 DOI 与标题归一规则无法与其原文合并，导入后需手动删除或合并。
 - **未接入本地 PDF 全文解析**：可存摘要、笔记与题录；PDF 全文解析与页码级引用在路线图中。
 - **只支持 Windows**：UI 与标题栏按 Windows 设计；尚无 macOS/Linux 发布物。
 - **没有自动更新通道**：安装包需手动替换。

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectImportFormat, extractDois, parseBibtex, parseImportText, parseRis } from '../src/shared/importers'
+import { detectImportFormat, extractDois, parseBibtex, parseEndNote, parseImportText, parseRis } from '../src/shared/importers'
 
 const RIS = `TY  - JOUR
 TI  - Sleep restriction and inhibitory control
@@ -59,5 +59,35 @@ describe('reference importers', () => {
     const parsed = parseImportText('not a citation at all')
     expect(parsed.format).toBe('unknown')
     expect(parsed.warnings.length).toBeGreaterThan(0)
+  })
+
+  it('infers CNKI online-first years from urlid and DOI release dates', () => {
+    const text = `%0 Journal Article
+%A 金贤锐
+%T 宽温域钠离子电池铋基负极研究进展
+%J 现代化工
+%P 1-14
+%U https://link.cnki.net/urlid/11.2172.TQ.20261020.1350.002
+
+%0 Journal Article
+%A 张焱
+%T 原位共沉淀制备共价结合型碳包覆复合材料
+%J 复合材料学报
+%R 10.13801/j.cnki.fhclxb.20261020.002
+
+%0 Journal Article
+%A 无日期
+%T 没有发布日期的记录
+%J 电池工业
+%V 41
+%N 5
+%P 1276-1287`
+
+    const records = parseEndNote(text)
+    expect(records).toHaveLength(3)
+    expect(records[0].year).toBe(2026)
+    expect(records[1].year).toBe(2026)
+    expect(records[1].doi).toBe('10.13801/j.cnki.fhclxb.20261020.002')
+    expect(records[2].year).toBeNull()
   })
 })

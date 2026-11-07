@@ -40,6 +40,19 @@ function parseYear(value: string): number | null {
   return match ? Number(match[0]) : null
 }
 
+/**
+ * CNKI 的网络首发（%J/OL）记录常常没有 %D 年份，但 %U 的 urlid 和 DOI 里带有
+ * `…20261020.…` 这样的发布日期。用完整日期而非裸四位数字回填年份，避免把
+ * 卷期、页码或 DOI 后缀误读成年份。
+ */
+function inferYearFromIdentifiers(url: string, doi: string): number | null {
+  const source = `${url} ${doi}`
+  const exact = source.match(/(?:^|[./\-])((?:19|20)\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?=[./\-]|$)/)
+  if (exact) return Number(exact[1])
+  const cnkiUrlId = source.match(/urlid\/[\d.]*?((?:19|20)\d{2})\d{4}/)
+  return cnkiUrlId ? Number(cnkiUrlId[1]) : null
+}
+
 function authorsFrom(value: string): string[] {
   return value
     .split(/\s+and\s+|;|；/i)
@@ -141,14 +154,17 @@ export function parseEndNote(text: string): ImportRecord[] {
     const title = get('T')
     if (!title) continue
     const authorLines = tags.get('A') ?? []
+    const url = get('U')
+    const doi = normalizeDoi(get('R'))
+    const year = parseYear(get('D')) ?? inferYearFromIdentifiers(url, get('R'))
     records.push({
       title: clean(title),
       authors: authorLines.map(clean).filter(Boolean),
-      year: parseYear(get('D')),
+      year,
       venue: clean(get('J', 'B', '@')),
-      doi: normalizeDoi(get('R')),
+      doi,
       abstract: clean(get('X')),
-      url: get('U') || null,
+      url: url || null,
       pdfUrl: null,
       source: 'campus',
       openAccess: false,
