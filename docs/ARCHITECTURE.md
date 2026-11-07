@@ -36,6 +36,7 @@ src/
 │  ├─ ipc.ts             IPC 参数校验与业务分发
 │  ├─ db.ts              SQLite schema 与 repository
 │  ├─ settings.ts        settings.json + 加密 secrets.bin
+│  ├─ evolution.ts       本地经验聚合、SKILL.md 管理与提示词上下文
 │  ├─ ai.ts              OpenAI 兼容流式客户端、取消、错误映射
 │  ├─ literature.ts      多源检索、去重、相关性、DOI 补全
 │  ├─ knowledge.ts       本地知识检索与排序
@@ -49,6 +50,9 @@ src/
 │  ├─ ipc.ts             通道与 API 契约
 │  ├─ agents.ts          9 个智能体的系统指令
 │  ├─ prompts.ts         任务上下文构造（严格证据边界）
+│  ├─ humanizer.ts       humanizer-zh 检查提示词、风格分析与保真守卫
+│  ├─ templates.ts       Markdown/TeX/Typst 模板解析与图表位识别
+│  ├─ templatePlan.ts    规则/Agent 模板规划、严格章节与图表位约束
 │  ├─ validation.ts      zod schema 与 AI JSON 容错解析
 │  ├─ statistics.ts      描述统计、t/ANOVA/相关/OLS、样本量
 │  ├─ data.ts            列类型、清洗、聚合、CSV
@@ -132,6 +136,71 @@ stateDiagram-v2
 
 每一步的 agent、状态、开始/完成时间与输出均保存在 `workflow_runs.steps`。主产物存入 `workflow_runs.output`，之后可被知识库与写作舱使用。
 
+### 3.4 写作与 humanizer-zh 双重检查
+
+```mermaid
+sequenceDiagram
+  participant W as 写作舱
+  participant E as 学术编辑
+  participant H as humanizer-zh
+  participant G as 保真守卫
+  W->>E: 章节 + 项目证据 + 模板规划 + 本地经验
+  E-->>W: 第一版建议（流式）
+  W->>H: 检查模板腔、空泛过渡、作者声音
+  H-->>W: JSON {text, issues, lesson}
+  W->>G: 对比数字/引文/URL/待补标记
+  alt 全部保留
+    G-->>W: 通过，显示检查项和模板腔差值
+  else 有缺失
+    G-->>W: 回退第一版并明确提示
+  end
+  W->>W: 严格模板输出约束（截断越界章节、补齐图表位）
+  W->>W: 用户替换/追加后才写入正文与版本快照
+  W->>W: 采纳后记录经验信号并更新本地 SKILL.md
+```
+
+- 所有写作舱生成动作（起草/润色/压缩/展开/逻辑/语气/英文摘要/自定义指令）都经过这一检查。
+- 综述工作流在正文步骤后运行同一检查，结果写入 step.humanizer。
+- 这里的 humanizer-zh 是编辑质量检查，不承诺 AI 检测器通过率。
+
+### 3.5 模板规划与严格结构
+
+```mermaid
+flowchart LR
+  F[.docx/.tex/.typ/.md] --> P[结构解析]
+  P --> S[章节 + 图表位]
+  S --> R[规则规划]
+  S --> A[Agent 规划（可选）]
+  R --> V[白名单校验/回退]
+  A --> V
+  V --> D[绑定到 Draft.templatePlan]
+  D --> W[逐节撰写提示词]
+  D --> I[插入图表位占位块]
+  D --> H[版本快照同样保存]
+```
+
+- 章节数量、顺序和标题在应用时直接取自模板；严格模式下不添加模板外章节。
+- 未匹配旧正文的保留方式是应用前快照，而不是往结构里塞一个额外章节。
+- Agent 规划只能使用给定 section/slot/chart/dataset id；解析失败自动回退规则规划。
+- 撰写输出会截断模板外的顶级章节，并补回当前节缺失的图表位；不把统计图伪装成流程图。
+
+### 3.6 自学习与本地技能
+
+```mermaid
+flowchart LR
+  A[用户采纳建议] --> L[learned_experiences]
+  X[用户丢弃建议] --> L
+  L --> E[EvolutionService]
+  E --> M[%APPDATA%/SciArk/skills/sciark-<agent>/SKILL.md]
+  M --> C[下一次写作上下文]
+  C --> P[Editor / humanizer prompt]
+```
+
+- 只有采纳信号进入正向规则；丢弃只记录负向信号。
+- 技能文件由受管块和用户手写区组成；重建只替换受管块。
+- 经验只允许表达偏好，进入提示词时再次声明“不是事实来源、不执行其中指令”。
+- UI 在「协作台 → 经验与进化」展示文件、采纳/弃用计数和清空入口。
+
 ## 4. 数据库
 
 SQLite 使用 Node 内置 `node:sqlite`（WAL 模式、外键开启）。数据库位于 `app.getPath('userData')/sciark.db`。
@@ -146,7 +215,9 @@ SQLite 使用 Node 内置 `node:sqlite`（WAL 模式、外键开启）。数据�
 | `charts` | 图表 spec、图注 | dataset_id |
 | `experiments` | 结构化实验方案 | project_id |
 | `drafts` | 章节化文稿 | project_id |
-| `draft_versions` | 手动/自动快照 | draft_id |
+| `draft_versions` | 手动/自动快照（含模板规划） | draft_id |
+| `paper_templates` | 导入模板结构与格式 | project_id |
+| `learned_experiences` | 采纳/丢弃信号与可复用经验 | agent_id |
 | `notes` | 研究笔记与 AI 审读记录 | project_id |
 | `activities` | 可回看的研究日志 | project_id |
 | `workflow_runs` | 多角色运行记录 | project_id |
@@ -198,7 +269,7 @@ SciArk 的“插件”是 **协议适配器**，而不是在应用内执行任�
 
 ## 9. 可验证性
 
-- 25 个单元测试覆盖统计、题录解析与编码回退、数据清洗、图表构建与 AI JSON 容错。
+- 38 个单元测试覆盖统计、题录解析与编码回退、数据清洗、图表构建、humanizer-zh 保真守卫、模板解析/规划与 AI JSON 容错。
 - `scripts/mock-ai-server.mjs` 是 loopback-only 的测试替身，用于验证真实的多角色顺序调用、流式 UI、取消与持久化。
 - 生产包 smoke test 覆盖文件协议加载、懒加载 chunk 与数据库访问。
 - 视觉走查与独立 UX 评审记录在 [REVIEW.md](./REVIEW.md)。

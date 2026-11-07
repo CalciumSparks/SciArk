@@ -7,6 +7,7 @@ import {
   ClipboardText,
   ClockCounterClockwise,
   DownloadSimple,
+  FileArrowUp,
   FileText,
   ListBullets,
   Notebook,
@@ -23,16 +24,22 @@ import type {
   Draft,
   DraftSection,
   DraftVersion,
+  EvolutionContext,
   ExperimentPlan,
+  HumanizerTrace,
   Note,
   Paper,
+  PaperTemplate,
+  PaperTemplatePlan,
   WorkflowRun
 } from '@shared/types'
 import { buildDraftMessages, buildPolishMessages, buildReviewerMessages } from '@shared/prompts'
+import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
 import { formatCitationList } from '@/lib/citations'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { startAI, isAborted, type AIStreamHandle } from '@/lib/ai'
+import { startHumanize, type HumanizeResult } from '@/lib/humanizer'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/store/toast'
 import { PageHead } from '@/components/layout/Sidebar'
@@ -43,6 +50,8 @@ import { AgentBadge } from '@/components/ui/AgentBadge'
 import { Markdown } from '@/components/ui/Markdown'
 import { EmptyState } from '@/components/ui/Field'
 import { cx, formatDate, timeAgo, wordCount } from '@/lib/format'
+import { TemplateModal } from './TemplateModal'
+import { TemplatePlanModal } from './TemplatePlanModal'
 
 const DEFAULT_SECTION_KEYS = [
   ['abstract', '摘要'],
@@ -66,6 +75,16 @@ const QUICK_ACTIONS = [
 
 type AssistantMode = 'compose' | 'polish' | 'custom' | 'review'
 
+interface HumanizerView {
+  status: 'idle' | 'running' | 'done' | 'error'
+  issues: string[]
+  lesson: string
+  beforeHits: number | null
+  afterHits: number | null
+  note?: string
+  meta?: HumanizerTrace
+}
+
 interface WritingContext {
   review?: string
   experiment?: string
@@ -73,6 +92,44 @@ interface WritingContext {
   charts?: string
   notes?: string
   papers: Paper[]
+}
+
+function normalizeSectionTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/^\s*\d+(?:\.\d+)*[.、)）]?\s*/u, '')
+    .replace(/[\s:：·\-—_/\\（）()【】[\]]+/gu, '')
+    .trim()
+}
+
+function sectionKeyFromTemplate(title: string, index: number): string {
+  const alias: Record<string, string> = {
+    摘要: 'abstract',
+    abstract: 'abstract',
+    关键词: 'keywords',
+    keywords: 'keywords',
+    引言: 'introduction',
+    introduction: 'introduction',
+    背景: 'introduction',
+    文献综述: 'literature',
+    文献回顾: 'literature',
+    'literature review': 'literature',
+    方法: 'methods',
+    方法学: 'methods',
+    methods: 'methods',
+    methodology: 'methods',
+    结果: 'results',
+    results: 'results',
+    讨论: 'discussion',
+    discussion: 'discussion',
+    结论: 'conclusion',
+    conclusion: 'conclusion',
+    参考文献: 'references',
+    references: 'references',
+    bibliography: 'references'
+  }
+  const normalized = normalizeSectionTitle(title)
+  return alias[normalized] ?? alias[normalized.replace(/\s+/g, '')] ?? `tpl-${index + 1}`
 }
 
 function createDraft(projectId: string, title: string, papers: Paper[]): Draft {
@@ -142,11 +199,16 @@ export function WritingPage(): React.JSX.Element {
   const [documentTitle, setDocumentTitle] = useState('')
   const [editorSelection, setEditorSelection] = useState<{ start: number; end: number; text: string }>({ start: 0, end: 0, text: '' })
   const [sourceAtRequest, setSourceAtRequest] = useState('')
+  const [evolutionContext, setEvolutionContext] = useState<EvolutionContext | null>(null)
+  const [humanizer, setHumanizer] = useState<HumanizerView>({ status: 'idle', issues: [], lesson: '', beforeHits: null, afterHits: null })
+  const [templateOpen, setTemplateOpen] = useState(false)
+  const [planOpen, setPlanOpen] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const cancelRef = useRef<(() => void) | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const draftRef = useRef<Draft | null>(null)
   const dirtyRef = useRef(false)
+  const learnedRef = useRef(false)
 
   const activeSection = draft?.sections[sectionIndex] ?? null
 
@@ -357,7 +419,7 @@ export function WritingPage(): React.JSX.Element {
     return { start, end, text: activeSection.content.slice(start, end) }
   }
 
-  const runAssistant = (mode: AssistantMode, label: string): void => {
+  const runAssistant = async (mode: AssistantMode, label: string): Promise<void> => {
     if (!draft || !activeSection) return
     if (!hasKey) {
       toast.info('编辑动作需要连接 AI 引擎。')
@@ -373,9 +435,21 @@ export function WritingPage(): React.JSX.Element {
     setAiBusy(true)
     setAiError('')
     setAiOutput('')
+    setHumanizer({ status: 'idle', issues: [], lesson: '', beforeHits: null, afterHits: null })
+    learnedRef.current = false
     setAiMode(mode)
     setAiLabel(label)
     setAssistantTab('edit')
+
+    let experience = evolutionContext?.content ?? ''
+    try {
+      const nextContext = await getAPI().evolution.context('editor')
+      setEvolutionContext(nextContext)
+      experience = nextContext.content
+    } catch {
+      // Experience is an enhancement, never a precondition for writing.
+    }
+
     let handle: AIStreamHandle
     if (mode === 'review') {
       const fullText = draftMarkdown(draft, project.title)
@@ -396,7 +470,11 @@ export function WritingPage(): React.JSX.Element {
           analysisText: context.analysis,
           chartCaptions: context.charts,
           notes: context.notes,
-          existingDraft: activeSection.content
+          existingDraft: activeSection.content,
+          experience,
+          templateContext: draft.templatePlan
+            ? templateSectionContext(draft.templatePlan, activeSection.key, activeSection.title)
+            : undefined
         }),
         agentId: 'editor',
         temperature: 0.4,
@@ -414,7 +492,8 @@ export function WritingPage(): React.JSX.Element {
           text: selection.text || activeSection.content,
           mode: 'custom',
           venue: style,
-          instruction
+          instruction,
+          experience
         }),
         agentId: 'editor',
         onDelta: (_chunk, full) => setAiOutput(full)
@@ -424,24 +503,100 @@ export function WritingPage(): React.JSX.Element {
         messages: buildPolishMessages({
           text: selection.text || activeSection.content,
           mode,
-          venue: style
+          venue: style,
+          experience
         }),
         agentId: 'editor',
         onDelta: (_chunk, full) => setAiOutput(full)
       })
     }
     cancelRef.current = () => handle.cancel()
-    handle.promise
-      .then(() => {
-        setAiBusy(false)
-        cancelRef.current = null
+    try {
+      const first = await handle.promise
+      const firstEnforced = mode === 'review'
+        ? { text: first, addedSlots: 0, droppedForeignSections: false }
+        : enforceTemplateOutput(first, activeSection, draft.templatePlan)
+      setAiOutput(firstEnforced.text)
+      if (firstEnforced.addedSlots || firstEnforced.droppedForeignSections) {
+        toast.info('已按模板收紧初稿：移除模板外的顶级章节，并补齐缺失的图表位。')
+      }
+
+      // Every writing modification is checked against the humanizer-zh rules.
+      if (mode !== 'review' && first.trim()) {
+        const sample = draft.sections
+          .filter((section) => section.key !== activeSection.key && section.content.trim())
+          .slice(0, 2)
+          .map((section) => section.content)
+          .join('\n\n')
+          .slice(0, 1800)
+        setHumanizer({ status: 'running', issues: [], lesson: '', beforeHits: null, afterHits: null })
+        const humanizerHandle = startHumanize({
+          text: firstEnforced.text,
+          style,
+          sample,
+          experience
+        })
+        cancelRef.current = () => humanizerHandle.cancel()
+        try {
+          const result: HumanizeResult = await humanizerHandle.promise
+          const enforced = enforceTemplateOutput(result.text, activeSection, draft.templatePlan)
+          setAiOutput(enforced.text)
+          setHumanizer({
+            status: 'done',
+            issues: result.issues,
+            lesson: result.lesson,
+            beforeHits: result.before.templateCount,
+            afterHits: result.after.templateCount,
+            note: result.note,
+            meta: result.meta
+          })
+          if (result.guard === 'fallback' && result.note) toast.info(result.note)
+        } catch (err) {
+          const aborted = isAborted(err)
+          setAiOutput(firstEnforced.text)
+          setHumanizer({
+            status: 'error',
+            issues: [],
+            lesson: '',
+            beforeHits: null,
+            afterHits: null,
+            note: aborted ? '文体检查已停止，保留第一版建议。' : `humanizer-zh 文体检查未完成：${readableError(err)}`
+          })
+        }
+      }
+    } catch (err) {
+      if (!isAborted(err)) setAiError(readableError(err))
+      else setAiError('已停止生成。')
+    } finally {
+      setAiBusy(false)
+      cancelRef.current = null
+    }
+  }
+
+  const learnFromSuggestion = (signal: 'accepted' | 'discarded'): void => {
+    if (learnedRef.current || !humanizer.meta || humanizer.meta.guard !== 'passed') return
+    learnedRef.current = true
+    const lesson = humanizer.lesson || (humanizer.issues[0] ? `避免${humanizer.issues[0]}；保留具体信息与原文语气。` : '')
+    if (!lesson) return
+    void getAPI()
+      .evolution
+      .learn({
+        agentId: 'editor',
+        lesson,
+        context: `${aiLabel} · ${activeSection?.title ?? '写作'}`,
+        signal,
+        beforeHits: humanizer.beforeHits,
+        afterHits: humanizer.afterHits
       })
-      .catch((err) => {
-        setAiBusy(false)
-        cancelRef.current = null
-        if (!isAborted(err)) setAiError(readableError(err))
-        else setAiError('已停止生成。')
+      .then((snapshot) => {
+        setEvolutionContext((current) =>
+          current
+            ? { ...current, lessonCount: snapshot.stats.lessons, content: current.content }
+            : current
+        )
+        if (signal === 'accepted') toast.success('建议已应用；humanizer-zh 经验已沉淀到本地 skill。')
       })
+      .catch(() => undefined)
   }
 
   const snapshot = async (label = '应用 AI 修订前自动快照'): Promise<void> => {
@@ -464,8 +619,11 @@ export function WritingPage(): React.JSX.Element {
     let output = aiOutput.trim()
     if (aiMode === 'compose' && activeSection.title) {
       const escaped = activeSection.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      output = output.replace(new RegExp(`^#{1,4}\\s*${escaped}\\s*\\n+`), '').trim()
+      output = output
+        .replace(new RegExp(`^#{1,4}\\s*${escaped}(?:\\s*[（(][^\\n）)]*[）)])?\\s*\\n+`), '')
+        .trim()
     }
+    output = enforceTemplateOutput(output, activeSection, draft.templatePlan).text
     let nextContent = activeSection.content
     if (how === 'replace') {
       if (editorSelection.start !== editorSelection.end) {
@@ -477,14 +635,141 @@ export function WritingPage(): React.JSX.Element {
       nextContent = `${activeSection.content.trim()}\n\n${output}`
     }
     updateSection(nextContent)
+    if (humanizer.meta) learnFromSuggestion('accepted')
     setAiOutput('')
     setAiError('')
+    setHumanizer({ status: 'idle', issues: [], lesson: '', beforeHits: null, afterHits: null })
     toast.success('已写入当前章节，正在保存。')
+  }
+
+  const discardAI = (): void => {
+    if (humanizer.meta) learnFromSuggestion('discarded')
+    setAiOutput('')
+    setAiError('')
+    setHumanizer({ status: 'idle', issues: [], lesson: '', beforeHits: null, afterHits: null })
+    toast.info('已丢弃本次建议；未改动正文。')
   }
 
   const reviewDraft = (): void => {
     if (!draft) return
-    runAssistant('review', '同行审读')
+    void runAssistant('review', '同行审读')
+  }
+
+  const applyTemplate = async (template: PaperTemplate, includeBody: boolean, plan: PaperTemplatePlan): Promise<void> => {
+    if (!template.sections.length) {
+      toast.info('模板中没有可用章节。')
+      return
+    }
+    const existing = draft
+    let snapshotCreated = false
+    if (existing) {
+      try {
+        if (dirtyRef.current) await saveDraft(existing, true)
+        await getAPI().drafts.snapshot(project.id, existing.id, '严格按模板应用前自动快照')
+        snapshotCreated = true
+      } catch (err) {
+        toast.error(`无法建立应用前快照，已取消模板应用：${readableError(err)}`)
+        return
+      }
+    }
+
+    const usedKeys = new Set<string>()
+    const existingByKey = new Map(existing?.sections.map((section) => [section.key, section]) ?? [])
+    const existingByTitle = new Map(existing?.sections.map((section) => [normalizeSectionTitle(section.title), section]) ?? [])
+    const matchedExistingKeys = new Set<string>()
+    const sections: DraftSection[] = template.sections.map((section, index) => {
+      let key = section.key || sectionKeyFromTemplate(section.title, index)
+      if (usedKeys.has(key)) key = `${key}-${index + 1}`
+      usedKeys.add(key)
+      const match = existingByKey.get(key) ?? existingByTitle.get(normalizeSectionTitle(section.title))
+      if (match) matchedExistingKeys.add(match.key)
+      const content = match?.content.trim() ? match.content : includeBody ? section.content : ''
+      return { key, title: section.title, content, wordCount: wordCount(content) }
+    })
+
+    // Strict template mode: never append sections that the template does not
+    // contain. Any unmatched old body text is recoverable from the snapshot
+    // created immediately above.
+    const existingReferences = existing?.sections.find((section) => section.key === 'references')
+    const referenceText = existingReferences?.content.trim() || formatCitationList(papers)
+    const templateReferences = sections.find((section) => section.key === 'references')
+    if (templateReferences && !templateReferences.content.trim() && referenceText) {
+      templateReferences.content = referenceText
+      templateReferences.wordCount = wordCount(referenceText)
+    }
+    const unmatchedContent = (existing?.sections ?? []).filter(
+      (section) => section.content.trim() && !matchedExistingKeys.has(section.key)
+    )
+    const lostReferenceContent = Boolean(existingReferences?.content.trim() && !templateReferences)
+    const strictLoss = unmatchedContent.length > 0 || lostReferenceContent
+
+    const stamp = new Date().toISOString()
+    const titleBase = template.title && template.title !== '未命名模板' ? template.title : project.title
+    const next: Draft = existing
+      ? { ...existing, sections, templateId: template.id, templateName: template.name, templatePlan: plan }
+      : {
+          id: crypto.randomUUID(),
+          projectId: project.id,
+          title: titleBase.endsWith('（初稿）') ? titleBase : `${titleBase}（初稿）`,
+          sections,
+          templateId: template.id,
+          templateName: template.name,
+          templatePlan: plan,
+          createdAt: stamp,
+          updatedAt: stamp
+        }
+
+    try {
+      const saved = await getAPI().drafts.save(project.id, next)
+      setDraft(saved)
+      draftRef.current = saved
+      setDocumentTitle(saved.title)
+      dirtyRef.current = false
+      setSaveState('saved')
+      setSectionIndex(0)
+      if (!['writing', 'done'].includes(project.stage)) {
+        const updated = await getAPI().projects.update(project.id, { stage: 'writing' })
+        useAppStore.setState({ projects: useAppStore.getState().projects.map((p) => (p.id === updated.id ? updated : p)) })
+      }
+      setTemplateOpen(false)
+      if (strictLoss) {
+        toast.success('已严格按模板替换章节结构；未匹配的旧正文与旧参考文献保存在应用前版本快照中。')
+      } else {
+        toast.success(existing ? '已严格按模板应用章节结构。' : '已严格按模板建立文稿。')
+      }
+      void snapshotCreated
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
+  const insertFigureSlots = (): void => {
+    if (!draft?.templatePlan?.figureSlots.length) {
+      toast.info('这份模板没有识别到显式图表位。')
+      return
+    }
+    let inserted = 0
+    const nextSections = draft.sections.map((section) => {
+      const slots = draft.templatePlan!.figureSlots.filter(
+        (slot) => slot.sectionKey === section.key || slot.sectionTitle === section.title
+      )
+      if (!slots.length) return section
+      let content = section.content
+      for (const slot of slots) {
+        const marker = slot.marker.replace(/\s+/g, ' ').trim()
+        if (marker && content.includes(marker)) continue
+        if (slot.caption && content.includes(`**图｜${slot.caption}`)) continue
+        content = `${content.trim()}\n\n${figurePlaceholder(slot)}`.trim()
+        inserted += 1
+      }
+      return content === section.content ? section : { ...section, content, wordCount: wordCount(content) }
+    })
+    if (!inserted) {
+      toast.info('图表位已经存在于对应章节。')
+      return
+    }
+    markDirty({ ...draft, sections: nextSections })
+    toast.success(`已插入 ${inserted} 个图表位；确认图表后再替换为正式图片与图注。`)
   }
 
   const openSnapshots = async (): Promise<void> => {
@@ -646,6 +931,9 @@ export function WritingPage(): React.JSX.Element {
               <Button variant="primary" size="lg" loading={creating} icon={<FileText size={15} />} onClick={() => void startDraft()}>
                 建立文稿
               </Button>
+              <Button size="lg" variant="ghost" icon={<FileArrowUp size={15} />} onClick={() => setTemplateOpen(true)}>
+                导入论文模板
+              </Button>
               {!hasKey ? <span className="hint">没有 AI 引擎也可以手动写作与导出。</span> : null}
             </div>
             <div className="writing-empty__evidence">
@@ -669,6 +957,7 @@ export function WritingPage(): React.JSX.Element {
         lede={`${draft.sections.length} 个章节 · 正文 ${bodyWords.toLocaleString('zh-CN')} 字 · 参考文献 ${referenceWords.toLocaleString('zh-CN')} 字 · 修改自动保存；AI 建议先预览，再写入。`}
         actions={
           <>
+            <Button variant="ghost" icon={<FileArrowUp size={15} />} onClick={() => setTemplateOpen(true)}>模板</Button>
             <Button variant="ghost" icon={<ClockCounterClockwise size={15} />} onClick={() => void openSnapshots()}>版本</Button>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
@@ -692,6 +981,27 @@ export function WritingPage(): React.JSX.Element {
           </>
         }
       />
+
+      {draft.templatePlan ? (
+        <div className="template-plan-bar">
+          <div className="template-plan-bar__main">
+            <span className="template-plan-bar__mark">T</span>
+            <div>
+              <b>{draft.templatePlan.templateName} · 模板已识别</b>
+              <span>
+                {draft.templatePlan.sections.length} 个章节 · {draft.templatePlan.figureSlots.length} 个图表位 ·{' '}
+                {draft.templatePlan.source === 'agent' ? 'Agent 规划' : '规则规划'} · 严格结构
+              </span>
+            </div>
+          </div>
+          <div className="template-plan-bar__actions">
+            <Button size="sm" variant="ghost" onClick={() => setPlanOpen(true)}>查看结构规划</Button>
+            {draft.templatePlan.figureSlots.length ? (
+              <Button size="sm" variant="default" onClick={insertFigureSlots}>插入图表位</Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="writing-layout">
         <aside className="draft-outline">
@@ -863,7 +1173,7 @@ export function WritingPage(): React.JSX.Element {
                 icon={<Sparkle size={14} />}
                 loading={aiBusy && aiMode === 'compose'}
                 disabled={!hasKey || aiBusy}
-                onClick={() => runAssistant('compose', '从项目起草本节')}
+                onClick={() => void runAssistant('compose', '从项目起草本节')}
               >
                 从项目起草本节
               </Button>
@@ -874,7 +1184,7 @@ export function WritingPage(): React.JSX.Element {
                     key={action.id}
                     className="quick-action"
                     disabled={!hasKey || aiBusy || !activeSection?.content.trim()}
-                    onClick={() => runAssistant(action.id as AssistantMode, action.label)}
+                    onClick={() => void runAssistant(action.id as AssistantMode, action.label)}
                   >
                     {action.icon}
                     {action.label}
@@ -893,7 +1203,7 @@ export function WritingPage(): React.JSX.Element {
                   size="sm"
                   variant="default"
                   disabled={!hasKey || aiBusy || !customInstruction.trim()}
-                  onClick={() => runAssistant('custom', '按指令修改')}
+                  onClick={() => void runAssistant('custom', '按指令修改')}
                 >
                   按指令修改
                 </Button>
@@ -902,7 +1212,7 @@ export function WritingPage(): React.JSX.Element {
                 type="button"
                 className="review-whole"
                 disabled={!hasKey || aiBusy}
-                onClick={() => runAssistant('review', '同行审读')}
+                onClick={() => void runAssistant('review', '同行审读')}
               >
                 <span><AgentBadge agentId="reviewer" compact /> 审读全稿</span>
                 <ArrowRight size={13} />
@@ -917,6 +1227,30 @@ export function WritingPage(): React.JSX.Element {
                     </div>
                     {aiBusy ? <span className="status-dot status-dot--live" /> : <span className="mono text-xs muted">{aiOutput.length} 字符</span>}
                   </div>
+                  {aiMode !== 'review' && humanizer.status !== 'idle' ? (
+                    <div className={cx('humanizer-check', `is-${humanizer.status}`)}>
+                      <div className="humanizer-check__head">
+                        <span className="humanizer-check__mark">hz</span>
+                        <b>humanizer-zh</b>
+                        {humanizer.status === 'running' ? (
+                          <span className="humanizer-check__state"><span className="spinner" style={{ width: 11, height: 11 }} /> 正在检查模板腔、空泛过渡与作者声音…</span>
+                        ) : humanizer.status === 'done' ? (
+                          <span className="humanizer-check__state is-ok">
+                            已检查 · 模板腔 {humanizer.beforeHits ?? '—'} → {humanizer.afterHits ?? '—'} · {humanizer.issues.length ? `修正 ${humanizer.issues.length} 处` : '无需额外修改'}
+                          </span>
+                        ) : (
+                          <span className="humanizer-check__state is-error">文体检查未完成，保留第一版建议</span>
+                        )}
+                      </div>
+                      {humanizer.status === 'done' && humanizer.issues.length ? (
+                        <details className="humanizer-check__details">
+                          <summary>查看检查项</summary>
+                          <ul>{humanizer.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+                        </details>
+                      ) : null}
+                      {humanizer.note ? <p className="humanizer-check__note">{humanizer.note}</p> : null}
+                    </div>
+                  ) : null}
                   {aiError ? <div className="inline-error" style={{ margin: 0 }}>{aiError}</div> : null}
                   {aiOutput && !aiError ? (
                     aiMode === 'review' ? (
@@ -924,7 +1258,12 @@ export function WritingPage(): React.JSX.Element {
                     ) : (
                       <textarea className="assistant-suggestion" readOnly value={aiOutput} />
                     )
-                  ) : aiBusy ? <div className="assistant-waiting"><span className="spinner" style={{ width: 14, height: 14 }} /> 正在阅读证据与当前段落…</div> : null}
+                  ) : aiBusy ? (
+                    <div className="assistant-waiting">
+                      <span className="spinner" style={{ width: 14, height: 14 }} />
+                      {humanizer.status === 'running' ? '正在做最后一轮文体检查…' : '正在阅读证据与当前段落…'}
+                    </div>
+                  ) : null}
                   {aiOutput && !aiBusy && !aiError ? (
                     aiMode === 'review' ? (
                       <Button
@@ -957,10 +1296,11 @@ export function WritingPage(): React.JSX.Element {
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => void applyAI('append')}>追加到末尾</Button>
                         <Button size="sm" variant="ghost" icon={<ClipboardText size={12} />} onClick={() => void copyToClipboard(aiOutput)}>复制</Button>
+                        <Button size="sm" variant="ghost" onClick={discardAI}>丢弃</Button>
                       </div>
                     )
                   ) : null}
-                  {sourceAtRequest && !aiBusy ? <button type="button" className="link-btn assistant-rerun" onClick={() => runAssistant(aiMode, aiLabel)}>重新生成</button> : null}
+                  {sourceAtRequest && !aiBusy ? <button type="button" className="link-btn assistant-rerun" onClick={() => void runAssistant(aiMode, aiLabel)}>重新生成</button> : null}
                 </div>
               ) : null}
             </div>
@@ -989,6 +1329,23 @@ export function WritingPage(): React.JSX.Element {
           )}
         </aside>
       </div>
+
+      <TemplateModal
+        open={templateOpen}
+        onOpenChange={setTemplateOpen}
+        project={project}
+        hasDraft={Boolean(draft)}
+        onApply={applyTemplate}
+      />
+
+      {draft.templatePlan ? (
+        <TemplatePlanModal
+          open={planOpen}
+          onOpenChange={setPlanOpen}
+          plan={draft.templatePlan}
+          onInsertSlots={insertFigureSlots}
+        />
+      ) : null}
 
       <Modal
         open={snapshotOpen}
@@ -1027,3 +1384,7 @@ export function WritingPage(): React.JSX.Element {
 function currentTargetSafe(event: React.ChangeEvent<HTMLTextAreaElement>): string {
   return event.currentTarget.value
 }
+
+
+
+

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   BookOpenText,
+  Brain,
   ChartLineUp,
   CheckCircle,
   CircleNotch,
@@ -25,6 +26,7 @@ import { Markdown } from '@/components/ui/Markdown'
 import { AgentBadge } from '@/components/ui/AgentBadge'
 import { EmptyState } from '@/components/ui/Field'
 import { cx, formatDate, timeAgo } from '@/lib/format'
+import { EvolutionModal } from './EvolutionModal'
 
 const WORKFLOW_RECIPES: { kind: WorkflowKind; title: string; description: string; steps: string[]; page: 'literature' | 'design' | 'data' | 'writing'; target?: string; icon: React.ReactNode }[] = [
   {
@@ -82,6 +84,7 @@ export function AgentsPage(): React.JSX.Element {
   const [loading, setLoading] = useState(true)
   const [selectedAgent, setSelectedAgent] = useState<AgentDefinition | null>(null)
   const [selectedRun, setSelectedRun] = useState<WorkflowRun | null>(null)
+  const [evolutionOpen, setEvolutionOpen] = useState(false)
 
   useEffect(() => {
     if (!project) return
@@ -105,9 +108,14 @@ export function AgentsPage(): React.JSX.Element {
         title={<>协作台<span className="dot">.</span></>}
         lede="不同研究角色拥有不同的系统指令与输出边界。工作流按顺序调用角色、保存每一步，并让证据和修订可回溯。"
         actions={
-          <Button variant="ghost" icon={<TerminalWindow size={15} />} onClick={() => setPage('settings')}>
-            模型设置
-          </Button>
+          <>
+            <Button variant="ghost" icon={<Brain size={15} />} onClick={() => setEvolutionOpen(true)}>
+              经验与进化
+            </Button>
+            <Button variant="ghost" icon={<TerminalWindow size={15} />} onClick={() => setPage('settings')}>
+              模型设置
+            </Button>
+          </>
         }
       />
 
@@ -335,6 +343,7 @@ export function AgentsPage(): React.JSX.Element {
                   <span className="mono">{String(index + 1).padStart(2, '0')}</span>
                   <AgentBadge agentId={step.agentId} compact />
                   <b>{step.title}</b>
+                  {step.humanizer ? <span className="tag tag--pine" title={step.humanizer.note}>humanizer-zh {step.humanizer.beforeHits}→{step.humanizer.afterHits}</span> : null}
                   {step.status === 'done' ? <CheckCircle size={13} weight="fill" /> : step.status === 'error' ? <XCircle size={13} /> : step.status === 'running' ? <CircleNotch size={13} className="spin" /> : null}
                 </div>
               ))}
@@ -357,6 +366,8 @@ export function AgentsPage(): React.JSX.Element {
           </div>
         ) : null}
       </Modal>
+
+      <EvolutionModal open={evolutionOpen} onOpenChange={setEvolutionOpen} />
     </div>
   )
 }

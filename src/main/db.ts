@@ -13,10 +13,17 @@ import type {
   Draft,
   DraftSection,
   DraftVersion,
+  EvolvedSkillDocument,
+  EvolutionLearnInput,
+  EvolutionSnapshot,
   ExperimentPlan,
   ImportRecord,
+  LearnedExperience,
   Note,
   Paper,
+  PaperTemplate,
+  PaperTemplatePlan,
+  PaperTemplateSection,
   Project,
   ProjectStage,
   RawSearchResult,
@@ -208,6 +215,9 @@ export class SciArkDB {
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         title TEXT NOT NULL,
         sections TEXT NOT NULL DEFAULT '[]',
+        template_id TEXT,
+        template_name TEXT,
+        template_plan TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -218,6 +228,9 @@ export class SciArkDB {
         draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
         label TEXT NOT NULL,
         sections TEXT NOT NULL DEFAULT '[]',
+        template_id TEXT,
+        template_name TEXT,
+        template_plan TEXT,
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_draft_versions_draft ON draft_versions(draft_id, created_at DESC);
@@ -258,7 +271,56 @@ export class SciArkDB {
         updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflow_runs(project_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS learned_experiences (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        lesson TEXT NOT NULL,
+        lesson_key TEXT NOT NULL,
+        context TEXT NOT NULL DEFAULT '',
+        signal TEXT NOT NULL DEFAULT 'accepted',
+        accepted_count INTEGER NOT NULL DEFAULT 0,
+        rejected_count INTEGER NOT NULL DEFAULT 0,
+        before_hits INTEGER,
+        after_hits INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(agent_id, lesson_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_experiences_agent ON learned_experiences(agent_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS paper_templates (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        format TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sections TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_templates_project ON paper_templates(project_id, updated_at DESC);
     `)
+
+    // SQLite migrations: keep existing drafts working when template bindings
+    // are introduced after the initial schema.
+    const draftColumns = this.queryAll('PRAGMA table_info(drafts)').map((row) => text(row.name))
+    for (const [column, type] of [
+      ['template_id', 'TEXT'],
+      ['template_name', 'TEXT'],
+      ['template_plan', 'TEXT']
+    ] as const) {
+      if (!draftColumns.includes(column)) this.db.exec(`ALTER TABLE drafts ADD COLUMN ${column} ${type}`)
+    }
+    const versionColumns = this.queryAll('PRAGMA table_info(draft_versions)').map((row) => text(row.name))
+    for (const [column, type] of [
+      ['template_id', 'TEXT'],
+      ['template_name', 'TEXT'],
+      ['template_plan', 'TEXT']
+    ] as const) {
+      if (!versionColumns.includes(column)) this.db.exec(`ALTER TABLE draft_versions ADD COLUMN ${column} ${type}`)
+    }
   }
 
   private exec(sql: string, ...params: (string | number | null)[]): void {
@@ -361,6 +423,9 @@ export class SciArkDB {
       projectId: text(row.project_id),
       title: text(row.title),
       sections: json<DraftSection[]>(row.sections, []),
+      templateId: row.template_id ? text(row.template_id) : undefined,
+      templateName: row.template_name ? text(row.template_name) : undefined,
+      templatePlan: row.template_plan ? json<PaperTemplatePlan | undefined>(row.template_plan, undefined) : undefined,
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at)
     }
@@ -375,6 +440,36 @@ export class SciArkDB {
       tags: json<string[]>(row.tags, []),
       sourceType: text(row.source_type, 'note') as Note['sourceType'],
       sourceId: (row.source_id as string | null) || null,
+      createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at)
+    }
+  }
+
+  private mapTemplate(row: Row): PaperTemplate {
+    return {
+      id: text(row.id),
+      projectId: text(row.project_id),
+      name: text(row.name),
+      fileName: text(row.file_name),
+      format: text(row.format, 'md') as PaperTemplate['format'],
+      title: text(row.title),
+      sections: json<PaperTemplateSection[]>(row.sections, []),
+      createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at)
+    }
+  }
+
+  private mapExperience(row: Row): LearnedExperience {
+    return {
+      id: text(row.id),
+      agentId: text(row.agent_id, 'editor') as LearnedExperience['agentId'],
+      lesson: text(row.lesson),
+      context: text(row.context),
+      signal: text(row.signal, 'accepted') as LearnedExperience['signal'],
+      acceptedCount: num(row.accepted_count),
+      rejectedCount: num(row.rejected_count),
+      beforeHits: numOrNull(row.before_hits),
+      afterHits: numOrNull(row.after_hits),
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at)
     }
@@ -877,20 +972,26 @@ export class SciArkDB {
     const existing = this.queryOne('SELECT id FROM drafts WHERE id = ? AND project_id = ?', draft.id, projectId)
     if (existing) {
       this.exec(
-        'UPDATE drafts SET title=?, sections=?, updated_at=? WHERE id=? AND project_id=?',
+        'UPDATE drafts SET title=?, sections=?, template_id=?, template_name=?, template_plan=?, updated_at=? WHERE id=? AND project_id=?',
         draft.title,
         JSON.stringify(draft.sections),
+        draft.templateId ?? null,
+        draft.templateName ?? null,
+        draft.templatePlan ? JSON.stringify(draft.templatePlan) : null,
         stamp,
         draft.id,
         projectId
       )
     } else {
       this.exec(
-        'INSERT INTO drafts (id, project_id, title, sections, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO drafts (id, project_id, title, sections, template_id, template_name, template_plan, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         draft.id,
         projectId,
         draft.title,
         JSON.stringify(draft.sections),
+        draft.templateId ?? null,
+        draft.templateName ?? null,
+        draft.templatePlan ? JSON.stringify(draft.templatePlan) : null,
         draft.createdAt || stamp,
         stamp
       )
@@ -908,14 +1009,20 @@ export class SciArkDB {
       draftId,
       label,
       sections: draft.sections,
+      templateId: draft.templateId,
+      templateName: draft.templateName,
+      templatePlan: draft.templatePlan,
       createdAt: now()
     }
     this.exec(
-      'INSERT INTO draft_versions (id, draft_id, label, sections, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO draft_versions (id, draft_id, label, sections, template_id, template_name, template_plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       version.id,
       version.draftId,
       version.label,
       JSON.stringify(version.sections),
+      version.templateId ?? null,
+      version.templateName ?? null,
+      version.templatePlan ? JSON.stringify(version.templatePlan) : null,
       version.createdAt
     )
     return version
@@ -930,6 +1037,9 @@ export class SciArkDB {
         draftId: text(row.draft_id),
         label: text(row.label),
         sections: json<DraftSection[]>(row.sections, []),
+        templateId: row.template_id ? text(row.template_id) : undefined,
+        templateName: row.template_name ? text(row.template_name) : undefined,
+        templatePlan: row.template_plan ? json<PaperTemplatePlan | undefined>(row.template_plan, undefined) : undefined,
         createdAt: text(row.created_at)
       })
     )
@@ -941,7 +1051,13 @@ export class SciArkDB {
     const draft = this.getDraft(projectId, draftId)
     if (!draft) return null
     this.createDraftVersion(projectId, draftId, '恢复前自动备份')
-    const restored = { ...draft, sections: json<DraftSection[]>(version.sections, []) }
+    const restored = {
+      ...draft,
+      sections: json<DraftSection[]>(version.sections, []),
+      templateId: version.template_id ? text(version.template_id) : undefined,
+      templateName: version.template_name ? text(version.template_name) : undefined,
+      templatePlan: version.template_plan ? json<PaperTemplatePlan | undefined>(version.template_plan, undefined) : undefined
+    }
     return this.saveDraft(projectId, restored)
   }
 
@@ -1051,6 +1167,117 @@ export class SciArkDB {
 
   touchProject(id: string): void {
     this.exec('UPDATE projects SET updated_at=? WHERE id=?', now(), id)
+  }
+
+  listTemplates(projectId: string): PaperTemplate[] {
+    return this.queryAll('SELECT * FROM paper_templates WHERE project_id = ? ORDER BY updated_at DESC', projectId).map((row) =>
+      this.mapTemplate(row)
+    )
+  }
+
+  saveTemplate(projectId: string, template: PaperTemplate): PaperTemplate {
+    const stamp = now()
+    const existing = this.queryOne('SELECT id FROM paper_templates WHERE id = ? AND project_id = ?', template.id, projectId)
+    if (existing) {
+      this.exec(
+        'UPDATE paper_templates SET name=?, file_name=?, format=?, title=?, sections=?, updated_at=? WHERE id=? AND project_id=?',
+        template.name,
+        template.fileName,
+        template.format,
+        template.title,
+        JSON.stringify(template.sections),
+        stamp,
+        template.id,
+        projectId
+      )
+    } else {
+      this.exec(
+        'INSERT INTO paper_templates (id, project_id, name, file_name, format, title, sections, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        template.id,
+        projectId,
+        template.name,
+        template.fileName,
+        template.format,
+        template.title,
+        JSON.stringify(template.sections),
+        template.createdAt || stamp,
+        stamp
+      )
+    }
+    this.touchProject(projectId)
+    return { ...template, projectId, updatedAt: stamp }
+  }
+
+  deleteTemplate(projectId: string, id: string): void {
+    this.exec('DELETE FROM paper_templates WHERE id = ? AND project_id = ?', id, projectId)
+  }
+
+  listExperiences(agentId?: string): LearnedExperience[] {
+    const rows = agentId
+      ? this.queryAll('SELECT * FROM learned_experiences WHERE agent_id = ? ORDER BY accepted_count DESC, updated_at DESC', agentId)
+      : this.queryAll('SELECT * FROM learned_experiences ORDER BY accepted_count DESC, updated_at DESC')
+    return rows.map((row) => this.mapExperience(row))
+  }
+
+  upsertExperience(input: {
+    agentId: LearnedExperience['agentId']
+    lesson: string
+    lessonKey: string
+    context: string
+    signal: LearnedExperience['signal']
+    beforeHits?: number | null
+    afterHits?: number | null
+  }): LearnedExperience {
+    const stamp = now()
+    const existing = this.queryOne(
+      'SELECT * FROM learned_experiences WHERE agent_id = ? AND lesson_key = ?',
+      input.agentId,
+      input.lessonKey
+    )
+    if (existing) {
+      const accepted = num(existing.accepted_count) + (input.signal === 'accepted' ? 1 : 0)
+      const rejected = num(existing.rejected_count) + (input.signal === 'discarded' ? 1 : 0)
+      this.exec(
+        'UPDATE learned_experiences SET lesson=?, context=?, signal=?, accepted_count=?, rejected_count=?, before_hits=?, after_hits=?, updated_at=? WHERE id=?',
+        input.lesson,
+        input.context,
+        input.signal,
+        accepted,
+        rejected,
+        input.beforeHits ?? numOrNull(existing.before_hits),
+        input.afterHits ?? numOrNull(existing.after_hits),
+        stamp,
+        text(existing.id)
+      )
+    } else {
+      this.exec(
+        'INSERT INTO learned_experiences (id, agent_id, lesson, lesson_key, context, signal, accepted_count, rejected_count, before_hits, after_hits, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        randomUUID(),
+        input.agentId,
+        input.lesson,
+        input.lessonKey,
+        input.context,
+        input.signal,
+        input.signal === 'accepted' ? 1 : 0,
+        input.signal === 'discarded' ? 1 : 0,
+        input.beforeHits ?? null,
+        input.afterHits ?? null,
+        stamp,
+        stamp
+      )
+    }
+    const row = this.queryOne(
+      'SELECT * FROM learned_experiences WHERE agent_id = ? AND lesson_key = ?',
+      input.agentId,
+      input.lessonKey
+    )
+    if (!row) throw new Error('经验写入失败。')
+    return this.mapExperience(row)
+  }
+
+  clearExperiences(agentId?: string): void {
+    if (agentId) this.exec('DELETE FROM learned_experiences WHERE agent_id = ?', agentId)
+    else this.exec('DELETE FROM learned_experiences')
   }
 
   dashboard(projectId: string): DashboardSummary {
@@ -1164,3 +1391,4 @@ export class SciArkDB {
 }
 
 export { normalizeTitle, charCount, text, num, bool, json }
+

@@ -366,6 +366,9 @@ export interface Draft {
   projectId: string
   title: string
   sections: DraftSection[]
+  templateId?: string
+  templateName?: string
+  templatePlan?: PaperTemplatePlan
   createdAt: string
   updatedAt: string
 }
@@ -375,6 +378,9 @@ export interface DraftVersion {
   draftId: string
   label: string
   sections: DraftSection[]
+  templateId?: string
+  templateName?: string
+  templatePlan?: PaperTemplatePlan
   createdAt: string
 }
 
@@ -388,6 +394,130 @@ export interface Note {
   sourceId: string | null
   createdAt: string
   updatedAt: string
+}
+
+export interface HumanizerTrace {
+  checkedAt: string
+  issues: string[]
+  lesson: string
+  beforeHits: number
+  afterHits: number
+  beforeAvgSentence: number
+  afterAvgSentence: number
+  guard: 'passed' | 'fallback'
+  note?: string
+}
+
+export interface TemplateSlot {
+  id: string
+  sectionKey: string
+  sectionTitle: string
+  kind: 'figure' | 'table'
+  marker: string
+  caption: string
+}
+
+export interface TemplateFigureSlot extends TemplateSlot {
+  chartId?: string | null
+  chartTitle?: string
+  datasetId?: string | null
+  chartType?: string
+  note?: string
+}
+
+export interface TemplatePlanSection {
+  key: string
+  title: string
+  purpose: string
+  evidenceHint: string
+  lengthTarget: number | null
+  figureSlotIds: string[]
+}
+
+export interface PaperTemplatePlan {
+  templateId: string
+  templateName: string
+  generatedAt: string
+  source: 'agent' | 'rules'
+  summary: string
+  sections: TemplatePlanSection[]
+  figureSlots: TemplateFigureSlot[]
+  writingRules: string[]
+}
+
+export type PaperTemplateFormat = 'docx' | 'tex' | 'typ' | 'md'
+
+export interface PaperTemplateSection {
+  key: string
+  title: string
+  level: number
+  content: string
+}
+
+export interface PaperTemplate {
+  id: string
+  projectId: string
+  name: string
+  fileName: string
+  format: PaperTemplateFormat
+  title: string
+  sections: PaperTemplateSection[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type ExperienceSignal = 'accepted' | 'discarded'
+
+export interface LearnedExperience {
+  id: string
+  agentId: AgentId
+  lesson: string
+  context: string
+  signal: ExperienceSignal
+  acceptedCount: number
+  rejectedCount: number
+  beforeHits: number | null
+  afterHits: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EvolvedSkillDocument {
+  agentId: AgentId
+  name: string
+  path: string
+  content: string
+  updatedAt: string
+  acceptedCount: number
+}
+
+export interface EvolutionContext {
+  agentId: AgentId
+  path: string
+  content: string
+  lessonCount: number
+  updatedAt: string | null
+}
+
+export interface EvolutionSnapshot {
+  experiences: LearnedExperience[]
+  documents: EvolvedSkillDocument[]
+  stats: {
+    accepted: number
+    rejected: number
+    lessons: number
+    agents: number
+  }
+  skillsDir: string
+}
+
+export interface EvolutionLearnInput {
+  agentId: AgentId
+  lesson: string
+  context: string
+  signal: ExperienceSignal
+  beforeHits?: number | null
+  afterHits?: number | null
 }
 
 export interface Activity {
@@ -408,6 +538,7 @@ export interface WorkflowStep {
   finishedAt?: string
   output?: string
   error?: string
+  humanizer?: HumanizerTrace
 }
 
 export interface WorkflowRun {

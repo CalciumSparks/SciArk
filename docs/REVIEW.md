@@ -97,9 +97,11 @@
 ## 复验
 
 - `pnpm typecheck` 通过。
-- `pnpm test`：25 项通过。
+- `pnpm test`：38 项通过（后续新增 humanizer-zh 保真守卫、模板解析/规划与严格输出测试）。
 - `pnpm build` 通过。
 - `release/win-unpacked` 生产包 smoke test：文件协议加载、懒加载页面、SQLite 与图表渲染通过。
-- 截图更新：dashboard、agents、design、data、charts、writing、knowledge、literature、settings、guide。
+- 截图更新：dashboard、agents、design、data、charts、writing、knowledge、literature、settings、guide；新增 humanizer、模板规划、经验与进化截图。
+
+> 本次评审之后的增量能力（humanizer-zh 二次检查、本地经验进化、模板规划与严格图表位）按同一设计原则落地，并在实现中补充了独立单元测试与端到端验证；这不改变原评审的证据边界。
 
 评审的原始价值不在于分数，而在于把“能演示”与“能交付”之间的差距具体化；本记录保留这一差距，以及已经处理与仍然接受的部分。

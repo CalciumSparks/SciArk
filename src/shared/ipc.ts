@@ -11,12 +11,16 @@ import type {
   Dataset,
   Draft,
   DraftVersion,
+  EvolutionContext,
+  EvolutionLearnInput,
+  EvolutionSnapshot,
   ExperimentPlan,
   FileFilter,
   ImportRecord,
   KnowledgeHit,
   Note,
   Paper,
+  PaperTemplate,
   Project,
   RawSearchResult,
   ReadingStatus,
@@ -186,6 +190,18 @@ export interface SciArkAPI {
     save(projectId: string, run: WorkflowRun): Promise<WorkflowRun>
     remove(projectId: string, id: string): Promise<void>
   }
+  templates: {
+    list(projectId: string): Promise<PaperTemplate[]>
+    save(projectId: string, template: PaperTemplate): Promise<PaperTemplate>
+    remove(projectId: string, id: string): Promise<void>
+  }
+  evolution: {
+    snapshot(): Promise<EvolutionSnapshot>
+    learn(input: EvolutionLearnInput): Promise<EvolutionSnapshot>
+    context(agentId: string): Promise<EvolutionContext>
+    clear(agentId?: string): Promise<EvolutionSnapshot>
+    openFolder(): Promise<string>
+  }
   ai: {
     stream(request: AIRequest): Promise<{ requestId: string }>
     cancel(requestId: string): Promise<void>
@@ -255,6 +271,14 @@ export const IPC = {
   workflowsGet: 'workflows:get',
   workflowsSave: 'workflows:save',
   workflowsRemove: 'workflows:remove',
+  templatesList: 'templates:list',
+  templatesSave: 'templates:save',
+  templatesRemove: 'templates:remove',
+  evolutionSnapshot: 'evolution:snapshot',
+  evolutionLearn: 'evolution:learn',
+  evolutionContext: 'evolution:context',
+  evolutionClear: 'evolution:clear',
+  evolutionOpenFolder: 'evolution:open-folder',
   aiStream: 'ai:stream',
   aiCancel: 'ai:cancel',
   aiEvent: 'ai:event',

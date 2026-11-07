@@ -68,6 +68,66 @@ function chartSpec(user) {
 
 function pickAnswer({ system, user, json }) {
   if (/只回复这两个字母|reply with the letters/i.test(user)) return 'OK'
+  if (/humanizer-zh/i.test(system)) {
+    const source = extractTag(user, 'text') || ''
+    const rewritten = source
+      .replace(/值得注意的是[，,]?/g, '')
+      .replace(/综上所述[，,]?/g, '')
+      .replace(/随着[^。！？\n]{1,30}?(?:发展|进步|推进|普及)[，,]?/g, '')
+      .replace(/至关重要、不可或缺、意义深远/g, '需要进一步核验')
+      .replace(/不是([^。！？\n]{1,30})而是/g, '$1的边界仍待核验；')
+      .trim()
+    const issues = []
+    if (/值得注意的是/.test(source)) issues.push('删除“值得注意的是”式衔接')
+    if (/综上所述/.test(source)) issues.push('删除“综上所述”式套话收尾')
+    if (/随着[\s\S]{0,30}?(发展|进步|推进|普及)/.test(source)) issues.push('删除空泛时代铺垫')
+    if (/至关重要、不可或缺、意义深远/.test(source)) issues.push('压缩同义堆叠评价')
+    if (rewritten !== source && !issues.length) issues.push('收紧空泛表达')
+    return JSON.stringify({
+      text: rewritten || source,
+      issues,
+      lesson: '先写具体事实和限定，再决定是否需要过渡句；不为了气势补排比。'
+    })
+  }
+  if (json && /论文结构规划|figureSlotIds/.test(system + user)) {
+    const purposeMap = {
+      摘要: ['用一段话说明研究问题、方法、主要发现与结论，不引用图表。', '项目问题、统计分析、图表图注'],
+      引言: ['说明背景、已知与未知，并把研究问题落到可检验的假设。', '项目问题、文献综述、研究笔记'],
+      文献综述: ['按任务、样本与边界条件综合证据，指出冲突和研究空白。', '项目文献、证据矩阵、综述正文'],
+      方法: ['说明参与者、条件、材料、流程、伦理与分析计划，使研究可复现。', '实验方案、变量表、流程、伦理说明'],
+      结果: ['报告主要结局的描述统计、检验、效应量与图表位置，不解释机制。', '本地统计、数据剖面、图表'],
+      讨论: ['回答问题、与文献对话，并说明设计、任务和样本的边界。', '综述、结果、方案限制、笔记'],
+      结论: ['只写证据支持的结论和下一步，不重复全文。', '结果、讨论、项目问题'],
+      参考文献: ['按目标模板或期刊格式列出正文实际引用的文献。', '文献库与正文引用']
+    }
+    const sections = []
+    const sectionRegex = /^\d+\. \[([^\]]+)\] (.+)$/gm
+    for (const match of user.matchAll(sectionRegex)) {
+      const key = match[1].trim()
+      const title = match[2].trim()
+      const purpose = purposeMap[title] ?? [`按模板要求完成“${title}”的论证功能。`, '与研究问题直接相关的项目材料']
+      sections.push({
+        key,
+        title,
+        purpose: purpose[0],
+        evidenceHint: purpose[1],
+        lengthTarget: null,
+        figureSlotIds: [...user.matchAll(/^- (slot-[\w-]+) \| (?:figure|table) \| 位于 ([^|]+)/gm)]
+          .filter((slot) => slot[2].trim() === title)
+          .map((slot) => slot[1])
+      })
+    }
+    return JSON.stringify({
+      summary: `按模板的 ${sections.length} 个章节组织；图表位优先映射到已有图表，没有的保留待补。`,
+      writingRules: [
+        '严格保持模板章节顺序，不新增模板之外的章节。',
+        '结果节先报告统计量，再放主要结局图表位。',
+        '方法节的流程/设计图表位不要用统计图替代；没有就保留待补说明。',
+        '每一节只承担一个主要论证功能。'
+      ],
+      sections
+    })
+  }
   if (json && /检索策略|检索式设计|booleanQuery/i.test(system + user)) {
     return JSON.stringify({
       concepts: [
@@ -235,6 +295,17 @@ Stroop 任务与 Go/NoGo 任务测量的是抑制控制的不同侧面，反应�
       .replace(/非常|十分|显著地/g, '')
       .replace(/本文献综述旨在/g, '本综述关注')
       .slice(0, 1800)}`
+  }
+  if (/## 任务/.test(user) && /论文模板写作规划/.test(user)) {
+    const target = user.match(/「([^」]+)」/)?.[1] || '本节'
+    return `### ${target}
+
+值得注意的是，这一段由本地模拟服务生成，用来验证模板规划是否被带入写作。模板要求本节说明参与者、条件、材料、流程与伦理审批，并把研究流程图放在方法论证附近。
+
+参与者为 48 名大学生，随机分为对照与睡眠限制两组。流程包括筛查、知情同意、基线测量、连续五晚睡眠条件与后测。具体样本特征与依从性【待补充】。
+
+> **图｜图 1 实验流程**
+> 数据/图表：待补实验流程图；导出前核对流程、伦理审批与样本量。`
   }
   if (/## 任务/.test(user) && /为以下研究撰写论文|目标风格/.test(user)) {
     const target = user.match(/「([^」]+)」/)?.[1] || '本节'

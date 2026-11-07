@@ -6,6 +6,7 @@ import { AIService } from './ai'
 import { SciArkDB } from './db'
 import { SettingsStore } from './settings'
 import { LiteratureService } from './literature'
+import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
 import { registerIpc } from './ipc'
 import { IPC } from '../shared/ipc'
@@ -217,6 +218,7 @@ app.whenReady().then(() => {
   settingsStore = new SettingsStore()
   aiService = new AIService(settingsStore)
   const literature = new LiteratureService(settingsStore)
+  const evolution = new EvolutionService(db, userData)
   buildMenu()
   mainWindow = createMainWindow()
   writeStartupLog('main window created')
@@ -226,6 +228,7 @@ app.whenReady().then(() => {
     settings: settingsStore,
     ai: aiService,
     literature,
+    evolution,
     campus,
     getMainWindow: () => mainWindow,
     preloadPath

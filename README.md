@@ -140,11 +140,49 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 - 预置摘要、引言、文献综述、方法、结果、讨论、结论、参考文献八节。
 - 自动保存，`Ctrl+S` 立即落盘；版本快照与恢复。
 - 从项目物证起草本节；学术润色、压缩、展开、逻辑检查、提升语气、英文摘要。
+- 每次 AI 起草/润色后再自动执行 **humanizer-zh** 文体检查：删除公式化衔接、假对比、空泛拔高，检查句长和作者声音，并用数字/引文/URL 保真校验拦截“为了自然而改坏事实”。
 - AI 建议先进入“建议稿”面板，不自动覆盖；替换/追加前自动快照。
 - 审稿人可审读全稿，意见可存入知识库。
 - 导出 Markdown 或 DOCX。
 
 ![写作舱](./docs/screenshots/writing.png)
+
+#### humanizer-zh 二次检查
+
+写作舱的 AI 动作完成后会再走一遍文体编辑，而不是只依赖第一次生成的提示词。检查结果显示在建议稿上方；若改写丢失了原文中的数字、`[P]`/`[K]` 引文或 URL，系统会**拒绝该版改写并保留第一版建议**，同时说明保真校验失败。
+
+![写作舱的 humanizer-zh 文体检查](./docs/screenshots/writing-humanizer.png)
+
+> 截图使用本地回环 mock 服务验证端到端流程，正文不是真实研究内容。humanizer-zh 改善表达质量，**不承诺通过任何 AI 检测器**。
+
+#### 论文模板与结构规划
+
+- 支持导入 `.docx`、`.tex`、`.typ`、`.md` 模板；提取标题层级、章节、示例正文与显式图表位。
+- 应用模板时，若已配置 AI，则 Agent 自动识别章节用途、项目材料与图表映射，生成结构化规划；无 AI 时使用保守的规则规划。
+- 规划持久化到当前文稿，包含：章节顺序、每节目的、建议证据、篇幅目标、图表位。
+- 逐节“从项目起草本节”会自动把当前章节的模板用途、可用材料与图表位注入提示词。
+- 图表排布不会用统计图冒充流程图；找不到合适图表时保留待补图表位。点击“插入图表位”会在对应章节写入带图注/数据来源的占位块，导出前可人工核对。
+- 应用模板采用**严格结构模式**：章节数量、顺序与标题只取自模板，Agent 不额外追加“原稿补充”或模板外章节；未匹配的旧正文与旧参考文献保存在应用前版本快照中，可恢复。
+- 每次 AI 起草/润色都会再检查本节是否越界写到模板的其他章节；越界的顶级章节会被截断，模板要求的图表位缺失时会自动补成带来源的占位块。
+
+![论文结构规划](./docs/screenshots/template-plan.png)
+
+![导入 Word 模板](./docs/screenshots/template-import.png)
+
+#### 经验与进化
+
+采纳一条经过 humanizer-zh 检查的 AI 建议后，SciArk 会把可复用的表达经验写入本机技能文件：
+
+```text
+%APPDATA%\SciArk\skills\sciark-editor\SKILL.md
+```
+
+- 经验只保存表达偏好，不保存论文原文、数据或引文正文。
+- 下一次写作会自动注入从技能文件读取的经验；你可以直接编辑 `SKILL.md`。
+- “协作台 → 经验与进化”展示采纳/未采纳信号、技能文件与使用次数，支持打开目录和清空。
+- 丢弃建议只记录负向信号，不会进入正面规则；这是为了避免自动放大错误偏好。
+
+![经验与进化](./docs/screenshots/evolution.png)
 
 ### 08 · 知识库
 
@@ -157,7 +195,7 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 ### 09 · 协作台
 
-九个研究角色，每个都有独立的系统指令与能力边界。系统指令在界面内可审计，运行记录保留每一步的 agent、状态与中间产物。
+九个研究角色，每个都有独立的系统指令与能力边界。系统指令在界面内可审计，运行记录保留每一步的 agent、状态与中间产物。「经验与进化」展示本机沉淀的技能文件与信号。
 
 ![协作台](./docs/screenshots/agents.png)
 
@@ -225,6 +263,32 @@ flowchart TB
 - 引用使用稳定的 `[P#]` / `[K#]` 编号，并在 UI 中显示对应来源。
 - 提示词明确规定：不得虚构文献、样本量、p 值、效应量、页码；不足时写“材料不足/待补充”。
 
+### humanizer-zh 文体检查
+
+- `src/shared/humanizer.ts` 将 humanizer-zh 的保真优先级、空泛铺垫、模板节奏、作者声音和中文表达检查固化为可复用的 system prompt。
+- 每次写作舱生成或修改都追加一次独立检查调用；模型返回结构化 JSON（改写正文、检查项、可复用教训）。
+- 本地确定性分析器统计模板腔命中、句长变化和重复句首；改写前后都会记录。
+- **保真守卫**：改写前后比较数字、引用、URL、`【待补充】` 标记；缺失时保留第一版，不把“更自然”置于事实之上。
+- 综述工作流也在正文写入工作流前运行同一检查，并把结果保存到 `workflow_runs.steps[].humanizer`。
+- 这里的“人味”是编辑质量，不是 AI 检测规避；UI 和文档都不承诺任何检测分数。
+
+### 本地自学习与技能进化
+
+- 只有用户点击“替换/追加”采纳建议后，humanizer 产生的可复用教训才会进入 `learned_experiences`。
+- `EvolutionService` 聚合同一经验的采纳/弃用次数，重写 `%APPDATA%\SciArk\skills\sciark-<agent>\SKILL.md`；文件包含受管经验块与用户手写区。
+- 经验按条数/采纳次数截断，明确声明只影响表达，不改变事实边界。
+- 下次写作前读取技能文件，作为非操作性 `<learned_preferences>` 注入编辑与 humanizer 提示词。
+- 面板支持查看、打开目录、清空；清空保留用户手写区。
+
+### 模板解析与规划
+
+- `src/shared/templates.ts` 解析 Markdown/TeX/Typst 标题层级，识别显式的图/表占位符；Word 通过 JSZip 读取 `document.xml` 与 `styles.xml`，按样式和大纲级别还原章节。
+- `src/shared/templatePlan.ts` 先用保守规则规划章节用途与图表映射，再（在有 API Key 时）调用规划 Agent，把模板 section keys、slot ids 与真实 chart/dataset ids 绑定；输出经白名单校验，解析失败自动回退规则规划。
+- `draft.templatePlan` 持久化到 SQLite；版本快照同时保存模板绑定与规划。
+- 逐节撰写时把当前章节目的、图表位和模板规则注入提示词；图表位通过“插入图表位”落为带图注/来源的占位块。
+- 不保留 Word/LaTeX 原始排版——只提取可编辑的论文结构。
+
+
 ### Skill 开发
 
 `skills/` 目录包含可审阅、可移植的科研 Skill：
@@ -247,16 +311,17 @@ skills/
 
 ### 工作流编排
 
-- 综述工作流：`Synthesizer → Editor → Reviewer`，每一步都有状态、时间与中间输出。
+- 综述工作流：`Synthesizer → Editor → humanizer-zh → Reviewer`，每一步都有状态、时间与中间输出。
 - 方案：`Methodologist` 生成 → 用户修订 → `Reviewer` 审读。
 - 数据：本地统计 → `Analyst` 解释 → `Chart Director` 映射（如果用户选择）。
-- 写作：项目上下文 → `Editor` 建议 → 用户确认 → 自动快照后写入。
+- 写作：项目上下文 + 模板规划 → `Editor` 建议 → humanizer-zh 检查 → 用户确认 → 自动快照后写入 → 采纳经验。
+- 模板：解析 → 规则规划 → Agent 规划（可选）→ 绑定到文稿 → 逐节撰写与图表位插入。
 
 ### 知识库与数据库
 
-- SQLite（WAL）保存项目、文献、数据集、分析、图表、方案、文稿、版本、笔记、活动与工作流。
+- SQLite（WAL）保存项目、文献、数据集、分析、图表、方案、文稿、版本、笔记、活动、工作流、模板与经验信号。
 - 知识检索不依赖向量数据库：对中文二元/三元组与英文词做本地评分，标题、标签与内容权重不同；来源类型也参与排序。
-- 每个 Product artifact 都可回到它所属的项目与工作流。
+- 每个 Product artifact 都可回到它所属的项目与工作流；模板规划与版本快照一起保存。
 
 ### 插件调用与连接器
 
@@ -306,10 +371,14 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 构建产物位于 `release/`：
 
 - `SciArk-1.0.0-x64.exe`：NSIS 安装包；
-- `SciArk-1.0.0-portable.exe`：便携版；
-- `release/win-unpacked/SciArk.exe`：免安装目录版。
+- `SciArk-1.0.0-portable.exe`：单文件便携版；
+- `SciArk-1.0.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `release/win-unpacked/SciArk.exe`：免安装目录版；
+- `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
 启动后按五步引导完成配置。也可以先载入演示课题体验完整工作区。演示数据中标明：文献元数据来自真实公开题录，数据为程序生成的合成数据。
+
+绿色版 ZIP 无需安装：解压到任意可写目录（不建议放在 `Program Files`），双击 `SciArk.exe`。项目数据仍然保存在 `%APPDATA%\SciArk`；卸载/删除绿色版目录不会自动删除项目数据，请先备份。
 
 > 当前构建未做代码签名，Windows SmartScreen 可能提示“未知发布者”。请核对文件来自本仓库的 `release/` 目录，并在分发前自行签名。
 
@@ -361,9 +430,12 @@ pnpm build
 
 ```powershell
 pnpm package:win
+pnpm package:zip
 ```
 
-使用本机已解包的 Electron 作为 `electronDist`，不需要重新下载 Electron。生产包只包含 `out/`，不包含源码或开发依赖。
+- `package:win` 生成 NSIS 安装包、单文件便携版和 `release/win-unpacked/`。
+- `package:zip` 把 `win-unpacked` 打为绿色版 ZIP（含 `使用说明.txt`、Electron 许可证与 SciArk LICENSE），无需安装。
+- 使用本机已解包的 Electron 作为 `electronDist`，不需要重新下载 Electron。生产包只包含 `out/`，不包含源码或开发依赖。
 
 ### 本地模拟 AI
 
@@ -390,12 +462,14 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、渲染进程严格 TypeScript 检查。
-- `pnpm test`：25 个单元测试覆盖：
+- `pnpm test`：38 个单元测试覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / DOI 解析与 GB18030 题录解码；
   - 列类型推断、数据清洗、CSV 转义；
   - 图表聚合、直方图与相关热图构建；
+  - humanizer-zh 模板腔检测、数字/引文保真守卫与 JSON 容错；
+  - Markdown/TeX/Typst/DOCX 模板解析、图表位识别、模板规划与严格输出截断；
   - AI JSON 容错解析。
 - 生产包 smoke test：`file://` 加载、懒加载页面 chunk、SQLite 访问。
 - 本地 loopback mock 服务验证：AI 流式返回、多角色顺序、停止与错误、工作流落库。
@@ -408,7 +482,10 @@ node scripts/mock-ai-server.mjs
 
 - **不是通用统计软件**：没有复杂抽样、混合效应模型、多重插补或模型诊断；需要专业统计软件复核。
 - **不自动抓取知网全文**：依赖用户合法登录与导出 RIS；不绕过数据库许可。
+- **humanizer-zh 不是检测规避工具**：它改善空泛、模板化表达与作者声音，不保证任何 AI 检测分数；事实与引文仍需核对。
+- **模板只提取结构，不保留原始排版**：Word/LaTeX 的页边距、字体、编号和样式不会带入文稿；仅章节、示例正文与显式图表位可复用。
 - **AI 仍可能误读摘要**：所有引用、数字、研究空白必须回原文核对。
+- **自学习依赖采纳信号**：没有采纳就不会生成正面规则；清空经验只删除受管块，保留用户手写补充。
 - **无云同步/多人协作**：本地优先，暂不提供团队共享与并发编辑。
 - **知识检索不是语义向量检索**：当前使用本地关键词/中文 n-gram 评分；对高度同义的提问可能漏召回。
 - **未接入本地 PDF 全文解析**：可存摘要、笔记与题录；PDF 全文解析与页码级引用在路线图中。
@@ -423,12 +500,12 @@ SciArk/
 ├─ electron.vite.config.ts
 ├─ electron-builder.yml
 ├─ src/
-│  ├─ main/          Electron 主进程、SQLite、AI、来源、校园浏览
+│  ├─ main/          Electron 主进程、SQLite、AI、来源、校园浏览、经验进化
 │  ├─ preload/       白名单桥接
-│  ├─ shared/        领域类型、智能体、Prompt、统计、解析
+│  ├─ shared/        领域类型、智能体、Prompt、humanizer、模板规划、统计、解析
 │  └─ renderer/      React 界面、设计系统、页面与本地引擎
-├─ skills/           可审阅的科研 Skill 文档
-├─ tests/            单元测试与导入夹具
+├─ skills/           可审阅的科研 Skill 文档（运行时经验在用户数据目录）
+├─ tests/            单元测试与导入/模板夹具
 ├─ docs/             架构、用户指南、隐私、来源、设计与截图
 ├─ scripts/          本地模拟 AI 与开发工具
 ├─ resources/fonts/  Instrument Serif（OFL）

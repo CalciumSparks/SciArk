@@ -1312,3 +1312,6 @@ button.chip:hover {
 }
 .btn--primary:disabled .btn__icon,
 .btn--signal:disabled .btn__icon { color: #8D897C; }
+
+.modal-footer-grow { flex: 1; }
+

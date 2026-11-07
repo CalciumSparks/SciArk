@@ -11,7 +11,7 @@ import {
   Sparkle,
   Warning
 } from '@phosphor-icons/react'
-import type { Paper, Project, WorkflowRun } from '@shared/types'
+import type { HumanizerTrace, Paper, Project, WorkflowRun } from '@shared/types'
 import { AGENT_BY_ID } from '@shared/agents'
 import {
   buildLiteratureMatrixMessages,
@@ -22,6 +22,7 @@ import { parseLiteratureMatrix } from '@shared/validation'
 import { useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { startAI, isAborted, AIRequestError, type AIStreamHandle } from '@/lib/ai'
+import { startHumanize } from '@/lib/humanizer'
 import { buildReviewExport, matrixToMarkdown } from '@/lib/review'
 import { toast } from '@/store/toast'
 import { Button } from '@/components/ui/Button'
@@ -34,7 +35,7 @@ import { cx, formatDate, truncate } from '@/lib/format'
 
 const STEP_META = [
   { agent: 'synthesizer' as const, title: '构建证据矩阵', detail: '跨研究比较主题、方法、冲突与空白' },
-  { agent: 'editor' as const, title: '撰写综述正文', detail: '把证据矩阵写成可进入论文的叙述' },
+  { agent: 'editor' as const, title: '撰写综述正文', detail: '写成叙述后自动过 humanizer-zh 文体检查' },
   { agent: 'reviewer' as const, title: '同行审读', detail: '检查引文使用、比较公平性与过度结论' }
 ]
 
@@ -106,6 +107,7 @@ export function ReviewView({
     return run.steps[0].output
   }, [matrix, run, evidencePapers])
   const reviewText = run?.steps[1]?.output ?? ''
+  const humanizerTrace: HumanizerTrace | undefined = run?.steps[1]?.humanizer
   const critique = run?.steps[2]?.output ?? ''
 
   const persist = async (next: WorkflowRun): Promise<void> => {
@@ -158,6 +160,13 @@ export function ReviewView({
     try {
       await persist(current)
 
+      let experience = ''
+      try {
+        experience = (await getAPI().evolution.context('editor')).content
+      } catch {
+        // Experience improves voice matching but must never block a workflow.
+      }
+
       current = updateStep(current, 0, { status: 'running', startedAt: new Date().toISOString() })
       setRun(current)
       const matrixHandle = startAI({
@@ -185,7 +194,8 @@ export function ReviewView({
           question || project.question,
           contextPapers,
           parsed ? JSON.stringify(parsed, null, 2) : matrixRaw,
-          style
+          style,
+          experience
         ),
         agentId: 'editor',
         onDelta: (_chunk, full) => setStreamText(full)
@@ -201,12 +211,49 @@ export function ReviewView({
       setRun(current)
       await persist(current)
 
+      // The humanizer-zh pass is applied to the actual prose, not to a prompt
+      // suggestion. A guard failure keeps the first draft rather than dropping
+      // a citation or number.
+      let finalNarrative = narrative
+      let trace: HumanizerTrace | undefined
+      if (narrative.trim()) {
+        setStreamText('初稿已生成，正在检查模板腔、空泛过渡与作者声音…')
+        const humanizerHandle = startHumanize({
+          text: narrative,
+          style,
+          experience,
+          sample: contextPapers
+            .slice(0, 2)
+            .map((paper) => paper.abstract)
+            .filter(Boolean)
+            .join('\n\n')
+            .slice(0, 1800)
+        })
+        cancelRef.current = () => humanizerHandle.cancel()
+        try {
+          const editorial = await humanizerHandle.promise
+          finalNarrative = editorial.text
+          trace = editorial.meta
+          if (editorial.guard === 'fallback' && editorial.note) toast.info(editorial.note)
+        } catch (err) {
+          if (isAborted(err)) throw err
+          toast.info('humanizer-zh 文体检查未完成，保留初稿正文并继续审读。')
+        }
+      }
+      current = updateStep(current, 1, {
+        output: finalNarrative,
+        humanizer: trace
+      })
+      current.output = finalNarrative
+      setRun(current)
+      await persist(current)
+
       setActiveStep(2)
       currentStepIndex = 2
       setStreamText('')
       const critiqueHandle = startAI({
         messages: buildReviewerMessages({
-          text: narrative,
+          text: finalNarrative,
           question: question || project.question,
           focus: '文献综述的证据覆盖、比较是否公平、是否有过度结论或伪引用'
         }),
@@ -498,6 +545,23 @@ export function ReviewView({
                   <div className="review-manuscript__meta mono">
                     {run.title} · {formatDate(run.createdAt, true)} · AI ASSISTED DRAFT
                   </div>
+                  {humanizerTrace ? (
+                    <div className={cx('review-humanizer', humanizerTrace.guard === 'fallback' && 'is-fallback')}>
+                      <div className="review-humanizer__head">
+                        <span className="review-humanizer__mark">hz</span>
+                        <b>humanizer-zh 已检查</b>
+                        <span>模板腔 {humanizerTrace.beforeHits} → {humanizerTrace.afterHits}</span>
+                        {humanizerTrace.issues.length ? <span>{humanizerTrace.issues.length} 处表达修正</span> : <span>未发现需改动项</span>}
+                      </div>
+                      {humanizerTrace.issues.length ? (
+                        <details>
+                          <summary>查看检查项</summary>
+                          <ul>{humanizerTrace.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+                        </details>
+                      ) : null}
+                      {humanizerTrace.note ? <p>{humanizerTrace.note}</p> : null}
+                    </div>
+                  ) : null}
                   {reviewText ? <Markdown>{reviewText}</Markdown> : <EmptyState compact title="尚未生成正文" description="运行工作流后，这里会出现可编辑的综述草稿。" />}
                 </div>
                 <aside className="review-aside">

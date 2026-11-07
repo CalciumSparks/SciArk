@@ -13,6 +13,7 @@ import type {
   ImportRecord,
   Note,
   Paper,
+  PaperTemplate,
   Project,
   RawSearchResult,
   SaveAsRequest,
@@ -22,9 +23,11 @@ import type {
 } from '../shared/types'
 import { parseImportText } from '../shared/importers'
 import { decodeTextBytes } from '../shared/encoding'
+import { AGENT_BY_ID } from '../shared/agents'
 import type { SciArkDB } from './db'
 import type { SettingsStore } from './settings'
 import type { AIService } from './ai'
+import type { EvolutionService } from './evolution'
 import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
 import { searchKnowledge } from './knowledge'
@@ -35,6 +38,7 @@ interface IpcContext {
   settings: SettingsStore
   ai: AIService
   literature: LiteratureService
+  evolution: EvolutionService
   campus: CampusBrowser
   getMainWindow: () => BrowserWindow | null
   preloadPath: string
@@ -129,7 +133,7 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext): void {
-  const { db, settings, ai, literature, campus, getMainWindow } = ctx
+  const { db, settings, ai, literature, evolution, campus, getMainWindow } = ctx
 
   handle(IPC.appBootstrap, (): AppBootstrap => {
     const all = settings.getAll()
@@ -560,6 +564,54 @@ export function registerIpc(ctx: IpcContext): void {
     return db.saveWorkflow(pid, { ...r, projectId: pid, title: asString(r.title, 200) || '工作流' })
   })
   handle(IPC.workflowsRemove, (projectId, id) => db.deleteWorkflow(asProject(projectId), asString(id, 80)))
+
+  handle(IPC.templatesList, (projectId) => db.listTemplates(asProject(projectId)))
+  handle(IPC.templatesSave, (projectId, raw) => {
+    const pid = asProject(projectId)
+    const input = raw as Partial<PaperTemplate>
+    const format = ['docx', 'tex', 'typ', 'md'].includes(String(input.format))
+      ? (input.format as PaperTemplate['format'])
+      : 'md'
+    const sections = Array.isArray(input.sections)
+      ? input.sections.slice(0, 48).map((section, index) => ({
+          key: asString(section?.key, 80) || `section-${index + 1}`,
+          title: asString(section?.title, 120) || `章节 ${index + 1}`,
+          level: typeof section?.level === 'number' ? Math.max(1, Math.min(6, section.level)) : 1,
+          content: asString(section?.content, 120_000)
+        }))
+      : []
+    if (!sections.length) throw new Error('模板没有可保存的章节。')
+    return db.saveTemplate(pid, {
+      id: asString(input.id, 80) || randomUUID(),
+      projectId: pid,
+      name: asString(input.name, 120) || '导入模板',
+      fileName: asString(input.fileName, 240) || 'template',
+      format,
+      title: asString(input.title, 300) || '未命名模板',
+      sections,
+      createdAt: asString(input.createdAt, 40),
+      updatedAt: asString(input.updatedAt, 40)
+    })
+  })
+  handle(IPC.templatesRemove, (projectId, id) => db.deleteTemplate(asProject(projectId), asString(id, 80)))
+
+  handle(IPC.evolutionSnapshot, () => evolution.snapshot())
+  handle(IPC.evolutionLearn, (rawInput) => {
+    const input = (rawInput ?? {}) as Record<string, unknown>
+    const agentId = asString(input.agentId, 40)
+    if (!(agentId in AGENT_BY_ID)) throw new Error('未知的智能体角色。')
+    return evolution.learn({
+      agentId: agentId as keyof typeof AGENT_BY_ID,
+      lesson: asString(input.lesson, 220),
+      context: asString(input.context, 300),
+      signal: input.signal === 'discarded' ? 'discarded' : 'accepted',
+      beforeHits: typeof input.beforeHits === 'number' ? input.beforeHits : null,
+      afterHits: typeof input.afterHits === 'number' ? input.afterHits : null
+    })
+  })
+  handle(IPC.evolutionContext, (agentId) => evolution.contextFor(asString(agentId, 40)))
+  handle(IPC.evolutionClear, (agentId) => evolution.clear(agentId ? asString(agentId, 40) : undefined))
+  handle(IPC.evolutionOpenFolder, () => evolution.openFolder())
 
   ipcMain.removeHandler(IPC.aiStream)
   ipcMain.handle(IPC.aiStream, async (event, request: AIRequest) => {

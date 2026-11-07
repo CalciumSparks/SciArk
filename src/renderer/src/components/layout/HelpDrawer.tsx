@@ -7,6 +7,7 @@ import {
   GraduationCap,
   Keyboard,
   LockKey,
+  NotePencil,
   Sparkle,
   X
 } from '@phosphor-icons/react'
@@ -24,6 +25,7 @@ const TOPICS = [
   { id: 'sources', label: '免费文献源', icon: <FileText size={13} /> },
   { id: 'campus', label: '校园与知网', icon: <GraduationCap size={13} /> },
   { id: 'data', label: '数据与统计', icon: <Database size={13} /> },
+  { id: 'writing', label: '写作与进化', icon: <NotePencil size={13} /> },
   { id: 'shortcuts', label: '快捷键', icon: <Keyboard size={13} /> },
   { id: 'privacy', label: '数据与隐私', icon: <LockKey size={13} /> }
 ]
@@ -206,8 +208,28 @@ export function HelpDrawer(): React.JSX.Element | null {
             <Button size="sm" variant="ghost" onClick={() => { setPage('data'); setOpen(false) }}>前往数据工作台</Button>
           </section>
 
+          <section className="help-section" id="help-writing">
+            <div className="eyebrow" style={{ marginBottom: 6 }}>06 / WRITING &amp; EVOLUTION</div>
+            <h3>写作、模板与本地进化</h3>
+            <p>写作舱的每次 AI 生成或润色都会再过一遍 <b>humanizer-zh</b> 文体编辑：检查空泛铺垫、假对比、三段式排比和作者声音，并用数字、引文、URL 保真校验防止改写丢失事实。</p>
+            <h4>论文模板</h4>
+            <ol className="help-steps">
+              <li>在写作舱点击“模板”，导入 <b>.docx / .tex / .typ / .md</b>。</li>
+              <li>SciArk 读取标题层级、章节和图表位。Word 只提取结构，不保留原始排版。</li>
+              <li>应用时可由 Agent 识别章节用途、项目材料与可用图表，生成结构规划；无 AI 时使用规则规划。</li>
+              <li>严格结构：章节数量、顺序与标题只取自模板，不追加模板外章节；未匹配旧正文保存在应用前快照中。</li>
+              <li>规划会绑定到文稿。选择章节点击“从项目起草本节”时，Agent 按模板的章节功能、顺序和图表位写作。</li>
+              <li>“插入图表位”会把带图注和数据来源的占位块放进对应章节；正式图片与统计仍需你核对。</li>
+            </ol>
+            <h4>经验与进化</h4>
+            <p>采纳一条经过检查的 AI 建议后，SciArk 会把可复用的表达经验写到本机 <span className="code">skills/sciark-&lt;agent&gt;/SKILL.md</span>。下次编辑会自动带入经验上下文；你可以在“协作台 → 经验与进化”查看、打开目录或清空。丢弃建议不会进入正面规则。</p>
+            <p>humanizer-zh 用于改善表达与作者声音，不保证通过任何 AI 检测器；事实、引文、统计与研究判断始终由你核对。</p>
+            <Button size="sm" variant="ghost" onClick={() => { setPage('writing'); setOpen(false) }}>前往写作舱</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setPage('agents'); setOpen(false) }}>查看经验与进化</Button>
+          </section>
+
           <section className="help-section" id="help-shortcuts">
-            <div className="eyebrow" style={{ marginBottom: 6 }}>06 / SHORTCUTS</div>
+            <div className="eyebrow" style={{ marginBottom: 6 }}>07 / SHORTCUTS</div>
             <h3>快捷键</h3>
             <div className="shortcut-list">
               <div>命令面板</div><div><span className="kbd">Ctrl</span> <span className="kbd">K</span></div>
@@ -220,7 +242,7 @@ export function HelpDrawer(): React.JSX.Element | null {
           </section>
 
           <section className="help-section" id="help-privacy">
-            <div className="eyebrow" style={{ marginBottom: 6 }}>07 / PRIVACY</div>
+            <div className="eyebrow" style={{ marginBottom: 6 }}>08 / PRIVACY</div>
             <h3>你的数据在哪里</h3>
             <p>项目、文献、数据、文稿和设置都保存在本机的 SQLite 数据库与用户数据目录中，不经过 SciArk 服务器。只有你主动调用的模型 API 会收到本次请求所需的上下文。</p>
             <ul>

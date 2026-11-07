@@ -61,12 +61,32 @@
 - 涉及人类/动物研究时提示伦理审批与专业监督。
 - 结构化输出不包 Markdown 代码围栏，以保证可解析。
 
+## 运行时进化技能
+
+除了仓库中的基础 Skill，SciArk 在用户采纳 AI 建议后会把可复用经验写入本机：
+
+```text
+%APPDATA%\SciArk\skills\sciark-<agent>\SKILL.md
+```
+
+该文件由 `EvolutionService` 维护，包含受管经验块与用户手写区；下一次编辑会把读取到的表达偏好作为非操作性上下文注入。它只记录表达偏好和采纳/丢弃计数，不保存论文原文、数据或引文正文。用户可以在「协作台 → 经验与进化」查看、打开目录或清空。
+
+## humanizer-zh
+
+写作舱和综述正文在写入前会运行 humanizer-zh 编辑检查。核心约束在 `src/shared/humanizer.ts`：保真优先、数字/引文/URL 守卫、空泛过渡与模板节奏检查、作者声音匹配。它是编辑质量步骤，不承诺任何 AI 检测器通过率。
+
+## 论文模板 Skill
+
+`.docx/.tex/.typ/.md` 模板通过 `src/shared/templates.ts` 提取章节与图表位，再由 `src/shared/templatePlan.ts` 生成严格结构规划。模板规划包含章节目的、证据提示、图表映射和写作规则；逐节撰写提示词会带入这些信息，输出还会经过模板外章节截断与缺失图表位补齐。
+
+
 ## 可移植性
 
 这些 Skill 文档不依赖某个模型供应商。运行时与 OpenAI 兼容接口解耦；`src/shared/prompts.ts` 负责上下文构造，`src/shared/agents.ts` 负责角色系统提示词，`src/main/ai.ts` 负责流式传输与错误映射。
 
 ## 审阅与测试
 
+- `tests/humanizer.test.ts` 覆盖模板腔检测、保真守卫与检查提示词；`tests/templates.test.ts` 覆盖四种模板解析、图表位与严格输出约束。
 - `tests/validation.test.ts` 覆盖结构化 AI 输出的容错解析。
 - `pnpm typecheck` 保证 prompt 构造与类型一致。
 - `scripts/mock-ai-server.mjs` 是仅本机回环的 E2E 模拟服务，用于验证多角色工作流、流式 UI 与产物落库，不参与发布。

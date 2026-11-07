@@ -138,3 +138,29 @@
 .agent-card { padding: 8px 10px 18px; }
 .agent-card__link { position: absolute; right: 9px; bottom: 6px; margin: 0; }
 .agent-card__caps { margin-top: 4px; }
+
+/* local evolution / skill files */
+.evolution-modal { display: flex; flex-direction: column; gap: 13px; }
+.evolution-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.evolution-stats > div { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper-raised); padding: 9px 11px; display: flex; flex-direction: column; }
+.evolution-stats small { font-size: 8px; color: var(--muted); }
+.evolution-stats b { font-family: var(--font-serif); font-size: 29px; font-weight: 400; line-height: 1.1; color: var(--ink); }
+.evolution-stats span { font-family: var(--font-mono); font-size: 6.5px; color: var(--muted-light); letter-spacing: .04em; text-transform: uppercase; }
+.evolution-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; min-height: 360px; }
+.evolution-docs { display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--line-soft); padding-right: 10px; }
+.evolution-doc { display: flex; flex-direction: column; gap: 1px; text-align: left; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 7px 8px; color: var(--ink); }
+.evolution-doc:hover { background: rgba(36,77,64,.035); }
+.evolution-doc.is-active { border-color: var(--line-strong); background: var(--signal-soft); }
+.evolution-doc__name { font-size: 10px; font-weight: 600; }
+.evolution-doc__meta { font-size: 7.5px; color: var(--muted); }
+.evolution-doc__path { font-size: 6.5px; color: var(--muted-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.evolution-privacy { margin-top: auto; display: flex; gap: 5px; align-items: flex-start; border-top: 1px solid var(--line-soft); padding-top: 8px; color: var(--pine); font-size: 8px; line-height: 1.5; }
+.evolution-detail { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.evolution-detail__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.evolution-detail__head h3 { font-family: var(--font-serif); font-size: 22px; font-weight: 400; margin: 3px 0 0; }
+.evolution-skill { max-height: 300px; overflow: auto; white-space: pre-wrap; margin: 0; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--ink); color: rgba(242,239,230,.74); font-family: var(--font-mono); font-size: 8px; line-height: 1.7; }
+.evolution-lessons { display: flex; flex-direction: column; gap: 3px; }
+.evolution-lesson { display: grid; grid-template-columns: 52px minmax(0, 1fr) 28px; gap: 6px; align-items: center; padding: 5px 7px; border-bottom: 1px solid var(--line-soft); font-size: 8.5px; line-height: 1.45; color: var(--ink-faint); }
+.evolution-lesson__signal { font-family: var(--font-mono); font-size: 6.5px; color: var(--pine); }
+.evolution-lesson.is-rejected .evolution-lesson__signal { color: var(--red); }
+.evolution-lesson__count { text-align: right; color: var(--muted); font-size: 7px; }
