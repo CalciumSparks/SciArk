@@ -1,0 +1,264 @@
+import { app, BrowserWindow, Menu, dialog, shell, session } from 'electron'
+import { join, dirname } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { AIService } from './ai'
+import { SciArkDB } from './db'
+import { SettingsStore } from './settings'
+import { LiteratureService } from './literature'
+import { CampusBrowser } from './campus'
+import { registerIpc } from './ipc'
+import { IPC } from '../shared/ipc'
+
+app.setName('SciArk')
+
+function writeStartupLog(message: string): void {
+  try {
+    const dir = app.getPath('userData')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(join(dir, 'startup.log'), `[${new Date().toISOString()}] ${message}\n`, 'utf8')
+  } catch {
+    // diagnostics must never prevent startup
+  }
+}
+
+writeStartupLog(`main module loaded; packaged=${app.isPackaged}; electron=${process.versions.electron}; node=${process.versions.node}`)
+process.on('uncaughtException', (error) => {
+  writeStartupLog(`uncaughtException: ${error.stack ?? error.message}`)
+})
+process.on('unhandledRejection', (reason) => {
+  writeStartupLog(`unhandledRejection: ${String(reason)}`)
+})
+
+if (process.env.SCIARK_DEBUG_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.SCIARK_DEBUG_PORT)
+}
+const gotLock = app.requestSingleInstanceLock()
+writeStartupLog(`single instance lock=${gotLock}`)
+if (!gotLock) app.quit()
+
+const rootDir = dirname(fileURLToPath(import.meta.url))
+const preloadPath = join(rootDir, '../preload/index.cjs')
+const campusPreloadPath = join(rootDir, '../preload/campus.cjs')
+let mainWindow: BrowserWindow | null = null
+let db: SciArkDB | null = null
+let settingsStore: SettingsStore | null = null
+let aiService: AIService | null = null
+let campus: CampusBrowser | null = null
+let quitting = false
+
+function sendMenuAction(action: string): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appMenuEvent, action)
+}
+
+function buildMenu(): void {
+  const isDev = !app.isPackaged
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: '文件',
+      submenu: [
+        { label: '新建研究课题…', accelerator: 'CmdOrCtrl+N', click: () => sendMenuAction('new-project') },
+        { label: '导入文献题录…', accelerator: 'CmdOrCtrl+I', click: () => sendMenuAction('import-papers') },
+        { type: 'separator' },
+        { label: '打开数据目录', click: () => void shell.openPath(app.getPath('userData')) },
+        { type: 'separator' },
+        { role: 'quit', label: '退出 SciArk' }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' }
+      ]
+    },
+    {
+      label: '视图',
+      submenu: [
+        { label: '命令面板', accelerator: 'CmdOrCtrl+K', click: () => sendMenuAction('command-palette') },
+        { label: '帮助与快捷键', accelerator: 'F1', click: () => sendMenuAction('help') },
+        { type: 'separator' },
+        { role: 'reload', label: '重新载入界面' },
+        { role: 'togglefullscreen', label: '全屏' },
+        ...(isDev
+          ? [
+              { type: 'separator' as const },
+              { role: 'toggleDevTools' as const, label: '开发者工具' }
+            ]
+          : [])
+      ]
+    },
+    {
+      label: '帮助',
+      submenu: [
+        { label: '查看使用指南', click: () => sendMenuAction('help') },
+        { label: '校园通道与知网', click: () => sendMenuAction('campus') },
+        { label: '文献数据来源说明', click: () => sendMenuAction('sources') },
+        {
+          label: '关于智研方舟',
+          click: () => {
+            if (!mainWindow) return
+            void dialog.showMessageBox(mainWindow, {
+              type: 'info',
+              title: '关于智研方舟 SciArk',
+              message: '智研方舟 SciArk',
+              detail: `从文献到论文的本地优先科研工作台\n版本 ${app.getVersion()} · Electron ${process.versions.electron}\n\n数据与 API Key 保存在本机。AI 输出需要研究者核验。`,
+              buttons: ['知道了']
+            })
+          }
+        }
+      ]
+    }
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function appIconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(app.getAppPath(), 'build', 'icon.ico')
+}
+
+function createMainWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1180,
+    minHeight: 720,
+    show: false,
+    backgroundColor: '#F2EFE6',
+    title: '智研方舟 SciArk',
+    icon: appIconPath(),
+    titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
+    ...(process.platform === 'win32'
+      ? {
+          titleBarOverlay: {
+            color: '#14201B',
+            symbolColor: '#F2EFE6',
+            height: 38
+          }
+        }
+      : {}),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true,
+      devTools: true
+    }
+  })
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.webContents.getURL()
+    if (url !== current) {
+      event.preventDefault()
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    }
+  })
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12' && !app.isPackaged) {
+      win.webContents.toggleDevTools()
+      event.preventDefault()
+    }
+  })
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    writeStartupLog(`renderer gone: ${JSON.stringify(details)}`)
+  })
+  win.webContents.on('did-fail-load', (_event, code, description, url) => {
+    writeStartupLog(`did-fail-load ${code} ${description} ${url}`)
+  })
+
+  win.once('ready-to-show', () => win.show())
+  win.on('closed', () => {
+    mainWindow = null
+  })
+  win.on('unresponsive', () => {
+    if (win.isDestroyed()) return
+    void dialog.showMessageBox(win, {
+      type: 'warning',
+      title: '界面响应缓慢',
+      message: 'SciArk 暂时没有响应。',
+      detail: '可以等待几秒，或在任务管理器中结束进程后重新打开。你的数据已经落盘。',
+      buttons: ['继续等待']
+    })
+  })
+
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  if (devUrl) {
+    void win.loadURL(devUrl)
+  } else {
+    void win.loadURL(pathToFileURL(join(rootDir, '../renderer/index.html')).toString())
+  }
+  return win
+}
+
+app.whenReady().then(() => {
+  writeStartupLog('app ready')
+  const userData = app.getPath('userData')
+  try {
+    db = new SciArkDB(join(userData, 'sciark.db'))
+    writeStartupLog(`database opened: ${join(userData, 'sciark.db')}`)
+  } catch (error) {
+    writeStartupLog(`database error: ${(error as Error).stack ?? (error as Error).message}`)
+    void dialog.showErrorBox('无法打开本地数据库', `${(error as Error).message}\n\n数据目录：${userData}`)
+    app.quit()
+    return
+  }
+  settingsStore = new SettingsStore()
+  aiService = new AIService(settingsStore)
+  const literature = new LiteratureService(settingsStore)
+  buildMenu()
+  mainWindow = createMainWindow()
+  writeStartupLog('main window created')
+  campus = new CampusBrowser(settingsStore, campusPreloadPath, mainWindow)
+  registerIpc({
+    db,
+    settings: settingsStore,
+    ai: aiService,
+    literature,
+    campus,
+    getMainWindow: () => mainWindow,
+    preloadPath
+  })
+  writeStartupLog('ipc registered')
+
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createMainWindow()
+    }
+  })
+}).catch((error: Error) => {
+  writeStartupLog(`whenReady failure: ${error.stack ?? error.message}`)
+  void dialog.showErrorBox('智研方舟启动失败', `${error.message}\n\n诊断日志已写入数据目录。`)
+  app.quit()
+})
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  }
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => {
+  if (quitting) return
+  quitting = true
+  aiService?.cancelAll()
+  campus?.close()
+  db?.close()
+})

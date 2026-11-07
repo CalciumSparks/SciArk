@@ -1,0 +1,551 @@
+import { useEffect, useState } from 'react'
+import {
+  ArrowSquareOut,
+  BookOpen,
+  CheckCircle,
+  Database,
+  Eye,
+  EyeSlash,
+  GearSix,
+  Key,
+  LockKey,
+  Palette,
+  Plug,
+  Sparkle,
+  Trash,
+  Warning
+} from '@phosphor-icons/react'
+import type { AppSettings, LiteratureSourceId } from '@shared/types'
+import { LITERATURE_SOURCES } from '@shared/sources'
+import { useAppStore } from '@/store/app'
+import { getAPI, readableError } from '@/lib/api'
+import { toast } from '@/store/toast'
+import { PageHead } from '@/components/layout/Sidebar'
+import { openCampus } from '@/components/layout/Sidebar'
+import { Button } from '@/components/ui/Button'
+import { Field, Switch } from '@/components/ui/Field'
+import { Segmented } from '@/components/ui/Tabs'
+import { Modal } from '@/components/ui/Modal'
+import { LogoMark } from '@/components/brand/Logo'
+import { cx } from '@/lib/format'
+
+type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'data' | 'about'
+
+const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
+  { id: 'ai', label: 'AI 引擎', icon: <Sparkle size={14} /> },
+  { id: 'sources', label: '文献来源', icon: <BookOpen size={14} /> },
+  { id: 'campus', label: '校园通道', icon: <LockKey size={14} /> },
+  { id: 'appearance', label: '外观与动效', icon: <Palette size={14} /> },
+  { id: 'data', label: '数据与隐私', icon: <Database size={14} /> },
+  { id: 'about', label: '引导与关于', icon: <GearSix size={14} /> }
+]
+
+export function SettingsPage(): React.JSX.Element {
+  const settings = useAppStore((s) => s.settings)!
+  const setSettings = useAppStore((s) => s.setSettings)
+  const bootstrap = useAppStore((s) => s.bootstrap)
+  const setPage = useAppStore((s) => s.setPage)
+  const setHelpOpen = useAppStore((s) => s.setHelpOpen)
+  const refresh = useAppStore((s) => s.refresh)
+  const [section, setSection] = useState<SettingsSection>('ai')
+  const [provider, setProvider] = useState(settings.ai.provider)
+  const [baseUrl, setBaseUrl] = useState(settings.ai.baseUrl)
+  const [model, setModel] = useState(settings.ai.model)
+  const [apiKey, setApiKey] = useState('')
+  const [showKey, setShowKey] = useState(false)
+  const [temperature, setTemperature] = useState(String(settings.ai.temperature))
+  const [maxTokens, setMaxTokens] = useState(String(settings.ai.maxTokens))
+  const [sourceIds, setSourceIds] = useState<LiteratureSourceId[]>(settings.literature.enabledSources)
+  const [email, setEmail] = useState(settings.literature.contactEmail)
+  const [openOnly, setOpenOnly] = useState(settings.literature.defaultOpenAccessOnly)
+  const [maxResults, setMaxResults] = useState(String(settings.literature.maxResultsPerSource))
+  const [s2Key, setS2Key] = useState('')
+  const [vpnUrl, setVpnUrl] = useState(settings.campus.vpnUrl)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [sourceBusy, setSourceBusy] = useState(false)
+  const [campusBusy, setCampusBusy] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; latencyMs?: number; model?: string } | null>(null)
+  const [keyError, setKeyError] = useState('')
+  const [clearKeyArmed, setClearKeyArmed] = useState(false)
+  const [clearS2Armed, setClearS2Armed] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
+
+  useEffect(() => {
+    setProvider(settings.ai.provider)
+    setBaseUrl(settings.ai.baseUrl)
+    setModel(settings.ai.model)
+    setTemperature(String(settings.ai.temperature))
+    setMaxTokens(String(settings.ai.maxTokens))
+    setSourceIds(settings.literature.enabledSources)
+    setEmail(settings.literature.contactEmail)
+    setOpenOnly(settings.literature.defaultOpenAccessOnly)
+    setMaxResults(String(settings.literature.maxResultsPerSource))
+    setVpnUrl(settings.campus.vpnUrl)
+  }, [settings])
+
+  const saveAI = async (): Promise<void> => {
+    setAiBusy(true)
+    setKeyError('')
+    setTestResult(null)
+    try {
+      const next = await getAPI().settings.save({
+        ai: {
+          provider,
+          baseUrl: baseUrl.trim(),
+          model: model.trim(),
+          temperature: Number(temperature) || 0.35,
+          maxTokens: Number(maxTokens) || 4096,
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {})
+        }
+      })
+      setSettings(next)
+      setApiKey('')
+      if (!next.ai.hasApiKey) {
+        setKeyError('还没有保存 API Key。文献检索和数据工具仍可正常使用。')
+        return
+      }
+      const result = await getAPI().settings.testAI()
+      setTestResult(result)
+      if (result.ok) toast.success('AI 引擎连接成功。')
+      else toast.error(result.message)
+    } catch (err) {
+      setKeyError(readableError(err))
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const clearKey = async (): Promise<void> => {
+    if (!clearKeyArmed) {
+      setClearKeyArmed(true)
+      return
+    }
+    try {
+      const next = await getAPI().settings.save({ ai: { clearApiKey: true } })
+      setSettings(next)
+      setClearKeyArmed(false)
+      setTestResult(null)
+      toast.success('本机保存的 API Key 已移除。')
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
+  const saveSources = async (): Promise<void> => {
+    if (!sourceIds.length) {
+      toast.error('至少保留一个文献来源。')
+      return
+    }
+    setSourceBusy(true)
+    try {
+      const next = await getAPI().settings.save({
+        literature: {
+          enabledSources: sourceIds,
+          contactEmail: email.trim(),
+          defaultOpenAccessOnly: openOnly,
+          maxResultsPerSource: Number(maxResults) || 20,
+          ...(s2Key.trim() ? { semanticScholarApiKey: s2Key.trim() } : {})
+        }
+      })
+      setSettings(next)
+      setS2Key('')
+      toast.success('文献来源设置已保存。')
+    } catch (err) {
+      toast.error(readableError(err))
+    } finally {
+      setSourceBusy(false)
+    }
+  }
+
+  const clearS2Key = async (): Promise<void> => {
+    if (!clearS2Armed) {
+      setClearS2Armed(true)
+      return
+    }
+    try {
+      const next = await getAPI().settings.save({ literature: { clearSemanticScholarKey: true } })
+      setSettings(next)
+      setClearS2Armed(false)
+      toast.success('Semantic Scholar Key 已移除。')
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
+  const saveCampus = async (): Promise<void> => {
+    setCampusBusy(true)
+    try {
+      if (vpnUrl && !/^https?:\/\//i.test(vpnUrl)) throw new Error('VPN 地址必须以 http:// 或 https:// 开头。')
+      const next = await getAPI().settings.save({ campus: { vpnUrl: vpnUrl.trim() } })
+      setSettings(next)
+      toast.success('校园通道地址已保存。')
+    } catch (err) {
+      toast.error(readableError(err))
+    } finally {
+      setCampusBusy(false)
+    }
+  }
+
+  const updateUI = async (patch: Partial<AppSettings['ui']>): Promise<void> => {
+    try {
+      const next = await getAPI().settings.save({ ui: patch })
+      setSettings(next)
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
+  const resetOnboarding = async (): Promise<void> => {
+    try {
+      const next = await getAPI().settings.resetOnboarding()
+      setSettings(next)
+      setResetOpen(false)
+      toast.info('引导已重新开启。已有项目、文献和数据不会被删除。')
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
+  const openExternal = (url: string): void => {
+    void getAPI().app.openExternal(url).catch(() => toast.error('无法打开链接。'))
+  }
+
+  return (
+    <div className="page settings-page">
+      <PageHead
+        index="09"
+        kicker="SETTINGS · LOCAL CONFIGURATION"
+        title={<>设置<span className="dot">.</span></>}
+        lede="配置模型、文献来源与界面偏好。密钥只保存在本机，所有改动立即生效。"
+      />
+      <div className="settings-layout">
+        <aside className="settings-nav">
+          {SECTIONS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={cx('settings-nav__item', section === item.id && 'is-active')}
+              onClick={() => setSection(item.id)}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+          <div className="settings-nav__foot">
+            <LogoMark size={23} />
+            <span>SciArk {bootstrap?.appVersion ?? '1.0.0'}</span>
+            <small>Electron {bootstrap?.electronVersion ?? '—'}</small>
+          </div>
+        </aside>
+
+        <main className="settings-main">
+          {section === 'ai' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">AI ENGINE / 模型</div>
+                  <h2>连接你的模型。</h2>
+                  <p>智研方舟不代理 AI 请求。Key 由 Windows 系统凭据能力加密，只有主进程可读取。</p>
+                </div>
+                <span className={cx('ai-conn-state', settings.ai.hasApiKey ? 'is-on' : '')}>
+                  <span className={cx('status-dot', settings.ai.hasApiKey ? 'status-dot--live' : 'status-dot--muted')} />
+                  {settings.ai.hasApiKey ? '已配置' : '未配置'}
+                </span>
+              </div>
+              <div className="provider-choice settings-provider">
+                <button type="button" className={cx('provider-card', provider === 'deepseek' && 'is-selected')} onClick={() => { setProvider('deepseek'); setBaseUrl('https://api.deepseek.com'); setModel('deepseek-chat') }}>
+                  <span className="provider-card__mark">DS</span>
+                  <span><b>DeepSeek</b><small>默认 · 中文写作与推理</small></span>
+                  {provider === 'deepseek' ? <CheckCircle size={17} weight="fill" /> : null}
+                </button>
+                <button type="button" className={cx('provider-card', provider === 'openai-compatible' && 'is-selected')} onClick={() => setProvider('openai-compatible')}>
+                  <span className="provider-card__mark">API</span>
+                  <span><b>OpenAI 兼容接口</b><small>自定义网关 / 本地模型</small></span>
+                  {provider === 'openai-compatible' ? <CheckCircle size={17} weight="fill" /> : null}
+                </button>
+              </div>
+              <div className="settings-form">
+                <Field label="API Key" hint={settings.ai.hasApiKey ? `已保存 Key · 尾号 ${settings.ai.keyHint}` : '仅保存在本机。若系统不支持安全存储，将拒绝保存。'}>
+                  <div className="input-wrap">
+                    <input
+                      className="input"
+                      style={{ paddingRight: 44 }}
+                      type={showKey ? 'text' : 'password'}
+                      value={apiKey}
+                      autoComplete="off"
+                      placeholder={settings.ai.hasApiKey ? '输入新 Key 可覆盖现有凭据' : 'sk-…'}
+                      onChange={(event) => setApiKey(event.currentTarget.value)}
+                    />
+                    <button type="button" className="input-wrap__action btn btn--ghost btn--icon" onClick={() => setShowKey((v) => !v)} aria-label={showKey ? '隐藏 Key' : '显示 Key'}>
+                      {showKey ? <EyeSlash size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </Field>
+                <div className="field-row">
+                  <Field label="Base URL" hint="可直接填 https://api.deepseek.com，或包含 /v1 的兼容网关。">
+                    <input className="input" value={baseUrl} onChange={(event) => setBaseUrl(event.currentTarget.value)} />
+                  </Field>
+                  <Field label="模型">
+                    <input className="input" value={model} onChange={(event) => setModel(event.currentTarget.value)} />
+                  </Field>
+                </div>
+                <div className="model-presets">
+                  <span className="hint">DeepSeek 模型：</span>
+                  {['deepseek-chat', 'deepseek-reasoner'].map((name) => (
+                    <button key={name} type="button" className={cx('model-chip', model === name && 'is-active')} onClick={() => { setProvider('deepseek'); setBaseUrl('https://api.deepseek.com'); setModel(name) }}>
+                      {name}
+                    </button>
+                  ))}
+                  <button type="button" className="link-btn" onClick={() => openExternal('https://platform.deepseek.com/api_keys')}>获取 API Key ↗</button>
+                </div>
+                <div className="field-row">
+                  <Field label={`温度 · ${temperature}`} hint="越低越稳定；学术改写建议 0.2–0.5。">
+                    <input className="range" type="range" min="0" max="1" step="0.05" value={temperature} onChange={(event) => setTemperature(event.currentTarget.value)} />
+                  </Field>
+                  <Field label="单次最大输出 Token" hint="范围 512–32,000。">
+                    <input className="input" type="number" min={512} max={32000} step={256} value={maxTokens} onChange={(event) => setMaxTokens(event.currentTarget.value)} />
+                  </Field>
+                </div>
+                {keyError ? <div className="inline-error" style={{ margin: 0 }}>{keyError}</div> : null}
+                {testResult ? (
+                  <div className={cx('settings-test', testResult.ok ? 'is-ok' : 'is-bad')}>
+                    {testResult.ok ? <CheckCircle size={15} weight="fill" /> : <Warning size={15} />}
+                    <div><b>{testResult.ok ? '连接成功' : '连接失败'}</b><span>{testResult.message}{testResult.ok ? ` · ${testResult.latencyMs ?? 0} ms · ${testResult.model ?? model}` : ''}</span></div>
+                  </div>
+                ) : null}
+                <div className="settings-actions">
+                  {settings.ai.hasApiKey ? (
+                    <Button variant={clearKeyArmed ? 'danger' : 'ghost'} size="sm" icon={<Trash size={13} />} onClick={() => void clearKey()}>
+                      {clearKeyArmed ? '再次点击确认移除' : '移除本机 Key'}
+                    </Button>
+                  ) : <span className="hint">Key 不会出现在导出文件或日志中。</span>}
+                  <Button variant="primary" loading={aiBusy} icon={<Plug size={14} />} onClick={() => void saveAI()}>
+                    保存并测试连接
+                  </Button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {section === 'sources' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">LITERATURE SOURCES / 来源</div>
+                  <h2>默认只走向开放。</h2>
+                  <p>免费来源只保证题录可检索。开放获取状态与全文权限以来源页面为准；学校订阅资源通过校园通道正常访问。</p>
+                </div>
+              </div>
+              <div className="settings-source-grid">
+                {LITERATURE_SOURCES.map((source) => {
+                  const on = sourceIds.includes(source.id)
+                  return (
+                    <button
+                      type="button"
+                      key={source.id}
+                      className={cx('settings-source', on && 'is-on')}
+                      onClick={() => setSourceIds((prev) => (on ? prev.filter((s) => s !== source.id) : [...prev, source.id]))}
+                    >
+                      <span className="settings-source__check">{on ? '✓' : ''}</span>
+                      <div>
+                        <b>{source.name}</b>
+                        <span>{source.description}</span>
+                        <small>{source.domain} · {source.coverage}</small>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="settings-form">
+                <div className="field-row">
+                  <Field label="API 礼貌联系邮箱" hint="可留空。部分开放 API 会用它识别礼貌流量。">
+                    <input className="input" type="email" value={email} onChange={(event) => setEmail(event.currentTarget.value)} />
+                  </Field>
+                  <Field label="每个来源最多题录数">
+                    <input className="input" type="number" min={5} max={50} value={maxResults} onChange={(event) => setMaxResults(event.currentTarget.value)} />
+                  </Field>
+                </div>
+                <div className="settings-row-toggle">
+                  <div><b>默认只看开放获取</b><span>会减少结果，但优先返回可直接阅读的记录。</span></div>
+                  <Switch checked={openOnly} onChange={setOpenOnly} label="默认只看开放获取" />
+                </div>
+                <div className="settings-key-card">
+                  <div className="row row--between" style={{ gap: 12 }}>
+                    <div><span className="label">Semantic Scholar API Key · 可选</span><p>不填也能尝试，但共享速率可能返回 429。</p></div>
+                    <span className={cx('ai-conn-state', settings.literature.hasSemanticScholarKey && 'is-on')}>
+                      <span className={cx('status-dot', settings.literature.hasSemanticScholarKey ? 'status-dot--live' : 'status-dot--muted')} />
+                      {settings.literature.hasSemanticScholarKey ? '已配置' : '未配置'}
+                    </span>
+                  </div>
+                  <div className="row" style={{ gap: 6, marginTop: 8 }}>
+                    <input className="input" type="password" placeholder={settings.literature.hasSemanticScholarKey ? '输入新 Key 可覆盖' : '可选'} value={s2Key} onChange={(event) => setS2Key(event.currentTarget.value)} />
+                    {settings.literature.hasSemanticScholarKey ? (
+                      <Button size="sm" variant={clearS2Armed ? 'danger' : 'ghost'} onClick={() => void clearS2Key()}>
+                        {clearS2Armed ? '确认移除' : '移除'}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="settings-actions">
+                  <span className="hint">更改只影响之后的检索。</span>
+                  <Button variant="primary" loading={sourceBusy} onClick={() => void saveSources()}>保存来源设置</Button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {section === 'campus' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">CAMPUS ACCESS / 校园</div>
+                  <h2>用你的学校订阅，正常访问。</h2>
+                  <p>校园通道是一个独立的持久化浏览窗口。SciArk 不读取、不保存学校账号，也不会绕过知网或其他数据库的访问控制。</p>
+                </div>
+                <Button icon={<LockKey size={14} />} onClick={openCampus}>打开校园通道</Button>
+              </div>
+              <div className="settings-form">
+                <Field label="学校 VPN / WebVPN 入口" hint="青岛科技大学默认入口已预填。登录后从学校门户进入知网等数据库。">
+                  <input className="input" value={vpnUrl} onChange={(event) => setVpnUrl(event.currentTarget.value)} />
+                </Field>
+                <div className="campus-protocol">
+                  <h4>推荐工作流</h4>
+                  <ol>
+                    <li>打开校园通道，在登录页使用自己的统一身份认证。</li>
+                    <li>从学校数据库门户进入中国知网，检索并勾选题录。</li>
+                    <li>使用“导出 / 参考文献”导出 RIS 或 EndNote。</li>
+                    <li>回到文献雷达导入文件，全文 PDF 按学校许可使用。</li>
+                  </ol>
+                </div>
+                <div className="settings-actions">
+                  <span className="hint">会话与 Cookie 保存在独立的 Electron 分区中。</span>
+                  <Button variant="primary" loading={campusBusy} onClick={() => void saveCampus()}>保存校园设置</Button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {section === 'appearance' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">APPEARANCE / 界面</div>
+                  <h2>把界面调到适合长时间工作。</h2>
+                  <p>智研方舟采用低干扰的纸面与仪器风格。减少动效不会影响任何功能。</p>
+                </div>
+              </div>
+              <div className="settings-form">
+                <div className="settings-row-toggle">
+                  <div><b>减少界面动效</b><span>关闭页面转场、扫描脉冲与印章动画。</span></div>
+                  <Switch checked={settings.ui.reduceMotion} onChange={(checked) => void updateUI({ reduceMotion: checked })} label="减少界面动效" />
+                </div>
+                <Field label="界面缩放" hint="影响整个工作台的可读尺寸，不改变窗口尺寸。">
+                  <Segmented
+                    value={String(settings.ui.fontScale)}
+                    options={[
+                      { value: '0.95', label: '紧凑 95%' },
+                      { value: '1', label: '标准 100%' },
+                      { value: '1.08', label: '舒适 108%' }
+                    ]}
+                    onChange={(value) => void updateUI({ fontScale: Number(value) })}
+                  />
+                </Field>
+                <div className="appearance-note">
+                  <Palette size={16} />
+                  <div>
+                    <b>纸面 / 海图</b>
+                    <p>主色来自航海图与野外记录纸：暖纸底、深墨侧栏、黄绿航标和朱红校正。全应用可离线使用，不依赖 Web 字体。</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {section === 'data' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">DATA &amp; PRIVACY / 数据</div>
+                  <h2>数据留在你的机器上。</h2>
+                  <p>项目、文献、数据和文稿保存在本地 SQLite。只有你主动触发的模型请求会发送必要上下文。</p>
+                </div>
+              </div>
+              <div className="privacy-blocks">
+                <div className="privacy-card">
+                  <LockKey size={18} />
+                  <div><b>API Key 加密</b><p>使用 Electron safeStorage / Windows DPAPI。即使复制数据目录，Key 也不会以明文存在。</p></div>
+                </div>
+                <div className="privacy-card">
+                  <Database size={18} />
+                  <div><b>本地数据库</b><p>{bootstrap?.dataPath}<br />数据库包含项目、文献、数据与分析结果。删除课题会级联删除对应物证。</p></div>
+                </div>
+                <div className="privacy-card">
+                  <Key size={18} />
+                  <div><b>模型请求范围</b><p>AI 仅收到完成当前任务所需的片段，例如选中的文献摘要或计算结果。不会自动上传全部数据目录。</p></div>
+                </div>
+              </div>
+              <div className="settings-actions" style={{ marginTop: 16 }}>
+                <Button icon={<Database size={14} />} onClick={() => void getAPI().app.openDataFolder()}>打开数据目录</Button>
+                <Button variant="ghost" icon={<LockKey size={14} />} onClick={() => setHelpOpen(true, 'privacy')}>查看隐私说明</Button>
+              </div>
+            </section>
+          ) : null}
+
+          {section === 'about' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">GUIDE &amp; ABOUT / 关于</div>
+                  <h2>重新走一遍，或看看方舟的边界。</h2>
+                  <p>引导只影响首次配置流程，不会删除任何项目。所有 AI 输出都需要研究者的判断。</p>
+                </div>
+              </div>
+              <div className="about-grid">
+                <button type="button" className="about-card" onClick={() => setHelpOpen(true, 'start')}>
+                  <BookOpen size={18} />
+                  <b>使用手册</b>
+                  <span>浏览模块说明、知网工作流、快捷键与常见问题。</span>
+                </button>
+                <button type="button" className="about-card" onClick={() => setResetOpen(true)}>
+                  <GearSix size={18} />
+                  <b>重新运行引导</b>
+                  <span>重新检查 AI 引擎、文献来源与演示课题。已有数据保留。</span>
+                </button>
+                <button type="button" className="about-card" onClick={() => setPage('agents')}>
+                  <Sparkle size={18} />
+                  <b>查看智能体名册</b>
+                  <span>阅读每个角色的系统指令、工作流与运行记录。</span>
+                </button>
+              </div>
+              <div className="about-meta">
+                <div><span className="eyebrow">VERSION</span><b>SciArk {bootstrap?.appVersion ?? '1.0.0'}</b><span>Electron {bootstrap?.electronVersion} · Windows</span></div>
+                <div><span className="eyebrow">DATA MODE</span><b>Local-first</b><span>无遥测 · 无云同步 · 默认免费来源</span></div>
+                <div><span className="eyebrow">AI POLICY</span><b>Human-in-the-loop</b><span>AI 产物必须核验，不能替代伦理审查</span></div>
+              </div>
+              <div className="about-foot">
+                <LogoMark size={30} />
+                <p>智研方舟 SciArk · 从问题到成稿的本地优先科研工作台。</p>
+                <span className="mono">36.07°N / 120.38°E</span>
+              </div>
+            </section>
+          ) : null}
+        </main>
+      </div>
+
+      <Modal
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        title="重新运行引导？"
+        description="引导会重新打开，但已有课题、文献、数据与文稿不会删除。"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setResetOpen(false)}>取消</Button>
+            <Button variant="primary" onClick={() => void resetOnboarding()}>重新开启引导</Button>
+          </>
+        }
+      >
+        <div className="ob-warning"><Warning size={16} /><span>你会在下一步离开当前页面进入引导。API Key 与已有数据保持原样；可以随时再次跳过。</span></div>
+      </Modal>
+    </div>
+  )
+}

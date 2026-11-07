@@ -1,0 +1,16 @@
+# SciArk workspace
+node_modules/
+out/
+dist/
+release/
+.oil-ui/
+/screenshots/
+*.local
+.env
+.env.*
+!.env.example
+*.log
+test-results/
+coverage/
+.DS_Store
+Thumbs.db

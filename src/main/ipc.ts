@@ -1,0 +1,605 @@
+import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, extname } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { IPC, type ChartInput, type DatasetInput, type SettingsPatch } from '../shared/ipc'
+import type {
+  AIRequest,
+  AnalysisRecord,
+  AppBootstrap,
+  ChartArtifact,
+  ExperimentPlan,
+  FileFilter,
+  ImportRecord,
+  Note,
+  Paper,
+  Project,
+  RawSearchResult,
+  SaveAsRequest,
+  SearchRequest,
+  UserProfile,
+  WorkflowRun
+} from '../shared/types'
+import { parseImportText } from '../shared/importers'
+import { decodeTextBytes } from '../shared/encoding'
+import type { SciArkDB } from './db'
+import type { SettingsStore } from './settings'
+import type { AIService } from './ai'
+import type { LiteratureService } from './literature'
+import type { CampusBrowser } from './campus'
+import { searchKnowledge } from './knowledge'
+import { createDemoProject } from './seed'
+
+interface IpcContext {
+  db: SciArkDB
+  settings: SettingsStore
+  ai: AIService
+  literature: LiteratureService
+  campus: CampusBrowser
+  getMainWindow: () => BrowserWindow | null
+  preloadPath: string
+}
+
+const MAX_IMPORT_BYTES = 80 * 1024 * 1024
+const MAX_ROWS = 200_000
+const MAX_TEXT = 8 * 1024 * 1024
+
+function asString(value: unknown, max = 1000): string {
+  return typeof value === 'string' ? value.slice(0, max) : ''
+}
+
+function asProject(projectId: unknown): string {
+  const id = asString(projectId, 80)
+  if (!id) throw new Error('缺少项目标识。')
+  return id
+}
+
+function assertExists<T>(value: T | null | undefined, message: string): T {
+  if (value === null || value === undefined) throw new Error(message)
+  return value
+}
+
+function sanitizeFilters(value: unknown): FileFilter[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .slice(0, 8)
+    .map((f) => ({
+      name: asString((f as FileFilter)?.name, 80) || '文件',
+      extensions: Array.isArray((f as FileFilter)?.extensions)
+        ? (f as FileFilter).extensions.map((ext) => asString(ext, 20).replace(/^\./, '')).filter(Boolean).slice(0, 12)
+        : []
+    }))
+    .filter((f) => f.extensions.length)
+}
+
+function sanitizePaperRecords(results: unknown): RawSearchResult[] {
+  if (!Array.isArray(results)) return []
+  return results.slice(0, 300).map((item) => {
+    const rec = item as Partial<RawSearchResult>
+    return {
+      title: asString(rec.title, 500),
+      authors: Array.isArray(rec.authors) ? rec.authors.map((a) => asString(a, 200)).filter(Boolean).slice(0, 40) : [],
+      year: typeof rec.year === 'number' && rec.year > 1000 && rec.year < 2200 ? rec.year : null,
+      venue: asString(rec.venue, 300),
+      doi: rec.doi ? asString(rec.doi, 300) : null,
+      abstract: asString(rec.abstract, 30_000),
+      url: rec.url ? asString(rec.url, 2000) : null,
+      pdfUrl: rec.pdfUrl ? asString(rec.pdfUrl, 2000) : null,
+      source: (rec.source ?? 'manual') as RawSearchResult['source'],
+      citationCount: typeof rec.citationCount === 'number' ? rec.citationCount : null,
+      openAccess: Boolean(rec.openAccess),
+      type: asString(rec.type, 80),
+      metadata: typeof rec.metadata === 'object' && rec.metadata !== null ? (rec.metadata as Record<string, unknown>) : {},
+      rank: typeof rec.rank === 'number' ? rec.rank : 0
+    }
+  }).filter((rec) => rec.title)
+}
+
+function sanitizeImportRecords(records: unknown): ImportRecord[] {
+  if (!Array.isArray(records)) return []
+  return resultsToImportRecords(records)
+}
+
+function resultsToImportRecords(records: unknown): ImportRecord[] {
+  return sanitizePaperRecords(records).map((r) => ({
+    title: r.title,
+    authors: r.authors,
+    year: r.year,
+    venue: r.venue,
+    doi: r.doi,
+    abstract: r.abstract,
+    url: r.url,
+    pdfUrl: r.pdfUrl,
+    source: r.source,
+    openAccess: r.openAccess,
+    metadata: { ...(r.metadata ?? {}), citationCount: r.citationCount }
+  }))
+}
+
+function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
+  ipcMain.removeHandler(channel)
+  ipcMain.handle(channel, async (_event, ...args: unknown[]) => {
+    try {
+      return await fn(...args)
+    } catch (error) {
+      const message = (error as Error).message || '操作失败'
+      throw new Error(message)
+    }
+  })
+}
+
+export function registerIpc(ctx: IpcContext): void {
+  const { db, settings, ai, literature, campus, getMainWindow } = ctx
+
+  handle(IPC.appBootstrap, (): AppBootstrap => {
+    const all = settings.getAll()
+    const projects = db.listProjects(false)
+    return {
+      settings: all,
+      projects,
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron,
+      platform: process.platform,
+      dataPath: app.getPath('userData'),
+      firstRun: !all.onboarded,
+      demoSeedAvailable: !projects.some((p) => p.title.includes('演示课题'))
+    }
+  })
+
+  handle(IPC.appOpenExternal, async (url) => {
+    const target = asString(url, 4000)
+    if (!/^https?:\/\//i.test(target) && !/^mailto:/i.test(target)) throw new Error('仅允许打开 http/https 链接。')
+    await shell.openExternal(target)
+  })
+
+  handle(IPC.appOpenDataFolder, async () => {
+    await shell.openPath(app.getPath('userData'))
+  })
+
+  handle(IPC.appSaveAs, async (request) => {
+    const req = request as SaveAsRequest
+    if (!req || !req.data) throw new Error('没有可保存的数据。')
+    const data = Buffer.from(req.data)
+    if (data.byteLength > 200 * 1024 * 1024) throw new Error('导出文件超过 200 MB 限制。')
+    const safeName = asString(req.suggestedName, 120).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'sciark-export.bin'
+    const win = getMainWindow()
+    const options = {
+      defaultPath: safeName,
+      filters: sanitizeFilters(req.filters)
+    }
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return { canceled: true }
+    writeFileSync(result.filePath, data)
+    return { canceled: false, path: result.filePath }
+  })
+
+  handle(IPC.appOpenFile, async (filters) => {
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      filters: sanitizeFilters(filters)
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    const filePath = result.filePaths[0]
+    const stat = readFileSync(filePath)
+    if (stat.byteLength > MAX_IMPORT_BYTES) throw new Error('文件超过 80 MB 限制。')
+    return {
+      name: basename(filePath),
+      path: filePath,
+      size: stat.byteLength,
+      data: new Uint8Array(stat),
+      extension: extname(filePath).replace(/^\./, '').toLowerCase()
+    }
+  })
+
+  handle(IPC.appClipboardWrite, async (text) => {
+    await clipboard.writeText(asString(text, 2_000_000) || '')
+  })
+
+  handle(IPC.appClipboardRead, async () => (await clipboard.readText()).slice(0, 2_000_000))
+
+  handle(IPC.appVersion, () => ({
+    app: app.getVersion(),
+    electron: process.versions.electron,
+    node: process.versions.node,
+    chrome: process.versions.chrome
+  }))
+
+  ipcMain.removeHandler(IPC.appSetZoom)
+  ipcMain.handle(IPC.appSetZoom, (event, factor) => {
+    const numeric = Number(factor)
+    if (!Number.isFinite(numeric)) return
+    event.sender.setZoomFactor(Math.max(0.9, Math.min(1.2, numeric)))
+  })
+
+  handle(IPC.settingsGet, () => settings.getAll())
+
+  handle(IPC.settingsSave, (patch) => {
+    if (!patch || typeof patch !== 'object') throw new Error('设置内容无效。')
+    const p = patch as SettingsPatch
+    if (p.profile?.name !== undefined) p.profile.name = asString(p.profile.name, 100)
+    if (p.profile?.institution !== undefined) p.profile.institution = asString(p.profile.institution, 200)
+    if (p.profile?.role !== undefined) p.profile.role = asString(p.profile.role, 100)
+    if (p.profile?.field !== undefined) p.profile.field = asString(p.profile.field, 200)
+    if (p.ai?.baseUrl !== undefined) p.ai.baseUrl = asString(p.ai.baseUrl, 300).trim()
+    if (p.ai?.model !== undefined) p.ai.model = asString(p.ai.model, 120).trim()
+    if (p.ai?.apiKey !== undefined) p.ai.apiKey = asString(p.ai.apiKey, 500).trim()
+    if (p.literature?.contactEmail !== undefined) p.literature.contactEmail = asString(p.literature.contactEmail, 200).trim()
+    if (p.campus?.vpnUrl !== undefined) {
+      const url = asString(p.campus.vpnUrl, 2000).trim()
+      if (url && !/^https?:\/\//i.test(url)) throw new Error('校园 VPN 地址必须以 http:// 或 https:// 开头。')
+      p.campus.vpnUrl = url
+    }
+    return settings.update(p)
+  })
+
+  handle(IPC.settingsTestAI, () => ai.test())
+
+  handle(IPC.settingsCompleteOnboarding, (profile) => {
+    const p = profile as UserProfile
+    return settings.completeOnboarding({
+      name: asString(p?.name, 100),
+      role: asString(p?.role, 100) || '研究者',
+      field: asString(p?.field, 200),
+      institution: asString(p?.institution, 200)
+    })
+  })
+
+  handle(IPC.settingsResetOnboarding, () => settings.resetOnboarding())
+
+  handle(IPC.projectsList, (includeArchived) => db.listProjects(Boolean(includeArchived)))
+
+  handle(IPC.projectsGet, (id) => db.getProject(asProject(id)))
+
+  handle(IPC.projectsCreate, (input) => {
+    const data = input as { title?: string; field?: string; question?: string; summary?: string }
+    const title = asString(data?.title, 120).trim()
+    if (!title) throw new Error('请填写课题名称。')
+    return db.createProject({
+      title,
+      field: asString(data?.field, 200),
+      question: asString(data?.question, 5000),
+      summary: asString(data?.summary, 5000)
+    })
+  })
+
+  handle(IPC.projectsUpdate, (id, patch) => {
+    const projectId = asProject(id)
+    const data = patch as Record<string, unknown>
+    const partial: Partial<Project> = {}
+    if (data.title !== undefined) {
+      const title = asString(data.title, 120).trim()
+      if (!title) throw new Error('课题名称不能为空。')
+      partial.title = title
+    }
+    if (data.field !== undefined) partial.field = asString(data.field, 200)
+    if (data.question !== undefined) partial.question = asString(data.question, 5000)
+    if (data.summary !== undefined) partial.summary = asString(data.summary, 5000)
+    if (data.stage !== undefined) {
+      const stage = asString(data.stage, 20)
+      if (!['question', 'literature', 'design', 'data', 'writing', 'done'].includes(stage)) throw new Error('未知项目阶段。')
+      partial.stage = stage as Project['stage']
+    }
+    if (data.archived !== undefined) partial.archived = Boolean(data.archived)
+    return db.updateProject(projectId, partial)
+  })
+
+  handle(IPC.projectsRemove, (id) => {
+    db.deleteProject(asProject(id))
+  })
+
+  handle(IPC.projectsDashboard, (id) => db.dashboard(asProject(id)))
+
+  handle(IPC.projectsCreateDemo, () => {
+    const project = createDemoProject(db)
+    assertExists(project, '无法创建演示课题。')
+    return { project: project as Project, summary: db.dashboard(project!.id) }
+  })
+
+  handle(IPC.papersSearch, async (projectId, request) => {
+    const pid = asProject(projectId)
+    const req = request as SearchRequest
+    if (!req || typeof req.query !== 'string') throw new Error('检索式为空。')
+    const query = req.query.trim().slice(0, 600)
+    if (query.length < 2) throw new Error('检索式至少需要 2 个字符。')
+    const allowedSources = new Set([
+      'openalex',
+      'crossref',
+      'europepmc',
+      'arxiv',
+      'pubmed',
+      'semanticscholar',
+      'doaj'
+    ])
+    const sanitized: SearchRequest = {
+      query,
+      sources: Array.isArray(req.sources) ? req.sources.filter((s) => allowedSources.has(s)) : [],
+      yearFrom: typeof req.yearFrom === 'number' ? Math.max(1800, Math.min(2100, req.yearFrom)) : null,
+      yearTo: typeof req.yearTo === 'number' ? Math.max(1800, Math.min(2100, req.yearTo)) : null,
+      openAccessOnly: Boolean(req.openAccessOnly),
+      limit: typeof req.limit === 'number' ? Math.max(5, Math.min(50, req.limit)) : undefined,
+      language: req.language === 'zh' || req.language === 'en' ? req.language : 'any'
+    }
+    if (sanitized.yearFrom && sanitized.yearTo && sanitized.yearFrom > sanitized.yearTo) {
+      throw new Error('年份起点不能晚于终点。')
+    }
+    const response = await literature.search(sanitized)
+    const existing = db.listPapers(pid)
+    const doiSet = new Set(existing.map((p) => (p.doi ?? '').toLowerCase()).filter(Boolean))
+    const titleSet = new Set(existing.map((p) => p.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')))
+    const results = response.results.map((r) => ({
+      ...r,
+      alreadyAdded:
+        Boolean(r.doi && doiSet.has(r.doi.toLowerCase())) ||
+        titleSet.has(r.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
+    }))
+    db.addSearchHistory(pid, query, sanitized.sources ?? [], results.length)
+    return { ...response, results }
+  })
+
+  handle(IPC.papersList, (projectId) => db.listPapers(asProject(projectId)))
+
+  handle(IPC.papersAdd, (projectId, results) => {
+    const pid = asProject(projectId)
+    return db.addPaperRecords(pid, sanitizePaperRecords(results))
+  })
+
+  handle(IPC.papersAddRecords, (projectId, records) => {
+    const pid = asProject(projectId)
+    return db.addPaperRecords(pid, sanitizeImportRecords(records))
+  })
+
+  handle(IPC.papersUpdate, (projectId, paperId, patch) => {
+    const pid = asProject(projectId)
+    const data = patch as Record<string, unknown>
+    const partial: Partial<Paper> = {}
+    if (data.tags !== undefined) {
+      partial.tags = Array.isArray(data.tags) ? data.tags.map((t) => asString(t, 40)).filter(Boolean).slice(0, 20) : []
+    }
+    if (data.notes !== undefined) partial.notes = asString(data.notes, 100_000)
+    if (data.readingStatus !== undefined) {
+      const status = asString(data.readingStatus, 20)
+      if (!['unread', 'reading', 'read', 'archived'].includes(status)) throw new Error('未知阅读状态。')
+      partial.readingStatus = status as Paper['readingStatus']
+    }
+    if (data.starred !== undefined) partial.starred = Boolean(data.starred)
+    if (data.abstract !== undefined) partial.abstract = asString(data.abstract, 100_000)
+    if (data.fullText !== undefined) partial.fullText = asString(data.fullText, 2_000_000)
+    return db.updatePaper(pid, asString(paperId, 80), partial)
+  })
+
+  handle(IPC.papersRemove, (projectId, paperId) => {
+    db.deletePaper(asProject(projectId), asString(paperId, 80))
+  })
+
+  handle(IPC.papersImportFile, async (projectId) => {
+    const pid = asProject(projectId)
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      filters: [
+        { name: '题录文件', extensions: ['ris', 'bib', 'bibtex', 'enw', 'nbib', 'txt'] },
+        { name: '全部文件', extensions: ['*'] }
+      ]
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    const filePath = result.filePaths[0]
+    const raw = readFileSync(filePath)
+    if (raw.byteLength > 25 * 1024 * 1024) throw new Error('题录文件超过 25 MB 限制。')
+    const parsed = parseImportText(decodeTextBytes(raw))
+    if (parsed.format === 'unknown') throw new Error(parsed.warnings[0] || '无法识别题录格式。')
+    const records = [...parsed.records]
+    let skipped = 0
+    for (const doi of parsed.dois) {
+      try {
+        const found = await literature.lookupDoi(doi)
+        if (found) records.push(found)
+        else skipped++
+      } catch {
+        skipped++
+      }
+    }
+    if (!records.length) throw new Error('没有解析到可导入的题录。')
+    const added = db.addPaperRecords(pid, records)
+    return {
+      added: added.added.length,
+      duplicates: added.duplicates,
+      skipped,
+      fileName: basename(filePath)
+    }
+  })
+
+  handle(IPC.papersResolveDoi, async (doi) => {
+    const value = asString(doi, 300).trim()
+    if (!/^10\.\d{4,9}\//i.test(value)) throw new Error('请输入有效 DOI，例如 10.1000/xyz123。')
+    return literature.lookupDoi(value)
+  })
+
+  handle(IPC.papersHistory, (projectId) => db.listSearchHistory(asProject(projectId)))
+
+  handle(IPC.papersMarkAllRead, (projectId) => {
+    db.markAllPapersRead(asProject(projectId))
+  })
+
+  handle(IPC.datasetsList, (projectId) => db.listDatasets(asProject(projectId)))
+
+  handle(IPC.datasetsGet, (projectId, id) => db.getDataset(asProject(projectId), asString(id, 80)))
+
+  handle(IPC.datasetsSave, (projectId, input, id) => {
+    const pid = asProject(projectId)
+    const data = input as DatasetInput
+    if (!data || !Array.isArray(data.rows) || !Array.isArray(data.columns)) throw new Error('数据集格式无效。')
+    if (data.rows.length > MAX_ROWS) throw new Error(`数据行数超过 ${MAX_ROWS.toLocaleString()} 行上限，请先抽样。`)
+    if (JSON.stringify(data).length > 120 * 1024 * 1024) throw new Error('数据集超过 120 MB 存储上限。')
+    return db.saveDataset(
+      pid,
+      {
+        name: asString(data.name, 200) || '未命名数据集',
+        fileName: asString(data.fileName, 300),
+        columns: data.columns,
+        rows: data.rows
+      },
+      id ? asString(id, 80) : undefined
+    )
+  })
+
+  handle(IPC.datasetsRemove, (projectId, id) => {
+    db.deleteDataset(asProject(projectId), asString(id, 80))
+  })
+
+  handle(IPC.analysesList, (projectId) => db.listAnalyses(asProject(projectId)))
+
+  handle(IPC.analysesSave, (projectId, input) => {
+    const pid = asProject(projectId)
+    const data = input as Record<string, unknown>
+    const datasetId = asString(data?.datasetId, 80)
+    if (!db.getDataset(pid, datasetId)) throw new Error('分析关联的数据集不存在。')
+    return db.saveAnalysis(pid, {
+      projectId: pid,
+      datasetId,
+      title: asString(data.title, 300) || '分析结果',
+      kind: asString(data.kind, 40) as AnalysisRecord['kind'],
+      config: typeof data.config === 'object' && data.config !== null ? (data.config as Record<string, unknown>) : {},
+      results: typeof data.results === 'object' && data.results !== null ? (data.results as AnalysisRecord['results']) : {}
+    })
+  })
+
+  handle(IPC.analysesRemove, (projectId, id) => {
+    db.deleteAnalysis(asProject(projectId), asString(id, 80))
+  })
+
+  handle(IPC.chartsList, (projectId) => db.listCharts(asProject(projectId)))
+
+  handle(IPC.chartsSave, (input, id) => {
+    const data = input as ChartInput
+    const pid = asProject(data?.projectId)
+    if (!db.getDataset(pid, data.datasetId)) throw new Error('图表关联的数据集不存在。')
+    return db.saveChart(
+      pid,
+      {
+        datasetId: data.datasetId,
+        title: asString(data.title, 300) || '未命名图表',
+        chartType: data.chartType,
+        spec: data.spec,
+        caption: asString(data.caption, 5000)
+      },
+      id ? asString(id, 80) : undefined
+    )
+  })
+
+  handle(IPC.chartsRemove, (projectId, id) => {
+    db.deleteChart(asProject(projectId), asString(id, 80))
+  })
+
+  handle(IPC.experimentsList, (projectId) => db.listExperiments(asProject(projectId)))
+
+  handle(IPC.experimentsSave, (projectId, plan) => {
+    const pid = asProject(projectId)
+    const p = plan as ExperimentPlan
+    if (!p || !p.id) throw new Error('方案数据无效。')
+    if (!p.title?.trim()) throw new Error('方案标题不能为空。')
+    return db.saveExperiment(pid, { ...p, title: asString(p.title, 300), projectId: pid })
+  })
+
+  handle(IPC.experimentsRemove, (projectId, id) => {
+    db.deleteExperiment(asProject(projectId), asString(id, 80))
+  })
+
+  handle(IPC.draftsList, (projectId) => db.listDrafts(asProject(projectId)))
+  handle(IPC.draftsGet, (projectId, id) => db.getDraft(asProject(projectId), asString(id, 80)))
+
+  handle(IPC.draftsSave, (projectId, draft) => {
+    const pid = asProject(projectId)
+    const d = draft as import('../shared/types').Draft
+    if (!d || !d.id || !Array.isArray(d.sections)) throw new Error('文稿数据无效。')
+    if (d.sections.some((s) => (s.content?.length ?? 0) > 1_500_000)) throw new Error('单个章节超过 1.5 MB 限制。')
+    return db.saveDraft(pid, { ...d, projectId: pid, title: asString(d.title, 300) || '未命名文稿' })
+  })
+
+  handle(IPC.draftsVersions, (projectId, draftId) =>
+    db.listDraftVersions(asProject(projectId), asString(draftId, 80))
+  )
+  handle(IPC.draftsSnapshot, (projectId, draftId, label) =>
+    db.createDraftVersion(asProject(projectId), asString(draftId, 80), asString(label, 100) || '手动快照')
+  )
+  handle(IPC.draftsRestore, (projectId, draftId, versionId) =>
+    db.restoreDraftVersion(asProject(projectId), asString(draftId, 80), asString(versionId, 80))
+  )
+
+  handle(IPC.notesList, (projectId) => db.listNotes(asProject(projectId)))
+  handle(IPC.notesSave, (projectId, note) => {
+    const pid = asProject(projectId)
+    const n = note as Note
+    if (!n || !n.id) throw new Error('笔记数据无效。')
+    return db.saveNote(pid, {
+      ...n,
+      projectId: pid,
+      title: asString(n.title, 300) || '未命名笔记',
+      content: asString(n.content, MAX_TEXT),
+      tags: Array.isArray(n.tags) ? n.tags.map((t) => asString(t, 40)).filter(Boolean).slice(0, 20) : []
+    })
+  })
+  handle(IPC.notesRemove, (projectId, id) => db.deleteNote(asProject(projectId), asString(id, 80)))
+
+  handle(IPC.knowledgeSearch, (projectId, query) =>
+    searchKnowledge(db, asProject(projectId), asString(query, 2000))
+  )
+
+  handle(IPC.activitiesList, (projectId, limit) =>
+    db.listActivities(asProject(projectId), Math.max(1, Math.min(100, Number(limit) || 20)))
+  )
+
+  handle(IPC.workflowsList, (projectId) => db.listWorkflows(asProject(projectId)))
+  handle(IPC.workflowsGet, (projectId, id) => db.getWorkflow(asProject(projectId), asString(id, 80)))
+  handle(IPC.workflowsSave, (projectId, run) => {
+    const pid = asProject(projectId)
+    const r = run as WorkflowRun
+    if (!r || !r.id) throw new Error('工作流数据无效。')
+    return db.saveWorkflow(pid, { ...r, projectId: pid, title: asString(r.title, 200) || '工作流' })
+  })
+  handle(IPC.workflowsRemove, (projectId, id) => db.deleteWorkflow(asProject(projectId), asString(id, 80)))
+
+  ipcMain.removeHandler(IPC.aiStream)
+  ipcMain.handle(IPC.aiStream, async (event, request: AIRequest) => {
+    if (!request || !Array.isArray(request.messages)) throw new Error('AI 请求格式无效。')
+    if (!request.requestId) request.requestId = randomUUID()
+    const req = {
+      ...request,
+      requestId: asString(request.requestId, 80),
+      messages: request.messages
+        .slice(0, 40)
+        .map((m) => ({
+          role: m.role,
+          content: asString(m.content, 120_000)
+        })),
+      temperature: typeof request.temperature === 'number' ? request.temperature : undefined,
+      maxTokens: typeof request.maxTokens === 'number' ? request.maxTokens : undefined,
+      json: Boolean(request.json)
+    }
+    ai.start(req, event.sender)
+    return { requestId: req.requestId }
+  })
+
+  handle(IPC.aiCancel, (requestId) => ai.cancel(asString(requestId, 80)))
+
+  handle(IPC.campusOpen, (targetUrl) => {
+    campus.open(typeof targetUrl === 'string' ? targetUrl : undefined)
+  })
+  handle(IPC.campusClose, () => campus.close())
+  handle(IPC.campusNavigate, (action) => {
+    const allowed = ['back', 'forward', 'reload', 'home', 'cnki', 'wanfang'] as const
+    if (!allowed.includes(action as never)) throw new Error('未知浏览操作。')
+    campus.navigate(action as (typeof allowed)[number])
+  })
+  handle(IPC.campusOpenExternal, (targetUrl) => campus.openExternal(typeof targetUrl === 'string' ? targetUrl : undefined))
+  handle(IPC.campusGetState, () => campus.getState())
+
+  // Validate that sensitive top-level files still exist; useful for diagnostics.
+  void ctx.preloadPath
+  const files = settings.dataFiles()
+  if (!existsSync(files.settings)) {
+    // The settings store creates on first update; nothing to do here.
+  }
+}

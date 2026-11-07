@@ -1,0 +1,43 @@
+appId: com.sciark.desktop
+productName: 智研方舟 SciArk
+executableName: SciArk
+directories:
+  output: release
+  buildResources: build
+electronDist: node_modules/electron/dist
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+extraResources:
+  - from: build/icon.ico
+    to: icon.ico
+asar: true
+compression: normal
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: SciArk-${version}-${arch}.${ext}
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 智研方舟 SciArk
+  installerLanguages:
+    - zh_CN
+    - en_US
+  language: '2052'
+portable:
+  artifactName: SciArk-${version}-portable.${ext}
+publish: null

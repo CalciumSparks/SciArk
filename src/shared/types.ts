@@ -1,0 +1,563 @@
+export type LiteratureSourceId =
+  | 'openalex'
+  | 'crossref'
+  | 'europepmc'
+  | 'arxiv'
+  | 'pubmed'
+  | 'semanticscholar'
+  | 'doaj'
+
+export type ProjectStage = 'question' | 'literature' | 'design' | 'data' | 'writing' | 'done'
+export type ReadingStatus = 'unread' | 'reading' | 'read' | 'archived'
+
+export interface UserProfile {
+  name: string
+  role: string
+  field: string
+  institution: string
+}
+
+export interface AIProviderSettings {
+  provider: 'deepseek' | 'openai-compatible'
+  baseUrl: string
+  model: string
+  temperature: number
+  maxTokens: number
+  /** Never exposed to the renderer. */
+  hasApiKey?: boolean
+  keyHint?: string
+}
+
+export interface LiteratureSettings {
+  enabledSources: LiteratureSourceId[]
+  contactEmail: string
+  semanticScholarKey?: string
+  hasSemanticScholarKey?: boolean
+  openAlexApiKey?: string
+  hasOpenAlexKey?: boolean
+  defaultOpenAccessOnly: boolean
+  defaultYearFrom: number | null
+  maxResultsPerSource: number
+}
+
+export interface CampusSettings {
+  vpnUrl: string
+  autoOpenOnLaunch: boolean
+  note: string
+}
+
+export interface UISettings {
+  reduceMotion: boolean
+  density: 'comfortable' | 'compact'
+  fontScale: number
+}
+
+export interface AppSettings {
+  version: number
+  onboarded: boolean
+  profile: UserProfile
+  ai: AIProviderSettings
+  literature: LiteratureSettings
+  campus: CampusSettings
+  ui: UISettings
+  lastBackupAt: string | null
+}
+
+export interface Project {
+  id: string
+  title: string
+  field: string
+  question: string
+  summary: string
+  stage: ProjectStage
+  createdAt: string
+  updatedAt: string
+  archived: boolean
+  color: string
+}
+
+export interface Paper {
+  id: string
+  projectId: string
+  title: string
+  authors: string[]
+  year: number | null
+  venue: string
+  doi: string | null
+  abstract: string
+  url: string | null
+  pdfUrl: string | null
+  source: LiteratureSourceId | 'manual' | 'campus' | 'file'
+  citationCount: number | null
+  openAccess: boolean
+  tags: string[]
+  notes: string
+  readingStatus: ReadingStatus
+  starred: boolean
+  metadata: Record<string, unknown>
+  fullText: string
+  addedAt: string
+  updatedAt: string
+}
+
+export interface SearchRequest {
+  query: string
+  sources: LiteratureSourceId[]
+  yearFrom?: number | null
+  yearTo?: number | null
+  openAccessOnly?: boolean
+  limit?: number
+  language?: 'any' | 'zh' | 'en'
+}
+
+export interface RawSearchResult {
+  externalId?: string
+  title: string
+  authors: string[]
+  year: number | null
+  venue: string
+  doi: string | null
+  abstract: string
+  url: string | null
+  pdfUrl: string | null
+  source: LiteratureSourceId
+  citationCount: number | null
+  openAccess: boolean
+  type?: string
+  metadata?: Record<string, unknown>
+  rank: number
+}
+
+export interface SearchSourceReport {
+  source: LiteratureSourceId
+  status: 'ok' | 'error' | 'empty' | 'skipped'
+  count: number
+  ms: number
+  message?: string
+}
+
+export interface SearchResponse {
+  results: RawSearchResult[]
+  reports: SearchSourceReport[]
+  query: string
+  tookMs: number
+  totalBeforeDedupe: number
+  duplicatesRemoved: number
+}
+
+export interface ImportRecord {
+  title: string
+  authors: string[]
+  year: number | null
+  venue: string
+  doi: string | null
+  abstract: string
+  url: string | null
+  pdfUrl: string | null
+  source: LiteratureSourceId | 'manual' | 'campus' | 'file'
+  openAccess: boolean
+  metadata?: Record<string, unknown>
+}
+
+export interface SearchHistoryEntry {
+  id: string
+  projectId: string
+  query: string
+  sources: LiteratureSourceId[]
+  resultCount: number
+  createdAt: string
+}
+
+export interface DatasetColumn {
+  key: string
+  name: string
+  type: 'number' | 'date' | 'boolean' | 'string'
+  missing: number
+  unique: number
+  /** Populated for numeric columns. */
+  min?: number
+  max?: number
+  mean?: number
+  median?: number
+  sd?: number
+  description?: string
+}
+
+export type CellValue = string | number | boolean | null
+export type DataRow = Record<string, CellValue>
+
+export interface Dataset {
+  id: string
+  projectId: string
+  name: string
+  fileName: string
+  columns: DatasetColumn[]
+  rows: DataRow[]
+  rowCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AnalysisRecord {
+  id: string
+  projectId: string
+  datasetId: string
+  title: string
+  kind: AnalysisKind
+  config: Record<string, unknown>
+  results: AnalysisResults
+  createdAt: string
+}
+
+export type AnalysisKind =
+  | 'descriptive'
+  | 'group-compare'
+  | 'correlation'
+  | 'regression'
+  | 'outliers'
+
+export interface Descriptor {
+  key: string
+  name: string
+  n: number
+  missing: number
+  mean: number | null
+  median: number | null
+  sd: number | null
+  sem: number | null
+  min: number | null
+  max: number | null
+  q1: number | null
+  q3: number | null
+  skewness: number | null
+  kurtosis: number | null
+}
+
+export interface TestResult {
+  label: string
+  statistic: number | null
+  df: number | string | null
+  p: number | null
+  effectSize: number | null
+  effectLabel: string
+  method: string
+  significant: boolean | null
+  note: string
+}
+
+export interface GroupSummary {
+  name: string
+  n: number
+  mean: number
+  sd: number
+}
+
+export interface CorrelationPair {
+  x: string
+  y: string
+  r: number
+  p: number
+  n: number
+  method: 'pearson' | 'spearman'
+}
+
+export interface RegressionCoefficient {
+  term: string
+  estimate: number
+  se: number
+  t: number
+  p: number
+}
+
+export interface AnalysisResults {
+  descriptors?: Descriptor[]
+  groups?: GroupSummary[]
+  tests?: TestResult[]
+  correlations?: CorrelationPair[]
+  regression?: {
+    r2: number
+    adjustedR2: number
+    f: number
+    p: number
+    n: number
+    coefficients: RegressionCoefficient[]
+  }
+  outliers?: { column: string; row: number; value: number; z: number; direction: 'high' | 'low' }[]
+  warnings?: string[]
+  summary?: string
+}
+
+export type ChartType =
+  | 'bar'
+  | 'line'
+  | 'scatter'
+  | 'box'
+  | 'histogram'
+  | 'heatmap'
+  | 'pie'
+  | 'errorbar'
+
+export interface ChartSpec {
+  chartType: ChartType
+  title: string
+  subtitle: string
+  xField: string
+  yField: string
+  groupField?: string
+  aggregate: 'none' | 'mean' | 'median' | 'sum' | 'count'
+  palette: 'field' | 'ink' | 'signal' | 'mono'
+  showGrid: boolean
+  showLegend: boolean
+  xLabel?: string
+  yLabel?: string
+  sort?: 'none' | 'asc' | 'desc'
+  bins?: number
+}
+
+export interface ChartArtifact {
+  id: string
+  projectId: string
+  datasetId: string
+  title: string
+  chartType: ChartType
+  spec: ChartSpec
+  caption: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ExperimentSection {
+  key: string
+  title: string
+  content: string
+}
+
+export interface ExperimentPlan {
+  id: string
+  projectId: string
+  title: string
+  status: 'draft' | 'reviewed' | 'final'
+  summary: string
+  designType: string
+  hypothesis: string
+  variables: { name: string; role: string; levels: string }[]
+  groups: { name: string; description: string; n: number | null }[]
+  sampleSize: { total: number | null; perGroup: number | null; rationale: string; power: number; alpha: number; effectSize: string }
+  materials: string[]
+  protocol: { step: number; title: string; detail: string; duration: string }[]
+  outcomes: { name: string; measure: string; timepoint: string }[]
+  analysisPlan: string[]
+  risks: { risk: string; mitigation: string }[]
+  checklist: string[]
+  sections: ExperimentSection[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DraftSection {
+  key: string
+  title: string
+  content: string
+  wordCount: number
+}
+
+export interface Draft {
+  id: string
+  projectId: string
+  title: string
+  sections: DraftSection[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DraftVersion {
+  id: string
+  draftId: string
+  label: string
+  sections: DraftSection[]
+  createdAt: string
+}
+
+export interface Note {
+  id: string
+  projectId: string
+  title: string
+  content: string
+  tags: string[]
+  sourceType: 'note' | 'paper' | 'file' | 'analysis' | 'chart'
+  sourceId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Activity {
+  id: string
+  projectId: string
+  kind: 'search' | 'paper' | 'analysis' | 'chart' | 'writing' | 'workflow' | 'dataset' | 'experiment' | 'note' | 'project'
+  title: string
+  detail: string
+  createdAt: string
+}
+
+export interface WorkflowStep {
+  id: string
+  agentId: AgentId
+  title: string
+  status: 'pending' | 'running' | 'done' | 'error'
+  startedAt?: string
+  finishedAt?: string
+  output?: string
+  error?: string
+}
+
+export interface WorkflowRun {
+  id: string
+  projectId: string
+  kind: WorkflowKind
+  title: string
+  status: 'running' | 'done' | 'error' | 'cancelled'
+  input: Record<string, unknown>
+  steps: WorkflowStep[]
+  output: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type WorkflowKind = 'literature-review' | 'experiment-design' | 'data-story' | 'manuscript-review'
+
+export type AgentId =
+  | 'orchestrator'
+  | 'scout'
+  | 'synthesizer'
+  | 'methodologist'
+  | 'analyst'
+  | 'chart-director'
+  | 'editor'
+  | 'reviewer'
+  | 'librarian'
+
+export interface AgentDefinition {
+  id: AgentId
+  name: string
+  englishName: string
+  role: string
+  description: string
+  systemPrompt: string
+  temperature: number
+  accent: string
+  capabilities: string[]
+}
+
+export interface AIMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+export interface AIRequest {
+  requestId?: string
+  messages: AIMessage[]
+  agentId?: AgentId
+  temperature?: number
+  maxTokens?: number
+  json?: boolean
+  metadata?: Record<string, unknown>
+}
+
+export interface AIStreamEvent {
+  requestId: string
+  type: 'start' | 'delta' | 'reasoning' | 'done' | 'error'
+  content?: string
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number }
+  error?: string
+  code?: string
+  model?: string
+  agentId?: AgentId
+}
+
+export interface AITestResult {
+  ok: boolean
+  message: string
+  model?: string
+  latencyMs?: number
+  sample?: string
+}
+
+export interface AppBootstrap {
+  settings: AppSettings
+  projects: Project[]
+  appVersion: string
+  electronVersion: string
+  platform: string
+  dataPath: string
+  dataUrl?: string
+  firstRun: boolean
+  demoSeedAvailable: boolean
+}
+
+export interface CampusState {
+  url: string
+  title: string
+  canGoBack: boolean
+  canGoForward: boolean
+  loading: boolean
+  error?: string
+}
+
+export interface ProjectStats {
+  papers: number
+  reviewedPapers: number
+  datasets: number
+  charts: number
+  notes: number
+  words: number
+  experiments: number
+  artifacts: number
+}
+
+export interface SearchResultPaper extends RawSearchResult {
+  alreadyAdded?: boolean
+}
+
+export interface FileFilter {
+  name: string
+  extensions: string[]
+}
+
+export interface SaveAsRequest {
+  suggestedName: string
+  data: Uint8Array
+  filters: FileFilter[]
+}
+
+export interface SaveAsResult {
+  canceled: boolean
+  path?: string
+}
+
+export interface FileReadResult {
+  name: string
+  path: string
+  size: number
+  data: Uint8Array
+  extension: string
+}
+
+export interface WorkflowDraftState {
+  run: WorkflowRun | null
+  running: boolean
+}
+
+export interface KnowledgeHit {
+  id: string
+  type: 'paper' | 'note' | 'dataset' | 'chart' | 'experiment' | 'draft' | 'workflow'
+  title: string
+  excerpt: string
+  score: number
+  sourceId: string
+}
+
+export interface DashboardSummary extends ProjectStats {
+  recentActivity: Activity[]
+  paperGrowth: { label: string; value: number }[]
+  stageCounts: Record<ProjectStage, number>
+}

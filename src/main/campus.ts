@@ -1,0 +1,289 @@
+import { BrowserWindow, WebContentsView, session, shell } from 'electron'
+import { join } from 'node:path'
+import { IPC } from '../shared/ipc'
+import type { CampusState } from '../shared/types'
+import type { SettingsStore } from './settings'
+
+const TOOLBAR_HEIGHT = 76
+const PARTITION = 'persist:sciark-campus'
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function normalizeTarget(value: string): string {
+  if (!isHttpUrl(value)) return 'https://wvpn.qust.edu.cn/'
+  return value
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
+}
+
+function toolbarHtml(vpnHome: string, preloadUrl: string): string {
+  const safeHome = escapeHtml(vpnHome)
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+<title>SciArk 校园通道</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #14201b; color: #f2efe6; font-family: "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif; overflow: hidden; }
+  .bar { height: ${TOOLBAR_HEIGHT}px; display: grid; grid-template-columns: 195px 1fr auto; grid-template-rows: 44px 32px; border-bottom: 1px solid rgba(242,239,230,.16); -webkit-app-region: drag; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 14px; grid-row: 1 / 3; border-right: 1px solid rgba(242,239,230,.12); }
+  .mark { width: 30px; height: 30px; border: 1px solid rgba(217,237,114,.75); border-radius: 50%; display: grid; place-items: center; color: #d9ed72; font-family: "Instrument Serif", Georgia, serif; font-size: 15px; }
+  .brand strong { display: block; font-size: 12px; font-weight: 600; letter-spacing: .08em; }
+  .brand small { display: block; color: #9fae9f; font-size: 10px; margin-top: 2px; letter-spacing: .06em; }
+  .nav { display: flex; align-items: center; gap: 4px; padding: 6px 12px 2px; -webkit-app-region: no-drag; }
+  button { appearance: none; border: 1px solid transparent; background: transparent; color: #d6ddd3; font: inherit; font-size: 12px; height: 28px; padding: 0 9px; border-radius: 5px; cursor: pointer; }
+  button:hover { background: rgba(242,239,230,.08); border-color: rgba(242,239,230,.14); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .35; cursor: default; transform: none; }
+  button.primary { border-color: rgba(217,237,114,.4); color: #d9ed72; }
+  .urlbox { grid-column: 2; grid-row: 2; margin: 0 12px 5px; border: 1px solid rgba(242,239,230,.14); height: 24px; border-radius: 4px; display: flex; align-items: center; gap: 8px; padding: 0 9px; min-width: 0; background: rgba(0,0,0,.14); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #d9ed72; flex: 0 0 auto; }
+  .dot.loading { animation: pulse 1.1s ease-in-out infinite; }
+  .dot.error { background: #d36c56; }
+  @keyframes pulse { 50% { opacity: .25; transform: scale(.75); } }
+  .url { color: #b9c4b9; font-family: "Cascadia Mono", Consolas, monospace; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .guide { grid-column: 3; grid-row: 1 / 3; display: flex; align-items: center; gap: 8px; padding: 0 16px; color: #9fae9f; font-size: 10.5px; border-left: 1px solid rgba(242,239,230,.12); -webkit-app-region: no-drag; white-space: nowrap; }
+  .guide b { color: #f2efe6; font-weight: 500; }
+  .sep { width: 1px; height: 18px; background: rgba(242,239,230,.14); margin: 0 3px; }
+  .right-actions { display: flex; gap: 4px; margin-left: auto; }
+  .status-row { display: flex; align-items: center; gap: 8px; }
+  .title { color: #f2efe6; font-size: 11px; white-space: nowrap; max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
+  .home-note { color: #7f9185; font-size: 9.5px; }
+  .error { color: #e2a08f; font-size: 10px; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="brand">
+      <div class="mark">SA</div>
+      <div><strong>校园通道</strong><small>QUST · WebVPN</small></div>
+    </div>
+    <div class="nav">
+      <button id="back" title="后退（Alt+←）">← 后退</button>
+      <button id="forward" title="前进（Alt+→）">前进 →</button>
+      <button id="reload" title="刷新（Ctrl+R）">刷新</button>
+      <div class="sep"></div>
+      <button id="home" class="primary" title="返回学校 VPN 入口">校园门户</button>
+      <button id="cnki" title="尝试打开中国知网">知网</button>
+      <div class="right-actions">
+        <button id="external" title="在系统浏览器打开当前页">↗ 外部浏览器</button>
+      </div>
+    </div>
+    <div class="urlbox">
+      <span id="dot" class="dot"></span>
+      <span id="url" class="url">${safeHome}</span>
+      <span id="title" class="title"></span>
+    </div>
+    <div class="guide">
+      <span><b>登录</b> VPN</span><span class="sep"></span>
+      <span>进入知网检索</span><span class="sep"></span>
+      <span>导出 RIS</span><span class="sep"></span>
+      <span><b>回 SciArk 导入</b></span>
+    </div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const state = { canGoBack: false, canGoForward: false, loading: true };
+    function apply(next) {
+      Object.assign(state, next || {});
+      $('back').disabled = !state.canGoBack;
+      $('forward').disabled = !state.canGoForward;
+      $('dot').className = 'dot' + (state.error ? ' error' : state.loading ? ' loading' : '');
+      if (state.url) $('url').textContent = state.url;
+      $('title').textContent = state.error || state.title || '';
+      $('title').className = state.error ? 'error' : 'title';
+    }
+    $('back').onclick = () => window.campusBridge.back();
+    $('forward').onclick = () => window.campusBridge.forward();
+    $('reload').onclick = () => window.campusBridge.reload();
+    $('home').onclick = () => window.campusBridge.home();
+    $('cnki').onclick = () => window.campusBridge.cnki();
+    $('external').onclick = () => window.campusBridge.openExternal();
+    document.addEventListener('keydown', (event) => {
+      if (event.altKey && event.key === 'ArrowLeft') window.campusBridge.back();
+      if (event.altKey && event.key === 'ArrowRight') window.campusBridge.forward();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r') { event.preventDefault(); window.campusBridge.reload(); }
+    });
+    window.campusBridge.onState(apply);
+    window.campusBridge.getState().then((s) => s && apply(s));
+  </script>
+</body>
+</html>`
+}
+
+export class CampusBrowser {
+  private win: BrowserWindow | null = null
+  private view: WebContentsView | null = null
+  private state: CampusState | null = null
+  private homeUrl: string
+  private preloadPath: string
+  private parent: BrowserWindow | null
+  private settings: SettingsStore
+  private closedHandler: (() => void) | null = null
+
+  constructor(settings: SettingsStore, preloadPath: string, parent: BrowserWindow | null) {
+    this.settings = settings
+    this.preloadPath = preloadPath
+    this.parent = parent
+    this.homeUrl = normalizeTarget(settings.getAll().campus.vpnUrl)
+  }
+
+  getState(): CampusState | null {
+    return this.state
+  }
+
+  open(targetUrl?: string): void {
+    if (this.win && !this.win.isDestroyed()) {
+      this.win.focus()
+      if (targetUrl && isHttpUrl(targetUrl)) this.view?.webContents.loadURL(targetUrl)
+      return
+    }
+    this.homeUrl = normalizeTarget(targetUrl || this.settings.getAll().campus.vpnUrl)
+    const win = new BrowserWindow({
+      width: 1280,
+      height: 820,
+      minWidth: 900,
+      minHeight: 600,
+      title: 'SciArk 校园通道',
+      backgroundColor: '#14201b',
+      autoHideMenuBar: true,
+      show: false,
+      ...(this.parent ? { parent: this.parent } : {}),
+      webPreferences: {
+        preload: this.preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    })
+    this.win = win
+    if (this.parent) {
+      win.setMenuBarVisibility(false)
+    }
+
+    win.once('ready-to-show', () => win.show())
+    win.loadURL(
+      `data:text/html;charset=UTF-8,${encodeURIComponent(toolbarHtml(this.homeUrl, this.preloadPath))}`
+    )
+
+    const externalSession = session.fromPartition(PARTITION)
+    externalSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+    externalSession.setPermissionCheckHandler(() => false)
+
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        spellcheck: false
+      }
+    })
+    this.view = view
+    win.contentView.addChildView(view)
+    this.layout()
+
+    const wc = view.webContents
+    const updateState = (patch: Partial<CampusState> = {}): void => {
+      const previous = this.state
+      this.state = {
+        url: wc.getURL() || this.homeUrl,
+        title: wc.getTitle() || '校园通道',
+        canGoBack: wc.navigationHistory.canGoBack(),
+        canGoForward: wc.navigationHistory.canGoForward(),
+        loading: wc.isLoading(),
+        ...(previous?.error ? { error: previous.error } : {}),
+        ...patch
+      }
+      if (!win.isDestroyed()) win.webContents.send(IPC.campusState, this.state)
+    }
+
+    wc.on('did-start-loading', () => updateState({ loading: true, error: undefined }))
+    wc.on('did-stop-loading', () => updateState({ loading: false, error: undefined }))
+    wc.on('did-navigate', () => updateState({ error: undefined }))
+    wc.on('did-navigate-in-page', () => updateState({ error: undefined }))
+    wc.on('page-title-updated', (_event, title) => updateState({ title, error: undefined }))
+    wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return
+      updateState({ loading: false, error: `加载失败：${errorDescription}（${errorCode}）`, url: validatedURL || this.homeUrl })
+    })
+    wc.setWindowOpenHandler(({ url }) => {
+      if (isHttpUrl(url)) {
+        void wc.loadURL(url)
+      } else if (url.startsWith('mailto:')) {
+        void shell.openExternal(url)
+      }
+      return { action: 'deny' }
+    })
+    wc.on('will-navigate', (event, url) => {
+      if (!isHttpUrl(url) && !url.startsWith('about:')) event.preventDefault()
+    })
+    view.setBackgroundColor('#ffffff')
+    updateState({ loading: true, url: this.homeUrl, title: '正在连接学校 VPN' })
+    void wc.loadURL(this.homeUrl).catch((error: Error) => {
+      updateState({ loading: false, error: `无法打开校园通道：${error.message}` })
+    })
+
+    win.on('resize', () => this.layout())
+    win.on('closed', () => {
+      this.view?.webContents.close()
+      this.view = null
+      this.win = null
+      this.state = null
+      this.closedHandler?.()
+      this.closedHandler = null
+    })
+  }
+
+  private layout(): void {
+    if (!this.win || !this.view) return
+    const [width, height] = this.win.getContentSize()
+    this.view.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) })
+  }
+
+  navigate(action: 'back' | 'forward' | 'reload' | 'home' | 'cnki' | 'wanfang'): void {
+    const view = this.view
+    if (!view || view.webContents.isDestroyed()) return
+    const wc = view.webContents
+    if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
+    else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward()
+    else if (action === 'reload') wc.reload()
+    else if (action === 'home') void wc.loadURL(this.homeUrl)
+    else if (action === 'cnki') void wc.loadURL('https://www.cnki.net/')
+    else if (action === 'wanfang') void wc.loadURL('https://www.wanfangdata.com.cn/')
+  }
+
+  openExternal(targetUrl?: string): void {
+    const url = targetUrl || this.state?.url
+    if (url && isHttpUrl(url)) void shell.openExternal(url)
+  }
+
+  onClosed(callback: () => void): void {
+    this.closedHandler = callback
+  }
+
+  close(): void {
+    if (this.win && !this.win.isDestroyed()) this.win.close()
+    else {
+      this.view?.webContents.close()
+      this.view = null
+      this.win = null
+      this.state = null
+    }
+  }
+}
+
+export { TOOLBAR_HEIGHT }

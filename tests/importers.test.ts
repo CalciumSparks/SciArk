@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { detectImportFormat, extractDois, parseBibtex, parseImportText, parseRis } from '../src/shared/importers'
+
+const RIS = `TY  - JOUR
+TI  - Sleep restriction and inhibitory control
+AU  - Zhang, Ming
+AU  - Li, Hua
+JO  - Journal of Example Sleep
+PY  - 2024
+DO  - 10.1234/example.2024.001
+AB  - A test abstract.
+UR  - https://example.org/article
+ER  -
+
+TY  - JOUR
+TI  - A second paper
+AU  - Wang, Wei
+PY  - 2023
+ER  -
+`
+
+describe('reference importers', () => {
+  it('parses RIS records', () => {
+    expect(detectImportFormat(RIS)).toBe('ris')
+    const records = parseRis(RIS)
+    expect(records).toHaveLength(2)
+    expect(records[0].title).toBe('Sleep restriction and inhibitory control')
+    expect(records[0].authors).toContain('Zhang, Ming')
+    expect(records[0].doi).toBe('10.1234/example.2024.001')
+    expect(records[0].year).toBe(2024)
+    expect(records[1].title).toBe('A second paper')
+  })
+
+  it('parses BibTeX records including braces and escaped ampersands', () => {
+    const bib = `@article{demo2024,
+      title = {Sleep {R}estriction and {I}nhibitory {C}ontrol},
+      author = {Zhang, Ming and Li, Hua},
+      journal = {Journal of Sleep},
+      year = {2024},
+      doi = {10.1234/example.2024.001},
+      abstract = {An abstract with \\& symbols.}
+    }`
+    const records = parseBibtex(bib)
+    expect(records).toHaveLength(1)
+    expect(records[0].title).toContain('Sleep Restriction and Inhibitory Control')
+    expect(records[0].authors).toEqual(['Zhang, Ming', 'Li, Hua'])
+    expect(records[0].abstract).toContain('&')
+  })
+
+  it('extracts DOI lists and auto-detects them', () => {
+    const text = 'See 10.1000/xyz123 and https://doi.org/10.1016/j.example.2024.01.001.'
+    expect(extractDois(text)).toEqual(['10.1000/xyz123', '10.1016/j.example.2024.01.001'])
+    expect(detectImportFormat(text)).toBe('doi')
+    const parsed = parseImportText(text)
+    expect(parsed.dois).toHaveLength(2)
+  })
+
+  it('handles malformed input without throwing', () => {
+    const parsed = parseImportText('not a citation at all')
+    expect(parsed.format).toBe('unknown')
+    expect(parsed.warnings.length).toBeGreaterThan(0)
+  })
+})
