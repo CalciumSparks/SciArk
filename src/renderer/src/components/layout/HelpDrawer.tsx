@@ -11,6 +11,7 @@ import {
   X
 } from '@phosphor-icons/react'
 import { useAppStore } from '@/store/app'
+import { FREE_LIBRARIES } from '@shared/sources'
 import { getAPI } from '@/lib/api'
 import { toast } from '@/store/toast'
 import { Button } from '@/components/ui/Button'
@@ -150,6 +151,27 @@ export function HelpDrawer(): React.JSX.Element | null {
               ))}
             </div>
             <p style={{ marginTop: 10 }}>找不到合法全文时，可通过学校订阅、作者主页、机构库或 Unpaywall 寻找。SciArk 不会代你绕过付费墙。</p>
+            <h4>开放资源导航</h4>
+            <p>下列入口可在系统浏览器中打开。标记“校园订阅”的来源需要你自己的学校账号或机构网络。</p>
+            <div className="free-lib-grid">
+              {FREE_LIBRARIES.map((library) => (
+                <button
+                  key={library.name}
+                  type="button"
+                  className="free-lib-card"
+                  onClick={() => openUrl(library.url)}
+                >
+                  <span className="free-lib-card__top">
+                    <b>{library.name}</b>
+                    <span className={library.access === 'free' ? 'free-lib-access is-free' : library.access === 'search-free' ? 'free-lib-access is-search' : 'free-lib-access is-school'}>
+                      {library.access === 'free' ? '全文开放' : library.access === 'search-free' ? '搜索免费' : '校园订阅'}
+                    </span>
+                  </span>
+                  <span>{library.description}</span>
+                  <ArrowSquareOut size={10} />
+                </button>
+              ))}
+            </div>
             <Button size="sm" variant="ghost" icon={<ArrowSquareOut size={13} />} onClick={() => openUrl('https://unpaywall.org/')}>
               Unpaywall
             </Button>

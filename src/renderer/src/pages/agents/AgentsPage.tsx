@@ -14,7 +14,7 @@ import {
   XCircle
 } from '@phosphor-icons/react'
 import type { AgentDefinition, Project, WorkflowKind, WorkflowRun } from '@shared/types'
-import { AGENTS, AGENT_GROUPS, AGENT_BY_ID } from '@shared/agents'
+import { AGENT_BY_ID } from '@shared/agents'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
@@ -69,6 +69,11 @@ const STATUS_META: Record<WorkflowRun['status'], { label: string; icon: React.Re
   cancelled: { label: '已停止', icon: <XCircle size={13} />, className: 'is-error' }
 }
 
+const ROSTER_GROUPS: { label: string; ids: (keyof typeof AGENT_BY_ID)[] }[] = [
+  { label: '检索与设计', ids: ['scout', 'synthesizer', 'methodologist', 'librarian'] },
+  { label: '数据与表达', ids: ['analyst', 'chart-director', 'editor', 'reviewer'] }
+]
+
 export function AgentsPage(): React.JSX.Element {
   const project = useActiveProject()
   const setPage = useAppStore((s) => s.setPage)
@@ -114,8 +119,14 @@ export function AgentsPage(): React.JSX.Element {
             <p>领航员不直接下结论；它负责判断下一步、调用对应角色，并把每一步产物写入项目。</p>
           </div>
           <div className="agent-console__meta">
-            <span><span className="status-dot status-dot--live" /> {settings?.ai.hasApiKey ? settings.ai.model : 'AI 未连接'}</span>
+            <span>
+              <span className={settings?.ai.hasApiKey ? 'status-dot status-dot--live' : 'status-dot status-dot--warn'} />
+              {settings?.ai.hasApiKey ? settings.ai.model : 'AI 未连接'}
+            </span>
             <span className="mono">{completed} WORKFLOWS COMPLETED</span>
+            <button type="button" className="console-agent-link" onClick={() => setSelectedAgent(AGENT_BY_ID.orchestrator)}>
+              查看领航员指令 <ArrowRight size={11} />
+            </button>
           </div>
         </div>
         <div className="orchestration-flow">
@@ -156,7 +167,7 @@ export function AgentsPage(): React.JSX.Element {
         <span className="hint">点击任意角色查看系统指令与能力边界</span>
       </div>
       <div className="agent-groups">
-        {AGENT_GROUPS.map((group) => (
+        {ROSTER_GROUPS.map((group) => (
           <div key={group.label} className="agent-group">
             <div className="agent-group__label">
               <span>{group.label}</span>
@@ -170,13 +181,13 @@ export function AgentsPage(): React.JSX.Element {
                     <div className="agent-card__top">
                       <span className="agent-card__accent" style={{ background: agent.accent }} />
                       <span className="agent-card__en mono">{agent.englishName}</span>
-                      <span className="agent-card__status"><span className="status-dot" />待命</span>
+                      <span className="agent-card__status"><span className="status-dot status-dot--muted" />待命</span>
                     </div>
                     <h3>{agent.name}</h3>
                     <span className="agent-card__role">{agent.role}</span>
                     <p>{agent.description}</p>
                     <div className="agent-card__caps">
-                      {agent.capabilities.map((cap) => <span key={cap} className="tag">{cap}</span>)}
+                      {agent.capabilities.slice(0, 2).map((cap) => <span key={cap} className="tag">{cap}</span>)}
                     </div>
                     <span className="agent-card__link">查看指令 <ArrowRight size={11} /></span>
                   </button>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   BookOpenText,
+  CaretDown,
   Check,
   Copy,
   DownloadSimple,
@@ -107,6 +108,7 @@ export function DesignPage(): React.JSX.Element {
   const [constraints, setConstraints] = useState('')
   const [resources, setResources] = useState('')
   const [outcomes, setOutcomes] = useState('')
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [generatedChars, setGeneratedChars] = useState(0)
   const [error, setError] = useState('')
@@ -333,34 +335,42 @@ export function DesignPage(): React.JSX.Element {
                   ))}
                 </select>
               </Field>
-              <div className="field-row">
-                <Field label="现实限制">
-                  <textarea
-                    className="textarea"
-                    rows={2}
-                    value={constraints}
-                    onChange={(event) => setConstraints(event.currentTarget.value)}
-                    placeholder="时间、样本、伦理、设备…"
-                  />
-                </Field>
-                <Field label="可用资源">
-                  <textarea
-                    className="textarea"
-                    rows={2}
-                    value={resources}
-                    onChange={(event) => setResources(event.currentTarget.value)}
-                    placeholder="实验室、量表、设备、已有数据…"
-                  />
-                </Field>
-              </div>
-              <Field label="希望测量的结局">
-                <input
-                  className="input"
-                  value={outcomes}
-                  onChange={(event) => setOutcomes(event.currentTarget.value)}
-                  placeholder="例如：Stroop 反应时、正确率、疲劳 VAS"
-                />
-              </Field>
+              <button type="button" className="design-more-toggle" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((value) => !value)}>
+                <CaretDown size={12} style={{ transform: showAdvanced ? 'rotate(180deg)' : undefined }} />
+                {showAdvanced ? '收起条件与结局' : '补充限制、资源与期望结局'}
+              </button>
+              {showAdvanced ? (
+                <>
+                  <div className="field-row">
+                    <Field label="现实限制">
+                      <textarea
+                        className="textarea"
+                        rows={2}
+                        value={constraints}
+                        onChange={(event) => setConstraints(event.currentTarget.value)}
+                        placeholder="时间、样本、伦理、设备…"
+                      />
+                    </Field>
+                    <Field label="可用资源">
+                      <textarea
+                        className="textarea"
+                        rows={2}
+                        value={resources}
+                        onChange={(event) => setResources(event.currentTarget.value)}
+                        placeholder="实验室、量表、设备、已有数据…"
+                      />
+                    </Field>
+                  </div>
+                  <Field label="希望测量的结局">
+                    <input
+                      className="input"
+                      value={outcomes}
+                      onChange={(event) => setOutcomes(event.currentTarget.value)}
+                      placeholder="例如：Stroop 反应时、正确率、疲劳 VAS"
+                    />
+                  </Field>
+                </>
+              ) : null}
               <div className="design-form__agent">
                 <AgentBadge agentId="methodologist" />
                 <span>变量操作化 · 样本量依据 · 偏倚控制</span>

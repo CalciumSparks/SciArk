@@ -368,6 +368,7 @@ export function AnalysisPanel({
               <div className="eyebrow">RESULTS / 结果</div>
               <h3>{savedRecord?.title ?? currentKind.label}</h3>
               <span className="analysis-results__time">{savedRecord ? `已保存 · ${timeAgo(savedRecord.createdAt)}` : '尚未保存'}</span>
+              <span className="analysis-results__context">{dataset.name} · {dataset.rowCount} 行 · 当前数据版本</span>
             </div>
             <div className="row" style={{ gap: 6 }}>
               {projectAnalyses.length > 1 ? (
@@ -463,7 +464,7 @@ function ResultView({
   const nameFor = (key: string): string => dataset.columns.find((column) => column.key === key)?.name ?? key
   return (
     <div className="result-view">
-      {result.descriptors?.length && kind !== 'regression' ? (
+      {result.descriptors?.length && kind !== 'regression' && kind !== 'group-compare' ? (
         <section className="result-section">
           <div className="result-section__head"><h4>描述统计</h4><span className="mono">{result.descriptors.length} 变量</span></div>
           <div className="table-wrap">

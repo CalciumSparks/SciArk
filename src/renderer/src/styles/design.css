@@ -158,3 +158,18 @@
   .protocol__grid > .protocol__block:first-child { border-right: 0; padding-right: 0; }
   .protocol__grid > .protocol__block:last-child { padding-left: 0; border-top: 1px solid var(--line-soft); }
 }
+
+.design-more-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 9px;
+  padding: 1px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.design-more-toggle:hover { color: var(--pine); border-bottom-color: var(--line-strong); }
+.design-more-toggle svg { transition: transform 140ms ease; }

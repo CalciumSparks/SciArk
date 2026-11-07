@@ -311,6 +311,8 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 启动后按五步引导完成配置。也可以先载入演示课题体验完整工作区。演示数据中标明：文献元数据来自真实公开题录，数据为程序生成的合成数据。
 
+> 当前构建未做代码签名，Windows SmartScreen 可能提示“未知发布者”。请核对文件来自本仓库的 `release/` 目录，并在分发前自行签名。
+
 ### 配置 AI
 
 1. 设置 → AI 引擎。
@@ -388,15 +390,16 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、渲染进程严格 TypeScript 检查。
-- `pnpm test`：19 个单元测试覆盖：
+- `pnpm test`：25 个单元测试覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
-  - RIS / BibTeX / DOI 解析；
+  - RIS / BibTeX / DOI 解析与 GB18030 题录解码；
   - 列类型推断、数据清洗、CSV 转义；
+  - 图表聚合、直方图与相关热图构建；
   - AI JSON 容错解析。
 - 生产包 smoke test：`file://` 加载、懒加载页面 chunk、SQLite 访问。
 - 本地 loopback mock 服务验证：AI 流式返回、多角色顺序、停止与错误、工作流落库。
-- 视觉与 UX 走查记录见 [设计说明](./docs/DESIGN.md) 与 `docs/REVIEW.md`（若有）。
+- 独立视觉与 UX 走查记录见 [设计说明](./docs/DESIGN.md) 与 [双评审记录](./docs/REVIEW.md)。
 - 统计 p 值曾发现分布参数调用错误，已通过已知数值测试锁定并修复；这不是“指标”，而是本项目质量流程的一部分。
 
 ## 已知边界

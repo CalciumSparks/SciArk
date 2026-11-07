@@ -30,7 +30,7 @@ export function TitleBar(): React.JSX.Element {
         <span style={{ marginLeft: 'auto', letterSpacing: '.08em' }}>36.07°N / 120.38°E</span>
       </div>
       <div className="titlebar__right">
-        <span>{hasKey ? 'AI ENGINE READY' : 'AI ENGINE IDLE'}</span>
+        <span>{hasKey ? 'AI ENGINE READY' : 'AI NOT CONNECTED'}</span>
         <span className="tick" />
         <span>LOCAL-FIRST</span>
       </div>

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   ArrowSquareOut,
+  Calculator,
   CaretUpDown,
   GearSix,
+  GraduationCap,
   Lifebuoy,
   Plus,
   Sparkle
@@ -150,7 +152,7 @@ export function Sidebar(): React.JSX.Element {
               }, 300)
             }}
           >
-            <span className="nav-item__index">∑</span>
+            <span className="nav-item__index"><Calculator size={12} /></span>
             <span className="nav-item__label">样本量估算</span>
           </button>
           <button
@@ -158,7 +160,7 @@ export function Sidebar(): React.JSX.Element {
             className="nav-item"
             onClick={() => setPage('literature')}
           >
-            <span className="nav-item__index">↗</span>
+            <span className="nav-item__index"><GraduationCap size={12} /></span>
             <span className="nav-item__label">校园通道与导入</span>
           </button>
         </div>
@@ -166,8 +168,8 @@ export function Sidebar(): React.JSX.Element {
 
       <div className="sidebar__foot">
         <div className={cx('ai-status', !settings?.ai.hasApiKey && 'is-off')}>
-          <span className={cx('status-dot', settings?.ai.hasApiKey ? 'status-dot--live' : 'status-dot--muted')} />
-          <span>{settings?.ai.hasApiKey ? `AI 引擎 · ${settings.ai.model}` : 'AI 引擎尚未连接'}</span>
+          <span className={cx('status-dot', settings?.ai.hasApiKey ? 'status-dot--live' : 'status-dot--warn')} />
+          <span>{settings?.ai.hasApiKey ? `AI 引擎 · ${settings.ai.model}` : 'AI 未连接'}</span>
           <button type="button" onClick={() => setPage('settings')}>
             {settings?.ai.hasApiKey ? '配置' : '连接'}
           </button>

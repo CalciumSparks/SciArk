@@ -198,7 +198,7 @@ SciArk 的“插件”是 **协议适配器**，而不是在应用内执行任�
 
 ## 9. 可验证性
 
-- 19 个单元测试覆盖统计、题录解析、数据清洗与 AI JSON 容错。
+- 25 个单元测试覆盖统计、题录解析与编码回退、数据清洗、图表构建与 AI JSON 容错。
 - `scripts/mock-ai-server.mjs` 是 loopback-only 的测试替身，用于验证真实的多角色顺序调用、流式 UI、取消与持久化。
 - 生产包 smoke test 覆盖文件协议加载、懒加载 chunk 与数据库访问。
-- 视觉走查与独立 UX 评审记录在 `docs/REVIEW.md`（如已生成）。
+- 视觉走查与独立 UX 评审记录在 [REVIEW.md](./REVIEW.md)。

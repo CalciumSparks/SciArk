@@ -1065,7 +1065,9 @@ export class SciArkDB {
     const analyses = this.listAnalyses(projectId)
     const recentActivity = this.listActivities(projectId, 8)
     const words = drafts.reduce(
-      (sum, d) => sum + d.sections.reduce((s, sec) => s + charCount(sec.content), 0),
+      (sum, d) =>
+        sum +
+        d.sections.reduce((s, sec) => s + (sec.key === 'references' ? 0 : charCount(sec.content)), 0),
       0
     )
     const reviewedPapers = papers.filter((p) => p.readingStatus === 'read').length

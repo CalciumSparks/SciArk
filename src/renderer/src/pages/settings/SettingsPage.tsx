@@ -248,8 +248,8 @@ export function SettingsPage(): React.JSX.Element {
                   <p>智研方舟不代理 AI 请求。Key 由 Windows 系统凭据能力加密，只有主进程可读取。</p>
                 </div>
                 <span className={cx('ai-conn-state', settings.ai.hasApiKey ? 'is-on' : '')}>
-                  <span className={cx('status-dot', settings.ai.hasApiKey ? 'status-dot--live' : 'status-dot--muted')} />
-                  {settings.ai.hasApiKey ? '已配置' : '未配置'}
+                  <span className={cx('status-dot', settings.ai.hasApiKey ? 'status-dot--live' : 'status-dot--warn')} />
+                  {settings.ai.hasApiKey ? '已连接' : '未连接'}
                 </span>
               </div>
               <div className="provider-choice settings-provider">
@@ -374,7 +374,7 @@ export function SettingsPage(): React.JSX.Element {
                     <div><span className="label">Semantic Scholar API Key · 可选</span><p>不填也能尝试，但共享速率可能返回 429。</p></div>
                     <span className={cx('ai-conn-state', settings.literature.hasSemanticScholarKey && 'is-on')}>
                       <span className={cx('status-dot', settings.literature.hasSemanticScholarKey ? 'status-dot--live' : 'status-dot--muted')} />
-                      {settings.literature.hasSemanticScholarKey ? '已配置' : '未配置'}
+                      {settings.literature.hasSemanticScholarKey ? '已配置' : '可选'}
                     </span>
                   </div>
                   <div className="row" style={{ gap: 6, marginTop: 8 }}>

@@ -68,6 +68,7 @@ export function SearchView({
   const settings = useAppStore((s) => s.settings)!
   const setSettings = useAppStore((s) => s.setSettings)
   const setPage = useAppStore((s) => s.setPage)
+  const setHelpOpen = useAppStore((s) => s.setHelpOpen)
   const [sources, setSources] = useState<LiteratureSourceId[]>(settings.literature.enabledSources)
   const [query, setQuery] = useState('')
   const [yearFrom, setYearFrom] = useState('')
@@ -466,6 +467,9 @@ export function SearchView({
               </div>
               <button type="button" className="link-btn" onClick={onOpenImport}>
                 <GraduationCap size={13} /> 知网题录从这里导入
+              </button>
+              <button type="button" className="link-btn" onClick={() => setHelpOpen(true, 'sources')}>
+                <Globe size={13} /> 查看全部开放资源
               </button>
             </div>
           </div>

@@ -178,3 +178,82 @@
 .about-card b { font-size: 11.5px; }
 .about-card span { font-size: 9.5px; }
 .about-meta span:last-child { font-size: 9px; }
+
+.free-lib-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 8px 0 12px;
+}
+.free-lib-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: rgba(255, 253, 247, 0.4);
+  padding: 8px 24px 8px 9px;
+  color: var(--ink-soft);
+}
+.free-lib-card:hover {
+  border-color: var(--pine);
+  background: var(--pine-soft);
+}
+.free-lib-card > svg {
+  position: absolute;
+  right: 7px;
+  top: 9px;
+  color: var(--muted-light);
+}
+.free-lib-card__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.free-lib-card b {
+  font-size: 10px;
+  font-weight: 600;
+}
+.free-lib-card > span:nth-child(2) {
+  font-size: 8.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.free-lib-access {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  letter-spacing: 0.02em;
+  border-radius: 2px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+.free-lib-access.is-free { color: var(--pine); background: var(--signal-soft); }
+.free-lib-access.is-search { color: #6c542c; background: #f6efe2; }
+.free-lib-access.is-school { color: var(--red); background: var(--red-soft); }
+
+/* Readability: make metadata and explanatory text comfortable at native scale */
+.voyage-current__hint { font-size: 9px; }
+.task-meta { font-size: 9.5px; }
+.task-foot { font-size: 9px; }
+.log-title { font-size: 11px; }
+.log-detail { font-size: 9.5px; }
+.log-time { font-size: 8.5px; }
+.inventory-cell__meta { font-size: 9.5px; }
+.growth-bar__value, .growth-bar__label { font-size: 8px; }
+
+/* numeric comparability */
+.data-table th.num,
+.data-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+.analysis-results .data-table td.num,
+.result-view .data-table td.num {
+  font-family: var(--font-mono);
+}

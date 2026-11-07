@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpenText,
   ChartBar,
+  Check,
   Database,
   FileText,
   Flask,
@@ -19,7 +20,7 @@ import { PageHead } from '@/components/layout/Sidebar'
 import { Button } from '@/components/ui/Button'
 import { Compass, StageGlyph } from '@/components/brand/Logo'
 import { AgentBadge } from '@/components/ui/AgentBadge'
-import { cx, daysSince, formatDate, greeting, timeAgo, todayLabel } from '@/lib/format'
+import { cx, daysSince, formatDate, timeAgo, todayLabel } from '@/lib/format'
 import { ProjectEditModal } from './ProjectEditModal'
 
 const STAGES: {
@@ -82,6 +83,7 @@ interface NextAction {
   target?: string
   icon: React.ReactNode
   agent: 'scout' | 'synthesizer' | 'methodologist' | 'analyst' | 'editor'
+  requiresAI?: boolean
 }
 
 function nextAction(project: Project, summary: DashboardSummary): NextAction | null {
@@ -96,19 +98,21 @@ function nextAction(project: Project, summary: DashboardSummary): NextAction | n
       cta: '进入方案设计',
       page: 'design',
       icon: <Flask size={16} />,
-      agent: 'methodologist'
+      agent: 'methodologist',
+      requiresAI: true
     }
   }
   if (stage === 'literature') {
     if (!summary.papers) {
       return {
         title: '先让文献雷达扫一遍你的问题',
-        desc: '默认接入 6 个免费开放来源。检索式可以先用中文，系统会帮你扩展跨语言同义词。',
+        desc: '默认接入 6 个免费开放来源。检索式可以先用中文；AI 拆解检索式是可选的。',
         cta: '开始检索文献',
         page: 'literature',
         target: 'search',
         icon: <BookOpenText size={16} />,
-        agent: 'scout'
+        agent: 'scout',
+        requiresAI: false
       }
     }
     return {
@@ -118,7 +122,8 @@ function nextAction(project: Project, summary: DashboardSummary): NextAction | n
       page: 'literature',
       target: 'review',
       icon: <Sparkle size={16} />,
-      agent: 'synthesizer'
+      agent: 'synthesizer',
+      requiresAI: true
     }
   }
   if (stage === 'design') {
@@ -130,7 +135,8 @@ function nextAction(project: Project, summary: DashboardSummary): NextAction | n
       cta: summary.experiments ? '打开方案设计' : '设计实验方案',
       page: 'design',
       icon: <Flask size={16} />,
-      agent: 'methodologist'
+      agent: 'methodologist',
+      requiresAI: !summary.experiments
     }
   }
   if (stage === 'data') {
@@ -142,7 +148,8 @@ function nextAction(project: Project, summary: DashboardSummary): NextAction | n
         page: 'data',
         target: 'import',
         icon: <Database size={16} />,
-        agent: 'analyst'
+        agent: 'analyst',
+        requiresAI: false
       }
     }
     return {
@@ -152,19 +159,21 @@ function nextAction(project: Project, summary: DashboardSummary): NextAction | n
       page: 'data',
       target: 'profile',
       icon: <ChartBar size={16} />,
-      agent: 'analyst'
+      agent: 'analyst',
+      requiresAI: false
     }
   }
   if (stage === 'writing') {
     return {
-      title: summary.words ? '继续打磨论证，而不是堆更多句子' : '把项目物证接成一份论文初稿',
+      title: summary.words ? '继续打磨论证，而不是堆更多句子' : '把项目证据接成一份论文初稿',
       desc: summary.words
-        ? `当前文稿约 ${summary.words.toLocaleString('zh-CN')} 字。选择章节，让学术编辑在保留事实和引文的前提下改写。`
-        : '从摘要、引言或方法开始。AI 只使用项目内的文献、方案和统计结果，缺失处会标记待补。',
+        ? `当前正文约 ${summary.words.toLocaleString('zh-CN')} 字（不含参考文献）。选择章节，让学术编辑在保留事实和引文的前提下改写，或手动继续。`
+        : '从摘要、引言或方法开始。你可以手动写作，也可以让 AI 只使用项目内证据起草；缺失处会标记待补。',
       cta: summary.words ? '继续写作' : '起草论文初稿',
       page: 'writing',
       icon: <NotePencil size={16} />,
-      agent: 'editor'
+      agent: 'editor',
+      requiresAI: !summary.words
     }
   }
   return null
@@ -176,37 +185,64 @@ interface TaskItem {
   meta: string
   page: 'literature' | 'design' | 'data' | 'charts' | 'writing' | 'knowledge'
   target?: string
+  requiresAI?: boolean
 }
 
 function buildTasks(summary: DashboardSummary, project: Project): TaskItem[] {
   const items: TaskItem[] = []
+  const stage = project.stage
   if (!project.question.trim()) {
     items.push({ id: 'question', label: '写出可检验的研究问题', meta: '项目上下文', page: 'design' })
   }
-  if (summary.papers === 0) {
-    items.push({ id: 'search', label: '检索并收入至少 5 篇文献', meta: '文献雷达 · 免费来源', page: 'literature', target: 'search' })
-  } else if (summary.reviewedPapers < Math.min(3, summary.papers)) {
-    items.push({
-      id: 'read',
-      label: `标记 ${Math.min(3, summary.papers) - summary.reviewedPapers} 篇文献为已读`,
-      meta: '筛选后进入综述',
-      page: 'literature',
-      target: 'library'
-    })
-  }
-  if (summary.papers > 0 && summary.experiments === 0) {
-    items.push({ id: 'design', label: '为问题生成一份实验方案', meta: '方法学家 · 变量与样本量', page: 'design' })
-  }
-  if (summary.datasets === 0) {
-    items.push({ id: 'data', label: '导入一组实验数据并检查缺失', meta: 'CSV / TSV / XLSX', page: 'data', target: 'import' })
-  } else if (summary.charts === 0) {
-    items.push({ id: 'chart', label: '为数据做第一张学术图表', meta: '图表编辑 · 自动匹配字段', page: 'charts' })
-  }
-  if (summary.datasets > 0 && !summary.words) {
-    items.push({ id: 'write', label: '用已有结果起草章节初稿', meta: '写作舱 · 带证据引用', page: 'writing' })
-  }
-  if (items.length < 3) {
-    items.push({ id: 'ask', label: '向项目知识库提一个具体问题', meta: '知识馆员 · 来源可追溯', page: 'knowledge' })
+  if (stage === 'question' || stage === 'literature') {
+    if (summary.papers === 0) {
+      items.push({ id: 'search', label: '检索并收入至少 5 篇文献', meta: '文献雷达 · 免费开放来源', page: 'literature', target: 'search' })
+    } else {
+      if (summary.reviewedPapers < Math.min(3, summary.papers)) {
+        items.push({
+          id: 'read',
+          label: `标记 ${Math.min(3, summary.papers) - summary.reviewedPapers} 篇文献为已读`,
+          meta: '先完成筛选，再进入综合',
+          page: 'literature',
+          target: 'library'
+        })
+      }
+      items.push({
+        id: 'review',
+        label: '生成证据矩阵与综述草稿',
+        meta: '综述编纂员 → 学术编辑 → 审稿人 · 需 AI',
+        page: 'literature',
+        target: 'review',
+        requiresAI: true
+      })
+    }
+    items.push({ id: 'note', label: '把关键判断整理成研究笔记', meta: '知识库 · 本地保存', page: 'knowledge' })
+    if (items.length < 3) {
+      items.push({ id: 'plan', label: '为下一阶段准备实验方案', meta: '方法学家 · 变量与样本量', page: 'design', requiresAI: true })
+    }
+  } else if (stage === 'design') {
+    items.push({ id: 'check-plan', label: summary.experiments ? '复核样本量依据与执行清单' : '生成一份可执行实验方案', meta: '方案设计 · 样本量 / 风险 / 伦理', page: 'design', requiresAI: !summary.experiments })
+    items.push({ id: 'note', label: '把关键判断整理成研究笔记', meta: '知识库 · 本地保存', page: 'knowledge' })
+    items.push({ id: 'data-next', label: summary.datasets ? '检查数据剖面' : '导入第一组实验数据', meta: '数据工作台 · CSV / XLSX', page: 'data', target: summary.datasets ? 'profile' : 'import' })
+  } else if (stage === 'data') {
+    if (!summary.datasets) {
+      items.push({ id: 'data', label: '导入一组实验数据并检查缺失', meta: 'CSV / TSV / XLSX', page: 'data', target: 'import' })
+    } else {
+      items.push({ id: 'profile', label: '检查数据剖面与缺失规则', meta: '数据工作台 · 本地统计', page: 'data', target: 'profile' })
+      items.push({ id: 'analysis', label: '运行一次预设的统计分析', meta: 'Welch t / ANOVA / 相关 / 回归', page: 'data' })
+      if (summary.charts === 0) {
+        items.push({ id: 'chart', label: '为数据做第一张学术图表', meta: '图表编辑 · 字段映射', page: 'charts' })
+      }
+    }
+    items.push({ id: 'ask', label: '向项目知识库提一个具体问题', meta: '知识馆员 · 本地检索 · 需 AI 才生成回答', page: 'knowledge', requiresAI: true })
+  } else if (stage === 'writing') {
+    items.push({ id: 'write', label: summary.words ? '继续完善当前章节' : '建立文稿并写下第一段', meta: '写作舱 · 自动保存', page: 'writing' })
+    items.push({ id: 'citations', label: '核对正文引用与参考文献', meta: '写作舱 · 引文编号', page: 'writing' })
+    items.push({ id: 'review', label: '让审稿人通读全稿', meta: '同行审读 · 需 AI', page: 'writing', requiresAI: true })
+    items.push({ id: 'note', label: '记录一条写作决策笔记', meta: '知识库 · 本地保存', page: 'knowledge' })
+  } else {
+    items.push({ id: 'final-check', label: '回顾引文、统计与限制陈述', meta: '研究航图 · 交付前核对', page: 'literature', target: 'library' })
+    items.push({ id: 'versions', label: '建立文稿版本快照', meta: '写作舱 · 可恢复', page: 'writing' })
   }
   return items.slice(0, 4)
 }
@@ -214,7 +250,7 @@ function buildTasks(summary: DashboardSummary, project: Project): TaskItem[] {
 export function DashboardPage(): React.JSX.Element {
   const project = useActiveProject()
   const setPage = useAppStore((s) => s.setPage)
-  const setSettings = useAppStore((s) => s.setSettings)
+  const hasKey = useAppStore((s) => Boolean(s.settings?.ai.hasApiKey))
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -293,7 +329,7 @@ export function DashboardPage(): React.JSX.Element {
         }
         lede={
           <>
-            {greeting().replace('好', '好')}，这里是「{project.title}」的当前方位。每个已落下的物证都会在航线上留下坐标。
+            这里是「{project.title}」的当前方位。每项证据与产物都会留在航线上；不连接 AI 时，检索、阅读、统计与手动写作仍然可用。
           </>
         }
         actions={
@@ -375,6 +411,7 @@ export function DashboardPage(): React.JSX.Element {
             <div className="row" style={{ gap: 10, marginBottom: 8 }}>
               <span className="eyebrow" style={{ color: 'var(--red)' }}>CURRENT COORDINATE / 当前航段</span>
               {action ? <AgentBadge agentId={action.agent} compact /> : null}
+              {action?.requiresAI && !hasKey ? <span className="tag tag--red">需 AI</span> : null}
             </div>
             {action ? (
               <>
@@ -384,7 +421,7 @@ export function DashboardPage(): React.JSX.Element {
             ) : (
               <>
                 <h2 className="voyage-current__title">这条航线已经抵达一处停泊点。</h2>
-                <p className="voyage-current__desc">回顾物证，检查引文与统计，再开始下一轮研究。航图会保留每一次推进。</p>
+                <p className="voyage-current__desc">回顾证据与产物，检查引文与统计，再开始下一轮研究。航图会保留每一次推进。</p>
               </>
             )}
           </div>
@@ -411,7 +448,11 @@ export function DashboardPage(): React.JSX.Element {
               </Button>
             )}
             <span className="voyage-current__hint">
-              {loading ? '正在读取项目状态…' : `上次更新 ${timeAgo(project.updatedAt)} · 进度自动保存`}
+              {loading
+                ? '正在读取项目状态…'
+                : !hasKey
+                  ? 'AI 未连接：文献检索、数据处理、统计和手动写作仍可用'
+                  : `上次更新 ${timeAgo(project.updatedAt)} · 进度自动保存`}
             </span>
           </div>
         </div>
@@ -422,9 +463,9 @@ export function DashboardPage(): React.JSX.Element {
           <div className="panel__head">
             <div className="panel__title">
               <ChartBar size={15} />
-              证据库存
+              项目产物
             </div>
-            <span className="mono text-xs muted">{summary?.artifacts ?? 0} 件物证</span>
+            <span className="mono text-xs muted">{summary?.artifacts ?? 0} 项</span>
           </div>
           <div className="inventory-grid">
             <button type="button" className="inventory-cell" onClick={() => navigate('literature')}>
@@ -448,7 +489,7 @@ export function DashboardPage(): React.JSX.Element {
             <button type="button" className="inventory-cell" onClick={() => navigate('writing')}>
               <FileText size={16} />
               <span className="inventory-cell__value display">{summary ? (summary.words || 0).toLocaleString('zh-CN') : '—'}</span>
-              <span className="inventory-cell__label">已写字数</span>
+              <span className="inventory-cell__label">正文已写</span>
               <span className="inventory-cell__meta">{summary?.notes ?? 0} 条笔记</span>
             </button>
           </div>
@@ -490,8 +531,15 @@ export function DashboardPage(): React.JSX.Element {
               const done = checked.includes(task.id)
               return (
                 <div key={task.id} className={cx('task-row', done && 'is-done')}>
-                  <button type="button" className="task-check" onClick={() => toggleTask(task.id)} aria-label={done ? '标记未完成' : '标记完成'}>
-                    {done ? '✓' : String(index + 1).padStart(2, '0')}
+                  <span className="task-index mono">{String(index + 1).padStart(2, '0')}</span>
+                  <button
+                    type="button"
+                    className="task-checkbox"
+                    aria-pressed={done}
+                    title={done ? '标记为未完成' : '点击标记完成'}
+                    onClick={() => toggleTask(task.id)}
+                  >
+                    {done ? <Check size={11} weight="bold" /> : null}
                   </button>
                   <button type="button" className="task-main" onClick={() => navigate(task.page, task.target)}>
                     <span className="task-label">{task.label}</span>
@@ -505,7 +553,7 @@ export function DashboardPage(): React.JSX.Element {
             })}
           </div>
           <div className="task-foot">
-            <span>任务只在本机勾选，不会影响研究数据。</span>
+            <span>点击方框标记完成；只在本机保存，不会影响研究数据。</span>
           </div>
         </section>
 
@@ -513,7 +561,7 @@ export function DashboardPage(): React.JSX.Element {
           <div className="panel__head">
             <div className="panel__title">
               <FileText size={15} />
-              最近落下的物证
+              最近产物
             </div>
             <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate('knowledge')}>
               知识库
@@ -540,7 +588,7 @@ export function DashboardPage(): React.JSX.Element {
                 </div>
               ))
             ) : (
-              <div className="log-empty">还没有物证。先完成一条今日航务。</div>
+              <div className="log-empty">还没有产物。先完成一条今日航务。</div>
             )}
           </div>
         </section>
@@ -559,7 +607,6 @@ export function DashboardPage(): React.JSX.Element {
         onSaved={(updated) => {
           const projects = useAppStore.getState().projects.map((p) => (p.id === updated.id ? updated : p))
           useAppStore.setState({ projects })
-          setSettings(useAppStore.getState().settings!)
           void load()
           toast.success('课题信息已更新。')
         }}

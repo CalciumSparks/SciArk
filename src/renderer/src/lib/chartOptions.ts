@@ -264,7 +264,24 @@ export function buildChart(dataset: Dataset, spec: ChartSpec): ChartDataResult {
         ? categories.map((category, i) => ({ name: category, value: data[i] }))
         : data,
       ...(spec.chartType === 'line' ? { smooth: false, showSymbol: true, symbolSize: 5, lineStyle: { width: 1.7 } } : {}),
-      ...(spec.chartType === 'bar' ? { barMaxWidth: grouped.length > 1 ? 22 : 34, itemStyle: { borderRadius: [2, 2, 0, 0] } } : {}),
+      ...(spec.chartType === 'bar'
+        ? {
+            barMaxWidth: grouped.length > 1 ? 22 : 34,
+            itemStyle: { borderRadius: [2, 2, 0, 0] },
+            label: {
+              show: true,
+              position: 'top',
+              fontSize: 9,
+              color: '#5F6E63',
+              formatter: (params: { value?: unknown }) => {
+                const value = Number(params.value)
+                return Number.isFinite(value)
+                  ? value.toLocaleString('zh-CN', { maximumFractionDigits: 1 })
+                  : ''
+              }
+            }
+          }
+        : {}),
       emphasis: { focus: 'series' }
     }
   })

@@ -133,7 +133,7 @@ export function LiteraturePage(): React.JSX.Element {
           {papers.length ? (
             <>
               <Books size={14} />
-              <span>{papers.filter((p) => p.openAccess).length} 篇开放获取</span>
+              <span>库内 {papers.filter((p) => p.openAccess).length} 篇 OA</span>
             </>
           ) : (
             <span className="hint">先检索或导入题录</span>

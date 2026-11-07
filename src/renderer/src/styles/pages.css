@@ -235,3 +235,43 @@
   .dash-log { grid-column: auto; }
   .dash-log .log-list { grid-template-columns: 1fr; }
 }
+
+/* Dashboard task affordance and log readability */
+.task-list { padding: 0 6px; }
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 50px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.task-index {
+  width: 17px;
+  flex: 0 0 auto;
+  font-size: 7.5px;
+  color: var(--muted-light);
+  letter-spacing: 0.02em;
+}
+.task-checkbox {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--paper-raised);
+  color: var(--paper);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: background 120ms, border-color 120ms;
+}
+.task-checkbox:hover {
+  border-color: var(--pine);
+  background: var(--pine-soft);
+}
+.task-row.is-done .task-checkbox {
+  background: var(--pine);
+  border-color: var(--pine);
+  color: var(--signal);
+}

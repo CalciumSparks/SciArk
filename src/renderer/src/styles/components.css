@@ -509,6 +509,11 @@ button.chip:hover {
   background: var(--line-strong);
 }
 
+.status-dot--warn {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.12);
+}
+
 .status-dot--live {
   background: var(--signal-dark);
   box-shadow: 0 0 0 3px rgba(166, 188, 53, 0.16);
@@ -1295,3 +1300,15 @@ button.chip:hover {
 
 /* interactive drag fixes */
 .project-switch, .ob-skip, .provider-card, .source-card, .project-choice__card { -webkit-app-region: no-drag; }
+
+/* Disabled primary actions must remain readable, never pale-on-pale. */
+.btn--primary:disabled,
+.btn--signal:disabled {
+  background: #D8D3C6;
+  border-color: #D8D3C6;
+  color: #716C5F;
+  opacity: 1;
+  box-shadow: none;
+}
+.btn--primary:disabled .btn__icon,
+.btn--signal:disabled .btn__icon { color: #8D897C; }

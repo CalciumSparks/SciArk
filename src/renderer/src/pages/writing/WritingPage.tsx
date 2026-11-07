@@ -612,6 +612,8 @@ export function WritingPage(): React.JSX.Element {
   }
 
   const totalWords = draft ? draft.sections.reduce((sum, section) => sum + wordCount(section.content), 0) : 0
+  const referenceWords = draft?.sections.find((section) => section.key === 'references')?.wordCount ?? 0
+  const bodyWords = Math.max(0, totalWords - referenceWords)
 
   if (loading) {
     return <div className="page"><div className="data-loading"><span className="spinner" /><span>正在展开稿纸…</span></div></div>
@@ -664,7 +666,7 @@ export function WritingPage(): React.JSX.Element {
         index="06"
         kicker="WRITING CABIN · MANUSCRIPT"
         title={<>写作舱<span className="dot">.</span></>}
-        lede={`${draft.sections.length} 个章节 · ${totalWords.toLocaleString('zh-CN')} 字 · 修改自动保存；AI 建议先预览，再写入。`}
+        lede={`${draft.sections.length} 个章节 · 正文 ${bodyWords.toLocaleString('zh-CN')} 字 · 参考文献 ${referenceWords.toLocaleString('zh-CN')} 字 · 修改自动保存；AI 建议先预览，再写入。`}
         actions={
           <>
             <Button variant="ghost" icon={<ClockCounterClockwise size={15} />} onClick={() => void openSnapshots()}>版本</Button>
@@ -687,14 +689,6 @@ export function WritingPage(): React.JSX.Element {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <Button
-              variant="primary"
-              icon={<Sparkle size={15} />}
-              disabled={!hasKey}
-              onClick={() => { setAssistantTab('edit'); runAssistant('compose', '从项目起草本节') }}
-            >
-              起草本节
-            </Button>
           </>
         }
       />
@@ -774,7 +768,7 @@ export function WritingPage(): React.JSX.Element {
                 <button type="button" className="segmented__item" aria-pressed={view === 'edit'} onClick={() => setView('edit')}>编辑</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>预览</button>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => void saveDraft(draft, false)}>保存</Button>
+              <Button size="sm" variant="ghost" title="立即保存（Ctrl+S）" onClick={() => void saveDraft(draft, false)}>保存</Button>
             </div>
           </div>
           <div className="paper__section-head">
