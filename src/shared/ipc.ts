@@ -18,10 +18,16 @@ import type {
   FileFilter,
   ImportRecord,
   KnowledgeHit,
+  LanDevice,
+  LanGroup,
+  LanMessage,
+  LanPeerState,
+  LanSessionInfo,
   Note,
   Paper,
   PaperTemplate,
   Project,
+  ProjectCommit,
   RawSearchResult,
   ReadingStatus,
   SaveAsRequest,
@@ -30,6 +36,10 @@ import type {
   SearchRequest,
   SearchResponse,
   FileReadResult,
+  SnapshotImportResult,
+  StatsExpected,
+  StatsSpec,
+  StatsVerification,
   UserProfile,
   WorkflowRun,
   AnalysisRecord
@@ -92,6 +102,30 @@ export interface KnowledgeSearchResult {
   hits: KnowledgeHit[]
   tookMs: number
   indexSize: number
+  mode?: string
+}
+
+export interface StatsVerifyInput {
+  columns: Dataset['columns']
+  rows: Dataset['rows']
+  spec: StatsSpec
+  expected?: StatsExpected
+}
+
+export interface LanAPI {
+  start(projectId: string): Promise<LanSessionInfo>
+  stop(): Promise<void>
+  status(): Promise<LanSessionInfo>
+  createGroup(projectId: string, name: string): Promise<LanGroup>
+  assignDevice(projectId: string, deviceId: string, groupId: string | null): Promise<void>
+  removeDevice(projectId: string, deviceId: string): Promise<void>
+  messages(projectId: string, since?: string): Promise<LanMessage[]>
+  sendMessage(projectId: string, body: string): Promise<LanMessage>
+  joinRemote(host: string, port: number, password: string, label: string): Promise<LanPeerState>
+  leaveRemote(): Promise<void>
+  remoteMessages(host: string, port: number, since?: string): Promise<LanMessage[]>
+  remoteSend(host: string, port: number, body: string): Promise<void>
+  remoteSync(host: string, port: number): Promise<SnapshotImportResult>
 }
 
 export interface CampusAPI {
@@ -140,6 +174,7 @@ export interface SciArkAPI {
     update(projectId: string, paperId: string, patch: PaperUpdate): Promise<Paper>
     remove(projectId: string, paperId: string): Promise<void>
     importFile(projectId: string): Promise<{ added: number; duplicates: number; skipped: number; fileName?: string } | null>
+    importPdf(projectId: string, filePath?: string): Promise<Paper | null>
     resolveDoi(doi: string): Promise<RawSearchResult | null>
     history(projectId: string): Promise<SearchHistoryEntry[]>
     markAllRead(projectId: string): Promise<void>
@@ -179,8 +214,19 @@ export interface SciArkAPI {
     remove(projectId: string, id: string): Promise<void>
   }
   knowledge: {
-    search(projectId: string, query: string): Promise<KnowledgeSearchResult>
+    search(projectId: string, query: string, options?: { expandedTerms?: string[]; limit?: number }): Promise<KnowledgeSearchResult>
   }
+  stats: {
+    verify(input: StatsVerifyInput): Promise<StatsVerification>
+  }
+  commits: {
+    list(projectId: string): Promise<ProjectCommit[]>
+    create(projectId: string, message: string): Promise<ProjectCommit>
+    exportFile(projectId: string, commitId: string, filePath?: string): Promise<{ canceled: boolean; path?: string } | null>
+    importFile(filePath?: string): Promise<SnapshotImportResult | null>
+    latest(projectId: string): Promise<{ commit: ProjectCommit; snapshot: unknown } | null>
+  }
+  lan: LanAPI
   activities: {
     list(projectId: string, limit?: number): Promise<Activity[]>
   }
@@ -240,6 +286,7 @@ export const IPC = {
   papersUpdate: 'papers:update',
   papersRemove: 'papers:remove',
   papersImportFile: 'papers:import-file',
+  papersImportPdf: 'papers:import-pdf',
   papersResolveDoi: 'papers:resolve-doi',
   papersHistory: 'papers:history',
   papersMarkAllRead: 'papers:mark-all-read',
@@ -266,6 +313,25 @@ export const IPC = {
   notesSave: 'notes:save',
   notesRemove: 'notes:remove',
   knowledgeSearch: 'knowledge:search',
+  statsVerify: 'stats:verify',
+  commitsList: 'commits:list',
+  commitsCreate: 'commits:create',
+  commitsExport: 'commits:export',
+  commitsImport: 'commits:import',
+  commitsLatest: 'commits:latest',
+  lanStart: 'lan:start',
+  lanStop: 'lan:stop',
+  lanStatus: 'lan:status',
+  lanGroupCreate: 'lan:group-create',
+  lanDeviceAssign: 'lan:device-assign',
+  lanDeviceRemove: 'lan:device-remove',
+  lanMessages: 'lan:messages',
+  lanSend: 'lan:send',
+  lanJoinRemote: 'lan:join-remote',
+  lanLeaveRemote: 'lan:leave-remote',
+  lanRemoteMessages: 'lan:remote-messages',
+  lanRemoteSend: 'lan:remote-send',
+  lanRemoteSync: 'lan:remote-sync',
   activitiesList: 'activities:list',
   workflowsList: 'workflows:list',
   workflowsGet: 'workflows:get',

@@ -21,6 +21,7 @@ import type {
   Paper,
   PaperTemplate,
   Project,
+  ProjectCommit,
   RawSearchResult,
   ReadingStatus,
   SaveAsRequest,
@@ -28,10 +29,16 @@ import type {
   SearchHistoryEntry,
   SearchRequest,
   SearchResponse,
+  SnapshotImportResult,
+  StatsVerification,
   UserProfile,
   WorkflowRun,
   Activity,
-  AnalysisRecord
+  AnalysisRecord,
+  LanGroup,
+  LanMessage,
+  LanPeerState,
+  LanSessionInfo
 } from '../shared/types'
 // Sandboxed preloads cannot require local chunks, so channel names stay inline.
 const IPC = {
@@ -45,7 +52,7 @@ const IPC = {
   projectsUpdate: 'projects:update', projectsRemove: 'projects:remove', projectsDashboard: 'projects:dashboard',
   projectsCreateDemo: 'projects:create-demo', papersSearch: 'papers:search', papersList: 'papers:list',
   papersAdd: 'papers:add', papersAddRecords: 'papers:add-records', papersUpdate: 'papers:update',
-  papersRemove: 'papers:remove', papersImportFile: 'papers:import-file', papersResolveDoi: 'papers:resolve-doi',
+  papersRemove: 'papers:remove', papersImportFile: 'papers:import-file', papersImportPdf: 'papers:import-pdf', papersResolveDoi: 'papers:resolve-doi',
   papersHistory: 'papers:history', papersMarkAllRead: 'papers:mark-all-read', datasetsList: 'datasets:list',
   datasetsGet: 'datasets:get', datasetsSave: 'datasets:save', datasetsRemove: 'datasets:remove',
   analysesList: 'analyses:list', analysesSave: 'analyses:save', analysesRemove: 'analyses:remove',
@@ -54,6 +61,13 @@ const IPC = {
   draftsList: 'drafts:list', draftsGet: 'drafts:get', draftsSave: 'drafts:save', draftsVersions: 'drafts:versions',
   draftsSnapshot: 'drafts:snapshot', draftsRestore: 'drafts:restore', notesList: 'notes:list',
   notesSave: 'notes:save', notesRemove: 'notes:remove', knowledgeSearch: 'knowledge:search',
+  statsVerify: 'stats:verify',
+  commitsList: 'commits:list', commitsCreate: 'commits:create', commitsExport: 'commits:export',
+  commitsImport: 'commits:import', commitsLatest: 'commits:latest',
+  lanStart: 'lan:start', lanStop: 'lan:stop', lanStatus: 'lan:status',
+  lanGroupCreate: 'lan:group-create', lanDeviceAssign: 'lan:device-assign', lanDeviceRemove: 'lan:device-remove',
+  lanMessages: 'lan:messages', lanSend: 'lan:send', lanJoinRemote: 'lan:join-remote', lanLeaveRemote: 'lan:leave-remote',
+  lanRemoteMessages: 'lan:remote-messages', lanRemoteSend: 'lan:remote-send', lanRemoteSync: 'lan:remote-sync',
   activitiesList: 'activities:list', workflowsList: 'workflows:list', workflowsGet: 'workflows:get',
   workflowsSave: 'workflows:save', workflowsRemove: 'workflows:remove', aiStream: 'ai:stream',
   templatesList: 'templates:list', templatesSave: 'templates:save', templatesRemove: 'templates:remove',
@@ -108,6 +122,7 @@ const api: SciArkAPI = {
     update: (projectId: string, paperId: string, patch: PaperUpdate) => invoke<Paper>(IPC.papersUpdate, projectId, paperId, patch),
     remove: (projectId: string, paperId: string) => invoke<void>(IPC.papersRemove, projectId, paperId),
     importFile: (projectId: string) => invoke<{ added: number; duplicates: number; skipped: number; fileName?: string } | null>(IPC.papersImportFile, projectId),
+    importPdf: (projectId: string, filePath?: string) => invoke<Paper | null>(IPC.papersImportPdf, projectId, filePath),
     resolveDoi: (doi: string) => invoke<RawSearchResult | null>(IPC.papersResolveDoi, doi),
     history: (projectId) => invoke<SearchHistoryEntry[]>(IPC.papersHistory, projectId),
     markAllRead: (projectId) => invoke<void>(IPC.papersMarkAllRead, projectId)
@@ -147,7 +162,32 @@ const api: SciArkAPI = {
     remove: (projectId, id) => invoke<void>(IPC.notesRemove, projectId, id)
   },
   knowledge: {
-    search: (projectId, query) => invoke<KnowledgeSearchResult>(IPC.knowledgeSearch, projectId, query)
+    search: (projectId, query, options) => invoke<KnowledgeSearchResult>(IPC.knowledgeSearch, projectId, query, options)
+  },
+  stats: {
+    verify: (input) => invoke<StatsVerification>(IPC.statsVerify, input)
+  },
+  commits: {
+    list: (projectId) => invoke<ProjectCommit[]>(IPC.commitsList, projectId),
+    create: (projectId, message) => invoke<ProjectCommit>(IPC.commitsCreate, projectId, message),
+    exportFile: (projectId, commitId, filePath) => invoke<{ canceled: boolean; path?: string } | null>(IPC.commitsExport, projectId, commitId, filePath),
+    importFile: (filePath) => invoke<SnapshotImportResult | null>(IPC.commitsImport, filePath),
+    latest: (projectId) => invoke<{ commit: ProjectCommit; snapshot: unknown } | null>(IPC.commitsLatest, projectId)
+  },
+  lan: {
+    start: (projectId) => invoke<LanSessionInfo>(IPC.lanStart, projectId),
+    stop: () => invoke<void>(IPC.lanStop),
+    status: () => invoke<LanSessionInfo>(IPC.lanStatus),
+    createGroup: (projectId, name) => invoke<LanGroup>(IPC.lanGroupCreate, projectId, name),
+    assignDevice: (projectId, deviceId, groupId) => invoke<void>(IPC.lanDeviceAssign, projectId, deviceId, groupId),
+    removeDevice: (projectId, deviceId) => invoke<void>(IPC.lanDeviceRemove, projectId, deviceId),
+    messages: (projectId, since) => invoke<LanMessage[]>(IPC.lanMessages, projectId, since),
+    sendMessage: (projectId, body) => invoke<LanMessage>(IPC.lanSend, projectId, body),
+    joinRemote: (host, port, password, label) => invoke<LanPeerState>(IPC.lanJoinRemote, host, port, password, label),
+    leaveRemote: () => invoke<void>(IPC.lanLeaveRemote),
+    remoteMessages: (host, port, since) => invoke<LanMessage[]>(IPC.lanRemoteMessages, host, port, since),
+    remoteSend: (host, port, body) => invoke<void>(IPC.lanRemoteSend, host, port, body),
+    remoteSync: (host, port) => invoke<SnapshotImportResult>(IPC.lanRemoteSync, host, port)
   },
   activities: {
     list: (projectId, limit = 20) => invoke<Activity[]>(IPC.activitiesList, projectId, limit)

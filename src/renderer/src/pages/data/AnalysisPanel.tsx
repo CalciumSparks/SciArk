@@ -32,6 +32,7 @@ import { EmptyState } from '@/components/ui/Field'
 import { AgentBadge } from '@/components/ui/AgentBadge'
 import { cx, formatDate, timeAgo } from '@/lib/format'
 import { toast } from '@/store/toast'
+import { StatsAdvisor } from './StatsAdvisor'
 
 const KINDS: { id: AnalysisKind; label: string; icon: React.ReactNode; note: string }[] = [
   { id: 'descriptive', label: '描述统计', icon: <Table size={14} />, note: '均值、中位数、离散度与分布' },
@@ -357,6 +358,18 @@ export function AnalysisPanel({
               运行分析
             </Button>
           </div>
+          <StatsAdvisor
+            dataset={dataset}
+            project={project}
+            kind={kind}
+            groupField={groupField}
+            valueField={valueField}
+            correlationFields={correlationFields}
+            method={method}
+            regressionY={regressionY}
+            regressionX={regressionX}
+            result={result}
+          />
           {error ? <div className="inline-error" style={{ margin: 0 }}>{error}</div> : null}
         </div>
       </div>

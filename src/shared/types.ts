@@ -216,6 +216,177 @@ export type AnalysisKind =
   | 'regression'
   | 'outliers'
 
+export interface StatsAssumption {
+  name: string
+  status: 'met' | 'violated' | 'unknown'
+  evidence: string
+}
+
+export interface StatsSpec {
+  kind: AnalysisKind
+  groupField?: string
+  valueField?: string
+  fields?: string[]
+  method?: 'pearson' | 'spearman'
+  y?: string
+  xs?: string[]
+  paired?: boolean
+}
+
+export interface StatsAdvice {
+  summary: string
+  testKind: AnalysisKind
+  recommendedTest: string
+  reason: string
+  assumptions: StatsAssumption[]
+  fallback: string
+  reporting: string
+  warnings: string[]
+}
+
+export interface StatsExpected {
+  statistic?: number | null
+  p?: number | null
+  df?: number | string | null
+}
+
+export interface StatsRunResult {
+  engine: 'python' | 'r'
+  available: boolean
+  interpreter: string | null
+  ran: boolean
+  statistic: number | null
+  p: number | null
+  df: number | null
+  extra: Record<string, unknown>
+  stdout?: string
+  stderr?: string
+  error?: string
+}
+
+export interface StatsVerification {
+  spec: StatsSpec
+  expected: StatsExpected
+  python: StatsRunResult
+  r: StatsRunResult
+  spssSyntax: string
+  csvName: string
+  columns: string[]
+  comparedAt: string
+  agreement: 'match' | 'mismatch' | 'no-reference' | 'unavailable'
+  notes: string[]
+}
+
+export interface ProjectCommit {
+  id: string
+  projectId: string
+  parentId: string | null
+  message: string
+  author: string
+  hash: string
+  snapshotBytes: number
+  createdAt: string
+}
+
+export interface SnapshotMergeReport {
+  commitId: string
+  message: string
+  hash: string
+  createdAt: string
+  added: Record<string, number>
+  updated: Record<string, number>
+  skipped: Record<string, number>
+  conflicts: string[]
+}
+
+export interface ProjectSnapshotData {
+  schema: 1
+  project: Project
+  papers: Paper[]
+  datasets: Dataset[]
+  analyses: AnalysisRecord[]
+  charts: ChartArtifact[]
+  experiments: ExperimentPlan[]
+  drafts: Draft[]
+  notes: Note[]
+  templates: PaperTemplate[]
+  workflows: WorkflowRun[]
+}
+
+export interface SnapshotImportResult {
+  added: Record<string, number>
+  updated: Record<string, number>
+  skipped: Record<string, number>
+  conflicts: string[]
+  projectId: string
+  createdProject: boolean
+}
+
+export interface LanDevice {
+  id: string
+  projectId: string
+  mac: string
+  hostname: string
+  label: string
+  groupId: string | null
+  firstSeen: string
+  lastSeen: string
+  revokedAt: string | null
+  isHost: boolean
+  online: boolean
+}
+
+export interface LanGroup {
+  id: string
+  projectId: string
+  name: string
+  createdAt: string
+}
+
+export interface LanMessage {
+  id: string
+  projectId: string
+  groupId: string | null
+  deviceId: string
+  author: string
+  body: string
+  createdAt: string
+}
+
+export interface LanPeerState {
+  host: string
+  port: number
+  token: string
+  deviceId: string
+  deviceLabel: string
+  projectTitle: string
+  groupId: string | null
+  groupName: string | null
+  savedAt: string
+}
+
+export interface LanSessionInfo {
+  running: boolean
+  projectId: string | null
+  port: number | null
+  addresses: string[]
+  dynamicPassword: string | null
+  expiresInMs: number | null
+  deviceId: string | null
+  devices: LanDevice[]
+  groups: LanGroup[]
+  joined: LanPeerState | null
+  error?: string
+}
+
+export interface LanJoinResult {
+  token: string
+  hostDevice: LanDevice
+  devices: LanDevice[]
+  groups: LanGroup[]
+  projectTitle: string
+}
+
 export interface Descriptor {
   key: string
   name: string
@@ -562,6 +733,7 @@ export type AgentId =
   | 'synthesizer'
   | 'methodologist'
   | 'analyst'
+  | 'statistician'
   | 'chart-director'
   | 'editor'
   | 'reviewer'
@@ -685,6 +857,9 @@ export interface KnowledgeHit {
   excerpt: string
   score: number
   sourceId: string
+  lexical?: number
+  vector?: number
+  matchedTerms?: string[]
 }
 
 export interface DashboardSummary extends ProjectStats {

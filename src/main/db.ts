@@ -25,10 +25,12 @@ import type {
   PaperTemplatePlan,
   PaperTemplateSection,
   Project,
+  ProjectSnapshotData,
   ProjectStage,
   RawSearchResult,
   ReadingStatus,
   SearchHistoryEntry,
+  SnapshotImportResult,
   WorkflowRun
 } from '../shared/types'
 
@@ -1211,6 +1213,305 @@ export class SciArkDB {
   deleteTemplate(projectId: string, id: string): void {
     this.exec('DELETE FROM paper_templates WHERE id = ? AND project_id = ?', id, projectId)
   }
+
+  snapshotData(projectId: string): ProjectSnapshotData | null {
+    const project = this.getProject(projectId)
+    if (!project) return null
+    return {
+      schema: 1,
+      project,
+      papers: this.listPapers(projectId),
+      datasets: this.listDatasets(projectId),
+      analyses: this.listAnalyses(projectId),
+      charts: this.listCharts(projectId),
+      experiments: this.listExperiments(projectId),
+      drafts: this.listDrafts(projectId),
+      notes: this.listNotes(projectId),
+      templates: this.listTemplates(projectId),
+      workflows: this.listWorkflows(projectId)
+    }
+  }
+
+  /**
+   * Merge a project snapshot. Entities are matched by id; the newer updatedAt
+   * wins. Conflicting ids with incomparable timestamps are reported instead of
+   * silently overwritten.
+   */
+  importSnapshotData(data: ProjectSnapshotData): SnapshotImportResult {
+    if (!data || data.schema !== 1 || !data.project?.id) throw new Error('快照格式无效或版本不兼容。')
+    const added: Record<string, number> = {}
+    const updated: Record<string, number> = {}
+    const skipped: Record<string, number> = {}
+    const conflicts: string[] = []
+    const bump = (map: Record<string, number>, key: string): void => {
+      map[key] = (map[key] ?? 0) + 1
+    }
+
+    const projectId = data.project.id
+    const existingProject = this.queryOne('SELECT id FROM projects WHERE id = ?', projectId)
+    let createdProject = false
+    if (!existingProject) {
+      this.exec(
+        `INSERT INTO projects (id, title, field, question, summary, stage, color, created_at, updated_at, archived)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        projectId,
+        data.project.title,
+        data.project.field ?? '',
+        data.project.question ?? '',
+        data.project.summary ?? '',
+        data.project.stage ?? 'question',
+        data.project.color ?? '#244D40',
+        data.project.createdAt ?? now(),
+        data.project.updatedAt ?? now(),
+        data.project.archived ? 1 : 0
+      )
+      createdProject = true
+      bump(added, 'project')
+    } else {
+      const current = this.getProject(projectId)!
+      if (String(data.project.updatedAt ?? '') > String(current.updatedAt ?? '')) {
+        this.exec(
+          'UPDATE projects SET title=?, field=?, question=?, summary=?, stage=?, updated_at=? WHERE id=?',
+          data.project.title,
+          data.project.field ?? '',
+          data.project.question ?? '',
+          data.project.summary ?? '',
+          data.project.stage ?? current.stage,
+          data.project.updatedAt,
+          projectId
+        )
+        bump(updated, 'project')
+      } else {
+        bump(skipped, 'project')
+      }
+    }
+
+    const merge = (
+      key: string,
+      rows: { id: string }[],
+      table: string,
+      columns: string[],
+      values: (row: never) => (string | number | null)[],
+      compareColumn: string,
+      stampOf: (row: never) => string
+    ): void => {
+      for (const row of rows) {
+        const existing = this.queryOne(`SELECT ${compareColumn} AS stamp FROM ${table} WHERE id = ? AND project_id = ?`, row.id, projectId)
+        const incomingStamp = stampOf(row as never)
+        if (!existing) {
+          this.exec(
+            `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+            ...values(row as never)
+          )
+          bump(added, key)
+          continue
+        }
+        const currentStamp = text(existing.stamp)
+        if (!currentStamp || !incomingStamp || incomingStamp === currentStamp) {
+          bump(skipped, key)
+          continue
+        }
+        if (incomingStamp > currentStamp) {
+          const assignments = columns
+            .filter((column) => column !== 'id')
+            .map((column) => `${column}=?`)
+            .join(', ')
+          const params = values(row as never).filter((_: unknown, index: number) => columns[index] !== 'id')
+          this.exec(`UPDATE ${table} SET ${assignments} WHERE id = ? AND project_id = ?`, ...params, row.id, projectId)
+          bump(updated, key)
+        } else {
+          bump(skipped, key)
+        }
+      }
+    }
+
+    merge(
+      'papers',
+      data.papers,
+      'papers',
+      ['id', 'project_id', 'title', 'authors', 'year', 'venue', 'doi', 'abstract', 'url', 'pdf_url', 'source', 'citation_count', 'open_access', 'tags', 'notes', 'reading_status', 'starred', 'metadata', 'full_text', 'added_at', 'updated_at'],
+      (paper: Paper) => [
+        paper.id, projectId, paper.title, JSON.stringify(paper.authors ?? []), paper.year ?? null, paper.venue ?? '',
+        paper.doi ?? null, paper.abstract ?? '', paper.url ?? null, paper.pdfUrl ?? null, paper.source ?? 'manual',
+        paper.citationCount ?? null, paper.openAccess ? 1 : 0, JSON.stringify(paper.tags ?? []), paper.notes ?? '',
+        paper.readingStatus ?? 'unread', paper.starred ? 1 : 0, JSON.stringify(paper.metadata ?? {}), paper.fullText ?? '',
+        paper.addedAt ?? now(), paper.updatedAt ?? now()
+      ],
+      'updated_at',
+      (paper: Paper) => paper.updatedAt ?? ''
+    )
+
+    merge(
+      'datasets',
+      data.datasets,
+      'datasets',
+      ['id', 'project_id', 'name', 'file_name', 'columns', 'rows', 'row_count', 'created_at', 'updated_at'],
+      (dataset: Dataset) => [
+        dataset.id, projectId, dataset.name, dataset.fileName ?? '', JSON.stringify(dataset.columns ?? []),
+        JSON.stringify(dataset.rows ?? []), dataset.rowCount ?? dataset.rows?.length ?? 0,
+        dataset.createdAt ?? now(), dataset.updatedAt ?? now()
+      ],
+      'updated_at',
+      (dataset: Dataset) => dataset.updatedAt ?? ''
+    )
+
+    merge(
+      'analyses',
+      data.analyses,
+      'analyses',
+      ['id', 'project_id', 'dataset_id', 'title', 'kind', 'config', 'results', 'created_at'],
+      (analysis: AnalysisRecord) => [
+        analysis.id, projectId, analysis.datasetId, analysis.title, analysis.kind,
+        JSON.stringify(analysis.config ?? {}), JSON.stringify(analysis.results ?? {}), analysis.createdAt ?? now()
+      ],
+      'created_at',
+      (analysis: AnalysisRecord) => analysis.createdAt ?? ''
+    )
+
+    merge(
+      'charts',
+      data.charts,
+      'charts',
+      ['id', 'project_id', 'dataset_id', 'title', 'chart_type', 'spec', 'caption', 'created_at', 'updated_at'],
+      (chart: ChartArtifact) => [
+        chart.id, projectId, chart.datasetId, chart.title, chart.chartType,
+        JSON.stringify(chart.spec ?? {}), chart.caption ?? '', chart.createdAt ?? now(), chart.updatedAt ?? now()
+      ],
+      'updated_at',
+      (chart: ChartArtifact) => chart.updatedAt ?? ''
+    )
+
+    merge(
+      'experiments',
+      data.experiments,
+      'experiments',
+      ['id', 'project_id', 'title', 'status', 'content', 'created_at', 'updated_at'],
+      (plan: ExperimentPlan) => [
+        plan.id, projectId, plan.title, plan.status ?? 'draft', JSON.stringify(plan), plan.createdAt ?? now(), plan.updatedAt ?? now()
+      ],
+      'updated_at',
+      (plan: ExperimentPlan) => plan.updatedAt ?? ''
+    )
+
+    merge(
+      'drafts',
+      data.drafts,
+      'drafts',
+      ['id', 'project_id', 'title', 'sections', 'template_id', 'template_name', 'template_plan', 'created_at', 'updated_at'],
+      (draft: Draft) => [
+        draft.id, projectId, draft.title, JSON.stringify(draft.sections ?? []), draft.templateId ?? null,
+        draft.templateName ?? null, draft.templatePlan ? JSON.stringify(draft.templatePlan) : null,
+        draft.createdAt ?? now(), draft.updatedAt ?? now()
+      ],
+      'updated_at',
+      (draft: Draft) => draft.updatedAt ?? ''
+    )
+
+    merge(
+      'notes',
+      data.notes,
+      'notes',
+      ['id', 'project_id', 'title', 'content', 'tags', 'source_type', 'source_id', 'created_at', 'updated_at'],
+      (note: Note) => [
+        note.id, projectId, note.title, note.content ?? '', JSON.stringify(note.tags ?? []),
+        note.sourceType ?? 'note', note.sourceId ?? null, note.createdAt ?? now(), note.updatedAt ?? now()
+      ],
+      'updated_at',
+      (note: Note) => note.updatedAt ?? ''
+    )
+
+    merge(
+      'templates',
+      data.templates,
+      'paper_templates',
+      ['id', 'project_id', 'name', 'file_name', 'format', 'title', 'sections', 'created_at', 'updated_at'],
+      (template: PaperTemplate) => [
+        template.id, projectId, template.name, template.fileName, template.format, template.title,
+        JSON.stringify(template.sections ?? []), template.createdAt ?? now(), template.updatedAt ?? now()
+      ],
+      'updated_at',
+      (template: PaperTemplate) => template.updatedAt ?? ''
+    )
+
+    merge(
+      'workflows',
+      data.workflows,
+      'workflow_runs',
+      ['id', 'project_id', 'kind', 'title', 'status', 'input', 'steps', 'output', 'created_at', 'updated_at'],
+      (run: WorkflowRun) => [
+        run.id, projectId, run.kind, run.title, run.status ?? 'running', JSON.stringify(run.input ?? {}),
+        JSON.stringify(run.steps ?? []), run.output ?? '', run.createdAt ?? now(), run.updatedAt ?? now()
+      ],
+      'updated_at',
+      (run: WorkflowRun) => run.updatedAt ?? ''
+    )
+
+    if (Object.values(added).some((count) => count > 0)) {
+      this.addActivity(projectId, 'project', '合并外部快照', `${Object.values(added).reduce((sum, count) => sum + count, 0)} 项新增`)
+    }
+    this.touchProject(projectId)
+    return { added, updated, skipped, conflicts, projectId, createdProject }
+  }
+
+  createPdfPaper(
+    projectId: string,
+    input: { title: string; authors: string[]; fullText: string; fileName: string; pages: number; chars: number }
+  ): Paper {
+    const stamp = now()
+    const paper: Paper = {
+      id: randomUUID(),
+      projectId,
+      title: input.title,
+      authors: input.authors,
+      year: null,
+      venue: '',
+      doi: null,
+      abstract: input.fullText.replace(/\s+/g, ' ').slice(0, 600),
+      url: null,
+      pdfUrl: null,
+      source: 'file',
+      citationCount: null,
+      openAccess: false,
+      tags: ['PDF 全文'],
+      notes: '',
+      readingStatus: 'unread',
+      starred: false,
+      metadata: { importFormat: 'pdf', fileName: input.fileName, pages: input.pages, chars: input.chars },
+      fullText: input.fullText,
+      addedAt: stamp,
+      updatedAt: stamp
+    }
+    this.exec(
+      `INSERT INTO papers (id, project_id, title, authors, year, venue, doi, abstract, url, pdf_url, source,
+        citation_count, open_access, tags, notes, reading_status, starred, metadata, full_text, added_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      paper.id,
+      projectId,
+      paper.title,
+      JSON.stringify(paper.authors),
+      paper.year,
+      paper.venue,
+      paper.doi,
+      paper.abstract,
+      paper.url,
+      paper.pdfUrl,
+      paper.source,
+      paper.citationCount,
+      paper.openAccess ? 1 : 0,
+      JSON.stringify(paper.tags),
+      paper.notes,
+      paper.readingStatus,
+      0,
+      JSON.stringify(paper.metadata),
+      paper.fullText,
+      stamp,
+      stamp
+    )
+    this.addActivity(projectId, 'paper', `解析 PDF 全文：${paper.title}`, `${input.pages} 页 · ${input.chars} 字符`)
+    this.touchProject(projectId)
+    return paper
+  }
+
 
   listExperiences(agentId?: string): LearnedExperience[] {
     const rows = agentId

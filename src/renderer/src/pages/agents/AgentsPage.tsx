@@ -27,6 +27,8 @@ import { AgentBadge } from '@/components/ui/AgentBadge'
 import { EmptyState } from '@/components/ui/Field'
 import { cx, formatDate, timeAgo } from '@/lib/format'
 import { EvolutionModal } from './EvolutionModal'
+import { SyncPanel } from './SyncPanel'
+import { LanPanel } from './LanPanel'
 
 const WORKFLOW_RECIPES: { kind: WorkflowKind; title: string; description: string; steps: string[]; page: 'literature' | 'design' | 'data' | 'writing'; target?: string; icon: React.ReactNode }[] = [
   {
@@ -293,6 +295,10 @@ export function AgentsPage(): React.JSX.Element {
           </div>
         )}
       </section>
+
+      <SyncPanel projectId={project.id} />
+
+      <LanPanel project={project} />
 
       <div className="data-footnote"><Sparkle size={11} /><span>角色共享同一个项目上下文，但各自只获得完成当前任务所需的证据。</span></div>
 

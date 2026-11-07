@@ -14,10 +14,10 @@ import {
   Warning
 } from '@phosphor-icons/react'
 import type { DashboardSummary, KnowledgeHit, Note } from '@shared/types'
-import { buildKnowledgeMessages } from '@shared/prompts'
+import { buildKnowledgeMessages, buildQueryExpansionMessages } from '@shared/prompts'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
-import { startAI, isAborted, type AIStreamHandle } from '@/lib/ai'
+import { runAI, startAI, isAborted, type AIStreamHandle } from '@/lib/ai'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/store/toast'
 import { PageHead } from '@/components/layout/Sidebar'
@@ -60,6 +60,9 @@ export function KnowledgePage(): React.JSX.Element {
   const [askError, setAskError] = useState('')
   const [askedQuestion, setAskedQuestion] = useState('')
   const [noteQuery, setNoteQuery] = useState('')
+  const [retrievalMode, setRetrievalMode] = useState<'hybrid' | 'keyword'>('hybrid')
+  const [expansionTerms, setExpansionTerms] = useState<string[]>([])
+  const [indexMode, setIndexMode] = useState('')
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [noteTitle, setNoteTitle] = useState('')
   const [noteContent, setNoteContent] = useState('')
@@ -129,11 +132,31 @@ export function KnowledgePage(): React.JSX.Element {
     setSearchBusy(true)
     setHits([])
     setAnswer('')
+    setExpansionTerms([])
     try {
-      const result = await getAPI().knowledge.search(project.id, q)
+      let expandedTerms: string[] = []
+      if (retrievalMode === 'hybrid' && hasKey) {
+        try {
+          const raw = await runAI({
+            messages: buildQueryExpansionMessages(q, project.field),
+            agentId: 'scout',
+            json: true
+          })
+          const match = raw.match(/\{[\s\S]*\}/)
+          if (match) {
+            const parsed = JSON.parse(match[0]) as { terms?: string[] }
+            expandedTerms = (parsed.terms ?? []).map((term) => String(term).trim()).filter(Boolean).slice(0, 20)
+            setExpansionTerms(expandedTerms)
+          }
+        } catch {
+          // Expansion is an enhancement; the local hybrid index still runs.
+        }
+      }
+      const result = await getAPI().knowledge.search(project.id, q, { expandedTerms })
       setHits(result.hits)
       setIndexSize(result.indexSize)
       setSearchMs(result.tookMs)
+      setIndexMode(result.mode ?? 'hybrid')
       if (!result.hits.length) {
         setSearchBusy(false)
         setAskError('项目材料中没有检索到相关片段。可以换一个更具体的词，或先补充文献摘要与笔记。')
@@ -354,6 +377,31 @@ export function KnowledgePage(): React.JSX.Element {
                   {searchBusy || answerBusy ? '检索中' : hasKey ? '检索并回答' : '检索'}
                 </Button>
               </form>
+              <div className="retrieval-mode-row">
+                <div className="segmented">
+                  {(['hybrid', 'keyword'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={cx('segmented__item', retrievalMode === mode && 'is-active')}
+                      onClick={() => setRetrievalMode(mode)}
+                    >
+                      {mode === 'hybrid' ? '语义向量' : '关键词'}
+                    </button>
+                  ))}
+                </div>
+                <span className="hint">
+                  {retrievalMode === 'hybrid'
+                    ? '本地哈希向量（256 维）+ BM25 混合排序；连接 AI 时自动扩展同义词。不是神经网络 embedding，不上传全文。'
+                    : 'BM25 词法检索；适合精确术语与编号。'}
+                </span>
+              </div>
+              {expansionTerms.length ? (
+                <div className="expansion-terms">
+                  <span className="eyebrow">AI 扩展</span>
+                  {expansionTerms.slice(0, 12).map((term) => <span key={term} className="tag">{term}</span>)}
+                </div>
+              ) : null}
               <div className="ask-hints">
                 {suggestions.map((suggestion) => (
                   <button key={suggestion} type="button" className="ask-suggestion" onClick={() => void ask(suggestion)}>
@@ -439,7 +487,7 @@ export function KnowledgePage(): React.JSX.Element {
             <div className="ask-aside__card">
               <BookOpenText size={18} />
               <h3>知识从哪里来</h3>
-              <p>当前项目里已保存的文献摘要、笔记、方案、分析结果、图表图注与文稿。使用本地关键词检索，不调用向量数据库或上传全文。</p>
+              <p>当前项目里已保存的文献摘要、笔记、方案、分析结果、图表图注与文稿。混合检索在本地完成（BM25 + 哈希向量），不调用向量数据库、不上传全文。</p>
               <div className="knowledge-source-list">
                 <span><span className="status-dot" />文献摘要与笔记</span>
                 <span><span className="status-dot" />实验方案与分析结果</span>

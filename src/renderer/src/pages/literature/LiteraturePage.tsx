@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileArrowUp, GraduationCap, Sparkle, Books } from '@phosphor-icons/react'
+import { FileArrowUp, FilePdf, GraduationCap, Sparkle, Books } from '@phosphor-icons/react'
 import type { Paper, SearchHistoryEntry, WorkflowRun } from '@shared/types'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
@@ -111,6 +111,22 @@ export function LiteraturePage(): React.JSX.Element {
           <>
             <Button variant="ghost" icon={<GraduationCap size={15} />} onClick={openCampus}>
               校园通道
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<FilePdf size={15} />}
+              onClick={async () => {
+                try {
+                  const paper = await getAPI().papers.importPdf(project.id)
+                  if (!paper) return
+                  await refreshPapers()
+                  toast.success(`已解析 PDF 全文：${paper.title.slice(0, 30)}（${paper.metadata?.pages ?? '?'} 页）`)
+                } catch (error) {
+                  toast.error(readableError(error))
+                }
+              }}
+            >
+              导入 PDF 全文
             </Button>
             <Button icon={<FileArrowUp size={15} />} onClick={() => setImportOpen(true)}>
               导入题录

@@ -2,7 +2,7 @@ import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { IPC, type ChartInput, type DatasetInput, type SettingsPatch } from '../shared/ipc'
+import { IPC, type ChartInput, type DatasetInput, type SettingsPatch, type StatsVerifyInput } from '../shared/ipc'
 import type {
   AIRequest,
   AnalysisRecord,
@@ -15,9 +15,11 @@ import type {
   Paper,
   PaperTemplate,
   Project,
+  ProjectCommit,
   RawSearchResult,
   SaveAsRequest,
   SearchRequest,
+  StatsSpec,
   UserProfile,
   WorkflowRun
 } from '../shared/types'
@@ -32,6 +34,19 @@ import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
 import { searchKnowledge } from './knowledge'
 import { createDemoProject } from './seed'
+import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
+import { LanService } from './lan'
+import { extractPdf, guessPdfTitle } from './pdf'
+import { verifyAnalysis } from './statsVerify'
+
+let lanService: LanService | null = null
+
+export function shutdownLan(): void {
+  if (lanService) {
+    void lanService.stop()
+    lanService = null
+  }
+}
 
 interface IpcContext {
   db: SciArkDB
@@ -134,6 +149,8 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 
 export function registerIpc(ctx: IpcContext): void {
   const { db, settings, ai, literature, evolution, campus, getMainWindow } = ctx
+  const snapshots = new SnapshotStore(app.getPath('userData'))
+  if (!lanService) lanService = new LanService({ db, snapshots, dataDir: app.getPath('userData') })
 
   handle(IPC.appBootstrap, (): AppBootstrap => {
     const all = settings.getAll()
@@ -415,6 +432,36 @@ export function registerIpc(ctx: IpcContext): void {
     }
   })
 
+  handle(IPC.papersImportPdf, async (projectId, directPath) => {
+    const pid = asProject(projectId)
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '导入 PDF 全文',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'PDF 论文', extensions: ['pdf'] }]
+    }
+    let filePath = asString(directPath, 4000)
+    if (!filePath) {
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      if (result.canceled || !result.filePaths.length) return null
+      filePath = result.filePaths[0]
+    }
+    if (!/\.pdf$/i.test(filePath)) throw new Error('请选择 PDF 文件。')
+    if (!existsSync(filePath)) throw new Error('PDF 文件不存在。')
+    const bytes = readFileSync(filePath)
+    const extraction = await extractPdf(new Uint8Array(bytes))
+    if (!extraction.text.trim()) throw new Error('这个 PDF 没有可提取的文本层（可能是扫描件，需要 OCR）。')
+    const title = guessPdfTitle(extraction, basename(filePath))
+    return db.createPdfPaper(pid, {
+      title,
+      authors: extraction.author ? [extraction.author] : [],
+      fullText: extraction.text,
+      fileName: basename(filePath),
+      pages: extraction.pages,
+      chars: extraction.chars
+    })
+  })
+
   handle(IPC.papersResolveDoi, async (doi) => {
     const value = asString(doi, 300).trim()
     if (!/^10\.\d{4,9}\//i.test(value)) throw new Error('请输入有效 DOI，例如 10.1000/xyz123。')
@@ -547,9 +594,107 @@ export function registerIpc(ctx: IpcContext): void {
   })
   handle(IPC.notesRemove, (projectId, id) => db.deleteNote(asProject(projectId), asString(id, 80)))
 
-  handle(IPC.knowledgeSearch, (projectId, query) =>
-    searchKnowledge(db, asProject(projectId), asString(query, 2000))
+  handle(IPC.knowledgeSearch, (projectId, query, options) => {
+    const opts = (options ?? {}) as { expandedTerms?: unknown; limit?: unknown }
+    return searchKnowledge(db, asProject(projectId), asString(query, 2000), {
+      expandedTerms: Array.isArray(opts.expandedTerms)
+        ? opts.expandedTerms.map((term) => asString(term, 80)).filter(Boolean).slice(0, 30)
+        : [],
+      limit: Math.max(1, Math.min(20, Number(opts.limit) || 8))
+    })
+  })
+
+  handle(IPC.statsVerify, async (input) => {
+    const payload = (input ?? {}) as StatsVerifyInput
+    if (!payload.spec || !Array.isArray(payload.rows) || !Array.isArray(payload.columns)) {
+      throw new Error('复核参数不完整。')
+    }
+    return verifyAnalysis({
+      columns: payload.columns,
+      rows: payload.rows.slice(0, 50_000),
+      spec: payload.spec as StatsSpec,
+      expected: payload.expected
+    })
+  })
+
+  handle(IPC.commitsList, (projectId) => snapshots.list(asProject(projectId)))
+  handle(IPC.commitsCreate, (projectId, message) =>
+    snapshots.commit(db, asProject(projectId), asString(message, 300), settings.getAll().profile.name || '研究者')
   )
+  handle(IPC.commitsLatest, async (projectId) => {
+    const envelope = await snapshots.latest(asProject(projectId))
+    return envelope ? { commit: envelope.commit, snapshot: envelope.snapshot } : null
+  })
+  handle(IPC.commitsExport, async (projectId, commitId, directPath) => {
+    const pid = asProject(projectId)
+    const envelope = await snapshots.envelope(pid, asString(commitId, 80))
+    if (!envelope) throw new Error('提交记录不存在。')
+    const project = db.getProject(pid)
+    const target = asString(directPath, 4000)
+    if (target) {
+      writeFileSync(target, JSON.stringify(envelope, null, 2), 'utf8')
+      return { canceled: false, path: target }
+    }
+    const win = getMainWindow()
+    const defaultName = `sciark-${(project?.title ?? 'project').replace(/[\\/:*?"<>|]/g, '_')}-${envelope.commit.hash.slice(0, 8)}.json`
+    const result = win
+      ? await dialog.showSaveDialog(win, { title: '导出项目快照', defaultPath: defaultName, filters: [{ name: 'SciArk 快照', extensions: ['json'] }] })
+      : await dialog.showSaveDialog({ title: '导出项目快照', defaultPath: defaultName, filters: [{ name: 'SciArk 快照', extensions: ['json'] }] })
+    if (result.canceled || !result.filePath) return { canceled: true }
+    writeFileSync(result.filePath, JSON.stringify(envelope, null, 2), 'utf8')
+    return { canceled: false, path: result.filePath }
+  })
+  handle(IPC.commitsImport, async (directPath) => {
+    const win = getMainWindow()
+    let path = asString(directPath, 4000)
+    if (!path) {
+      const options: Electron.OpenDialogOptions = {
+        title: '导入 SciArk 快照',
+        properties: ['openFile'],
+        filters: [{ name: 'SciArk 快照', extensions: ['json'] }]
+      }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      if (result.canceled || !result.filePaths[0]) return null
+      path = result.filePaths[0]
+    }
+    if (!existsSync(path)) throw new Error('快照文件不存在。')
+    const stat = readFileSync(path)
+    if (stat.byteLength > 200 * 1024 * 1024) throw new Error('快照超过 200 MB 限制。')
+    let parsed: SnapshotEnvelope
+    try {
+      parsed = JSON.parse(stat.toString('utf8')) as SnapshotEnvelope
+    } catch {
+      throw new Error('快照文件不是有效 JSON。')
+    }
+    return snapshots.importEnvelope(db, parsed)
+  })
+
+  handle(IPC.lanStart, (projectId) => lanService!.start(asProject(projectId)))
+  handle(IPC.lanStop, () => lanService!.stop())
+  handle(IPC.lanStatus, () => lanService!.status())
+  handle(IPC.lanGroupCreate, (projectId, name) => lanService!.createGroup(asProject(projectId), asString(name, 40)))
+  handle(IPC.lanDeviceAssign, (projectId, deviceId, groupId) =>
+    lanService!.assignDevice(asProject(projectId), asString(deviceId, 80), groupId ? asString(groupId, 80) : null)
+  )
+  handle(IPC.lanDeviceRemove, (projectId, deviceId) =>
+    lanService!.removeDevice(asProject(projectId), asString(deviceId, 80))
+  )
+  handle(IPC.lanMessages, (projectId, since) => lanService!.messages(asProject(projectId), since ? asString(since, 40) : undefined))
+  handle(IPC.lanSend, (projectId, body) => lanService!.addLocalMessage(asProject(projectId), asString(body, 4000)))
+  handle(IPC.lanJoinRemote, (host, port, password, label) =>
+    lanService!.joinRemote(asString(host, 200), Math.max(1, Math.min(65535, Number(port) || 0)), asString(password, 20), asString(label, 60))
+  )
+  handle(IPC.lanLeaveRemote, () => lanService!.clearPeer())
+  handle(IPC.lanRemoteMessages, (host, port, since) =>
+    lanService!.remoteMessages(asString(host, 200), Number(port) || 0, since ? asString(since, 40) : undefined)
+  )
+  handle(IPC.lanRemoteSend, (host, port, body) =>
+    lanService!.sendRemote(asString(host, 200), Number(port) || 0, asString(body, 4000))
+  )
+  handle(IPC.lanRemoteSync, async (host, port) => {
+    const envelope = (await lanService!.remoteSnapshot(asString(host, 200), Number(port) || 0)) as SnapshotEnvelope
+    return snapshots.importEnvelope(db, envelope)
+  })
 
   handle(IPC.activitiesList, (projectId, limit) =>
     db.listActivities(asProject(projectId), Math.max(1, Math.min(100, Number(limit) || 20)))

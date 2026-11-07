@@ -34,6 +34,7 @@ import type {
   WorkflowRun
 } from '@shared/types'
 import { buildDraftMessages, buildPolishMessages, buildReviewerMessages } from '@shared/prompts'
+import { citationsToReferenceNumbers, normalizeSectionCitations, stripAbstractCitations } from '@shared/citations'
 import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
 import { formatCitationList } from '@/lib/citations'
 import { useActiveProject, useAppStore } from '@/store/app'
@@ -161,10 +162,11 @@ ${draft.sections
 }
 
 function stripInlineMarkdown(text: string): string {
-  return text
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_`>#]/g, '')
-    .replace(/\[P\d+\]/g, '')
+  return citationsToReferenceNumbers(
+    text
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`>#]/g, '')
+  )
 }
 
 export function WritingPage(): React.JSX.Element {
@@ -511,12 +513,17 @@ export function WritingPage(): React.JSX.Element {
       })
     }
     cancelRef.current = () => handle.cancel()
+    const canonical = (text: string): string => {
+      if (mode === 'review') return text
+      const normalized = normalizeSectionCitations(text, papers.length)
+      return activeSection.key === 'abstract' ? stripAbstractCitations(normalized) : normalized
+    }
     try {
       const first = await handle.promise
       const firstEnforced = mode === 'review'
         ? { text: first, addedSlots: 0, droppedForeignSections: false }
         : enforceTemplateOutput(first, activeSection, draft.templatePlan)
-      setAiOutput(firstEnforced.text)
+      setAiOutput(canonical(firstEnforced.text))
       if (firstEnforced.addedSlots || firstEnforced.droppedForeignSections) {
         toast.info('已按模板收紧初稿：移除模板外的顶级章节，并补齐缺失的图表位。')
       }
@@ -540,7 +547,7 @@ export function WritingPage(): React.JSX.Element {
         try {
           const result: HumanizeResult = await humanizerHandle.promise
           const enforced = enforceTemplateOutput(result.text, activeSection, draft.templatePlan)
-          setAiOutput(enforced.text)
+          setAiOutput(canonical(enforced.text))
           setHumanizer({
             status: 'done',
             issues: result.issues,
@@ -820,7 +827,7 @@ export function WritingPage(): React.JSX.Element {
     if (!draft) return
     if (dirtyRef.current) await saveDraft(draft, true)
     try {
-      const content = draftMarkdown(draft, documentTitle || project.title)
+      const content = citationsToReferenceNumbers(draftMarkdown(draft, documentTitle || project.title))
       const result = await getAPI().app.saveAs({
         suggestedName: `${documentTitle || project.title}.md`,
         data: new TextEncoder().encode(content),

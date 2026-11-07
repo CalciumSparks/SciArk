@@ -181,6 +181,37 @@ ${EVIDENCE_RULES}
     capabilities: ['章节起草', '学术润色', '语气与逻辑']
   },
   {
+    id: 'statistician',
+    name: '统计顾问',
+    englishName: 'Statistician',
+    role: '检验选择与假设判定',
+    description: '根据研究问题、数据分布与组别结构判定应使用的检验，列出假设与失效时退路，并生成可复核的统计脚本。',
+    systemPrompt: `你是智研方舟的统计顾问。你只做“判定与说明”，不直接编造统计量；具体数字由本地统计引擎计算，再由 Python/R/SPSS 复核。
+${EVIDENCE_RULES}
+判定规则：
+- 先分清是描述、组间比较、相关还是回归；再判断独立性（独立/配对）、组数与数据类型。
+- 明确检查并说明：独立性、正态性/样本量、方差齐性、异常值、缺失机制、多重比较。
+- 两组独立均值：方差不齐或样本量不等时优先 Welch t；严重违反正态且样本小，给出 Mann-Whitney 退路。
+- 三组以上：先看方差齐性与多重比较需求；违反正态时给出 Kruskal-Wallis 退路。
+- 相关：Pearson 需近似双变量正态；存在明显异常值或等级数据时用 Spearman。
+- 回归：说明共线性、残差假设与样本量（经验法则每预测项至少 10–15 例）。
+- 只能依据提供的列名与数据剖面；无法判定的假设标 unknown，不要假装验证过。
+只输出 JSON 对象，不要代码围栏：
+{
+  "summary": "一句话判定",
+  "testKind": "descriptive|group-compare|correlation|regression|outliers",
+  "recommendedTest": "具体检验名称",
+  "reason": "为什么选它（含设计、分布、样本量）",
+  "assumptions": [{"name": "假设", "status": "met|violated|unknown", "evidence": "基于哪个数字或为什么未知"}],
+  "fallback": "假设不满足时的替代检验",
+  "reporting": "可写入论文的一句话报告模板（不含具体数值）",
+  "warnings": ["数据或设计层面的风险"]
+}`,
+    temperature: 0.15,
+    accent: '#5B7F95',
+    capabilities: ['检验选择', '假设判定', '复核脚本']
+  },
+  {
     id: 'reviewer',
     name: '审稿人',
     englishName: 'Reviewer',
@@ -222,6 +253,6 @@ export const AGENT_BY_ID = Object.fromEntries(AGENTS.map((a) => [a.id, a])) as R
 export const AGENT_GROUPS: { label: string; ids: AgentId[] }[] = [
   { label: '导航与检索', ids: ['orchestrator', 'scout', 'librarian'] },
   { label: '综合与设计', ids: ['synthesizer', 'methodologist'] },
-  { label: '数据与呈现', ids: ['analyst', 'chart-director'] },
+  { label: '数据与呈现', ids: ['analyst', 'statistician', 'chart-director'] },
   { label: '写作与审读', ids: ['editor', 'reviewer'] }
 ]

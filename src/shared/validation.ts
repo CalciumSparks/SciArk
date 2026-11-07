@@ -188,6 +188,33 @@ export function parseSearchStrategy(raw: string): SearchStrategy | null {
   return result.success ? result.data : null
 }
 
+export const StatsAdviceSchema = z.object({
+  summary: z.string().catch(''),
+  testKind: z
+    .enum(['descriptive', 'group-compare', 'correlation', 'regression', 'outliers'])
+    .catch('group-compare'),
+  recommendedTest: z.string().catch(''),
+  reason: z.string().catch(''),
+  assumptions: z
+    .array(
+      z.object({
+        name: z.string().catch(''),
+        status: z.enum(['met', 'violated', 'unknown']).catch('unknown'),
+        evidence: z.string().catch('')
+      })
+    )
+    .catch([]),
+  fallback: z.string().catch(''),
+  reporting: z.string().catch(''),
+  warnings: stringArray
+})
+export type StatsAdviceResult = z.infer<typeof StatsAdviceSchema>
+
+export function parseStatsAdvice(raw: string): StatsAdviceResult | null {
+  const parsed = StatsAdviceSchema.safeParse(extractJson(raw))
+  return parsed.success ? parsed.data : null
+}
+
 export function parseLiteratureMatrix(raw: string): LiteratureMatrix | null {
   const json = extractJson(raw)
   const result = LiteratureMatrixSchema.safeParse(json)
