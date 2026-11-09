@@ -21,10 +21,12 @@ import type {
   Project,
   SearchHistoryEntry,
   SearchResponse,
-  SearchResultPaper
+  SearchResultPaper,
+  SearchSourceReport
 } from '@shared/types'
 import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { buildSearchStrategyMessages } from '@shared/prompts'
+import { combineSearchResponses } from '@shared/searchMerge'
 import { parseSearchStrategy, type SearchStrategy } from '@shared/validation'
 import { buildLocalSearchStrategy } from '@shared/searchStrategy'
 import { useAppStore } from '@/store/app'
@@ -58,6 +60,7 @@ interface SearchViewProps {
   onOpenReview: () => void
 }
 
+
 export function SearchView({
   project,
   papers,
@@ -89,6 +92,7 @@ export function SearchView({
   const [strategyLoading, setStrategyLoading] = useState(false)
   const [strategyRaw, setStrategyRaw] = useState('')
   const [strategyError, setStrategyError] = useState('')
+  const [resultFilter, setResultFilter] = useState('')
   const isEntitled = Boolean(settings.ai.hasApiKey)
 
   const addedKeys = useMemo(() => {
@@ -114,10 +118,14 @@ export function SearchView({
       .catch(() => undefined)
   }
 
-  const runSearch = async (searchQuery = query): Promise<void> => {
-    const trimmed = searchQuery.trim()
-    if (trimmed.length < 2) {
-      setError('检索式至少需要 2 个字符。')
+  const runSearch = async (searchQuery = query, extraQueries: string[] = []): Promise<void> => {
+    const primary = searchQuery
+      .split(/\s*\|\|\s*|\n+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    const queries = [...primary, ...extraQueries].map((item) => item.trim()).filter((item) => item.length >= 2)
+    if (!queries.length) {
+      setError('检索式至少需要 2 个字符；可用 || 分隔中英文两条检索式一起搜索。')
       return
     }
     if (!sources.length) {
@@ -129,15 +137,22 @@ export function SearchView({
     setResponse(null)
     setSelected([])
     setExpanded(null)
+    setResultFilter('')
     try {
-      const result = await getAPI().papers.search(project.id, {
-        query: trimmed,
-        sources,
-        yearFrom: yearFrom ? Number(yearFrom) : null,
-        yearTo: yearTo ? Number(yearTo) : null,
-        openAccessOnly: openOnly,
-        limit: settings.literature.maxResultsPerSource
-      })
+      const responses: SearchResponse[] = []
+      for (const item of queries) {
+        responses.push(
+          await getAPI().papers.search(project.id, {
+            query: item,
+            sources,
+            yearFrom: yearFrom ? Number(yearFrom) : null,
+            yearTo: yearTo ? Number(yearTo) : null,
+            openAccessOnly: openOnly,
+            limit: settings.literature.maxResultsPerSource
+          })
+        )
+      }
+      const result = responses.length === 1 ? responses[0] : combineSearchResponses(responses, queries)
       setResponse(result)
       await onPapersChanged().catch(() => undefined)
       if (!result.results.length) {
@@ -170,6 +185,28 @@ export function SearchView({
     () => sortedResults.filter((result) => selected.includes(keyFor(result))),
     [sortedResults, selected]
   )
+
+  const filterTerms = resultFilter.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const visibleResults = useMemo(() => {
+    if (!filterTerms.length) return sortedResults
+    return sortedResults.filter((result) => {
+      const haystack = [result.title, result.abstract, result.venue, ...(result.authors ?? [])]
+        .join(' ')
+        .toLowerCase()
+      return filterTerms.every((term) => haystack.includes(term))
+    })
+  }, [sortedResults, resultFilter])
+
+  const allVisibleSelected =
+    visibleResults.length > 0 && visibleResults.every((result) => selected.includes(keyFor(result)))
+
+  const toggleSelectAll = (): void => {
+    const keys = visibleResults.map(keyFor)
+    setSelected((prev) => {
+      if (keys.every((key) => prev.includes(key))) return prev.filter((key) => !keys.includes(key))
+      return [...new Set([...prev, ...keys])]
+    })
+  }
 
   const addResults = async (results: SearchResultPaper[]): Promise<void> => {
     if (!results.length) return
@@ -254,7 +291,7 @@ export function SearchView({
             className="search-bar__input"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
-            placeholder="输入研究问题、关键词或布尔检索式…"
+            placeholder="输入研究问题、关键词或布尔检索式…（中英文两式可用 || 分隔）"
             aria-label="文献检索式"
           />
           {query ? (
@@ -394,10 +431,23 @@ export function SearchView({
                 <div className="strategy-query">
                   <span className="eyebrow">BOOLEAN / 英文检索式</span>
                   <code>{strategy.booleanQuery || '未生成'}</code>
-                  <div className="row" style={{ gap: 7, marginTop: 8 }}>
+                  <div className="row" style={{ gap: 7, marginTop: 8, flexWrap: 'wrap' }}>
                     <Button size="sm" variant="primary" onClick={() => applyStrategy(strategy.booleanQuery)}>使用英文检索式</Button>
                     {strategy.chineseQuery ? (
                       <Button size="sm" onClick={() => applyStrategy(strategy.chineseQuery)}>使用中文检索式</Button>
+                    ) : null}
+                    {strategy.chineseQuery && strategy.booleanQuery ? (
+                      <Button
+                        size="sm"
+                        variant="default"
+                        onClick={() => {
+                          setStrategyOpen(false)
+                          setQuery(strategy.booleanQuery)
+                          void runSearch(strategy.booleanQuery, [strategy.chineseQuery])
+                        }}
+                      >
+                        中英文一起检索
+                      </Button>
                     ) : null}
                   </div>
                 </div>
@@ -537,7 +587,9 @@ export function SearchView({
               <div>
                 <div className="eyebrow">RESULT SET / 结果</div>
                 <h2 className="results-title">
-                  {response.results.length} 条
+                  {visibleResults.length !== response.results.length
+                    ? `${visibleResults.length} / ${response.results.length} 条`
+                    : `${response.results.length} 条`}
                   <span className="results-title__sub"> · {response.tookMs} ms</span>
                 </h2>
                 <div className="results-meta">
@@ -545,6 +597,28 @@ export function SearchView({
                 </div>
               </div>
               <div className="results-head__tools">
+                <div className="results-filter">
+                  <MagnifyingGlass size={12} />
+                  <input
+                    value={resultFilter}
+                    onChange={(event) => setResultFilter(event.currentTarget.value)}
+                    placeholder="筛选标题 / 摘要 / 作者"
+                    aria-label="筛选检索结果"
+                  />
+                  {resultFilter ? (
+                    <button type="button" onClick={() => setResultFilter('')} aria-label="清除筛选">
+                      <X size={11} />
+                    </button>
+                  ) : null}
+                </div>
+                <Button
+                  size="sm"
+                  variant={allVisibleSelected ? 'default' : 'ghost'}
+                  disabled={!visibleResults.length}
+                  onClick={toggleSelectAll}
+                >
+                  {allVisibleSelected ? '取消全选' : `全选${resultFilter ? '筛选结果' : ''}`}
+                </Button>
                 <SelectSort value={sort} onChange={setSort} />
                 <Button
                   size="sm"
@@ -559,7 +633,7 @@ export function SearchView({
               </div>
             </div>
             <div className="result-list">
-              {sortedResults.map((result, index) => {
+              {visibleResults.map((result, index) => {
                 const key = keyFor(result)
                 const active = selected.includes(key)
                 const added = isAdded(result)
@@ -640,13 +714,22 @@ export function SearchView({
                 )
               })}
             </div>
-            {!sortedResults.length ? (
-              <EmptyState
-                compact
-                title="这次扫描没有带回题录"
-                description={error || '尝试更短、更通用的英文关键词，或扩大年份范围与来源数量。'}
-                action={<Button onClick={() => void runSearch()} size="sm">用相同检索式重试</Button>}
-              />
+            {!visibleResults.length ? (
+              resultFilter ? (
+                <EmptyState
+                  compact
+                  title="没有匹配筛选词的结果"
+                  description={`当前筛选：${resultFilter}。可换个词，或清除筛选查看全部 ${response.results.length} 条。`}
+                  action={<Button onClick={() => setResultFilter('')} size="sm">清除筛选</Button>}
+                />
+              ) : (
+                <EmptyState
+                  compact
+                  title="这次扫描没有带回题录"
+                  description={error || '尝试更短、更通用的英文关键词，或扩大年份范围与来源数量。'}
+                  action={<Button onClick={() => void runSearch()} size="sm">用相同检索式重试</Button>}
+                />
+              )
             ) : null}
           </div>
           <aside className="search-results__side">

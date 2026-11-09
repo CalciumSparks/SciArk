@@ -451,3 +451,37 @@
 .review-humanizer details summary { cursor: pointer; color: var(--pine); }
 .review-humanizer details ul { margin: 4px 0 0 16px; padding: 0; line-height: 1.55; }
 .review-humanizer p { margin: 5px 0 0; font-size: 8px; color: var(--red); }
+
+/* Result filtering + select-all */
+.results-head__tools { flex-wrap: wrap; }
+
+.results-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 253, 247, 0.6);
+  color: var(--muted);
+}
+
+.results-filter input {
+  width: 150px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.results-filter button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}
