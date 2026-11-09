@@ -25,6 +25,7 @@ interface AppState {
   settings: AppSettings | null
   projects: Project[]
   activeProjectId: string | null
+  closedProject: boolean
   page: PageId
   commandOpen: boolean
   helpOpen: boolean
@@ -46,6 +47,8 @@ interface AppState {
   setActiveProject: (project: Project) => void
   addProject: (project: Project) => void
   removeProject: (id: string) => void
+  closeProject: () => void
+  openProject: (project: Project) => void
   resetToOnboarding: () => void
 }
 
@@ -72,6 +75,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: null,
   projects: [],
   activeProjectId: null,
+  closedProject: false,
   page: readStoredPage(),
   commandOpen: false,
   helpOpen: false,
@@ -85,7 +89,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const boot = await getAPI().app.bootstrap()
       const stored = localStorage.getItem('sciark.activeProject')
-      const firstProject = boot.projects.find((p) => p.id === stored)?.id ?? boot.projects[0]?.id ?? null
+      const closed = get().closedProject
+      const firstProject = closed ? null : boot.projects.find((p) => p.id === stored)?.id ?? boot.projects[0]?.id ?? null
       set({
         ready: true,
         bootError: null,
@@ -105,7 +110,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const boot = await getAPI().app.bootstrap()
       const current = get().activeProjectId
-      const nextActive = boot.projects.find((p) => p.id === current)?.id ?? boot.projects[0]?.id ?? null
+      const nextActive = get().closedProject
+        ? null
+        : boot.projects.find((p) => p.id === current)?.id ?? boot.projects[0]?.id ?? null
       set({
         bootstrap: boot,
         settings: boot.settings,
@@ -166,7 +173,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     localStorage.setItem('sciark.activeProject', project.id)
   },
   addProject: (project) => {
-    set({ projects: [project, ...get().projects.filter((p) => p.id !== project.id)], activeProjectId: project.id })
+    set({ projects: [project, ...get().projects.filter((p) => p.id !== project.id)], activeProjectId: project.id, closedProject: false })
+    localStorage.setItem('sciark.activeProject', project.id)
+  },
+  closeProject: () => {
+    set({ activeProjectId: null, closedProject: true, page: 'dashboard', intent: null })
+    localStorage.removeItem('sciark.activeProject')
+  },
+  openProject: (project) => {
+    set({
+      projects: [project, ...get().projects.filter((p) => p.id !== project.id)],
+      activeProjectId: project.id,
+      closedProject: false,
+      page: 'dashboard',
+      intent: null
+    })
     localStorage.setItem('sciark.activeProject', project.id)
   },
   removeProject: (id) => {

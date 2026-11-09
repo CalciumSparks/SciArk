@@ -7,9 +7,13 @@ import {
   GearSix,
   GraduationCap,
   Lifebuoy,
+  FileArrowDown,
+  FolderOpen,
+  FolderSimple,
   Plus,
   Sparkle,
-  Trash
+  Trash,
+  XCircle
 } from '@phosphor-icons/react'
 import { AGENT_BY_ID } from '@shared/agents'
 import { stageEnabled } from '@shared/researchRoute'
@@ -61,11 +65,47 @@ export function Sidebar(): React.JSX.Element {
   const setNewProjectOpen = useAppStore((s) => s.setNewProjectOpen)
   const setHelpOpen = useAppStore((s) => s.setHelpOpen)
   const removeProject = useAppStore((s) => s.removeProject)
+  const closeProject = useAppStore((s) => s.closeProject)
+  const openProject = useAppStore((s) => s.openProject)
   const [menuOpen, setMenuOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const project = projects.find((p) => p.id === activeId) ?? null
   const profile = settings?.profile
+
+  const openProjectFile = async (): Promise<void> => {
+    try {
+      const opened = await getAPI().projects.openFile()
+      if (opened) {
+        openProject(opened)
+        toast.success(`已打开课题「${opened.title}」。`)
+      }
+    } catch (error) {
+      toast.error(readableError(error))
+    }
+  }
+
+  const saveProjectAs = async (): Promise<void> => {
+    if (!project) return
+    try {
+      const saved = await getAPI().projects.saveAsFile(project.id)
+      if (saved) {
+        openProject(saved)
+        toast.success('课题文件已保存，后续编辑会自动写回。')
+      }
+    } catch (error) {
+      toast.error(readableError(error))
+    }
+  }
+
+  const revealProjectFile = async (): Promise<void> => {
+    if (!project) return
+    try {
+      await getAPI().projects.revealFile(project.id)
+    } catch (error) {
+      toast.error(readableError(error))
+    }
+  }
 
   const deleteProject = async (): Promise<void> => {
     if (!project) return
@@ -137,6 +177,47 @@ export function Sidebar(): React.JSX.Element {
                 }}
               >
                 <Plus size={14} /> 新建研究课题
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="project-menu__action"
+                onSelect={() => {
+                  setMenuOpen(false)
+                  void openProjectFile()
+                }}
+              >
+                <FolderOpen size={14} /> 打开课题文件…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="project-menu__action"
+                disabled={!project}
+                onSelect={() => {
+                  setMenuOpen(false)
+                  void saveProjectAs()
+                }}
+              >
+                <FileArrowDown size={14} /> 课题另存为文件…
+              </DropdownMenu.Item>
+              {project?.filePath ? (
+                <DropdownMenu.Item
+                  className="project-menu__action"
+                  onSelect={() => {
+                    setMenuOpen(false)
+                    void revealProjectFile()
+                  }}
+                >
+                  <FolderSimple size={14} /> 打开课题文件夹
+                </DropdownMenu.Item>
+              ) : null}
+              <DropdownMenu.Item
+                className="project-menu__action"
+                disabled={!project}
+                onSelect={() => {
+                  setMenuOpen(false)
+                  closeProject()
+                  toast.info('课题已关闭，数据仍保存在本机。')
+                }}
+              >
+                <XCircle size={14} /> 关闭当前课题
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 className="project-menu__action project-menu__action--danger"

@@ -485,3 +485,36 @@
   color: var(--muted);
   cursor: pointer;
 }
+
+.result-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0 10px;
+}
+
+.keyword-chip {
+  font-size: 10.5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.keyword-chip:hover { border-color: var(--line-strong); color: var(--ink); }
+
+.keyword-chip.is-on {
+  border-color: var(--pine);
+  background: var(--pine-soft);
+  color: var(--pine);
+}
+
+.keyword-chip__count {
+  margin-left: 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  opacity: 0.55;
+}

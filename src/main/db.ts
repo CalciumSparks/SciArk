@@ -86,6 +86,10 @@ export interface CreateProjectInput {
   summary?: string
   researchType?: ResearchType
   skippedStages?: ProjectStage[]
+  stage?: ProjectStage
+  filePath?: string | null
+  createdAt?: string
+  id?: string
 }
 
 export interface AddPaperOptions {
@@ -127,6 +131,7 @@ export class SciArkDB {
         stage TEXT NOT NULL DEFAULT 'question',
         research_type TEXT NOT NULL DEFAULT 'empirical',
         skipped_stages TEXT NOT NULL DEFAULT '[]',
+        file_path TEXT,
         color TEXT NOT NULL DEFAULT '#244D40',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -336,7 +341,8 @@ export class SciArkDB {
     const projectColumns = this.queryAll('PRAGMA table_info(projects)').map((row) => text(row.name))
     for (const [column, type] of [
       ['research_type', "TEXT NOT NULL DEFAULT 'empirical'"],
-      ['skipped_stages', "TEXT NOT NULL DEFAULT '[]'"]
+      ['skipped_stages', "TEXT NOT NULL DEFAULT '[]'"],
+      ['file_path', 'TEXT']
     ] as const) {
       if (!projectColumns.includes(column)) this.db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`)
     }
@@ -364,6 +370,7 @@ export class SciArkDB {
       stage: text(row.stage, 'question') as ProjectStage,
       researchType: text(row.research_type, 'empirical') as ResearchType,
       skippedStages: normalizeSkippedStages(json<unknown>(row.skipped_stages, [])),
+      filePath: (row.file_path as string | null) || null,
       color: text(row.color, '#244D40'),
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at),
@@ -556,22 +563,23 @@ export class SciArkDB {
         ? normalizeSkippedStages(input.skippedStages)
         : defaultSkippedStages(researchType)
     const project: Project = {
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       title: input.title.trim() || '未命名研究',
       field: input.field?.trim() ?? '',
       question: input.question?.trim() ?? '',
       summary: input.summary?.trim() ?? '',
-      stage: input.question ? 'literature' : 'question',
+      stage: input.stage ?? (input.question ? 'literature' : 'question'),
       researchType,
       skippedStages,
+      filePath: input.filePath ?? null,
       color: '#244D40',
-      createdAt: stamp,
+      createdAt: input.createdAt ?? stamp,
       updatedAt: stamp,
       archived: false
     }
     this.exec(
-      `INSERT INTO projects (id, title, field, question, summary, stage, research_type, skipped_stages, color, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, title, field, question, summary, stage, research_type, skipped_stages, file_path, color, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       project.id,
       project.title,
       project.field,
@@ -580,12 +588,33 @@ export class SciArkDB {
       project.stage,
       project.researchType,
       JSON.stringify(project.skippedStages),
+      project.filePath ?? null,
       project.color,
       project.createdAt,
       project.updatedAt
     )
     this.addActivity(project.id, 'project', '研究课题建立', project.title)
     return project
+  }
+
+  /** Open a .sciarkproj descriptor: reuse the project when its id already exists. */
+  openProjectFromFile(project: Project, filePath: string): Project {
+    const existing = this.getProject(project.id)
+    if (existing) {
+      return this.updateProject(existing.id, { ...project, filePath })
+    }
+    return this.createProject({
+      id: project.id,
+      title: project.title,
+      field: project.field,
+      question: project.question,
+      summary: project.summary,
+      stage: project.stage,
+      researchType: project.researchType,
+      skippedStages: project.skippedStages,
+      filePath,
+      createdAt: project.createdAt
+    })
   }
 
   updateProject(id: string, patch: Partial<Project>): Project {
@@ -607,11 +636,12 @@ export class SciArkDB {
       stage: patch.stage ?? project.stage,
       researchType,
       skippedStages,
+      filePath: patch.filePath !== undefined ? patch.filePath : project.filePath,
       archived: patch.archived ?? project.archived,
       updatedAt: now()
     }
     this.exec(
-      `UPDATE projects SET title=?, field=?, question=?, summary=?, stage=?, research_type=?, skipped_stages=?, archived=?, updated_at=? WHERE id=?`,
+      `UPDATE projects SET title=?, field=?, question=?, summary=?, stage=?, research_type=?, skipped_stages=?, file_path=?, archived=?, updated_at=? WHERE id=?`,
       next.title,
       next.field,
       next.question,
@@ -619,6 +649,7 @@ export class SciArkDB {
       next.stage,
       next.researchType,
       JSON.stringify(next.skippedStages),
+      next.filePath ?? null,
       next.archived ? 1 : 0,
       next.updatedAt,
       id

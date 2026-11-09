@@ -45,12 +45,13 @@ const IPC = {
   appBootstrap: 'app:bootstrap', appOpenExternal: 'app:open-external', appOpenDataFolder: 'app:open-data-folder',
   appSaveAs: 'app:save-as', appOpenFile: 'app:open-file', appClipboardWrite: 'app:clipboard-write',
   appClipboardRead: 'app:clipboard-read', appVersion: 'app:version', appMenuEvent: 'app:menu-event',
-  appSetZoom: 'app:set-zoom',
+  appSetZoom: 'app:set-zoom', appChooseDirectory: 'app:choose-directory',
   settingsGet: 'settings:get', settingsSave: 'settings:save', settingsTestAI: 'settings:test-ai',
   settingsRevealAIKey: 'settings:reveal-ai-key', settingsListModels: 'settings:list-models',
   settingsCompleteOnboarding: 'settings:complete-onboarding', settingsResetOnboarding: 'settings:reset-onboarding',
   projectsList: 'projects:list', projectsGet: 'projects:get', projectsCreate: 'projects:create',
   projectsUpdate: 'projects:update', projectsRemove: 'projects:remove', projectsDashboard: 'projects:dashboard',
+  projectsOpenFile: 'projects:open-file', projectsSaveAsFile: 'projects:save-as-file', projectsRevealFile: 'projects:reveal-file',
   projectsCreateDemo: 'projects:create-demo', papersSearch: 'papers:search', papersList: 'papers:list',
   papersAdd: 'papers:add', papersAddRecords: 'papers:add-records', papersUpdate: 'papers:update',
   papersRemove: 'papers:remove', papersImportFile: 'papers:import-file', papersImportPdf: 'papers:import-pdf', papersResolveDoi: 'papers:resolve-doi',
@@ -92,6 +93,7 @@ const api: SciArkAPI = {
     clipboardWrite: (text) => invoke<void>(IPC.appClipboardWrite, text),
     clipboardRead: () => invoke<string>(IPC.appClipboardRead),
     setZoom: (factor: number) => invoke<void>(IPC.appSetZoom, factor),
+    chooseDirectory: () => invoke<string | null>(IPC.appChooseDirectory),
     version: () => invoke<{ app: string; electron: string; node: string; chrome: string }>(IPC.appVersion),
     onMainMenu: (callback) => {
       const listener = (_: unknown, action: string): void => callback(action)
@@ -114,6 +116,9 @@ const api: SciArkAPI = {
     create: (input) => invoke<Project>(IPC.projectsCreate, input),
     update: (id, patch: ProjectUpdate) => invoke<Project>(IPC.projectsUpdate, id, patch),
     remove: (id) => invoke<void>(IPC.projectsRemove, id),
+    openFile: () => invoke<Project | null>(IPC.projectsOpenFile),
+    saveAsFile: (id: string) => invoke<Project | null>(IPC.projectsSaveAsFile, id),
+    revealFile: (id: string) => invoke<void>(IPC.projectsRevealFile, id),
     dashboard: (id) => invoke<DashboardSummary>(IPC.projectsDashboard, id),
     createDemo: () => invoke<{ project: Project; summary: DashboardSummary }>(IPC.projectsCreateDemo)
   },

@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.2.4-x64.exe`：NSIS 安装包；
-- `SciArk-1.2.4-portable.exe`：单文件便携版；
-- `SciArk-1.2.4-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.3.0-x64.exe`：NSIS 安装包；
+- `SciArk-1.3.0-portable.exe`：单文件便携版；
+- `SciArk-1.3.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,20 @@ SciArk/
 
 ## 路线图
 
-1.2.4（当前）：
+1.3.0（当前）：
+
+- **课题文件与课题文件夹**：新增 `.sciarkproj` 描述文件（JSON，含 id、标题、研究问题、研究类型、航线步骤、阶段、创建时间等），创建课题时可选择位置，自动生成 `课题名/课题名.sciarkproj` 以及 `exports/`、`attachments/` 子文件夹。
+- **VS 式课题管理**：课题菜单新增「打开课题文件…」「课题另存为文件…」「打开课题文件夹」「关闭当前课题」；关闭后进入起始页，列出最近课题，也可以直接打开课题文件。
+- 打开课题文件会复用同 id 的已有课题，不存在则按文件元数据建立；另存为之后，后续编辑会记录文件路径，可在资源管理器中定位。
+- 文献雷达搜索框默认填入**当前课题标题**；新增**检索词筛选 chips**（带命中数，多选为 OR），可一键缩小结果范围。
+- 修复检索源把 PubMed/CNKI 语法原样转发导致的错误：按来源清洗查询（去 `[Mesh]/[tiab]`、通配符、`SU=()`），arXiv、OpenAlex、DOAJ、Semantic Scholar 使用各自可接受的关键词式，减少 400/500。
+- 新增课题文件格式与查询清洗测试（共 107 项）。
+
+![按检索词筛选](./docs/screenshots/keyword-filter.png)
+
+![关闭课题后的起始页与最近课题](./docs/screenshots/project-gate.png)
+
+1.2.4：
 
 - 文献结果支持**全选 / 取消全选**：一键选中当前列表（或当前筛选结果），再点「收入已选（n）」批量入藏。
 - 结果区新增**关键词过滤**：在标题、摘要、作者、期刊中做多词 AND 匹配，实时显示「筛选后 / 总数」，可一键清除。
@@ -638,6 +651,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 

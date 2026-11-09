@@ -1,6 +1,6 @@
 import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { IPC, type ChartInput, type DatasetInput, type SettingsPatch, type StatsVerifyInput } from '../shared/ipc'
 import type {
@@ -38,6 +38,7 @@ import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
 import { LanService } from './lan'
 import { extractPdf, guessPdfTitle } from './pdf'
+import { PROJECT_FILE_EXTENSION, createProjectFolder, readProjectFile, slugifyProjectTitle, writeProjectFile } from './projectFiles'
 import { verifyAnalysis } from './statsVerify'
 
 let lanService: LanService | null = null
@@ -221,6 +222,18 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.appClipboardRead, async () => (await clipboard.readText()).slice(0, 2_000_000))
 
+  handle(IPC.appChooseDirectory, async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择课题文件夹的创建位置',
+      buttonLabel: '在这里创建',
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    return result.filePaths[0]
+  })
+
   handle(IPC.appVersion, () => ({
     app: app.getVersion(),
     electron: process.versions.electron,
@@ -293,7 +306,8 @@ export function registerIpc(ctx: IpcContext): void {
     }
     const title = asString(data?.title, 120).trim()
     if (!title) throw new Error('请填写课题名称。')
-    return db.createProject({
+    const parentDir = asString((data as { parentDir?: string })?.parentDir, 500).trim()
+    let project = db.createProject({
       title,
       field: asString(data?.field, 200),
       question: asString(data?.question, 5000),
@@ -302,6 +316,54 @@ export function registerIpc(ctx: IpcContext): void {
       skippedStages:
         data?.skippedStages !== undefined ? normalizeSkippedStages(data.skippedStages) : undefined
     })
+    if (parentDir) {
+      try {
+        const filePath = createProjectFolder(parentDir, project)
+        project = db.updateProject(project.id, { filePath })
+      } catch (error) {
+        db.deleteProject(project.id)
+        throw new Error(`课题已建立，但创建课题文件失败：${(error as Error).message}`)
+      }
+    }
+    return project
+  })
+
+  handle(IPC.projectsOpenFile, async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '打开 SciArk 课题文件',
+      properties: ['openFile'],
+      filters: [{ name: 'SciArk 课题', extensions: [PROJECT_FILE_EXTENSION.replace('.', '')] }]
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    const filePath = result.filePaths[0]
+    if (result.canceled || !filePath) return null
+    const descriptor = readProjectFile(filePath)
+    return db.openProjectFromFile(descriptor, filePath)
+  })
+
+  handle(IPC.projectsSaveAsFile, async (id) => {
+    const project = db.getProject(asProject(id))
+    if (!project) throw new Error('课题不存在。')
+    const win = BrowserWindow.getFocusedWindow()
+    const options: Electron.SaveDialogOptions = {
+      title: '把课题另存为课题文件',
+      defaultPath: join(app.getPath('documents'), `${slugifyProjectTitle(project.title)}${PROJECT_FILE_EXTENSION}`),
+      filters: [{ name: 'SciArk 课题', extensions: [PROJECT_FILE_EXTENSION.replace('.', '')] }]
+    }
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    const target = result.filePath.toLowerCase().endsWith(PROJECT_FILE_EXTENSION)
+      ? result.filePath
+      : `${result.filePath}${PROJECT_FILE_EXTENSION}`
+    writeProjectFile(target, project)
+    return db.updateProject(project.id, { filePath: target })
+  })
+
+  handle(IPC.projectsRevealFile, (id) => {
+    const project = db.getProject(asProject(id))
+    if (!project?.filePath) throw new Error('这个课题还没有关联课题文件。')
+    shell.showItemInFolder(project.filePath)
   })
 
   handle(IPC.projectsUpdate, (id, patch) => {

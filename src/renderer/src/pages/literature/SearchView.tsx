@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   ArrowSquareOut,
@@ -27,6 +27,7 @@ import type {
 import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { buildSearchStrategyMessages } from '@shared/prompts'
 import { combineSearchResponses } from '@shared/searchMerge'
+import { extractQueryTerms } from '@shared/queryClean'
 import { parseSearchStrategy, type SearchStrategy } from '@shared/validation'
 import { buildLocalSearchStrategy } from '@shared/searchStrategy'
 import { useAppStore } from '@/store/app'
@@ -41,6 +42,8 @@ import { Spinner } from '@/components/ui/Field'
 import { EmptyState } from '@/components/ui/Field'
 import { Segmented } from '@/components/ui/Tabs'
 import { cx, formatShortDate, splitAuthors, timeAgo } from '@/lib/format'
+
+const CHIP_STOPWORDS = new Set(['还是', '是', '的', '和', '与', '在', '中', '对', '了', '吗', '呢', '一个', '什么', '如何', '这个', '那个'])
 
 const SUGGESTIONS = [
   { label: '睡眠限制如何影响大学生抑制控制？', query: 'sleep restriction inhibitory control young adults' },
@@ -75,7 +78,7 @@ export function SearchView({
   const setPage = useAppStore((s) => s.setPage)
   const setHelpOpen = useAppStore((s) => s.setHelpOpen)
   const [sources, setSources] = useState<LiteratureSourceId[]>(settings.literature.enabledSources)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(project.title || '')
   const [yearFrom, setYearFrom] = useState('')
   const [yearTo, setYearTo] = useState('')
   const [openOnly, setOpenOnly] = useState(settings.literature.defaultOpenAccessOnly)
@@ -93,6 +96,14 @@ export function SearchView({
   const [strategyRaw, setStrategyRaw] = useState('')
   const [strategyError, setStrategyError] = useState('')
   const [resultFilter, setResultFilter] = useState('')
+  const [activeKeywords, setActiveKeywords] = useState<string[]>([])
+
+  useEffect(() => {
+    setQuery(project.title || '')
+    setResponse(null)
+    setSelected([])
+    setActiveKeywords([])
+  }, [project.id])
   const isEntitled = Boolean(settings.ai.hasApiKey)
 
   const addedKeys = useMemo(() => {
@@ -138,6 +149,7 @@ export function SearchView({
     setSelected([])
     setExpanded(null)
     setResultFilter('')
+    setActiveKeywords([])
     try {
       const responses: SearchResponse[] = []
       for (const item of queries) {
@@ -187,15 +199,49 @@ export function SearchView({
   )
 
   const filterTerms = resultFilter.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const keywordOptions = useMemo(() => {
+    const source = [
+      ...(strategy ? strategy.concepts.flatMap((concept) => concept.terms) : []),
+      ...extractQueryTerms(query, 20)
+    ]
+    const seen = new Set<string>()
+    const options: string[] = []
+    for (const raw of source) {
+      const term = raw.trim()
+      if (!term) continue
+      const key = term.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      options.push(term)
+    }
+    const haystacks = sortedResults.map((result) =>
+      [result.title, result.abstract, result.venue, ...(result.authors ?? [])].join(' ').toLowerCase()
+    )
+    const withCounts = options.map((term) => ({
+      term,
+      count: haystacks.filter((text) => text.includes(term.toLowerCase())).length
+    }))
+    return withCounts
+      .filter((item) => item.count > 0 && !CHIP_STOPWORDS.has(item.term))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 24)
+  }, [strategy, query, sortedResults])
+
   const visibleResults = useMemo(() => {
-    if (!filterTerms.length) return sortedResults
+    if (!filterTerms.length && !activeKeywords.length) return sortedResults
     return sortedResults.filter((result) => {
       const haystack = [result.title, result.abstract, result.venue, ...(result.authors ?? [])]
         .join(' ')
         .toLowerCase()
-      return filterTerms.every((term) => haystack.includes(term))
+      if (filterTerms.length && !filterTerms.every((term) => haystack.includes(term))) return false
+      if (activeKeywords.length && !activeKeywords.some((term) => haystack.includes(term.toLowerCase()))) return false
+      return true
     })
-  }, [sortedResults, resultFilter])
+  }, [sortedResults, resultFilter, activeKeywords])
+
+  const toggleKeyword = (term: string): void => {
+    setActiveKeywords((prev) => (prev.includes(term) ? prev.filter((item) => item !== term) : [...prev, term]))
+  }
 
   const allVisibleSelected =
     visibleResults.length > 0 && visibleResults.every((result) => selected.includes(keyFor(result)))
@@ -632,6 +678,25 @@ export function SearchView({
                 </Button>
               </div>
             </div>
+            {keywordOptions.length ? (
+              <div className="result-keywords">
+                <span className="eyebrow">按检索词筛选</span>
+                {keywordOptions.map((option) => (
+                  <button
+                    key={option.term}
+                    type="button"
+                    className={cx('keyword-chip', activeKeywords.includes(option.term) && 'is-on')}
+                    onClick={() => toggleKeyword(option.term)}
+                  >
+                    {option.term}
+                    <span className="keyword-chip__count">{option.count}</span>
+                  </button>
+                ))}
+                {activeKeywords.length ? (
+                  <button type="button" className="link-btn" onClick={() => setActiveKeywords([])}>清除关键词</button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="result-list">
               {visibleResults.map((result, index) => {
                 const key = keyFor(result)

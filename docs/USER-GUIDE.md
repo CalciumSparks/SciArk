@@ -34,6 +34,36 @@
 
 步骤不是锁死的：到「编辑课题 → 航线步骤」可以逐项开关「方案设计」与「数据工作台」。被跳过的步骤会从航线、当前航段与今日航务中隐藏，左侧导航会标注「跳过」，但仍可手动打开；「方案设计」页对不适用类型会给出说明，并提供「仍然生成实验方案」的临时入口。
 
+### 课题文件与课题文件夹
+
+创建课题时可以选择一个位置，SciArk 会生成：
+
+```text
+课题名/
+├─ 课题名.sciarkproj     # 课题描述文件（JSON）
+├─ exports/              # 导出物
+└─ attachments/          # 附件
+```
+
+`.sciarkproj` 只保存课题的“必须内容”：id、标题、学科、研究问题、研究类型、航线步骤、阶段与创建时间；文献、数据、文稿仍保存在本机数据库里，避免把大文件塞进工程文件。文件示例：
+
+```json
+{
+  "format": "sciark-project",
+  "version": 1,
+  "project": {
+    "id": "…",
+    "title": "现代人工智能是效率外挂还是思维代偿",
+    "researchType": "review",
+    "skippedStages": ["design", "data"],
+    "stage": "literature"
+  },
+  "workspace": { "folder": ".", "exports": "exports", "attachments": "attachments" }
+}
+```
+
+课题菜单里可以「打开课题文件…」「课题另存为文件…」「打开课题文件夹」「关闭当前课题」；关闭后回到起始页，能在「最近课题」里重新打开，或直接打开一个 `.sciarkproj`。打开同一 id 的课题文件会复用已有课题，不会重复创建。
+
 ## 2. AI 引擎
 
 ### 获取 DeepSeek Key

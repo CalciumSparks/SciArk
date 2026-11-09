@@ -82,6 +82,8 @@ export interface Project {
   researchType: ResearchType
   /** Optional stages switched off for this project (currently design/data). */
   skippedStages: ProjectStage[]
+  /** Absolute path of the .sciarkproj file backing this project, when opened from disk. */
+  filePath?: string | null
   createdAt: string
   updatedAt: string
   archived: boolean

@@ -966,3 +966,48 @@
   }
 }
 
+
+.no-project__recent {
+  position: relative;
+  z-index: 1;
+  width: min(620px, 78vw);
+  margin-top: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.no-project__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.no-project__item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(255, 253, 247, 0.03);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 140ms, background 140ms;
+}
+
+.no-project__item:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 253, 247, 0.06);
+}
+
+.no-project__item-title {
+  font-size: 13px;
+}
+
+.no-project__item-meta {
+  font-size: 10px;
+  color: var(--ink-faint);
+}

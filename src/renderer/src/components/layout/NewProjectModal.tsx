@@ -19,6 +19,7 @@ export function NewProjectModal(): React.JSX.Element {
   const [summary, setSummary] = useState('')
   const [stage, setStage] = useState<ProjectStage>('literature')
   const [researchType, setResearchType] = useState<ResearchType>('empirical')
+  const [parentDir, setParentDir] = useState('')
   const [busy, setBusy] = useState(false)
   const [demoBusy, setDemoBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,6 +32,7 @@ export function NewProjectModal(): React.JSX.Element {
       setSummary('')
       setStage('literature')
       setResearchType('empirical')
+      setParentDir('')
       setError('')
       setBusy(false)
       setDemoBusy(false)
@@ -45,7 +47,14 @@ export function NewProjectModal(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      let project: Project = await getAPI().projects.create({ title, field, question, summary, researchType })
+      let project: Project = await getAPI().projects.create({
+        title,
+        field,
+        question,
+        summary,
+        researchType,
+        ...(parentDir ? { parentDir } : {})
+      })
       if (stage !== project.stage) project = await getAPI().projects.update(project.id, { stage })
       addProject(project)
       toast.success('研究课题已建立，航图已准备好。')
@@ -156,6 +165,30 @@ export function NewProjectModal(): React.JSX.Element {
             />
           </Field>
         </div>
+        <Field
+          label="课题文件夹（可选）"
+          hint="选择后会在该位置创建「课题名 / 课题名.sciarkproj」，包含 exports 与 attachments 子文件夹；之后可从菜单直接打开。"
+        >
+          <div className="row" style={{ gap: 8 }}>
+            <input className="input" readOnly value={parentDir} placeholder="不创建文件夹，仅保存在 SciArk 数据库" />
+            <Button
+              size="sm"
+              onClick={() => {
+                void getAPI()
+                  .app.chooseDirectory()
+                  .then((dir) => {
+                    if (dir) setParentDir(dir)
+                  })
+                  .catch((error) => setError(readableError(error)))
+              }}
+            >
+              选择位置…
+            </Button>
+            {parentDir ? (
+              <Button size="sm" variant="ghost" onClick={() => setParentDir('')}>清除</Button>
+            ) : null}
+          </div>
+        </Field>
         <Field label="研究问题" hint="尽量写成可被证据回答的问题；不确定也没关系，可以之后在方案设计里收敛。">
           <textarea
             className="textarea"

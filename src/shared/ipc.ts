@@ -150,6 +150,7 @@ export interface SciArkAPI {
     clipboardWrite(text: string): Promise<void>
     clipboardRead(): Promise<string>
     setZoom(factor: number): Promise<void>
+    chooseDirectory(): Promise<string | null>
     version(): Promise<{ app: string; electron: string; node: string; chrome: string }>
     onMainMenu(callback: (action: string) => void): () => void
   }
@@ -172,9 +173,13 @@ export interface SciArkAPI {
       summary?: string
       researchType?: Project['researchType']
       skippedStages?: Project['skippedStages']
+      parentDir?: string
     }): Promise<Project>
     update(id: string, patch: ProjectUpdate): Promise<Project>
     remove(id: string): Promise<void>
+    openFile(): Promise<Project | null>
+    saveAsFile(id: string): Promise<Project | null>
+    revealFile(id: string): Promise<void>
     dashboard(id: string): Promise<DashboardSummary>
     createDemo(): Promise<{ project: Project; summary: DashboardSummary }>
   }
@@ -278,6 +283,7 @@ export const IPC = {
   appClipboardRead: 'app:clipboard-read',
   appSetZoom: 'app:set-zoom',
   appVersion: 'app:version',
+  appChooseDirectory: 'app:choose-directory',
   appMenuEvent: 'app:menu-event',
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
@@ -291,6 +297,9 @@ export const IPC = {
   projectsCreate: 'projects:create',
   projectsUpdate: 'projects:update',
   projectsRemove: 'projects:remove',
+  projectsOpenFile: 'projects:open-file',
+  projectsSaveAsFile: 'projects:save-as-file',
+  projectsRevealFile: 'projects:reveal-file',
   projectsDashboard: 'projects:dashboard',
   projectsCreateDemo: 'projects:create-demo',
   papersSearch: 'papers:search',

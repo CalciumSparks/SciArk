@@ -1,4 +1,5 @@
 import type { LiteratureSourceId, RawSearchResult, SearchRequest, SearchResponse, SearchSourceReport } from '../shared/types'
+import { queryForSource } from '../shared/queryClean'
 import type { SettingsStore } from './settings'
 
 const USER_AGENT = 'SciArk/1.0 (academic research desktop app; local-first)'
@@ -122,7 +123,7 @@ function openAlexAbstract(inverted: unknown): string {
 
 async function searchCrossref(ctx: ProviderContext): Promise<ProviderResult> {
   const params = new URLSearchParams({
-    'query.bibliographic': ctx.request.query,
+    'query.bibliographic': queryForSource('crossref', ctx.request.query),
     rows: String(ctx.limit),
     select:
       'DOI,title,author,abstract,issued,published-print,published-online,container-title,URL,link,is-referenced-by-count,license,type,publisher,volume,issue,page'
@@ -250,13 +251,7 @@ function escapeXml(value: string): string {
 }
 
 async function searchArxiv(ctx: ProviderContext): Promise<ProviderResult> {
-  const tokens = ctx.request.query
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 8)
-    .map((t) => `all:${escapeXml(t)}`)
-  const searchQuery = tokens.join(' AND ')
+  const searchQuery = queryForSource('arxiv', ctx.request.query)
   const params = new URLSearchParams({
     search_query: searchQuery,
     start: '0',
@@ -305,7 +300,7 @@ async function searchArxiv(ctx: ProviderContext): Promise<ProviderResult> {
 
 async function searchOpenAlex(ctx: ProviderContext): Promise<ProviderResult> {
   const params = new URLSearchParams({
-    search: ctx.request.query,
+    search: queryForSource('openalex', ctx.request.query),
     'per-page': String(ctx.limit),
     select:
       'id,title,display_name,authorships,publication_year,primary_location,doi,abstract_inverted_index,cited_by_count,open_access,best_oa_location,type,language,primary_topic'
@@ -358,7 +353,7 @@ async function searchOpenAlex(ctx: ProviderContext): Promise<ProviderResult> {
 
 async function searchSemanticScholar(ctx: ProviderContext): Promise<ProviderResult> {
   const params = new URLSearchParams({
-    query: ctx.request.query,
+    query: queryForSource('semanticscholar', ctx.request.query),
     limit: String(Math.min(ctx.limit, 100)),
     fields: 'title,abstract,year,venue,authors,externalIds,openAccessPdf,citationCount,url,isOpenAccess,publicationTypes'
   })
@@ -407,7 +402,7 @@ async function searchSemanticScholar(ctx: ProviderContext): Promise<ProviderResu
 }
 
 async function searchDoaj(ctx: ProviderContext): Promise<ProviderResult> {
-  const query = ctx.request.query.trim()
+  const query = queryForSource('doaj', ctx.request.query)
   const params = new URLSearchParams({ pageSize: String(Math.min(ctx.limit, 100)) })
   const data = await getJson<{
     results?: {

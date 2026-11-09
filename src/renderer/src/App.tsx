@@ -14,7 +14,7 @@ import { getAPI, readableError } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/store/toast'
 import { LogoMark } from '@/components/brand/Logo'
-import { GraduationCap, Plus } from '@phosphor-icons/react'
+import { FolderOpen, GraduationCap, Plus } from '@phosphor-icons/react'
 
 const DashboardPage = lazy(() => import('@/pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })))
 const LiteraturePage = lazy(() => import('@/pages/literature/LiteraturePage').then((m) => ({ default: m.LiteraturePage })))
@@ -90,6 +90,8 @@ export default function App(): React.JSX.Element {
   const bootError = useAppStore((s) => s.bootError)
   const settings = useAppStore((s) => s.settings)
   const activeProjectId = useAppStore((s) => s.activeProjectId)
+  const projects = useAppStore((s) => s.projects)
+  const selectProject = useAppStore((s) => s.selectProject)
   const init = useAppStore((s) => s.init)
   const refresh = useAppStore((s) => s.refresh)
   const setCommandOpen = useAppStore((s) => s.setCommandOpen)
@@ -148,6 +150,19 @@ export default function App(): React.JSX.Element {
         <Shell />
       ) : (
         <NoProjectGate
+          projects={projects}
+          onSelect={selectProject}
+          onOpenFile={async () => {
+            try {
+              const opened = await getAPI().projects.openFile()
+              if (opened) {
+                addProject(opened)
+                toast.success(`已打开课题「${opened.title}」。`)
+              }
+            } catch (error) {
+              toast.error(readableError(error))
+            }
+          }}
           onCreate={() => setNewProjectOpen(true)}
           onDemo={async () => {
             try {
@@ -168,7 +183,19 @@ export default function App(): React.JSX.Element {
   )
 }
 
-function NoProjectGate({ onCreate, onDemo }: { onCreate: () => void; onDemo: () => void }): React.JSX.Element {
+function NoProjectGate({
+  projects,
+  onSelect,
+  onOpenFile,
+  onCreate,
+  onDemo
+}: {
+  projects: { id: string; title: string; field: string; filePath?: string | null }[]
+  onSelect: (id: string) => void
+  onOpenFile: () => void
+  onCreate: () => void
+  onDemo: () => void
+}): React.JSX.Element {
   return (
     <div className="app-shell">
       <TitleBar />
@@ -182,8 +209,25 @@ function NoProjectGate({ onCreate, onDemo }: { onCreate: () => void; onDemo: () 
         </p>
         <div className="no-project__actions">
           <Button variant="primary" size="lg" icon={<Plus size={16} />} onClick={onCreate}>新建研究课题</Button>
+          <Button size="lg" icon={<FolderOpen size={16} />} onClick={onOpenFile}>打开课题文件…</Button>
           <Button size="lg" icon={<GraduationCap size={16} />} onClick={onDemo}>载入演示课题</Button>
         </div>
+        {projects.length ? (
+          <div className="no-project__recent">
+            <div className="eyebrow">RECENT PROJECTS / 最近课题</div>
+            <div className="no-project__list">
+              {projects.slice(0, 6).map((item) => (
+                <button key={item.id} type="button" className="no-project__item" onClick={() => onSelect(item.id)}>
+                  <span className="no-project__item-title">{item.title}</span>
+                  <span className="no-project__item-meta">
+                    {item.field || '未填写领域'}
+                    {item.filePath ? ' · 课题文件' : ' · 仅数据库'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="no-project__coords mono">36.07°N · 120.38°E · QINGDAO</div>
       </div>
       <NewProjectModal />
