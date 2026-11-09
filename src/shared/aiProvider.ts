@@ -47,7 +47,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
     ],
     keyUrl: 'https://opencode.ai/console',
     docsUrl: 'https://opencode.ai/docs/console/go/',
-    note: 'OpenCode Go 要求每个请求携带 x-opencode-session 会话标识和可识别的客户端 UA，SciArk 会自动附加，无需手动配置。若 DeepSeek V4 系列提示区域受限，请到 OpenCode Console → Settings → Privacy 把 Regions 设为 Global。'
+    note: 'OpenCode Go 要求每个请求携带 x-opencode-session 会话标识和可识别的客户端 UA，SciArk 会自动附加，无需手动配置。模型 id 随套餐和上线情况变化，建议点「获取模型列表」读取当前可用模型。若 DeepSeek V4 系列提示区域受限，请到 OpenCode Console → Settings → Privacy 把 Regions 设为 Global。'
   },
   {
     id: 'openai-compatible',
@@ -86,6 +86,46 @@ export function normalizeChatEndpoint(baseUrl: string): string {
   if (/\/v1$/i.test(cleaned)) return `${cleaned}/chat/completions`
   // Custom gateways sometimes omit /v1; keep the user's path as the API root.
   return `${cleaned}/chat/completions`
+}
+
+export interface AIModelInfo {
+  id: string
+  ownedBy?: string
+  created?: number
+  free?: boolean
+}
+
+/** `.../chat/completions` → `.../models` for OpenAI-compatible services. */
+export function normalizeModelsEndpoint(baseUrl: string): string {
+  return normalizeChatEndpoint(baseUrl).replace(/\/chat\/completions$/i, '/models')
+}
+
+/**
+ * Accepts the OpenAI `{ data: [...] }` shape, a bare array, or OpenCode's
+ * richer model objects. Unknown shapes degrade to an empty list.
+ */
+export function parseModelsResponse(payload: unknown): AIModelInfo[] {
+  const rows = Array.isArray((payload as { data?: unknown })?.data)
+    ? ((payload as { data: unknown[] }).data as unknown[])
+    : Array.isArray(payload)
+      ? payload
+      : []
+  const models: AIModelInfo[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const record = row as Record<string, unknown>
+    const id = typeof record.id === 'string' ? record.id.trim() : typeof record.name === 'string' ? record.name.trim() : ''
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    models.push({
+      id,
+      ownedBy: typeof record.owned_by === 'string' ? record.owned_by : typeof record.provider === 'string' ? record.provider : undefined,
+      created: typeof record.created === 'number' ? record.created : undefined,
+      free: /free/i.test(id)
+    })
+  }
+  return models.sort((a, b) => a.id.localeCompare(b.id))
 }
 
 export interface AIHeaderInput {

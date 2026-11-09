@@ -264,6 +264,8 @@ export function registerIpc(ctx: IpcContext): void {
     return { key, hint: key.slice(-4) }
   })
 
+  handle(IPC.settingsListModels, () => ai.listModels())
+
   handle(IPC.settingsCompleteOnboarding, (profile) => {
     const p = profile as UserProfile
     return settings.completeOnboarding({

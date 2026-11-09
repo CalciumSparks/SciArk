@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.2.1-x64.exe`：NSIS 安装包；
-- `SciArk-1.2.1-portable.exe`：单文件便携版；
-- `SciArk-1.2.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.2.2-x64.exe`：NSIS 安装包；
+- `SciArk-1.2.2-portable.exe`：单文件便携版；
+- `SciArk-1.2.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,16 @@ SciArk/
 
 ## 路线图
 
-1.2.1（当前）：
+1.2.2（当前）：
+
+- 设置页新增「**获取模型列表**」：直接读取服务商的 `/models` 端点，列出当前账号实际可用的模型，可搜索并一键选中，不再依赖写死的预设。
+- 模型预设明确标注为“常用预设”，仅作快捷入口；模型下线或套餐不含时，界面会提示用「获取模型列表」重新选择。
+- HTTP 400/404 的“模型不可用 / model_not_found”错误改为明确的中文提示，并指向模型列表。
+- 新增 `/models` 端点与响应解析测试（共 88 项）。
+
+![从服务商读取的可用模型列表](./docs/screenshots/model-picker.png)
+
+1.2.1：
 
 - 修复「AI 拆解检索式」偶发解析失败：解析器现在能处理前后说明文字、多个 JSON 片段、尾逗号、截断的响应、字符串内裸换行，并能从原始文本中抢救出 `booleanQuery` / `chineseQuery`。
 - 解析彻底失败时不再卡死：面板提供「重新生成」「用本地规则生成」「复制原始输出」三个动作；本地规则会从问题中拆出中英文关键词并拼成可检索的布尔式。
@@ -610,6 +619,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 

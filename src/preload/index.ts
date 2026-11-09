@@ -47,7 +47,7 @@ const IPC = {
   appClipboardRead: 'app:clipboard-read', appVersion: 'app:version', appMenuEvent: 'app:menu-event',
   appSetZoom: 'app:set-zoom',
   settingsGet: 'settings:get', settingsSave: 'settings:save', settingsTestAI: 'settings:test-ai',
-  settingsRevealAIKey: 'settings:reveal-ai-key',
+  settingsRevealAIKey: 'settings:reveal-ai-key', settingsListModels: 'settings:list-models',
   settingsCompleteOnboarding: 'settings:complete-onboarding', settingsResetOnboarding: 'settings:reset-onboarding',
   projectsList: 'projects:list', projectsGet: 'projects:get', projectsCreate: 'projects:create',
   projectsUpdate: 'projects:update', projectsRemove: 'projects:remove', projectsDashboard: 'projects:dashboard',
@@ -104,6 +104,7 @@ const api: SciArkAPI = {
     save: (patch: SettingsPatch) => invoke<AppSettings>(IPC.settingsSave, patch),
     testAI: () => invoke<Awaited<ReturnType<SciArkAPI['settings']['testAI']>>>(IPC.settingsTestAI),
     revealAIKey: () => invoke<{ key: string; hint: string }>(IPC.settingsRevealAIKey),
+    listModels: () => invoke<Awaited<ReturnType<SciArkAPI['settings']['listModels']>>>(IPC.settingsListModels),
     completeOnboarding: (profile: UserProfile) => invoke<AppSettings>(IPC.settingsCompleteOnboarding, profile),
     resetOnboarding: () => invoke<AppSettings>(IPC.settingsResetOnboarding)
   },

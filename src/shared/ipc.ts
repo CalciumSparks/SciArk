@@ -1,3 +1,4 @@
+import type { AIModelInfo } from './aiProvider'
 import type {
   AIRequest,
   AIStreamEvent,
@@ -157,6 +158,7 @@ export interface SciArkAPI {
     save(patch: SettingsPatch): Promise<AppSettings>
     testAI(): Promise<AITestResult>
     revealAIKey(): Promise<{ key: string; hint: string }>
+    listModels(): Promise<AIModelInfo[]>
     completeOnboarding(profile: UserProfile): Promise<AppSettings>
     resetOnboarding(): Promise<AppSettings>
   }
@@ -281,6 +283,7 @@ export const IPC = {
   settingsSave: 'settings:save',
   settingsTestAI: 'settings:test-ai',
   settingsRevealAIKey: 'settings:reveal-ai-key',
+  settingsListModels: 'settings:list-models',
   settingsCompleteOnboarding: 'settings:complete-onboarding',
   settingsResetOnboarding: 'settings:reset-onboarding',
   projectsList: 'projects:list',

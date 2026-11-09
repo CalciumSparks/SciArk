@@ -4,6 +4,8 @@ import {
   buildAIHeaders,
   isOpenCodeEndpoint,
   normalizeChatEndpoint,
+  normalizeModelsEndpoint,
+  parseModelsResponse,
   providerPreset
 } from '../src/shared/aiProvider'
 
@@ -109,5 +111,40 @@ describe('provider presets', () => {
   it('recognises OpenCode hosted base URLs', () => {
     expect(isOpenCodeEndpoint('https://opencode.ai/inference/go/openai/v1')).toBe(true)
     expect(isOpenCodeEndpoint('https://api.deepseek.com')).toBe(false)
+  })
+})
+
+describe('provider model listing', () => {
+  it('derives the /models endpoint from any chat base URL', () => {
+    expect(normalizeModelsEndpoint('https://opencode.ai/inference/go/openai/v1')).toBe(
+      'https://opencode.ai/inference/go/openai/v1/models'
+    )
+    expect(normalizeModelsEndpoint('https://api.deepseek.com')).toBe('https://api.deepseek.com/models')
+    expect(normalizeModelsEndpoint('https://example.com/v1/chat/completions')).toBe('https://example.com/v1/models')
+  })
+
+  it('parses OpenAI-style model lists and sorts them', () => {
+    const models = parseModelsResponse({
+      object: 'list',
+      data: [
+        { id: 'deepseek-v4.1-flash', owned_by: 'deepseek' },
+        { id: 'crouton-alpha-free', owned_by: 'opencode' },
+        { id: 'deepseek-v4.1-flash', owned_by: 'duplicate' }
+      ]
+    })
+    expect(models.map((model) => model.id)).toEqual(['crouton-alpha-free', 'deepseek-v4.1-flash'])
+    expect(models[0].free).toBe(true)
+    expect(models[1].ownedBy).toBe('deepseek')
+  })
+
+  it('accepts a bare array and ignores malformed rows', () => {
+    const models = parseModelsResponse([{ id: 'a' }, { id: '' }, null, { name: 'b' }])
+    expect(models.map((model) => model.id)).toEqual(['a', 'b'])
+  })
+
+  it('returns an empty list for unknown payloads', () => {
+    expect(parseModelsResponse(null)).toEqual([])
+    expect(parseModelsResponse({ data: 'nope' })).toEqual([])
+    expect(parseModelsResponse({})).toEqual([])
   })
 })

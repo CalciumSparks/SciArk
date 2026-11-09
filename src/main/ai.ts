@@ -3,7 +3,7 @@ import { app } from 'electron'
 import type { AIRequest, AIStreamEvent, AITestResult } from '../shared/types'
 import { IPC } from '../shared/ipc'
 import { AGENT_BY_ID } from '../shared/agents'
-import { buildAIHeaders, isOpenCodeEndpoint, normalizeChatEndpoint } from '../shared/aiProvider'
+import { buildAIHeaders, isOpenCodeEndpoint, normalizeChatEndpoint, normalizeModelsEndpoint, parseModelsResponse, type AIModelInfo } from '../shared/aiProvider'
 import type { SettingsStore } from './settings'
 import type { WebContents } from 'electron'
 
@@ -35,6 +35,13 @@ function normalizeError(status: number, detail: string, baseUrl = '', provider =
       message:
         'OpenCode Go 限制了当前区域或隐私设置。请到 OpenCode Console → Settings → Privacy，把 Regions 设为 Global（DeepSeek V4 系列需要），然后重试。',
       code: 'OPENCODE_REGION'
+    }
+  }
+  if ((status === 400 || status === 404) && /model[^\n]{0,40}(unavailable|not found|does not exist)|model_not_found|invalid model/i.test(detail)) {
+    return {
+      message:
+        '当前模型在服务端不可用：可能已下线，或你的套餐不包含它。请在设置里点「获取模型列表」，从服务商实际返回的模型中选择。',
+      code: 'MODEL_UNAVAILABLE'
     }
   }
   if (status === 401 || status === 403) {
@@ -74,6 +81,41 @@ export class AIService {
   cancelAll(): void {
     for (const [, entry] of this.active) entry.controller.abort()
     this.active.clear()
+  }
+
+  /** Reads the provider's own /models endpoint so the UI never has to guess. */
+  async listModels(): Promise<AIModelInfo[]> {
+    const settings = this.settings.getAll()
+    const apiKey = this.settings.getApiKey()
+    if (!apiKey) throw new Error('请先保存 API Key，再获取模型列表。')
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20000)
+    try {
+      const headers = buildAIHeaders({
+        provider: settings.ai.provider,
+        baseUrl: settings.ai.baseUrl,
+        apiKey,
+        sessionId: this.settings.getAISessionId(),
+        userAgent: clientUserAgent(),
+        stream: false
+      })
+      delete headers['Content-Type']
+      const response = await fetch(normalizeModelsEndpoint(settings.ai.baseUrl), {
+        method: 'GET',
+        signal: controller.signal,
+        headers
+      })
+      if (!response.ok) {
+        const body = await response.text()
+        throw new Error(normalizeError(response.status, body, settings.ai.baseUrl, settings.ai.provider).message)
+      }
+      return parseModelsResponse(await response.json())
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error('获取模型列表超时（20 秒）。请检查网络或 Base URL。')
+      throw error instanceof Error ? error : new Error(String(error))
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   async test(): Promise<AITestResult> {

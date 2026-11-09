@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowSquareOut,
+  ArrowsClockwise,
   BookOpen,
   CheckCircle,
   Database,
@@ -9,15 +10,17 @@ import {
   GearSix,
   Key,
   LockKey,
+  MagnifyingGlass,
   Palette,
   Plug,
   Sparkle,
   Trash,
-  Warning
+  Warning,
+  X
 } from '@phosphor-icons/react'
 import type { AppSettings, AIProviderId, LiteratureSourceId } from '@shared/types'
 import { LITERATURE_SOURCES } from '@shared/sources'
-import { AI_PROVIDERS, isOpenCodeEndpoint, providerPreset } from '@shared/aiProvider'
+import { AI_PROVIDERS, isOpenCodeEndpoint, providerPreset, type AIModelInfo } from '@shared/aiProvider'
 import { useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
@@ -72,6 +75,11 @@ export function SettingsPage(): React.JSX.Element {
   const [clearKeyArmed, setClearKeyArmed] = useState(false)
   const [clearS2Armed, setClearS2Armed] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
+  const [models, setModels] = useState<AIModelInfo[]>([])
+  const [modelsOpen, setModelsOpen] = useState(false)
+  const [modelsBusy, setModelsBusy] = useState(false)
+  const [modelsError, setModelsError] = useState('')
+  const [modelsFilter, setModelsFilter] = useState('')
   const activePreset = providerPreset(provider)
 
   useEffect(() => {
@@ -108,6 +116,25 @@ export function SettingsPage(): React.JSX.Element {
     if (preset.models.length && !preset.models.includes(model)) setModel(preset.models[0])
     setTestResult(null)
     setKeyError('')
+    setModels([])
+    setModelsOpen(false)
+  }
+
+  const loadModels = async (): Promise<void> => {
+    setModelsBusy(true)
+    setModelsError('')
+    setModelsOpen(true)
+    try {
+      const list = await getAPI().settings.listModels()
+      setModels(list)
+      if (!list.length) setModelsError('服务商没有返回任何模型。请检查 Base URL 是否以 /v1 结尾。')
+      else toast.success(`已获取 ${list.length} 个可用模型。`)
+    } catch (error) {
+      setModels([])
+      setModelsError(readableError(error))
+    } finally {
+      setModelsBusy(false)
+    }
   }
 
   const toggleReveal = async (): Promise<void> => {
@@ -388,12 +415,16 @@ export function SettingsPage(): React.JSX.Element {
                   </Field>
                 </div>
                 <div className="model-presets">
-                  <span className="hint">{activePreset.models.length ? `${activePreset.name} 模型：` : '模型名称：'}</span>
+                  <span className="hint">{activePreset.models.length ? `${activePreset.name} 常用预设：` : '模型名称：'}</span>
                   {activePreset.models.map((name) => (
                     <button key={name} type="button" className={cx('model-chip', model === name && 'is-active')} onClick={() => { setModel(name); setTestResult(null) }}>
                       {name}
                     </button>
                   ))}
+                  <button type="button" className="link-btn" onClick={() => void loadModels()} disabled={modelsBusy}>
+                    <ArrowsClockwise size={12} style={{ verticalAlign: '-1px', marginRight: 3 }} />
+                    {modelsBusy ? '正在获取模型…' : '获取模型列表'}
+                  </button>
                   {activePreset.keyUrl ? (
                     <button type="button" className="link-btn" onClick={() => openExternal(activePreset.keyUrl)}>获取 API Key ↗</button>
                   ) : null}
@@ -401,6 +432,49 @@ export function SettingsPage(): React.JSX.Element {
                     <button type="button" className="link-btn" onClick={() => openExternal(activePreset.docsUrl!)}>接口文档 ↗</button>
                   ) : null}
                 </div>
+                {modelsOpen ? (
+                  <div className="model-picker panel panel--flat">
+                    <div className="model-picker__head">
+                      <MagnifyingGlass size={14} />
+                      <input
+                        className="model-picker__filter"
+                        value={modelsFilter}
+                        onChange={(event) => setModelsFilter(event.currentTarget.value)}
+                        placeholder="筛选模型 id…"
+                        autoFocus
+                      />
+                      <span className="hint">{models.length ? `${models.length} 个` : ''}</span>
+                      <button type="button" className="modal__close" style={{ width: 24, height: 24 }} onClick={() => setModelsOpen(false)} aria-label="关闭模型列表">
+                        <X size={13} />
+                      </button>
+                    </div>
+                    {modelsError ? <div className="inline-error" style={{ margin: '8px 0 0' }}>{modelsError}</div> : null}
+                    {modelsBusy ? <div className="hint" style={{ padding: '10px 0' }}>正在向服务商读取 /models…</div> : null}
+                    <div className="model-picker__list">
+                      {models
+                        .filter((item) => !modelsFilter.trim() || item.id.toLowerCase().includes(modelsFilter.trim().toLowerCase()))
+                        .map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={cx('model-picker__item', model === item.id && 'is-active')}
+                            onClick={() => {
+                              setModel(item.id)
+                              setModelsOpen(false)
+                              setTestResult(null)
+                            }}
+                          >
+                            <span className="model-picker__id mono">{item.id}</span>
+                            {item.free ? <span className="tag tag--signal">FREE</span> : null}
+                            {item.ownedBy ? <small>{item.ownedBy}</small> : null}
+                          </button>
+                        ))}
+                      {!modelsBusy && !modelsError && models.length > 0 && modelsFilter.trim() && !models.some((item) => item.id.toLowerCase().includes(modelsFilter.trim().toLowerCase())) ? (
+                        <div className="hint" style={{ padding: '10px 0' }}>没有匹配的模型。</div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
                 {activePreset.note ? (
                   <div className="provider-note">
                     <Sparkle size={14} />
