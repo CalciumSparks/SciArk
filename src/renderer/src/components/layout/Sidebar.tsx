@@ -60,6 +60,7 @@ export function Sidebar(): React.JSX.Element {
   const projects = useAppStore((s) => s.projects)
   const activeId = useAppStore((s) => s.activeProjectId)
   const settings = useAppStore((s) => s.settings)
+  const bootstrap = useAppStore((s) => s.bootstrap)
   const setPage = useAppStore((s) => s.setPage)
   const selectProject = useAppStore((s) => s.selectProject)
   const setNewProjectOpen = useAppStore((s) => s.setNewProjectOpen)
@@ -68,7 +69,7 @@ export function Sidebar(): React.JSX.Element {
   const closeProject = useAppStore((s) => s.closeProject)
   const openProject = useAppStore((s) => s.openProject)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const project = projects.find((p) => p.id === activeId) ?? null
   const profile = settings?.profile
@@ -108,12 +109,12 @@ export function Sidebar(): React.JSX.Element {
   }
 
   const deleteProject = async (): Promise<void> => {
-    if (!project) return
+    if (!deleteTarget) return
     setDeleteBusy(true)
     try {
-      await getAPI().projects.remove(project.id)
-      removeProject(project.id)
-      setDeleteOpen(false)
+      await getAPI().projects.remove(deleteTarget.id)
+      removeProject(deleteTarget.id)
+      setDeleteTarget(null)
       toast.success('课题已删除，相关文献、数据与文稿已一并移除。')
     } catch (error) {
       toast.error(readableError(error))
@@ -146,22 +147,56 @@ export function Sidebar(): React.JSX.Element {
               </div>
             </button>
           </DropdownMenu.Trigger>
+          {project ? (
+            <button
+              type="button"
+              className="project-storage"
+              title={project.filePath ? `保存位置：${project.filePath}` : `数据库：${bootstrap?.dataPath ?? '本机数据库'}；点击可为课题设置独立文件位置`}
+              onClick={() => {
+                if (project.filePath) void revealProjectFile()
+                else void saveProjectAs()
+              }}
+            >
+              <FolderSimple size={11} />
+              <span>
+                {project.filePath
+                  ? project.filePath.split(/[\\/]/).pop()
+                  : '仅数据库 · 设置保存位置'}
+              </span>
+            </button>
+          ) : null}
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="dropdown project-menu" side="right" align="start" sideOffset={8}>
               <DropdownMenu.Label className="dropdown__label">我的研究课题</DropdownMenu.Label>
               {projects.map((item) => (
-                <DropdownMenu.Item
-                  key={item.id}
-                  className="project-menu__item"
-                  onSelect={() => {
-                    if (item.id !== activeId) selectProject(item.id)
-                  }}
-                >
-                  <span className="project-menu__title">{item.title}</span>
-                  <span className="project-menu__meta">
-                    {item.field || '未填写领域'} · {STAGE_LABEL[item.stage] ?? '选题'}
-                  </span>
-                </DropdownMenu.Item>
+                <div key={item.id} className="project-menu__row">
+                  <DropdownMenu.Item
+                    className="project-menu__item"
+                    onSelect={() => {
+                      if (item.id !== activeId) selectProject(item.id)
+                    }}
+                  >
+                    <span className="project-menu__title">{item.title}</span>
+                    <span className="project-menu__meta">
+                      {item.field || '未填写领域'} · {STAGE_LABEL[item.stage] ?? '选题'}
+                      {item.filePath ? ' · 课题文件' : ' · 仅数据库'}
+                    </span>
+                  </DropdownMenu.Item>
+                  <button
+                    type="button"
+                    className="project-menu__delete"
+                    title="删除这个课题"
+                    aria-label={`删除课题「${item.title}」`}
+                    onPointerDown={(event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setDeleteTarget({ id: item.id, title: item.title })
+                      setMenuOpen(false)
+                    }}
+                  >
+                    <Trash size={12} />
+                  </button>
+                </div>
               ))}
               {projects.length === 0 ? (
                 <div className="dropdown__label" style={{ padding: '12px 10px' }}>
@@ -224,7 +259,7 @@ export function Sidebar(): React.JSX.Element {
                 disabled={!project}
                 onSelect={() => {
                   setMenuOpen(false)
-                  setDeleteOpen(true)
+                  if (project) setDeleteTarget({ id: project.id, title: project.title })
                 }}
               >
                 <Trash size={14} /> 删除当前课题…
@@ -235,19 +270,19 @@ export function Sidebar(): React.JSX.Element {
       </div>
 
       <Modal
-        open={deleteOpen}
+        open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!deleteBusy) setDeleteOpen(open)
+          if (!deleteBusy && !open) setDeleteTarget(null)
         }}
         title="删除这个课题？"
         description={
-          project
-            ? `「${project.title}」的文献、数据集、图表、实验方案、文稿、笔记与活动记录都会被级联删除，且不可撤销。`
+          deleteTarget
+            ? `「${deleteTarget.title}」的文献、数据集、图表、实验方案、文稿、笔记与活动记录都会被级联删除，且不可撤销。`
             : '课题已被删除。'
         }
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleteBusy}>取消</Button>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>取消</Button>
             <Button variant="danger" loading={deleteBusy} icon={<Trash size={14} />} onClick={() => void deleteProject()}>
               确认删除
             </Button>

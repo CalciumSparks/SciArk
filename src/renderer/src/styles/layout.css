@@ -880,3 +880,75 @@
   border-radius: 3px;
   padding: 1px 4px;
 }
+
+/* Per-project delete affordance inside the switcher */
+.project-menu__item {
+  position: relative;
+  padding-right: 34px;
+}
+
+.project-menu__delete {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms, color 120ms, background 120ms;
+}
+
+.project-menu__item:hover .project-menu__delete,
+.project-menu__item[data-highlighted] .project-menu__delete,
+.project-menu__delete:focus-visible {
+  opacity: 1;
+}
+
+.project-menu__delete:hover {
+  color: var(--red);
+  background: rgba(161, 60, 45, 0.1);
+}
+
+/* Storage location chip under the project switcher */
+.project-storage {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: calc(100% - 20px);
+  margin: 6px 10px 0;
+  padding: 4px 6px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-storage span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-storage:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.project-menu__row {
+  position: relative;
+}
+
+.project-menu__row:hover .project-menu__delete,
+.project-menu__row:focus-within .project-menu__delete {
+  opacity: 1;
+}
