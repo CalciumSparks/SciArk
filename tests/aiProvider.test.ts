@@ -6,7 +6,8 @@ import {
   normalizeChatEndpoint,
   normalizeModelsEndpoint,
   parseModelsResponse,
-  providerPreset
+  providerPreset,
+  rememberModel
 } from '../src/shared/aiProvider'
 
 describe('normalizeChatEndpoint', () => {
@@ -146,5 +147,23 @@ describe('provider model listing', () => {
     expect(parseModelsResponse(null)).toEqual([])
     expect(parseModelsResponse({ data: 'nope' })).toEqual([])
     expect(parseModelsResponse({})).toEqual([])
+  })
+})
+
+describe('rememberModel', () => {
+  it('prepends the latest model and de-duplicates', () => {
+    expect(rememberModel(['a', 'b'], 'b')).toEqual(['b', 'a'])
+    expect(rememberModel(undefined, 'x')).toEqual(['x'])
+  })
+
+  it('ignores blank input and keeps the existing list', () => {
+    expect(rememberModel(['a'], '  ')).toEqual(['a'])
+    expect(rememberModel(['a'], '')).toEqual(['a'])
+  })
+
+  it('caps the history length', () => {
+    const list = Array.from({ length: 12 }, (_, i) => `m${i}`)
+    expect(rememberModel(list, 'new')).toHaveLength(12)
+    expect(rememberModel(list, 'new')[0]).toBe('new')
   })
 })

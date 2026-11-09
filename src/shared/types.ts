@@ -27,6 +27,8 @@ export interface AIProviderSettings {
   maxTokens: number
   /** Stable conversation identifier; OpenCode Go routes with it. */
   sessionId?: string
+  /** Ids the user typed or used before, including ones absent from /models. */
+  customModels?: string[]
   /** Never exposed to the renderer. */
   hasApiKey?: boolean
   keyHint?: string

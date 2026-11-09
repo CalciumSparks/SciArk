@@ -196,3 +196,17 @@
 .model-picker__item small { color: var(--muted); font-size: 10px; }
 
 .link-btn:disabled { opacity: 0.5; cursor: default; }
+
+.model-picker__custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.model-picker__custom .input {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+}

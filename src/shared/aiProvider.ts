@@ -128,6 +128,14 @@ export function parseModelsResponse(payload: unknown): AIModelInfo[] {
   return models.sort((a, b) => a.id.localeCompare(b.id))
 }
 
+/** Keep a small most-recently-used list so ids absent from /models stay selectable. */
+export function rememberModel(list: string[] | undefined, model: string, max = 12): string[] {
+  const id = (model || '').trim()
+  const current = Array.isArray(list) ? list.filter((item) => typeof item === 'string' && item.trim()) : []
+  if (!id) return current
+  return [id, ...current.filter((item) => item !== id)].slice(0, max)
+}
+
 export interface AIHeaderInput {
   provider: AIProviderId | string
   baseUrl: string

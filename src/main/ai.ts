@@ -40,7 +40,7 @@ function normalizeError(status: number, detail: string, baseUrl = '', provider =
   if ((status === 400 || status === 404) && /model[^\n]{0,40}(unavailable|not found|does not exist)|model_not_found|invalid model/i.test(detail)) {
     return {
       message:
-        '当前模型在服务端不可用：可能已下线，或你的套餐不包含它。请在设置里点「获取模型列表」，从服务商实际返回的模型中选择。',
+        '当前模型在服务端不可用：可能已下线、套餐不包含，或是仅对 OpenCode 客户端开放的免费模型。可点「获取模型列表」选择公开可用的模型；仍要尝试的模型 id 可以手动填写并测试。',
       code: 'MODEL_UNAVAILABLE'
     }
   }

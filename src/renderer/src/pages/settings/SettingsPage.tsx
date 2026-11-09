@@ -80,7 +80,9 @@ export function SettingsPage(): React.JSX.Element {
   const [modelsBusy, setModelsBusy] = useState(false)
   const [modelsError, setModelsError] = useState('')
   const [modelsFilter, setModelsFilter] = useState('')
+  const [customModelInput, setCustomModelInput] = useState('')
   const activePreset = providerPreset(provider)
+  const customModels = settings.ai.customModels ?? []
 
   useEffect(() => {
     setProvider(settings.ai.provider)
@@ -120,8 +122,17 @@ export function SettingsPage(): React.JSX.Element {
     setModelsOpen(false)
   }
 
-  const loadModels = async (): Promise<void> => {
-    setModelsBusy(true)
+  const useCustomModel = (value?: string): void => {
+    const id = (value ?? customModelInput).trim()
+    if (!id) return
+    setModel(id)
+    setCustomModelInput('')
+    setModelsOpen(false)
+    setTestResult(null)
+    toast.info(`将使用模型 ${id}；保存后会记住这个 id。`)
+  }
+
+  const loadModels = async (): Promise<void> => {    setModelsBusy(true)
     setModelsError('')
     setModelsOpen(true)
     try {
@@ -451,6 +462,19 @@ export function SettingsPage(): React.JSX.Element {
                     {modelsError ? <div className="inline-error" style={{ margin: '8px 0 0' }}>{modelsError}</div> : null}
                     {modelsBusy ? <div className="hint" style={{ padding: '10px 0' }}>正在向服务商读取 /models…</div> : null}
                     <div className="model-picker__list">
+                      {customModels
+                        .filter((id) => !models.some((item) => item.id === id))
+                        .map((id) => (
+                          <button
+                            key={`custom-${id}`}
+                            type="button"
+                            className={cx('model-picker__item', model === id && 'is-active')}
+                            onClick={() => useCustomModel(id)}
+                          >
+                            <span className="model-picker__id mono">{id}</span>
+                            <span className="tag">手动</span>
+                          </button>
+                        ))}
                       {models
                         .filter((item) => !modelsFilter.trim() || item.id.toLowerCase().includes(modelsFilter.trim().toLowerCase()))
                         .map((item) => (
@@ -473,6 +497,28 @@ export function SettingsPage(): React.JSX.Element {
                         <div className="hint" style={{ padding: '10px 0' }}>没有匹配的模型。</div>
                       ) : null}
                     </div>
+                    <div className="model-picker__custom">
+                      <input
+                        className="input"
+                        placeholder="手动输入模型 id，例如 deepseek-v4.1-flash-free"
+                        value={customModelInput}
+                        onChange={(event) => setCustomModelInput(event.currentTarget.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            useCustomModel()
+                          }
+                        }}
+                      />
+                      <Button size="sm" variant="primary" disabled={!customModelInput.trim()} onClick={() => useCustomModel()}>
+                        使用
+                      </Button>
+                    </div>
+                    {models.length > 0 && !models.some((item) => item.id === model) ? (
+                      <div className="hint" style={{ padding: '6px 10px', borderTop: '1px solid var(--line)' }}>
+                        当前模型「{model}」不在服务商公开列表中：可能是 OpenCode 客户端专属、地区受限或已下线；仍可保存并测试，失败时以服务端错误为准。
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {activePreset.note ? (
