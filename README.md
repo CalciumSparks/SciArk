@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.1.0-x64.exe`：NSIS 安装包；
-- `SciArk-1.1.0-portable.exe`：单文件便携版；
-- `SciArk-1.1.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.1.1-x64.exe`：NSIS 安装包；
+- `SciArk-1.1.1-portable.exe`：单文件便携版；
+- `SciArk-1.1.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -408,9 +408,13 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 ### 配置 AI
 
 1. 设置 → AI 引擎。
-2. 选择 DeepSeek 或 OpenAI 兼容接口。
-3. 输入 API Key、Base URL、模型名。
+2. 选择 DeepSeek、OpenCode Go 或 OpenAI 兼容接口。
+3. 输入 API Key；Base URL 与模型名可用预设，也可手动修改。
 4. 点击「保存并测试连接」。
+
+- **OpenCode Go**：预设 Base URL 为 `https://opencode.ai/inference/go/openai/v1`，模型默认 `deepseek-v4.1-flash`。OpenCode Go 要求请求携带 `x-opencode-session` 会话标识与可识别的客户端 UA，SciArk 会自动附加，无需手工配置；若 DeepSeek V4 系列提示区域受限，请到 OpenCode Console → Settings → Privacy 把 Regions 设为 Global。
+- **Key 查看**：保存后输入框默认不回显；点击眼睛图标会从主进程按需解密并显示，20 秒后自动隐藏，避免长期暴露在界面上。
+- **删除课题**：侧边栏顶部课题切换菜单 →「删除当前课题…」，二次确认后级联删除该课题的文献、数据集、图表、文稿与笔记；也可在「编辑课题」弹窗中删除。
 
 Key 只保存在本机，由 Windows 系统凭据能力加密。没有 Key 也可以使用文献检索、数据清洗、统计和图表。
 
@@ -546,6 +550,17 @@ SciArk/
 
 ## 路线图
 
+1.1.1（当前）：
+
+- 新增 **OpenCode Go** 预设：自动附加 `x-opencode-session` 会话标识与 `SciArk/<version>` 客户端 UA，修复 `HTTP 400 MissingSessionID`；测试连接与流式生成共用同一套请求头。
+- API Key 支持按需解密查看：点击眼睛图标从主进程读取，20 秒后自动隐藏；输入新 Key 时不会被旧值覆盖。
+- 课题支持删除：侧边栏课题菜单新增「删除当前课题…」，二次确认后级联清理文献、数据集、图表、文稿、笔记与活动记录。
+- 新增 provider 单元测试（共 66 项）。
+
+![三种模型来源与 OpenCode Go 预设](./docs/screenshots/settings-providers.png)
+
+![课题删除二次确认](./docs/screenshots/project-delete.png)
+
 1.1.0 已完成：
 
 - PDF 全文解析（文本层；扫描件待 OCR）与全文检索。
@@ -577,3 +592,4 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+

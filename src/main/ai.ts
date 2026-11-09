@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { app } from 'electron'
 import type { AIRequest, AIStreamEvent, AITestResult } from '../shared/types'
 import { IPC } from '../shared/ipc'
 import { AGENT_BY_ID } from '../shared/agents'
+import { buildAIHeaders, isOpenCodeEndpoint, normalizeChatEndpoint } from '../shared/aiProvider'
 import type { SettingsStore } from './settings'
 import type { WebContents } from 'electron'
 
@@ -10,14 +12,31 @@ interface ActiveRequest {
   sender: WebContents | null
 }
 
-function buildEndpoint(baseUrl: string): string {
-  const cleaned = (baseUrl || 'https://api.deepseek.com').trim().replace(/\/+$/, '')
-  if (/\/chat\/completions$/i.test(cleaned)) return cleaned
-  return `${cleaned}/chat/completions`
+function clientUserAgent(): string {
+  return `SciArk/${app.getVersion()} (research-workbench; Electron)`
 }
 
-function normalizeError(status: number, detail: string): { message: string; code: string } {
+function isOpenCodeContext(baseUrl: string, provider: string): boolean {
+  return provider === 'opencode-go' || isOpenCodeEndpoint(baseUrl)
+}
+
+function normalizeError(status: number, detail: string, baseUrl = '', provider = ''): { message: string; code: string } {
   const snippet = detail.replace(/\s+/g, ' ').slice(0, 600)
+  const openCode = isOpenCodeContext(baseUrl, provider)
+  if (openCode && status === 400 && /MissingSessionID|x-opencode-session/i.test(detail)) {
+    return {
+      message:
+        'OpenCode Go 拒绝了请求：缺少 x-opencode-session 会话标识。SciArk 1.1.1 已自动附加该请求头；若仍出现，请确认 Base URL 为 https://opencode.ai/inference/go/openai/v1 并重启应用。',
+      code: 'OPENCODE_SESSION'
+    }
+  }
+  if (openCode && (status === 403 || status === 400) && /region|privacy|restricted|not available in/i.test(detail)) {
+    return {
+      message:
+        'OpenCode Go 限制了当前区域或隐私设置。请到 OpenCode Console → Settings → Privacy，把 Regions 设为 Global（DeepSeek V4 系列需要），然后重试。',
+      code: 'OPENCODE_REGION'
+    }
+  }
   if (status === 401 || status === 403) {
     return { message: 'API Key 无效或没有访问该模型的权限。请到设置中检查 Key、Base URL 与模型名称。', code: 'AUTH' }
   }
@@ -70,13 +89,17 @@ export class AIService {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 30000)
     try {
-      const response = await fetch(buildEndpoint(settings.ai.baseUrl), {
+      const response = await fetch(normalizeChatEndpoint(settings.ai.baseUrl), {
         method: 'POST',
         signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`
-        },
+        headers: buildAIHeaders({
+          provider: settings.ai.provider,
+          baseUrl: settings.ai.baseUrl,
+          apiKey,
+          sessionId: this.settings.getAISessionId(),
+          userAgent: clientUserAgent(),
+          stream: false
+        }),
         body: JSON.stringify({
           model: settings.ai.model,
           messages: [{ role: 'user', content: '只回复这两个字母：OK' }],
@@ -87,7 +110,7 @@ export class AIService {
       })
       if (!response.ok) {
         const body = await response.text()
-        const err = normalizeError(response.status, body)
+        const err = normalizeError(response.status, body, settings.ai.baseUrl, settings.ai.provider)
         return { ok: false, message: err.message }
       }
       const data = (await response.json()) as {
@@ -178,14 +201,17 @@ export class AIService {
     resetTimer()
 
     try {
-      const response = await fetch(buildEndpoint(settings.ai.baseUrl), {
+      const response = await fetch(normalizeChatEndpoint(settings.ai.baseUrl), {
         method: 'POST',
         signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-          Authorization: `Bearer ${apiKey}`
-        },
+        headers: buildAIHeaders({
+          provider: settings.ai.provider,
+          baseUrl: settings.ai.baseUrl,
+          apiKey,
+          sessionId: this.settings.getAISessionId(),
+          userAgent: clientUserAgent(),
+          stream: true
+        }),
         body: JSON.stringify({
           model: settings.ai.model,
           messages,
@@ -199,7 +225,7 @@ export class AIService {
 
       if (!response.ok) {
         const body = await response.text()
-        const { message, code } = normalizeError(response.status, body)
+        const { message, code } = normalizeError(response.status, body, settings.ai.baseUrl, settings.ai.provider)
         this.emit(sender, { requestId, type: 'error', error: message, code, agentId: request.agentId })
         return
       }

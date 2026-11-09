@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowSquareOut,
   BookOpen,
@@ -15,8 +15,9 @@ import {
   Trash,
   Warning
 } from '@phosphor-icons/react'
-import type { AppSettings, LiteratureSourceId } from '@shared/types'
+import type { AppSettings, AIProviderId, LiteratureSourceId } from '@shared/types'
 import { LITERATURE_SOURCES } from '@shared/sources'
+import { AI_PROVIDERS, isOpenCodeEndpoint, providerPreset } from '@shared/aiProvider'
 import { useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
@@ -48,11 +49,13 @@ export function SettingsPage(): React.JSX.Element {
   const setHelpOpen = useAppStore((s) => s.setHelpOpen)
   const refresh = useAppStore((s) => s.refresh)
   const [section, setSection] = useState<SettingsSection>('ai')
-  const [provider, setProvider] = useState(settings.ai.provider)
+  const [provider, setProvider] = useState<AIProviderId>(settings.ai.provider)
   const [baseUrl, setBaseUrl] = useState(settings.ai.baseUrl)
   const [model, setModel] = useState(settings.ai.model)
   const [apiKey, setApiKey] = useState('')
   const [showKey, setShowKey] = useState(false)
+  const [revealed, setRevealed] = useState(false)
+  const revealTimer = useRef<number | null>(null)
   const [temperature, setTemperature] = useState(String(settings.ai.temperature))
   const [maxTokens, setMaxTokens] = useState(String(settings.ai.maxTokens))
   const [sourceIds, setSourceIds] = useState<LiteratureSourceId[]>(settings.literature.enabledSources)
@@ -69,6 +72,7 @@ export function SettingsPage(): React.JSX.Element {
   const [clearKeyArmed, setClearKeyArmed] = useState(false)
   const [clearS2Armed, setClearS2Armed] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
+  const activePreset = providerPreset(provider)
 
   useEffect(() => {
     setProvider(settings.ai.provider)
@@ -83,23 +87,95 @@ export function SettingsPage(): React.JSX.Element {
     setVpnUrl(settings.campus.vpnUrl)
   }, [settings])
 
+  useEffect(() => () => {
+    if (revealTimer.current) window.clearTimeout(revealTimer.current)
+  }, [])
+
+  const hideRevealedKey = (): void => {
+    if (revealTimer.current) {
+      window.clearTimeout(revealTimer.current)
+      revealTimer.current = null
+    }
+    setShowKey(false)
+    setRevealed(false)
+    setApiKey('')
+  }
+
+  const selectProvider = (id: AIProviderId): void => {
+    const preset = providerPreset(id)
+    setProvider(id)
+    if (preset.baseUrl) setBaseUrl(preset.baseUrl)
+    if (preset.models.length && !preset.models.includes(model)) setModel(preset.models[0])
+    setTestResult(null)
+    setKeyError('')
+  }
+
+  const toggleReveal = async (): Promise<void> => {
+    if (showKey) {
+      hideRevealedKey()
+      return
+    }
+    if (apiKey.trim()) {
+      setShowKey(true)
+      return
+    }
+    if (!settings.ai.hasApiKey) {
+      setKeyError('本机还没有保存 API Key，请先填写并保存。')
+      return
+    }
+    try {
+      const { key } = await getAPI().settings.revealAIKey()
+      setApiKey(key)
+      setShowKey(true)
+      setRevealed(true)
+      setKeyError('')
+      if (revealTimer.current) window.clearTimeout(revealTimer.current)
+      revealTimer.current = window.setTimeout(() => {
+        revealTimer.current = null
+        setShowKey(false)
+        setRevealed(false)
+        setApiKey('')
+      }, 20000)
+      toast.info('已在本机解密显示已保存的 Key，20 秒后自动隐藏。')
+    } catch (err) {
+      setKeyError(readableError(err))
+    }
+  }
+
   const saveAI = async (): Promise<void> => {
     setAiBusy(true)
     setKeyError('')
     setTestResult(null)
+    const preset = providerPreset(provider)
+    const effectiveBase =
+      provider === 'opencode-go' && !isOpenCodeEndpoint(baseUrl) ? preset.baseUrl : baseUrl.trim()
+    const effectiveModel = model.trim() || preset.models[0] || ''
+    if (!effectiveModel) {
+      setKeyError('请填写模型名称。')
+      setAiBusy(false)
+      return
+    }
     try {
       const next = await getAPI().settings.save({
         ai: {
           provider,
-          baseUrl: baseUrl.trim(),
-          model: model.trim(),
+          baseUrl: effectiveBase,
+          model: effectiveModel,
           temperature: Number(temperature) || 0.35,
           maxTokens: Number(maxTokens) || 4096,
           ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {})
         }
       })
+      setBaseUrl(next.ai.baseUrl)
+      setModel(next.ai.model)
       setSettings(next)
       setApiKey('')
+      setShowKey(false)
+      setRevealed(false)
+      if (revealTimer.current) {
+        window.clearTimeout(revealTimer.current)
+        revealTimer.current = null
+      }
       if (!next.ai.hasApiKey) {
         setKeyError('还没有保存 API Key。文献检索和数据工具仍可正常使用。')
         return
@@ -253,19 +329,32 @@ export function SettingsPage(): React.JSX.Element {
                 </span>
               </div>
               <div className="provider-choice settings-provider">
-                <button type="button" className={cx('provider-card', provider === 'deepseek' && 'is-selected')} onClick={() => { setProvider('deepseek'); setBaseUrl('https://api.deepseek.com'); setModel('deepseek-chat') }}>
-                  <span className="provider-card__mark">DS</span>
-                  <span><b>DeepSeek</b><small>默认 · 中文写作与推理</small></span>
-                  {provider === 'deepseek' ? <CheckCircle size={17} weight="fill" /> : null}
-                </button>
-                <button type="button" className={cx('provider-card', provider === 'openai-compatible' && 'is-selected')} onClick={() => setProvider('openai-compatible')}>
-                  <span className="provider-card__mark">API</span>
-                  <span><b>OpenAI 兼容接口</b><small>自定义网关 / 本地模型</small></span>
-                  {provider === 'openai-compatible' ? <CheckCircle size={17} weight="fill" /> : null}
-                </button>
+                {AI_PROVIDERS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={cx('provider-card', provider === preset.id && 'is-selected')}
+                    onClick={() => selectProvider(preset.id)}
+                  >
+                    <span className="provider-card__mark">{preset.mark}</span>
+                    <span><b>{preset.name}</b><small>{preset.description}</small></span>
+                    {provider === preset.id ? <CheckCircle size={17} weight="fill" /> : null}
+                  </button>
+                ))}
               </div>
               <div className="settings-form">
-                <Field label="API Key" hint={settings.ai.hasApiKey ? `已保存 Key · 尾号 ${settings.ai.keyHint}` : '仅保存在本机。若系统不支持安全存储，将拒绝保存。'}>
+                <Field
+                  label="API Key"
+                  hint={
+                    revealed
+                      ? '已在本机解密显示，20 秒后自动隐藏；请勿截屏或分享。'
+                      : showKey && apiKey
+                        ? '正在显示输入的 Key。'
+                        : settings.ai.hasApiKey
+                          ? `已保存 Key · 尾号 ${settings.ai.keyHint} · 点击眼睛可查看`
+                          : '仅保存在本机。若系统不支持安全存储，将拒绝保存。'
+                  }
+                >
                   <div className="input-wrap">
                     <input
                       className="input"
@@ -274,9 +363,18 @@ export function SettingsPage(): React.JSX.Element {
                       value={apiKey}
                       autoComplete="off"
                       placeholder={settings.ai.hasApiKey ? '输入新 Key 可覆盖现有凭据' : 'sk-…'}
-                      onChange={(event) => setApiKey(event.currentTarget.value)}
+                      onChange={(event) => {
+                        setApiKey(event.currentTarget.value)
+                        setRevealed(false)
+                      }}
                     />
-                    <button type="button" className="input-wrap__action btn btn--ghost btn--icon" onClick={() => setShowKey((v) => !v)} aria-label={showKey ? '隐藏 Key' : '显示 Key'}>
+                    <button
+                      type="button"
+                      className="input-wrap__action btn btn--ghost btn--icon"
+                      onClick={() => void toggleReveal()}
+                      aria-label={showKey ? '隐藏 Key' : '显示 Key'}
+                      title={showKey ? '隐藏 Key' : settings.ai.hasApiKey ? '显示已保存的 Key' : '显示 Key'}
+                    >
                       {showKey ? <EyeSlash size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
@@ -290,14 +388,25 @@ export function SettingsPage(): React.JSX.Element {
                   </Field>
                 </div>
                 <div className="model-presets">
-                  <span className="hint">DeepSeek 模型：</span>
-                  {['deepseek-chat', 'deepseek-reasoner'].map((name) => (
-                    <button key={name} type="button" className={cx('model-chip', model === name && 'is-active')} onClick={() => { setProvider('deepseek'); setBaseUrl('https://api.deepseek.com'); setModel(name) }}>
+                  <span className="hint">{activePreset.models.length ? `${activePreset.name} 模型：` : '模型名称：'}</span>
+                  {activePreset.models.map((name) => (
+                    <button key={name} type="button" className={cx('model-chip', model === name && 'is-active')} onClick={() => { setModel(name); setTestResult(null) }}>
                       {name}
                     </button>
                   ))}
-                  <button type="button" className="link-btn" onClick={() => openExternal('https://platform.deepseek.com/api_keys')}>获取 API Key ↗</button>
+                  {activePreset.keyUrl ? (
+                    <button type="button" className="link-btn" onClick={() => openExternal(activePreset.keyUrl)}>获取 API Key ↗</button>
+                  ) : null}
+                  {activePreset.docsUrl ? (
+                    <button type="button" className="link-btn" onClick={() => openExternal(activePreset.docsUrl!)}>接口文档 ↗</button>
+                  ) : null}
                 </div>
+                {activePreset.note ? (
+                  <div className="provider-note">
+                    <Sparkle size={14} />
+                    <span>{activePreset.note}</span>
+                  </div>
+                ) : null}
                 <div className="field-row">
                   <Field label={`温度 · ${temperature}`} hint="越低越稳定；学术改写建议 0.2–0.5。">
                     <input className="range" type="range" min="0" max="1" step="0.05" value={temperature} onChange={(event) => setTemperature(event.currentTarget.value)} />

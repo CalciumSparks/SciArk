@@ -17,12 +17,16 @@ export interface UserProfile {
   institution: string
 }
 
+export type AIProviderId = 'deepseek' | 'opencode-go' | 'openai-compatible'
+
 export interface AIProviderSettings {
-  provider: 'deepseek' | 'openai-compatible'
+  provider: AIProviderId
   baseUrl: string
   model: string
   temperature: number
   maxTokens: number
+  /** Stable conversation identifier; OpenCode Go routes with it. */
+  sessionId?: string
   /** Never exposed to the renderer. */
   hasApiKey?: boolean
   keyHint?: string

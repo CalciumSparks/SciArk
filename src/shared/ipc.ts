@@ -154,6 +154,7 @@ export interface SciArkAPI {
     get(): Promise<AppSettings>
     save(patch: SettingsPatch): Promise<AppSettings>
     testAI(): Promise<AITestResult>
+    revealAIKey(): Promise<{ key: string; hint: string }>
     completeOnboarding(profile: UserProfile): Promise<AppSettings>
     resetOnboarding(): Promise<AppSettings>
   }
@@ -270,6 +271,7 @@ export const IPC = {
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
   settingsTestAI: 'settings:test-ai',
+  settingsRevealAIKey: 'settings:reveal-ai-key',
   settingsCompleteOnboarding: 'settings:complete-onboarding',
   settingsResetOnboarding: 'settings:reset-onboarding',
   projectsList: 'projects:list',

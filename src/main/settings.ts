@@ -1,5 +1,6 @@
 import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { AppSettings, UserProfile } from '../shared/types'
 import { DEFAULT_CAMPUS_URL } from '../shared/sources'
@@ -21,6 +22,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     model: 'deepseek-chat',
     temperature: 0.35,
     maxTokens: 4096,
+    sessionId: '',
     hasApiKey: false,
     keyHint: ''
   },
@@ -82,6 +84,10 @@ export class SettingsStore {
     this.settings = this.loadSettings()
     this.secrets = this.loadSecrets()
     this.refreshSecretsState()
+    if (!this.settings.ai.sessionId) {
+      this.settings.ai.sessionId = randomUUID()
+      this.persistSettings()
+    }
   }
 
   private loadSettings(): AppSettings {
@@ -140,6 +146,14 @@ export class SettingsStore {
 
   getApiKey(): string {
     return this.secrets.aiApiKey ?? ''
+  }
+
+  getAISessionId(): string {
+    if (!this.settings.ai.sessionId) {
+      this.settings.ai.sessionId = randomUUID()
+      this.persistSettings()
+    }
+    return this.settings.ai.sessionId
   }
 
   update(patch: SettingsPatch): AppSettings {

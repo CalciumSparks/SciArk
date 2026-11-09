@@ -8,13 +8,16 @@ import {
   GraduationCap,
   Lifebuoy,
   Plus,
-  Sparkle
+  Sparkle,
+  Trash
 } from '@phosphor-icons/react'
 import { AGENT_BY_ID } from '@shared/agents'
 import { useAppStore, type PageId } from '@/store/app'
 import { LogoMark } from '@/components/brand/Logo'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
+import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
-import { readableError } from '@/lib/api'
 import { cx } from '@/lib/format'
 
 const NAV: { group: string; items: { id: PageId; label: string; index: string }[] }[] = [
@@ -56,9 +59,27 @@ export function Sidebar(): React.JSX.Element {
   const selectProject = useAppStore((s) => s.selectProject)
   const setNewProjectOpen = useAppStore((s) => s.setNewProjectOpen)
   const setHelpOpen = useAppStore((s) => s.setHelpOpen)
+  const removeProject = useAppStore((s) => s.removeProject)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
   const project = projects.find((p) => p.id === activeId) ?? null
   const profile = settings?.profile
+
+  const deleteProject = async (): Promise<void> => {
+    if (!project) return
+    setDeleteBusy(true)
+    try {
+      await getAPI().projects.remove(project.id)
+      removeProject(project.id)
+      setDeleteOpen(false)
+      toast.success('课题已删除，相关文献、数据与文稿已一并移除。')
+    } catch (error) {
+      toast.error(readableError(error))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
 
   const navigate = (id: PageId): void => {
     setPage(id)
@@ -116,10 +137,47 @@ export function Sidebar(): React.JSX.Element {
               >
                 <Plus size={14} /> 新建研究课题
               </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="project-menu__action project-menu__action--danger"
+                disabled={!project}
+                onSelect={() => {
+                  setMenuOpen(false)
+                  setDeleteOpen(true)
+                }}
+              >
+                <Trash size={14} /> 删除当前课题…
+              </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div>
+
+      <Modal
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          if (!deleteBusy) setDeleteOpen(open)
+        }}
+        title="删除这个课题？"
+        description={
+          project
+            ? `「${project.title}」的文献、数据集、图表、实验方案、文稿、笔记与活动记录都会被级联删除，且不可撤销。`
+            : '课题已被删除。'
+        }
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleteBusy}>取消</Button>
+            <Button variant="danger" loading={deleteBusy} icon={<Trash size={14} />} onClick={() => void deleteProject()}>
+              确认删除
+            </Button>
+          </>
+        }
+      >
+        <div className="panel panel--flat" style={{ padding: 12 }}>
+          <div className="hint">
+            建议先在「设置 → 数据与隐私」导出项目快照或备份数据目录，再执行删除。删除后无法恢复。
+          </div>
+        </div>
+      </Modal>
 
       <nav className="sidebar__nav">
         {NAV.map((group) => (

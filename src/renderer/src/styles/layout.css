@@ -859,3 +859,14 @@
     display: none;
   }
 }
+
+.project-menu__action--danger { color: var(--red); }
+.project-menu__action--danger:hover,
+.project-menu__action--danger[data-highlighted] {
+  background: rgba(161, 60, 45, 0.08);
+  color: var(--red);
+}
+.project-menu__action[data-disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}

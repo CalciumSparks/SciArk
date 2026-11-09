@@ -14,6 +14,7 @@
 2. 填写称谓、身份与学科；这些只影响默认语气和署名信息。
 3. 配置 AI 引擎：
    - DeepSeek：Base URL 填 `https://api.deepseek.com`，模型默认 `deepseek-chat`。
+   - OpenCode Go：Base URL 填 `https://opencode.ai/inference/go/openai/v1`，模型如 `deepseek-v4.1-flash`。SciArk 会自动附加 `x-opencode-session` 与客户端 UA；若提示区域受限，到 OpenCode Console → Settings → Privacy 把 Regions 设为 Global。
    - 兼容网关：填网关的 Base URL（通常以 `/v1` 结束）和模型名。
    - 点击「保存并测试连接」。测试只代表网络与鉴权可用，不代表输出一定正确。
 4. 选择文献来源。Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认启用，全部免费。
@@ -33,7 +34,7 @@
 ### Key 存在哪里
 
 - Key 通过 Electron `safeStorage` 使用 Windows DPAPI 加密，仅存于本机。
-- 设置页只显示尾号。
+- 设置页只显示尾号；点击眼睛图标会按需解密显示，20 秒后自动隐藏。
 - 导出文件、活动日志和界面截图中不包含明文 Key。
 - 如果系统不支持安全存储，SciArk 会拒绝保存 Key，而不是退回明文。
 

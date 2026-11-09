@@ -257,6 +257,12 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.settingsTestAI, () => ai.test())
 
+  handle(IPC.settingsRevealAIKey, () => {
+    const key = settings.getApiKey()
+    if (!key) throw new Error('本机还没有保存 API Key。')
+    return { key, hint: key.slice(-4) }
+  })
+
   handle(IPC.settingsCompleteOnboarding, (profile) => {
     const p = profile as UserProfile
     return settings.completeOnboarding({
