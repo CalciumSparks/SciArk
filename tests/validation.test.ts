@@ -66,4 +66,53 @@ describe('AI JSON parsing', () => {
     }))
     expect(parsed?.scope).toBe('范围')
   })
+
+  it('tolerates prose before and after the JSON object', () => {
+    const parsed = parseSearchStrategy(`好的，下面是检索策略：
+{"concepts":[{"label":"人工智能","terms":["artificial intelligence","AI"],"mesh":[]}],"booleanQuery":"\\"artificial intelligence\\" AND \\"thinking\\""}
+希望对你有帮助。`)
+    expect(parsed?.booleanQuery).toContain('artificial intelligence')
+    expect(parsed?.concepts[0]?.terms).toContain('AI')
+  })
+
+  it('takes the first balanced object when the model concatenates two JSON blobs', () => {
+    const parsed = parseSearchStrategy(
+      '{"concepts":[],"booleanQuery":"A AND B"} {"concepts":[],"booleanQuery":"C AND D"}'
+    )
+    expect(parsed?.booleanQuery).toBe('A AND B')
+  })
+
+  it('repairs trailing commas', () => {
+    const parsed = parseSearchStrategy(
+      '{"concepts":[{"label":"睡眠","terms":["sleep"],"mesh":[],},],"booleanQuery":"sleep AND memory",}'
+    )
+    expect(parsed?.booleanQuery).toBe('sleep AND memory')
+  })
+
+  it('recovers a truncated response by closing open strings and brackets', () => {
+    const parsed = parseSearchStrategy(
+      '{"concepts":[{"label":"人工智能","terms":["artificial intelligence","generative AI"],"mesh":[]}],"booleanQuery":"\\"artificial intelligence\\" AND \\"cognitive\\"'
+    )
+    expect(parsed?.booleanQuery).toContain('artificial intelligence')
+    expect(parsed?.concepts[0]?.label).toBe('人工智能')
+  })
+
+  it('salvages a boolean query from prose without a JSON object', () => {
+    const parsed = parseSearchStrategy(
+      '英文检索式如下：\n"booleanQuery": "\\"AI\\" AND \\"thinking\\""\n"chineseQuery": "人工智能 AND 思维"\n建议先试 PubMed。'
+    )
+    expect(parsed?.booleanQuery).toContain('AI')
+    expect(parsed?.chineseQuery).toContain('人工智能')
+    expect(parsed?.warnings.join('')).toContain('恢复')
+  })
+
+  it('wraps a bare concept array into a strategy', () => {
+    const parsed = parseSearchStrategy('[{"label":"AI","terms":["artificial intelligence"],"mesh":[]}]')
+    expect(parsed?.concepts[0]?.terms[0]).toBe('artificial intelligence')
+  })
+
+  it('escapes literal newlines inside JSON strings', () => {
+    const parsed = parseSearchStrategy('{"concepts":[],"booleanQuery":"AI\nAND thinking"}')
+    expect(parsed?.booleanQuery).toContain('AND')
+  })
 })

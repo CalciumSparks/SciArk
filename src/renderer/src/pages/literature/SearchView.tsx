@@ -26,9 +26,11 @@ import type {
 import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { buildSearchStrategyMessages } from '@shared/prompts'
 import { parseSearchStrategy, type SearchStrategy } from '@shared/validation'
+import { buildLocalSearchStrategy } from '@shared/searchStrategy'
 import { useAppStore } from '@/store/app'
 import { getAPI, readableError, userFacingError } from '@/lib/api'
 import { runAI } from '@/lib/ai'
+import { copyToClipboard } from '@/lib/clipboard'
 import { openCampus } from '@/components/layout/Sidebar'
 import { toast } from '@/store/toast'
 import { Button } from '@/components/ui/Button'
@@ -211,7 +213,7 @@ export function SearchView({
       setStrategyRaw(raw)
       const parsed = parseSearchStrategy(raw)
       if (parsed) setStrategy(parsed)
-      else setStrategyError('模型返回的结构无法解析。你可以在下方复制原始检索建议。')
+      else setStrategyError('模型这次没有返回可解析的结构。可以重新生成，或从下方原始输出里手动取用检索式。')
     } catch (err) {
       setStrategyError(readableError(err))
     } finally {
@@ -344,6 +346,36 @@ export function SearchView({
             ) : strategyError ? (
               <div className="strategy-error">
                 <span>{strategyError}</span>
+                <div className="row" style={{ gap: 8, margin: '8px 0' }}>
+                  <Button size="sm" variant="primary" loading={strategyLoading} onClick={() => void loadStrategy()}>
+                    重新生成
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const fallback = buildLocalSearchStrategy(query)
+                      if (fallback) {
+                        setStrategy(fallback)
+                        setStrategyError('')
+                        toast.info('已用本地规则拆出检索式；建议再人工补充同义词。')
+                      }
+                    }}
+                  >
+                    用本地规则生成
+                  </Button>
+                  {strategyRaw ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        void copyToClipboard(strategyRaw).then((copied) => {
+                          if (copied) toast.info('已复制原始输出。')
+                        })
+                      }}
+                    >
+                      复制原始输出
+                    </Button>
+                  ) : null}
+                </div>
                 {strategyRaw ? <pre>{strategyRaw}</pre> : null}
               </div>
             ) : strategy ? (

@@ -161,31 +161,214 @@ export const ChartAISchema = z.object({
   accessibility: stringArray
 })
 
+function stripInvisible(text: string): string {
+  return text.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+}
+
+/** Index just past the balanced object/array starting at `start`, ignoring braces inside strings. */
+function balancedEnd(text: string, start: number): number {
+  const first = text[start]
+  if (first !== '{' && first !== '[') return -1
+  const stack: string[] = []
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      continue
+    }
+    if (ch === '{' || ch === '[') stack.push(ch)
+    else if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '['
+      if (stack[stack.length - 1] !== expected) return -1
+      stack.pop()
+      if (stack.length === 0) return i + 1
+    }
+  }
+  return -1
+}
+
+/** Close strings/brackets left open by a truncated model response. */
+function closeTruncatedJson(text: string): string | null {
+  const stack: string[] = []
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{' || ch === '[') stack.push(ch)
+    else if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '['
+      if (stack[stack.length - 1] !== expected) return null
+      stack.pop()
+    }
+  }
+  if (stack.length === 0 && !inString) return null
+  let repaired = text
+  if (inString) repaired += '"'
+  repaired = repaired.replace(/,\s*$/, '')
+  for (let i = stack.length - 1; i >= 0; i--) repaired += stack[i] === '{' ? '}' : ']'
+  return repaired
+}
+
+/** Escape raw newlines/tabs that models sometimes emit inside JSON strings. */
+function escapeControlCharsInStrings(text: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (const ch of text) {
+    if (inString) {
+      if (escaped) {
+        out += ch
+        escaped = false
+      } else if (ch === '\\') {
+        out += ch
+        escaped = true
+      } else if (ch === '"') {
+        out += ch
+        inString = false
+      } else if (ch === '\n') {
+        out += '\\n'
+      } else if (ch === '\r') {
+        // drop CR inside strings
+      } else if (ch === '\t') {
+        out += '\\t'
+      } else {
+        out += ch
+      }
+      continue
+    }
+    out += ch
+    if (ch === '"') inString = true
+  }
+  return out
+}
+
+function tryParse(text: string): unknown | null {
+  const candidates = [
+    text,
+    text.replace(/,\s*([}\]])/g, '$1'),
+    escapeControlCharsInStrings(text),
+    escapeControlCharsInStrings(text).replace(/,\s*([}\]])/g, '$1'),
+    closeTruncatedJson(text)
+  ].filter((value): value is string => Boolean(value))
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate)
+    } catch {
+      // try the next repair
+    }
+  }
+  return null
+}
+
 export function extractJson(raw: string): unknown | null {
   if (!raw) return null
-  let text = raw.trim()
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  let text = stripInvisible(String(raw)).trim()
+  const fenced = text.match(/```(?:json|jsonc)?\s*([\s\S]*?)```/i)
   if (fenced?.[1]) text = fenced[1].trim()
+
+  const whole = tryParse(text)
+  if (whole !== null) return whole
+
+  // Scan every `{`/`[` start and take the first balanced structure that parses.
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch !== '{' && ch !== '[') continue
+    const end = balancedEnd(text, i)
+    const slice = end > 0 ? text.slice(i, end) : text.slice(i)
+    const parsed = tryParse(slice)
+    if (parsed !== null) return parsed
+  }
+  return null
+}
+
+function decodeJsonString(value: string): string {
   try {
-    return JSON.parse(text)
+    return JSON.parse(`"${value}"`) as string
   } catch {
-    const start = text.indexOf('{')
-    const end = text.lastIndexOf('}')
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(text.slice(start, end + 1))
-      } catch {
-        return null
-      }
-    }
-    return null
+    return value.replace(/\\(["\\/bfnrt])/g, '$1')
+  }
+}
+
+function pickStringField(raw: string, key: string): string {
+  const match = raw.match(new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`))
+  return match?.[1] ? decodeJsonString(match[1]).trim() : ''
+}
+
+function pickArrayField(raw: string, key: string): string[] {
+  const match = raw.match(new RegExp(`"${key}"\\s*:\\s*\\[([\\s\\S]*?)\\]`))
+  if (!match?.[1]) return []
+  const items = match[1].match(/"(?:\\.|[^"\\])*"/g) ?? []
+  return items.map((item) => decodeJsonString(item.slice(1, -1)).trim()).filter(Boolean)
+}
+
+function salvageConcepts(raw: string): SearchStrategy['concepts'] {
+  const concepts: SearchStrategy['concepts'] = []
+  const pattern = /"label"\s*:\s*"((?:\\.|[^"\\])*)"[\s\S]{0,600}?"terms"\s*:\s*\[([\s\S]*?)\]/g
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(raw)) !== null && concepts.length < 8) {
+    const terms = (match[2].match(/"(?:\\.|[^"\\])*"/g) ?? [])
+      .map((item) => decodeJsonString(item.slice(1, -1)).trim())
+      .filter(Boolean)
+    if (!terms.length) continue
+    concepts.push({ label: decodeJsonString(match[1]).trim(), terms, mesh: [] })
+  }
+  return concepts
+}
+
+/**
+ * Last-resort recovery when the model returns prose, a fragment or a truncated
+ * object. Keeps the UI usable instead of dead-ending on "cannot parse".
+ */
+export function salvageSearchStrategy(raw: string): SearchStrategy | null {
+  if (!raw) return null
+  const booleanQuery = pickStringField(raw, 'booleanQuery')
+  const chineseQuery = pickStringField(raw, 'chineseQuery')
+  const concepts = salvageConcepts(raw)
+  if (!booleanQuery && !chineseQuery && concepts.length === 0) return null
+  return {
+    concepts,
+    booleanQuery,
+    chineseQuery,
+    inclusion: pickArrayField(raw, 'inclusion'),
+    exclusion: pickArrayField(raw, 'exclusion'),
+    sourceSuggestions: pickArrayField(raw, 'sourceSuggestions'),
+    warnings: [
+      '模型输出不是严格 JSON，已从原始文本恢复检索式与概念；请人工核对后再使用。'
+    ]
   }
 }
 
 export function parseSearchStrategy(raw: string): SearchStrategy | null {
   const json = extractJson(raw)
-  const result = SearchStrategySchema.safeParse(json)
-  return result.success ? result.data : null
+  let candidate: unknown = json
+  if (Array.isArray(json) && json.every((item) => item && typeof item === 'object' && 'terms' in item)) {
+    candidate = { concepts: json }
+  }
+  if (candidate && typeof candidate === 'object') {
+    const result = SearchStrategySchema.safeParse(candidate)
+    if (result.success) {
+      const strategy = result.data
+      if (strategy.concepts.length || strategy.booleanQuery.trim() || strategy.chineseQuery.trim()) {
+        return strategy
+      }
+    }
+  }
+  return salvageSearchStrategy(raw)
 }
 
 export const StatsAdviceSchema = z.object({

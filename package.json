@@ -1,6 +1,6 @@
 {
   "name": "sciark",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "智研方舟 SciArk — 从文献到论文的本地优先科研智能工作台",
   "main": "./out/main/index.js",
   "author": "SciArk Project",
@@ -56,5 +56,6 @@
   },
   "dependencies": {}
 }
+
 
 
