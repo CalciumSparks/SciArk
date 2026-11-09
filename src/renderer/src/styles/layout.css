@@ -870,3 +870,13 @@
   opacity: 0.4;
   pointer-events: none;
 }
+
+.nav-item__skip {
+  margin-left: auto;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 4px;
+}

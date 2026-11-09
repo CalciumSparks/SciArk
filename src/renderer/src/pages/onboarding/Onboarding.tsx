@@ -12,8 +12,9 @@ import {
   Sparkle,
   Warning
 } from '@phosphor-icons/react'
-import type { AIProviderSettings, LiteratureSourceId, Project, UserProfile } from '@shared/types'
+import type { AIProviderSettings, LiteratureSourceId, Project, ResearchType, UserProfile } from '@shared/types'
 import { LITERATURE_SOURCES } from '@shared/sources'
+import { RESEARCH_TYPES, researchTypePreset } from '@shared/researchRoute'
 import { useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
@@ -60,6 +61,7 @@ export function Onboarding(): React.JSX.Element {
   const [question, setQuestion] = useState('')
   const [field, setField] = useState('')
   const [stage, setStage] = useState<'question' | 'literature' | 'design' | 'data' | 'writing'>('literature')
+  const [researchType, setResearchType] = useState<ResearchType>('empirical')
   const [aiBusy, setAiBusy] = useState(false)
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(
     settings.ai.hasApiKey ? { ok: true, message: '已保存过 API Key，可重新测试。' } : null
@@ -201,7 +203,8 @@ export function Onboarding(): React.JSX.Element {
           title: title.trim(),
           field: field.trim(),
           question: question.trim(),
-          summary: question.trim()
+          summary: question.trim(),
+          researchType
         })
         if (stage !== createdProject.stage) {
           createdProject = await getAPI().projects.update(createdProject.id, { stage })
@@ -558,6 +561,17 @@ export function Onboarding(): React.JSX.Element {
                         value={title}
                         onChange={(event) => setTitle(event.currentTarget.value)}
                       />
+                    </Field>
+                    <Field label="研究类型" hint={researchTypePreset(researchType).description}>
+                      <select
+                        className="select-native"
+                        value={researchType}
+                        onChange={(event) => setResearchType(event.currentTarget.value as ResearchType)}
+                      >
+                        {RESEARCH_TYPES.map((type) => (
+                          <option key={type.id} value={type.id}>{type.label} · {type.short}</option>
+                        ))}
+                      </select>
                     </Field>
                     <div className="field-row">
                       <Field label="学科领域">

@@ -67,6 +67,8 @@ export interface ProjectUpdate {
   question?: string
   summary?: string
   stage?: Project['stage']
+  researchType?: Project['researchType']
+  skippedStages?: Project['skippedStages']
   archived?: boolean
 }
 
@@ -161,7 +163,14 @@ export interface SciArkAPI {
   projects: {
     list(includeArchived?: boolean): Promise<Project[]>
     get(id: string): Promise<Project | null>
-    create(input: { title: string; field?: string; question?: string; summary?: string }): Promise<Project>
+    create(input: {
+      title: string
+      field?: string
+      question?: string
+      summary?: string
+      researchType?: Project['researchType']
+      skippedStages?: Project['skippedStages']
+    }): Promise<Project>
     update(id: string, patch: ProjectUpdate): Promise<Project>
     remove(id: string): Promise<void>
     dashboard(id: string): Promise<DashboardSummary>

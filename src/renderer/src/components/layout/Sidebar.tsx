@@ -12,6 +12,7 @@ import {
   Trash
 } from '@phosphor-icons/react'
 import { AGENT_BY_ID } from '@shared/agents'
+import { stageEnabled } from '@shared/researchRoute'
 import { useAppStore, type PageId } from '@/store/app'
 import { LogoMark } from '@/components/brand/Logo'
 import { Button } from '@/components/ui/Button'
@@ -193,6 +194,9 @@ export function Sidebar(): React.JSX.Element {
               >
                 <span className="nav-item__index">{item.index}</span>
                 <span className="nav-item__label">{item.label}</span>
+                {(item.id === 'design' || item.id === 'data') && project && !stageEnabled(project, item.id) ? (
+                  <span className="nav-item__skip mono" title="当前研究类型不需要这一步">跳过</span>
+                ) : null}
                 {item.id === 'agents' ? <span className="nav-item__tick" title="多智能体协作" /> : null}
               </button>
             ))}

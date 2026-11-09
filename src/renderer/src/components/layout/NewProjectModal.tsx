@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Flask, Sparkle } from '@phosphor-icons/react'
-import type { Project, ProjectStage } from '@shared/types'
+import type { Project, ProjectStage, ResearchType } from '@shared/types'
+import { RESEARCH_TYPES, researchTypePreset } from '@shared/researchRoute'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
@@ -17,6 +18,7 @@ export function NewProjectModal(): React.JSX.Element {
   const [question, setQuestion] = useState('')
   const [summary, setSummary] = useState('')
   const [stage, setStage] = useState<ProjectStage>('literature')
+  const [researchType, setResearchType] = useState<ResearchType>('empirical')
   const [busy, setBusy] = useState(false)
   const [demoBusy, setDemoBusy] = useState(false)
   const [error, setError] = useState('')
@@ -28,6 +30,7 @@ export function NewProjectModal(): React.JSX.Element {
       setQuestion('')
       setSummary('')
       setStage('literature')
+      setResearchType('empirical')
       setError('')
       setBusy(false)
       setDemoBusy(false)
@@ -42,7 +45,7 @@ export function NewProjectModal(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      let project: Project = await getAPI().projects.create({ title, field, question, summary })
+      let project: Project = await getAPI().projects.create({ title, field, question, summary, researchType })
       if (stage !== project.stage) project = await getAPI().projects.update(project.id, { stage })
       addProject(project)
       toast.success('研究课题已建立，航图已准备好。')
@@ -115,16 +118,19 @@ export function NewProjectModal(): React.JSX.Element {
           />
         </Field>
         <div className="field-row">
-          <Field label="学科领域" htmlFor="new-project-field">
-            <input
-              id="new-project-field"
-              className="input"
-              placeholder="认知心理学 / 材料科学 / …"
-              value={field}
-              onChange={(event) => setField(event.currentTarget.value)}
-            />
+          <Field label="研究类型" htmlFor="new-project-type" hint={researchTypePreset(researchType).description}>
+            <select
+              id="new-project-type"
+              className="select-native"
+              value={researchType}
+              onChange={(event) => setResearchType(event.currentTarget.value as ResearchType)}
+            >
+              {RESEARCH_TYPES.map((type) => (
+                <option key={type.id} value={type.id}>{type.label} · {type.short}</option>
+              ))}
+            </select>
           </Field>
-          <Field label="研究阶段" htmlFor="new-project-stage">
+          <Field label="当前阶段" htmlFor="new-project-stage">
             <select
               id="new-project-stage"
               className="select-native"
@@ -137,6 +143,17 @@ export function NewProjectModal(): React.JSX.Element {
               <option value="data">已有数据</option>
               <option value="writing">正在写稿</option>
             </select>
+          </Field>
+        </div>
+        <div className="field-row">
+          <Field label="学科领域" htmlFor="new-project-field">
+            <input
+              id="new-project-field"
+              className="input"
+              placeholder="认知心理学 / 材料科学 / …"
+              value={field}
+              onChange={(event) => setField(event.currentTarget.value)}
+            />
           </Field>
         </div>
         <Field label="研究问题" hint="尽量写成可被证据回答的问题；不确定也没关系，可以之后在方案设计里收敛。">

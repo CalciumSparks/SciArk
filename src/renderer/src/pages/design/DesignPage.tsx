@@ -14,6 +14,7 @@ import {
   Warning
 } from '@phosphor-icons/react'
 import type { ExperimentPlan, Note, ProjectStage } from '@shared/types'
+import { researchTypePreset, stageEnabled, stageSkippedReason } from '@shared/researchRoute'
 import { buildExperimentPlanMessages, buildPlanCritiqueMessages } from '@shared/prompts'
 import { parseExperimentAI, aiPlanToExperimentPlan } from '@shared/validation'
 import { useActiveProject, useAppStore } from '@/store/app'
@@ -110,6 +111,7 @@ export function DesignPage(): React.JSX.Element {
   const [outcomes, setOutcomes] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [forceDesign, setForceDesign] = useState(false)
   const [generatedChars, setGeneratedChars] = useState(0)
   const [error, setError] = useState('')
   const [editOpen, setEditOpen] = useState(false)
@@ -157,6 +159,10 @@ export function DesignPage(): React.JSX.Element {
   }, [selected?.id, notes])
 
   if (!project) return <div className="page" />
+
+  const designEnabled = stageEnabled(project, 'design')
+  const typePreset = researchTypePreset(project.researchType)
+  const notApplicable = !designEnabled && !forceDesign
 
   const markDesignStage = async (): Promise<void> => {
     const currentStage = project.stage
@@ -289,9 +295,19 @@ export function DesignPage(): React.JSX.Element {
     <div className="page design-page">
       <PageHead
         index="03"
-        kicker="EXPERIMENT DESIGN · PROTOCOL"
-        title={<>方案设计<span className="dot">.</span></>}
-        lede="把研究问题落成可执行、可预注册的变量、样本量、流程与风险清单。生成后逐条核对，再开始采集数据。"
+        kicker={notApplicable ? 'NOT APPLICABLE ON THIS ROUTE' : 'RESEARCH DESIGN · PROTOCOL'}
+        title={
+          notApplicable ? (
+            <>{typePreset.id === 'review' ? '综述设计' : '研究设计'}<span className="dot">.</span></>
+          ) : (
+            <>方案设计<span className="dot">.</span></>
+          )
+        }
+        lede={
+          notApplicable
+            ? `当前课题是「${typePreset.label}」：${stageSkippedReason(project, 'design')} 这一步已从航线中跳过，不会阻挡你继续检索与写作。`
+            : '把研究问题落成可执行、可预注册的变量、样本量、流程与风险清单。生成后逐条核对，再开始采集数据。'
+        }
         actions={
           selected ? (
             <>
@@ -302,6 +318,46 @@ export function DesignPage(): React.JSX.Element {
         }
       />
 
+      {notApplicable ? (
+        <section className="panel design-na">
+          <div className="design-na__glyph">
+            <span className="mono">03</span>
+            <Flask size={40} weight="thin" />
+          </div>
+          <div className="eyebrow">THIS STAGE IS NOT ON YOUR ROUTE</div>
+          <h2 className="design-na__title">这一步不在当前航线上。</h2>
+          <p className="design-na__text">
+            「{typePreset.label}」通常不需要实验方案：{stageSkippedReason(project, 'design')}
+            如果你想改航线，到「编辑课题 → 航线步骤」重新打开；如果确实需要实验方案，也可以临时生成一份。
+          </p>
+          {typePreset.id === 'review' ? (
+            <div className="design-na__checklist">
+              <div className="eyebrow">综述方案可以在文献雷达里完成</div>
+              <ul>
+                <li>检索数据库、时间范围与检索式（可先写中文，再用 AI 扩展同义词）。</li>
+                <li>纳入 / 排除标准，以及标题摘要与全文两轮筛选记录。</li>
+                <li>质量评价工具（RoB 2、MINORS、NOS 等）与双人核对策略。</li>
+                <li>综合方法：主题综合、效应量合并或叙述性综合，并说明异质性来源。</li>
+                <li>PRISMA 流程图与证据矩阵，最终进入写作舱成稿。</li>
+              </ul>
+            </div>
+          ) : null}
+          <div className="design-na__actions">
+            <Button variant="primary" icon={<BookOpenText size={15} />} onClick={() => setPage('literature', { target: 'review' })}>
+              去文献雷达做证据综合
+            </Button>
+            <Button variant="ghost" icon={<ArrowRight size={15} />} onClick={() => setPage('writing')}>
+              直接去写作舱
+            </Button>
+            <Button variant="ghost" icon={<Flask size={15} />} onClick={() => setForceDesign(true)}>
+              仍然生成实验方案
+            </Button>
+          </div>
+          <div className="hint">
+            提示：实验方案模板面向实证研究；综述与理论研究的“设计”通常是检索、筛选与论证结构，不在这里生成。
+          </div>
+        </section>
+      ) : (
       <div className="design-layout">
         <div className="design-side">
           <section className="design-brief panel">
@@ -619,6 +675,7 @@ export function DesignPage(): React.JSX.Element {
           {loading ? <div className="design-loading"><div className="loading-line" /></div> : null}
         </div>
       </div>
+      )}
 
       {selected ? (
         <EditPlanModal

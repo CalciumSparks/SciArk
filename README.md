@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.1.1-x64.exe`：NSIS 安装包；
-- `SciArk-1.1.1-portable.exe`：单文件便携版；
-- `SciArk-1.1.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.2.0-x64.exe`：NSIS 安装包；
+- `SciArk-1.2.0-portable.exe`：单文件便携版；
+- `SciArk-1.2.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,19 @@ SciArk/
 
 ## 路线图
 
-1.1.1（当前）：
+1.2.0（当前）：
+
+- 新增**研究类型**：文献综述、实证研究、理论思辨、二次数据分析、案例研究；创建与编辑课题时可选。
+- **航线不再强制走完五步**：综述默认跳过「方案设计」与「数据工作台」，理论思辨跳过数据，二次分析跳过实验设计；步骤可在「编辑课题 → 航线步骤」里逐项开关。
+- 研究航线、当前航段、今日航务与下一行动作都会按启用步骤计算，不会再把综述项目引向实验方案。
+- 「方案设计」页对不适用类型显示说明与综述方案清单，并提供「仍要生成实验方案」的临时入口；侧边栏对应条目标注「跳过」。
+- 新增研究类型与航线单元测试（共 74 项）。
+
+![文献综述的航线只保留选题、文献与成稿](./docs/screenshots/review-route.png)
+
+![方案设计页对综述项目给出不适用说明](./docs/screenshots/review-design-skip.png)
+
+1.1.1：
 
 - 新增 **OpenCode Go** 预设：自动附加 `x-opencode-session` 会话标识与 `SciArk/<version>` 客户端 UA，修复 `HTTP 400 MissingSessionID`；测试连接与流式生成共用同一套请求头。
 - API Key 支持按需解密查看：点击眼睛图标从主进程读取，20 秒后自动隐藏；输入新 Key 时不会被旧值覆盖。
@@ -592,4 +604,5 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 

@@ -29,10 +29,12 @@ import type {
   ProjectStage,
   RawSearchResult,
   ReadingStatus,
+  ResearchType,
   SearchHistoryEntry,
   SnapshotImportResult,
   WorkflowRun
 } from '../shared/types'
+import { defaultSkippedStages, normalizeSkippedStages } from '../shared/researchRoute'
 
 type Row = Record<string, unknown>
 
@@ -82,6 +84,8 @@ export interface CreateProjectInput {
   field?: string
   question?: string
   summary?: string
+  researchType?: ResearchType
+  skippedStages?: ProjectStage[]
 }
 
 export interface AddPaperOptions {
@@ -121,6 +125,8 @@ export class SciArkDB {
         question TEXT NOT NULL DEFAULT '',
         summary TEXT NOT NULL DEFAULT '',
         stage TEXT NOT NULL DEFAULT 'question',
+        research_type TEXT NOT NULL DEFAULT 'empirical',
+        skipped_stages TEXT NOT NULL DEFAULT '[]',
         color TEXT NOT NULL DEFAULT '#244D40',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -323,6 +329,17 @@ export class SciArkDB {
     ] as const) {
       if (!versionColumns.includes(column)) this.db.exec(`ALTER TABLE draft_versions ADD COLUMN ${column} ${type}`)
     }
+
+    // Projects gained a research type and an explicit list of skipped stages so
+    // non-experimental studies (e.g. literature reviews) are not forced through
+    // the experiment-design / data-collection waypoints.
+    const projectColumns = this.queryAll('PRAGMA table_info(projects)').map((row) => text(row.name))
+    for (const [column, type] of [
+      ['research_type', "TEXT NOT NULL DEFAULT 'empirical'"],
+      ['skipped_stages', "TEXT NOT NULL DEFAULT '[]'"]
+    ] as const) {
+      if (!projectColumns.includes(column)) this.db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`)
+    }
   }
 
   private exec(sql: string, ...params: (string | number | null)[]): void {
@@ -345,6 +362,8 @@ export class SciArkDB {
       question: text(row.question),
       summary: text(row.summary),
       stage: text(row.stage, 'question') as ProjectStage,
+      researchType: text(row.research_type, 'empirical') as ResearchType,
+      skippedStages: normalizeSkippedStages(json<unknown>(row.skipped_stages, [])),
       color: text(row.color, '#244D40'),
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at),
@@ -531,6 +550,11 @@ export class SciArkDB {
 
   createProject(input: CreateProjectInput): Project {
     const stamp = now()
+    const researchType: ResearchType = input.researchType ?? 'empirical'
+    const skippedStages =
+      input.skippedStages !== undefined
+        ? normalizeSkippedStages(input.skippedStages)
+        : defaultSkippedStages(researchType)
     const project: Project = {
       id: randomUUID(),
       title: input.title.trim() || '未命名研究',
@@ -538,20 +562,24 @@ export class SciArkDB {
       question: input.question?.trim() ?? '',
       summary: input.summary?.trim() ?? '',
       stage: input.question ? 'literature' : 'question',
+      researchType,
+      skippedStages,
       color: '#244D40',
       createdAt: stamp,
       updatedAt: stamp,
       archived: false
     }
     this.exec(
-      `INSERT INTO projects (id, title, field, question, summary, stage, color, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, title, field, question, summary, stage, research_type, skipped_stages, color, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       project.id,
       project.title,
       project.field,
       project.question,
       project.summary,
       project.stage,
+      project.researchType,
+      JSON.stringify(project.skippedStages),
       project.color,
       project.createdAt,
       project.updatedAt
@@ -563,6 +591,13 @@ export class SciArkDB {
   updateProject(id: string, patch: Partial<Project>): Project {
     const project = this.getProject(id)
     if (!project) throw new Error('项目不存在')
+    const researchType = patch.researchType ?? project.researchType
+    const skippedStages =
+      patch.skippedStages !== undefined
+        ? normalizeSkippedStages(patch.skippedStages)
+        : patch.researchType && patch.researchType !== project.researchType
+          ? defaultSkippedStages(researchType)
+          : project.skippedStages
     const next: Project = {
       ...project,
       title: patch.title?.trim() || project.title,
@@ -570,16 +605,20 @@ export class SciArkDB {
       question: patch.question ?? project.question,
       summary: patch.summary ?? project.summary,
       stage: patch.stage ?? project.stage,
+      researchType,
+      skippedStages,
       archived: patch.archived ?? project.archived,
       updatedAt: now()
     }
     this.exec(
-      `UPDATE projects SET title=?, field=?, question=?, summary=?, stage=?, archived=?, updated_at=? WHERE id=?`,
+      `UPDATE projects SET title=?, field=?, question=?, summary=?, stage=?, research_type=?, skipped_stages=?, archived=?, updated_at=? WHERE id=?`,
       next.title,
       next.field,
       next.question,
       next.summary,
       next.stage,
+      next.researchType,
+      JSON.stringify(next.skippedStages),
       next.archived ? 1 : 0,
       next.updatedAt,
       id

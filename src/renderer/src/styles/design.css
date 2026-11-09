@@ -173,3 +173,80 @@
 }
 .design-more-toggle:hover { color: var(--pine); border-bottom-color: var(--line-strong); }
 .design-more-toggle svg { transition: transform 140ms ease; }
+
+/* Design page: stage not applicable to the current research type */
+.design-na {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 44px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.design-na__glyph {
+  position: relative;
+  width: 86px;
+  height: 86px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--pine);
+  margin-bottom: 4px;
+}
+
+.design-na__glyph .mono {
+  position: absolute;
+  top: -7px;
+  right: 2px;
+  font-size: 10px;
+  color: var(--muted);
+  background: var(--paper);
+  padding: 0 4px;
+}
+
+.design-na__title {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.design-na__text {
+  max-width: 660px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.9;
+}
+
+.design-na__checklist {
+  width: 100%;
+  max-width: 680px;
+  text-align: left;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 253, 247, 0.55);
+}
+
+.design-na__checklist ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.design-na__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}

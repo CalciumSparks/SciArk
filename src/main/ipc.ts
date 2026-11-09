@@ -25,6 +25,7 @@ import type {
 } from '../shared/types'
 import { parseImportText } from '../shared/importers'
 import { decodeTextBytes } from '../shared/encoding'
+import { normalizeResearchType, normalizeSkippedStages } from '../shared/researchRoute'
 import { AGENT_BY_ID } from '../shared/agents'
 import type { SciArkDB } from './db'
 import type { SettingsStore } from './settings'
@@ -280,14 +281,24 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.projectsGet, (id) => db.getProject(asProject(id)))
 
   handle(IPC.projectsCreate, (input) => {
-    const data = input as { title?: string; field?: string; question?: string; summary?: string }
+    const data = input as {
+      title?: string
+      field?: string
+      question?: string
+      summary?: string
+      researchType?: string
+      skippedStages?: unknown
+    }
     const title = asString(data?.title, 120).trim()
     if (!title) throw new Error('请填写课题名称。')
     return db.createProject({
       title,
       field: asString(data?.field, 200),
       question: asString(data?.question, 5000),
-      summary: asString(data?.summary, 5000)
+      summary: asString(data?.summary, 5000),
+      researchType: normalizeResearchType(data?.researchType),
+      skippedStages:
+        data?.skippedStages !== undefined ? normalizeSkippedStages(data.skippedStages) : undefined
     })
   })
 
@@ -309,6 +320,12 @@ export function registerIpc(ctx: IpcContext): void {
       partial.stage = stage as Project['stage']
     }
     if (data.archived !== undefined) partial.archived = Boolean(data.archived)
+    if (data.researchType !== undefined) {
+      const type = asString(data.researchType, 30)
+      if (!['review', 'empirical', 'theoretical', 'secondary', 'case'].includes(type)) throw new Error('未知研究类型。')
+      partial.researchType = type as Project['researchType']
+    }
+    if (data.skippedStages !== undefined) partial.skippedStages = normalizeSkippedStages(data.skippedStages)
     return db.updateProject(projectId, partial)
   })
 

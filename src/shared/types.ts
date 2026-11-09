@@ -67,6 +67,8 @@ export interface AppSettings {
   lastBackupAt: string | null
 }
 
+export type ResearchType = 'review' | 'empirical' | 'theoretical' | 'secondary' | 'case'
+
 export interface Project {
   id: string
   title: string
@@ -74,6 +76,10 @@ export interface Project {
   question: string
   summary: string
   stage: ProjectStage
+  /** Kind of study; decides which route stages make sense. */
+  researchType: ResearchType
+  /** Optional stages switched off for this project (currently design/data). */
+  skippedStages: ProjectStage[]
   createdAt: string
   updatedAt: string
   archived: boolean

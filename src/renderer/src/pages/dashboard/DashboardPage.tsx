@@ -13,6 +13,7 @@ import {
   Plus
 } from '@phosphor-icons/react'
 import type { DashboardSummary, Project, ProjectStage } from '@shared/types'
+import { effectiveStage, enabledRoute, stageEnabled, stageEnglish, stageTitle } from '@shared/researchRoute'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
@@ -79,7 +80,7 @@ interface NextAction {
   title: string
   desc: string
   cta: string
-  page: 'literature' | 'design' | 'data' | 'writing'
+  page: 'literature' | 'design' | 'data' | 'writing' | 'dashboard'
   target?: string
   icon: React.ReactNode
   agent: 'scout' | 'synthesizer' | 'methodologist' | 'analyst' | 'editor'
@@ -88,10 +89,32 @@ interface NextAction {
 
 function nextAction(project: Project, summary: DashboardSummary): NextAction | null {
   if (!project.question.trim()) {
-    return null
+    return {
+      title: '先把研究问题写下来',
+      desc: '研究问题会成为检索、证据综合与写作的边界。写一句可以被证据回答的话，之后随时可以修改。',
+      cta: '编辑研究问题',
+      page: 'dashboard',
+      icon: <PencilSimple size={16} />,
+      agent: 'methodologist',
+      requiresAI: false
+    }
   }
-  const stage = project.stage
+  const stage = effectiveStage(project)
   if (stage === 'question') {
+    if (!stageEnabled(project, 'design')) {
+      return {
+        title: summary.papers ? '把已有文献收束成证据结构' : '先让文献雷达扫一遍你的问题',
+        desc: summary.papers
+          ? `当前已收入 ${summary.papers} 篇文献。这类研究不需要实验方案，下一步是从文献中提炼主题、方法差异与空白。`
+          : '这类研究不需要设计实验；先用免费开放来源把相关文献找齐。',
+        cta: summary.papers ? '生成证据矩阵' : '开始检索文献',
+        page: 'literature',
+        target: summary.papers ? 'review' : 'search',
+        icon: summary.papers ? <Sparkle size={16} /> : <BookOpenText size={16} />,
+        agent: summary.papers ? 'synthesizer' : 'scout',
+        requiresAI: Boolean(summary.papers)
+      }
+    }
     return {
       title: '把问题收束成一个可检验的研究假设',
       desc: '用方法学家拆清变量、对照与边界条件；之后所有检索和统计都围绕它展开。',
@@ -190,7 +213,7 @@ interface TaskItem {
 
 function buildTasks(summary: DashboardSummary, project: Project): TaskItem[] {
   const items: TaskItem[] = []
-  const stage = project.stage
+  const stage = effectiveStage(project)
   if (!project.question.trim()) {
     items.push({ id: 'question', label: '写出可检验的研究问题', meta: '项目上下文', page: 'design' })
   }
@@ -218,7 +241,11 @@ function buildTasks(summary: DashboardSummary, project: Project): TaskItem[] {
     }
     items.push({ id: 'note', label: '把关键判断整理成研究笔记', meta: '知识库 · 本地保存', page: 'knowledge' })
     if (items.length < 3) {
-      items.push({ id: 'plan', label: '为下一阶段准备实验方案', meta: '方法学家 · 变量与样本量', page: 'design', requiresAI: true })
+      if (stageEnabled(project, 'design')) {
+        items.push({ id: 'plan', label: '为下一阶段准备实验方案', meta: '方法学家 · 变量与样本量', page: 'design', requiresAI: true })
+      } else {
+        items.push({ id: 'outline', label: '把综述结构写成写作提纲', meta: '写作舱 · 本地保存', page: 'writing' })
+      }
     }
   } else if (stage === 'design') {
     items.push({ id: 'check-plan', label: summary.experiments ? '复核样本量依据与执行清单' : '生成一份可执行实验方案', meta: '方案设计 · 样本量 / 风险 / 伦理', page: 'design', requiresAI: !summary.experiments })
@@ -291,8 +318,19 @@ export function DashboardPage(): React.JSX.Element {
 
   if (!project) return <div className="page" />
 
-  const currentIndex = STAGE_ORDER.indexOf(project.stage)
-  const currentStage = STAGES[Math.max(0, Math.min(STAGES.length - 1, currentIndex))]
+  const routeKeys = enabledRoute(project)
+  const routeStages = routeKeys.map((key, index) => {
+    const base = STAGES.find((stage) => stage.key === key) ?? STAGES[0]
+    return {
+      ...base,
+      index: String(index + 1).padStart(2, '0'),
+      title: stageTitle(project, key),
+      en: stageEnglish(project, key)
+    }
+  })
+  const effective = effectiveStage(project)
+  const currentIndex = Math.max(0, routeKeys.indexOf(effective))
+  const currentStage = routeStages[Math.min(routeStages.length - 1, currentIndex)] ?? routeStages[0]
   const toggleTask = (id: string): void => {
     const next = checked.includes(id) ? checked.filter((t) => t !== id) : [...checked, id]
     setChecked(next)
@@ -371,13 +409,13 @@ export function DashboardPage(): React.JSX.Element {
 
         <div className="voyage-route">
           <div className="voyage-route__line" aria-hidden>
-            <span className="voyage-route__line-done" style={{ width: `${Math.max(0, (currentIndex / (STAGES.length - 1)) * 100)}%` }} />
-            <span className="voyage-route__line-dot" style={{ left: `${Math.max(0, (currentIndex / (STAGES.length - 1)) * 100)}%` }} />
+            <span className="voyage-route__line-done" style={{ width: `${Math.max(0, (currentIndex / Math.max(1, routeStages.length - 1)) * 100)}%` }} />
+            <span className="voyage-route__line-dot" style={{ left: `${Math.max(0, (currentIndex / Math.max(1, routeStages.length - 1)) * 100)}%` }} />
           </div>
           <div className="voyage-stages">
-            {STAGES.map((stage, index) => {
-              const isCurrent = project.stage === stage.key || (project.stage === 'done' && stage.key === 'writing')
-              const isDone = project.stage === 'done' ? stage.key !== 'writing' : index < currentIndex
+            {routeStages.map((stage, index) => {
+              const isCurrent = effective === stage.key || (effective === 'done' && stage.key === 'writing')
+              const isDone = effective === 'done' ? stage.key !== 'writing' : index < currentIndex
               return (
                 <button
                   type="button"
@@ -398,7 +436,7 @@ export function DashboardPage(): React.JSX.Element {
                     <span>{summary ? stage.countLabel(summary) : '—'}</span>
                     {isDone ? <span className="voyage-stage__tick">已过</span> : null}
                   </div>
-                  {index < STAGES.length - 1 ? <span className="voyage-stage__connector" aria-hidden /> : null}
+                  {index < routeStages.length - 1 ? <span className="voyage-stage__connector" aria-hidden /> : null}
                 </button>
               )
             })}
@@ -432,7 +470,10 @@ export function DashboardPage(): React.JSX.Element {
                 size="lg"
                 icon={action.icon}
                 iconRight={<ArrowRight size={16} />}
-                onClick={() => navigate(action.page, action.target)}
+                onClick={() => {
+                  if (action.page === 'dashboard') setEditOpen(true)
+                  else navigate(action.page, action.target)
+                }}
                 disabled={loading}
               >
                 {action.cta}
