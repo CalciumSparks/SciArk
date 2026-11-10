@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.3.1-x64.exe`：NSIS 安装包；
-- `SciArk-1.3.1-portable.exe`：单文件便携版；
-- `SciArk-1.3.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.4.0-x64.exe`：NSIS 安装包；
+- `SciArk-1.4.0-portable.exe`：单文件便携版；
+- `SciArk-1.4.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,21 @@ SciArk/
 
 ## 路线图
 
-1.3.1（当前）：
+1.4.0（当前）：
+
+- **课题不再存进应用自带的数据库**：每个课题落在自己的文件夹里
+  （`课题名/课题名.sciarkproj` + `课题名/sciark.db`），应用数据库只保留设置、加密凭据与
+  「最近课题」索引。分发包里不包含任何课题或 API Key。
+- 首次启动会自动迁移旧版数据：把 `%APPDATA%\SciArk\sciark.db` 中的每个课题复制到
+  「文档 / SciArk Projects / 课题名 /」，并生成项目内的 `sciark.db`；旧库改名为
+  `sciark.legacy-<时间戳>.db` 保留，不删除。
+- 新建课题默认创建到「文档 / SciArk Projects」，也可选择其他位置；删除课题会把整个
+  文件夹移入系统回收站，而不是从数据库里删行。
+- 打开/关闭/最近课题、检索、统计、写作等行为保持不变，只是数据归属改成了课题文件夹。
+
+![课题文件夹模式：列表标注「课题文件」](./docs/screenshots/folder-projects.png)
+
+1.3.1：
 
 - 课题切换列表的每一行新增**删除按钮**（悬停显示），点击后针对该课题弹出级联删除确认，不再只能删“当前课题”。
 - 当前课题卡片下方新增**保存位置**按钮：有关联课题文件时显示文件名，点击在资源管理器中定位；仅存数据库时显示「仅数据库 · 设置保存位置」，点击可另存为课题文件。
@@ -659,6 +673,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 

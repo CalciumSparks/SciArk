@@ -378,6 +378,36 @@ export class SciArkDB {
     }
   }
 
+  /** Copy one project's rows from another SciArk database (used by migration). */
+  copyProjectRowsFrom(legacyPath: string, projectId: string): void {
+    const quoted = legacyPath.replace(/'/g, "''")
+    const id = projectId.replace(/'/g, "''")
+    this.db.exec(`ATTACH DATABASE '${quoted}' AS legacy`)
+    try {
+      const tables = [
+        'papers',
+        'datasets',
+        'analyses',
+        'charts',
+        'experiments',
+        'drafts',
+        'notes',
+        'paper_templates',
+        'workflow_runs',
+        'search_history',
+        'activities'
+      ]
+      for (const table of tables) {
+        this.db.exec(`INSERT OR IGNORE INTO main.${table} SELECT * FROM legacy.${table} WHERE project_id = '${id}'`)
+      }
+      this.db.exec(
+        `INSERT OR IGNORE INTO main.draft_versions SELECT * FROM legacy.draft_versions WHERE draft_id IN (SELECT id FROM legacy.drafts WHERE project_id = '${id}')`
+      )
+    } finally {
+      this.db.exec('DETACH DATABASE legacy')
+    }
+  }
+
   private mapPaper(row: Row): Paper {
     return {
       id: text(row.id),

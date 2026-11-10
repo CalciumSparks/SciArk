@@ -3,7 +3,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { AIService } from './ai'
-import { SciArkDB } from './db'
+import { ProjectStore } from './projectStore'
 import { SettingsStore } from './settings'
 import { LiteratureService } from './literature'
 import { EvolutionService } from './evolution'
@@ -42,7 +42,7 @@ const rootDir = dirname(fileURLToPath(import.meta.url))
 const preloadPath = join(rootDir, '../preload/index.cjs')
 const campusPreloadPath = join(rootDir, '../preload/campus.cjs')
 let mainWindow: BrowserWindow | null = null
-let db: SciArkDB | null = null
+let projectStore: ProjectStore | null = null
 let settingsStore: SettingsStore | null = null
 let aiService: AIService | null = null
 let campus: CampusBrowser | null = null
@@ -206,9 +206,11 @@ function createMainWindow(): BrowserWindow {
 app.whenReady().then(() => {
   writeStartupLog('app ready')
   const userData = app.getPath('userData')
+  let db
   try {
-    db = new SciArkDB(join(userData, 'sciark.db'))
-    writeStartupLog(`database opened: ${join(userData, 'sciark.db')}`)
+    projectStore = new ProjectStore()
+    db = projectStore.db
+    writeStartupLog('project store ready (per-project folders)')
   } catch (error) {
     writeStartupLog(`database error: ${(error as Error).stack ?? (error as Error).message}`)
     void dialog.showErrorBox('无法打开本地数据库', `${(error as Error).message}\n\n数据目录：${userData}`)
@@ -225,6 +227,7 @@ app.whenReady().then(() => {
   campus = new CampusBrowser(settingsStore, campusPreloadPath, mainWindow)
   registerIpc({
     db,
+    projects: projectStore,
     settings: settingsStore,
     ai: aiService,
     literature,
@@ -263,5 +266,5 @@ app.on('before-quit', () => {
   quitting = true
   aiService?.cancelAll()
   campus?.close()
-  db?.close()
+  projectStore?.close()
 })

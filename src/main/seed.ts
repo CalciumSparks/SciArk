@@ -1,4 +1,4 @@
-import type { DataRow, Dataset, ExperimentPlan } from '../shared/types'
+import type { DataRow, Dataset, ExperimentPlan, Project } from '../shared/types'
 import { inferColumns } from '../shared/data'
 import type { SciArkDB } from './db'
 import { DEMO_PAPERS } from './demo-papers'
@@ -150,13 +150,15 @@ function buildDemoExperiment(projectId: string): ExperimentPlan {
   }
 }
 
-export function createDemoProject(db: SciArkDB): ReturnType<SciArkDB['getProject']> {
-  const existing = db
-    .listProjects(true)
-    .find((p) => p.summary.includes('演示课题') || p.title.includes('演示课题'))
-  if (existing) return existing
+export function createDemoProject(db: SciArkDB, preset?: Project): ReturnType<SciArkDB['getProject']> {
+  if (!preset) {
+    const existing = db
+      .listProjects(true)
+      .find((p) => p.summary.includes('演示课题') || p.title.includes('演示课题'))
+    if (existing) return existing
+  }
 
-  const project = db.createProject({
+  const project = preset ?? db.createProject({
     title: '演示课题｜睡眠限制与大学生抑制控制',
     field: '睡眠科学 / 认知心理学',
     question:

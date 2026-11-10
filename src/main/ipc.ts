@@ -28,6 +28,7 @@ import { decodeTextBytes } from '../shared/encoding'
 import { normalizeResearchType, normalizeSkippedStages } from '../shared/researchRoute'
 import { AGENT_BY_ID } from '../shared/agents'
 import type { SciArkDB } from './db'
+import type { ProjectStore } from './projectStore'
 import type { SettingsStore } from './settings'
 import type { AIService } from './ai'
 import type { EvolutionService } from './evolution'
@@ -38,7 +39,7 @@ import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
 import { LanService } from './lan'
 import { extractPdf, guessPdfTitle } from './pdf'
-import { PROJECT_FILE_EXTENSION, createProjectFolder, readProjectFile, slugifyProjectTitle, writeProjectFile } from './projectFiles'
+import { PROJECT_FILE_EXTENSION, readProjectFile, slugifyProjectTitle, writeProjectFile } from './projectFiles'
 import { verifyAnalysis } from './statsVerify'
 
 let lanService: LanService | null = null
@@ -52,6 +53,7 @@ export function shutdownLan(): void {
 
 interface IpcContext {
   db: SciArkDB
+  projects: ProjectStore
   settings: SettingsStore
   ai: AIService
   literature: LiteratureService
@@ -150,22 +152,22 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext): void {
-  const { db, settings, ai, literature, evolution, campus, getMainWindow } = ctx
+  const { db, projects, settings, ai, literature, evolution, campus, getMainWindow } = ctx
   const snapshots = new SnapshotStore(app.getPath('userData'))
   if (!lanService) lanService = new LanService({ db, snapshots, dataDir: app.getPath('userData') })
 
   handle(IPC.appBootstrap, (): AppBootstrap => {
     const all = settings.getAll()
-    const projects = db.listProjects(false)
+    const projectList = projects.list()
     return {
       settings: all,
-      projects,
+      projects: projectList,
       appVersion: app.getVersion(),
       electronVersion: process.versions.electron,
       platform: process.platform,
       dataPath: app.getPath('userData'),
       firstRun: !all.onboarded,
-      demoSeedAvailable: !projects.some((p) => p.title.includes('演示课题'))
+      demoSeedAvailable: !projectList.some((p) => p.title.includes('演示课题'))
     }
   })
 
@@ -291,9 +293,11 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.settingsResetOnboarding, () => settings.resetOnboarding())
 
-  handle(IPC.projectsList, (includeArchived) => db.listProjects(Boolean(includeArchived)))
+  handle(IPC.projectsList, (includeArchived) =>
+    projects.list().filter((project) => (includeArchived ? true : !project.archived))
+  )
 
-  handle(IPC.projectsGet, (id) => db.getProject(asProject(id)))
+  handle(IPC.projectsGet, (id) => projects.get(asProject(id)))
 
   handle(IPC.projectsCreate, (input) => {
     const data = input as {
@@ -303,29 +307,20 @@ export function registerIpc(ctx: IpcContext): void {
       summary?: string
       researchType?: string
       skippedStages?: unknown
+      parentDir?: string
     }
     const title = asString(data?.title, 120).trim()
     if (!title) throw new Error('请填写课题名称。')
-    const parentDir = asString((data as { parentDir?: string })?.parentDir, 500).trim()
-    let project = db.createProject({
+    return projects.create({
       title,
       field: asString(data?.field, 200),
       question: asString(data?.question, 5000),
       summary: asString(data?.summary, 5000),
       researchType: normalizeResearchType(data?.researchType),
       skippedStages:
-        data?.skippedStages !== undefined ? normalizeSkippedStages(data.skippedStages) : undefined
+        data?.skippedStages !== undefined ? normalizeSkippedStages(data.skippedStages) : undefined,
+      parentDir: asString(data?.parentDir, 500).trim() || undefined
     })
-    if (parentDir) {
-      try {
-        const filePath = createProjectFolder(parentDir, project)
-        project = db.updateProject(project.id, { filePath })
-      } catch (error) {
-        db.deleteProject(project.id)
-        throw new Error(`课题已建立，但创建课题文件失败：${(error as Error).message}`)
-      }
-    }
-    return project
   })
 
   handle(IPC.projectsOpenFile, async () => {
@@ -338,16 +333,18 @@ export function registerIpc(ctx: IpcContext): void {
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const filePath = result.filePaths[0]
     if (result.canceled || !filePath) return null
-    const descriptor = readProjectFile(filePath)
-    return db.openProjectFromFile(descriptor, filePath)
+    return projects.openFile(filePath)
   })
 
   handle(IPC.projectsSaveAsFile, async (id) => {
-    const project = db.getProject(asProject(id))
+    const projectId = asProject(id)
+    const project = projects.get(projectId)
     if (!project) throw new Error('课题不存在。')
+    const source = projects.exportDescriptor(projectId)
+    if (!source) throw new Error('这个课题还没有关联课题文件。')
     const win = BrowserWindow.getFocusedWindow()
     const options: Electron.SaveDialogOptions = {
-      title: '把课题另存为课题文件',
+      title: '复制课题文件到…',
       defaultPath: join(app.getPath('documents'), `${slugifyProjectTitle(project.title)}${PROJECT_FILE_EXTENSION}`),
       filters: [{ name: 'SciArk 课题', extensions: [PROJECT_FILE_EXTENSION.replace('.', '')] }]
     }
@@ -356,14 +353,12 @@ export function registerIpc(ctx: IpcContext): void {
     const target = result.filePath.toLowerCase().endsWith(PROJECT_FILE_EXTENSION)
       ? result.filePath
       : `${result.filePath}${PROJECT_FILE_EXTENSION}`
-    writeProjectFile(target, project)
-    return db.updateProject(project.id, { filePath: target })
+    writeProjectFile(target, readProjectFile(source))
+    return project
   })
 
   handle(IPC.projectsRevealFile, (id) => {
-    const project = db.getProject(asProject(id))
-    if (!project?.filePath) throw new Error('这个课题还没有关联课题文件。')
-    shell.showItemInFolder(project.filePath)
+    projects.reveal(asProject(id))
   })
 
   handle(IPC.projectsUpdate, (id, patch) => {
@@ -390,19 +385,27 @@ export function registerIpc(ctx: IpcContext): void {
       partial.researchType = type as Project['researchType']
     }
     if (data.skippedStages !== undefined) partial.skippedStages = normalizeSkippedStages(data.skippedStages)
-    return db.updateProject(projectId, partial)
+    return projects.update(projectId, partial)
   })
 
-  handle(IPC.projectsRemove, (id) => {
-    db.deleteProject(asProject(id))
+  handle(IPC.projectsRemove, async (id) => {
+    await projects.remove(asProject(id))
   })
 
-  handle(IPC.projectsDashboard, (id) => db.dashboard(asProject(id)))
+  handle(IPC.projectsDashboard, (id) => {
+    const projectId = asProject(id)
+    if (!projects.isActive(projectId)) {
+      const target = projects.get(projectId)
+      if (target?.filePath) projects.openFile(target.filePath)
+    }
+    return db.dashboard(projectId)
+  })
 
   handle(IPC.projectsCreateDemo, () => {
-    const project = createDemoProject(db)
-    assertExists(project, '无法创建演示课题。')
-    return { project: project as Project, summary: db.dashboard(project!.id) }
+    const project = projects.createDemo((projectDb, preset) => {
+      createDemoProject(projectDb, preset)
+    })
+    return { project, summary: db.dashboard(project.id) }
   })
 
   handle(IPC.papersSearch, async (projectId, request) => {

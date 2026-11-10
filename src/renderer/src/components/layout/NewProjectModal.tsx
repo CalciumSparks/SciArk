@@ -167,7 +167,7 @@ export function NewProjectModal(): React.JSX.Element {
         </div>
         <Field
           label="课题文件夹（可选）"
-          hint="选择后会在该位置创建「课题名 / 课题名.sciarkproj」，包含 exports 与 attachments 子文件夹；之后可从菜单直接打开。"
+          hint="课题现在以文件夹保存：不选位置时默认创建到「文档 / SciArk Projects」。文件夹内含 课题名.sciarkproj 与项目自己的 sciark.db。"
         >
           <div className="row" style={{ gap: 8 }}>
             <input className="input" readOnly value={parentDir} placeholder="不创建文件夹，仅保存在 SciArk 数据库" />

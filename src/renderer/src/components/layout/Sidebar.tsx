@@ -92,7 +92,7 @@ export function Sidebar(): React.JSX.Element {
       const saved = await getAPI().projects.saveAsFile(project.id)
       if (saved) {
         openProject(saved)
-        toast.success('课题文件已保存，后续编辑会自动写回。')
+        toast.success('已复制课题文件；当前课题仍保存在原文件夹。')
       }
     } catch (error) {
       toast.error(readableError(error))
@@ -291,7 +291,7 @@ export function Sidebar(): React.JSX.Element {
       >
         <div className="panel panel--flat" style={{ padding: 12 }}>
           <div className="hint">
-            建议先在「设置 → 数据与隐私」导出项目快照或备份数据目录，再执行删除。删除后无法恢复。
+            删除会把该课题的整个文件夹（.sciarkproj 与项目内 sciark.db）移入系统回收站，可从回收站恢复；请确认其中没有未备份的导出物。
           </div>
         </div>
       </Modal>
