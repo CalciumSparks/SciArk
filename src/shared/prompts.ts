@@ -33,6 +33,23 @@ export function paperLibraryIndex(papers: Paper[]): string {
     .join('\n')
 }
 
+/**
+ * Compact digest of the included papers (title + abstract) so the editor can
+ * study how the cited studies were actually designed, sampled and measured
+ * instead of guessing or leaving placeholders.
+ */
+export function paperMethodDigest(papers: Paper[], limit = 12, abstractChars = 700): string {
+  return papers
+    .slice(0, limit)
+    .map((paper, index) => {
+      const abstract = (paper.abstract || '').replace(/\s+/g, ' ').trim().slice(0, abstractChars)
+      const venue = paper.venue ? `，${paper.venue}` : ''
+      const tags = paper.tags?.length ? `，标签：${paper.tags.join('/')}` : ''
+      return `[P${index + 1}] ${paper.title}（${paper.year ?? 'n.d.'}${venue}${tags}）${abstract ? `\n摘要：${abstract}` : '\n（该来源未提供摘要）'}`
+    })
+    .join('\n\n')
+}
+
 export function buildSearchStrategyMessages(question: string, field: string): AIMessage[] {
   return [
     {
@@ -264,6 +281,8 @@ ${templateContext ? `## 论文模板与结构规划\n${templateContext}\n\n严�
 ## 可用的项目证据
 ### 文献综述/证据矩阵
 ${reviewContext || '未提供，不要编造具体文献结论。'}
+### 文献摘要（用于研究这些文献的设计、样本、测量与纳入标准）
+${input.papers.length ? paperMethodDigest(input.papers, 12) : '未提供。'}
 ### 实验方案
 ${clean(input.experimentText, 10000) || '未提供，方法部分应明确标记需要补充的信息，不要虚构。'}
 ### 统计与数据解读
@@ -339,13 +358,14 @@ ${clean(input.evidence.experiment, 4000) || '未提供'}
 ${clean(input.evidence.analysis, 4000) || '未提供'}
 ### 项目笔记
 ${clean(input.evidence.notes, 3000) || '未提供'}
-### 可引用文献
-${paperLibraryIndex(input.evidence.papers ?? []) || '未提供'}
+### 文献摘要（研究这些文献实际怎么做）
+${input.evidence.papers?.length ? paperMethodDigest(input.evidence.papers, 12) : '未提供'}
 ` : ''}
 ${input.allowPlaceholderFill || /【待补充/.test(input.text) ? `## 待补充项处理
 原文含【待补充】占位。请优先用上述项目证据补全，并在使用文献证据处标注 [Pn]；
 证据不足时，写出具体、可执行的建议草案并用【建议：…】标注，不要保留【待补充】。
 纳入/排除标准、检索范围等可以基于研究问题、学科与所选文献范围提出可修改草案，但不得编造样本量、统计值、伦理批号或具体文献结论。
+若本节涉及研究方法、纳入标准或样本特征：先阅读所附文献摘要，归纳这些研究实际采用的设计、样本、测量与筛选标准，再用 [Pn] 标注来源；写作者自己的方案时，用【建议：…】表示待确认草案。
 ` : ''}
 ## 原文
 <text>
