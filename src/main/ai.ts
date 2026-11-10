@@ -248,7 +248,7 @@ export class AIService {
       messages.unshift({ role: 'system', content: agent.systemPrompt })
     }
     const totalChars = messages.reduce((s, m) => s + m.content.length, 0)
-    if (totalChars > 220_000) {
+    if (totalChars > 800_000) {
       this.emit(sender, {
         requestId,
         type: 'error',

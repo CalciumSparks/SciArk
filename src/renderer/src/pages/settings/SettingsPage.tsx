@@ -531,8 +531,8 @@ export function SettingsPage(): React.JSX.Element {
                   <Field label={`温度 · ${temperature}`} hint="越低越稳定；学术改写建议 0.2–0.5。">
                     <input className="range" type="range" min="0" max="1" step="0.05" value={temperature} onChange={(event) => setTemperature(event.currentTarget.value)} />
                   </Field>
-                  <Field label="单次最大输出 Token" hint="范围 512–32,000。">
-                    <input className="input" type="number" min={512} max={32000} step={256} value={maxTokens} onChange={(event) => setMaxTokens(event.currentTarget.value)} />
+                  <Field label="单次最大输出 Token" hint="范围 512–131,072；1M 上下文模型可适当调高输出预算。">
+                    <input className="input" type="number" min={512} max={131072} step={1024} value={maxTokens} onChange={(event) => setMaxTokens(event.currentTarget.value)} />
                   </Field>
                 </div>
                 {keyError ? <div className="inline-error" style={{ margin: 0 }}>{keyError}</div> : null}

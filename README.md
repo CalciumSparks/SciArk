@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.4.2-x64.exe`：NSIS 安装包；
-- `SciArk-1.4.2-portable.exe`：单文件便携版；
-- `SciArk-1.4.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.4.3-x64.exe`：NSIS 安装包；
+- `SciArk-1.4.3-portable.exe`：单文件便携版；
+- `SciArk-1.4.3-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,16 @@ SciArk/
 
 ## 路线图
 
-1.4.2（当前）：
+1.4.3（当前）：
+
+- 写作舱 humanizer-zh 的长诊断不再被卡片裁掉：说明区域可独立滚动（最大 132px），检查项列表也可滚动，
+  错误详情与下方内容都能看全。
+- 「单次最大输出 Token」上限从 32,000 提高到 131,072，设置页同步放宽；便于 1M 上下文模型给足输出预算。
+- 单次请求的上下文字符上限从 22 万提高到 80 万，减少长综述/多文献项目被提前拒绝。
+- 说明：模型标称的 1M 是**上下文窗口**，而报错里的上限是 **max_tokens（输出预算）**，两者独立；
+  推理模型的思考过程也计入输出预算，所以长稿仍可能需要调高输出上限。
+
+1.4.2：
 
 - 修复写作舱「humanizer-zh 文体检查未完成：模型输出达到单次 Token 上限」：
   文体检查的 token 预算改为按正文长度计算（最低 4k，最高 16k），失败会再用 16k 重试一次。
@@ -692,6 +701,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 

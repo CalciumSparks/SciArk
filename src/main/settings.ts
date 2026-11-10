@@ -180,7 +180,7 @@ export class SettingsStore {
       this.settings.ai.customModels = rememberModel(this.settings.ai.customModels, ai.model)
     }
     this.settings.ai.temperature = Math.min(2, Math.max(0, Number(this.settings.ai.temperature) || 0.35))
-    this.settings.ai.maxTokens = Math.min(32000, Math.max(512, Math.round(Number(this.settings.ai.maxTokens) || 4096)))
+    this.settings.ai.maxTokens = Math.min(131072, Math.max(512, Math.round(Number(this.settings.ai.maxTokens) || 4096)))
     this.settings.literature.maxResultsPerSource = Math.min(
       50,
       Math.max(5, Math.round(Number(this.settings.literature.maxResultsPerSource) || 20))
