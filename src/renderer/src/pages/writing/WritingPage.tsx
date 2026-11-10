@@ -207,6 +207,8 @@ export function WritingPage(): React.JSX.Element {
   const [planOpen, setPlanOpen] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const cancelRef = useRef<(() => void) | null>(null)
+  const variationKeyRef = useRef('')
+  const attemptRef = useRef(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const draftRef = useRef<Draft | null>(null)
   const dirtyRef = useRef(false)
@@ -432,6 +434,13 @@ export function WritingPage(): React.JSX.Element {
       return
     }
     const selection = mode === 'review' || mode === 'compose' ? { start: 0, end: 0, text: '' } : captureSelection()
+    const variationKey = `${mode}|${activeSection.key}|${mode === 'custom' ? customInstruction.trim() : ''}`
+    if (variationKey !== variationKeyRef.current) {
+      variationKeyRef.current = variationKey
+      attemptRef.current = 0
+    }
+    attemptRef.current += 1
+    const variation = attemptRef.current
     setEditorSelection(selection)
     setSourceAtRequest(activeSection.content)
     setAiBusy(true)
@@ -497,9 +506,11 @@ export function WritingPage(): React.JSX.Element {
           mode: 'custom',
           venue: style,
           instruction,
-          experience
+          experience,
+          variation
         }),
         agentId: 'editor',
+        temperature: 0.75,
         maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })
@@ -509,9 +520,11 @@ export function WritingPage(): React.JSX.Element {
           text: selection.text || activeSection.content,
           mode,
           venue: style,
-          experience
+          experience,
+          variation
         }),
         agentId: 'editor',
+        temperature: 0.6,
         maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })

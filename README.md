@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.4.3-x64.exe`：NSIS 安装包；
-- `SciArk-1.4.3-portable.exe`：单文件便携版；
-- `SciArk-1.4.3-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.4.4-x64.exe`：NSIS 安装包；
+- `SciArk-1.4.4-portable.exe`：单文件便携版；
+- `SciArk-1.4.4-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,14 @@ SciArk/
 
 ## 路线图
 
-1.4.3（当前）：
+1.4.4（当前）：
+
+- 修复写作舱「按指令修改 / 重新生成」多次点击输出完全相同：每次重试会带上“第 N 次改写，换一种结构/句序/详略”的提示，
+  并把自定义改写的温度提高到 0.75，避免相同提示词 + 低温度导致同一结果。
+- 变体计数按「章节 + 模式 + 指令」重置：修改指令或切换章节后从第 1 次开始，不会无限累积。
+- 新增润色提示词变体测试（共 115 项）。
+
+1.4.3：
 
 - 写作舱 humanizer-zh 的长诊断不再被卡片裁掉：说明区域可独立滚动（最大 132px），检查项列表也可滚动，
   错误详情与下方内容都能看全。
@@ -701,6 +708,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 
