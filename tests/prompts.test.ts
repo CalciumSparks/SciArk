@@ -19,6 +19,50 @@ describe('buildPolishMessages', () => {
     expect(text).not.toContain('第 1 次改写')
   })
 
+  it('passes project evidence and allows placeholder filling', () => {
+    const text = contentOf(
+      buildPolishMessages({
+        text: '纳入标准【待补充：检索范围】',
+        mode: 'custom',
+        evidence: {
+          review: '证据矩阵包含纳入排除标准',
+          notes: '研究笔记',
+          papers: [
+            {
+              id: 'p1',
+              projectId: 'x',
+              title: '示例文献',
+              authors: [],
+              year: 2024,
+              venue: '',
+              doi: null,
+              abstract: '',
+              url: null,
+              pdfUrl: null,
+              source: 'manual',
+              citationCount: null,
+              openAccess: false,
+              tags: [],
+              notes: '',
+              readingStatus: 'unread',
+              starred: false,
+              metadata: {},
+              fullText: '',
+              addedAt: '',
+              updatedAt: ''
+            }
+          ]
+        },
+        allowPlaceholderFill: true
+      })
+    )
+    expect(text).toContain('可用于补全的项目证据')
+    expect(text).toContain('证据矩阵包含纳入排除标准')
+    expect(text).toContain('示例文献')
+    expect(text).toContain('【建议：…】')
+    expect(text).toContain('不要保留【待补充】')
+  })
+
   it('adds an explicit variation instruction on retries', () => {
     const text = contentOf(buildPolishMessages({ text: 'a', mode: 'custom', variation: 3 }))
     expect(text).toContain('第 3 次改写')

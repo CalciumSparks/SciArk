@@ -170,6 +170,7 @@ export function buildHumanizerMessages(input: {
   style?: string
   sample?: string
   experience?: string
+  allowPlaceholderFill?: boolean
 }): AIMessage[] {
   const experience = normalizeForComparisonBlock(input.experience)
   return [
@@ -191,7 +192,7 @@ ${experience ? `<learned_preferences>\n${experience}\n</learned_preferences>` : 
 <text>
 ${input.text.slice(0, 18000)}
 </text>
-
+${input.allowPlaceholderFill ? '\n## 本次例外\n本次任务允许把【待补充：…】替换为具体内容（证据由写作舱提供）；除此之外仍不得编造数字、引文、样本量或伦理批号。\n' : ''}
 只返回约定的 JSON。text 必须是完整可替换正文，不得返回 diff 或解释。`
     }
   ]
@@ -201,14 +202,14 @@ function normalizeForComparisonBlock(value?: string): string {
   return (value ?? '').replace(/\r\n/g, '\n').trim().slice(0, 2200)
 }
 
-export function protectedTokens(text: string): string[] {
+export function protectedTokens(text: string, options: { allowPlaceholderFill?: boolean } = {}): string[] {
   const tokens: string[] = []
   const patterns = [
     /\[(?:P|K)?\d+(?:\s*[-,–]\s*\d+)*\]/gi,
     /\[[0-9,;\s\-–]+\]/g,
     /https?:\/\/[^\s，。；、）】》]+/gi,
     /doi:\s*[^\s，。；、）】》]+/gi,
-    /【待补充[：:][^】]*】/g,
+    ...(options.allowPlaceholderFill ? [] : [/【待补充[：:][^】]*】/g]),
     /(?<![A-Za-z0-9_])[+-]?\d+(?:[.,]\d+)?%?(?![A-Za-z0-9_])/g
   ]
   for (const pattern of patterns) {
@@ -228,10 +229,14 @@ function normalizeToken(token: string): string {
     .trim()
 }
 
-export function findMissingProtectedTokens(original: string, rewritten: string): string[] {
-  const rewrittenSet = new Set(protectedTokens(rewritten).map(normalizeToken))
+export function findMissingProtectedTokens(
+  original: string,
+  rewritten: string,
+  options: { allowPlaceholderFill?: boolean } = {}
+): string[] {
+  const rewrittenSet = new Set(protectedTokens(rewritten, options).map(normalizeToken))
   const missing: string[] = []
-  for (const token of protectedTokens(original)) {
+  for (const token of protectedTokens(original, options)) {
     if (!rewrittenSet.has(normalizeToken(token))) missing.push(token)
   }
   return [...new Set(missing)].slice(0, 12)

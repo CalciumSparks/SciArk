@@ -14,6 +14,8 @@ export interface HumanizeInput {
   style?: string
   sample?: string
   experience?: string
+  /** Allow 【待补充】 placeholders to be replaced (used by the fill-placeholders pass). */
+  allowPlaceholderFill?: boolean
 }
 
 export interface HumanizeResult {
@@ -109,7 +111,9 @@ export function startHumanize(input: HumanizeInput): HumanizeHandle {
         }
       }
       const parsed = parseHumanizerOutput(raw, input.text)
-      const missing = findMissingProtectedTokens(input.text, parsed.text)
+      const missing = findMissingProtectedTokens(input.text, parsed.text, {
+        allowPlaceholderFill: input.allowPlaceholderFill
+      })
       const guard = missing.length ? 'fallback' : 'passed'
       const finalText = guard === 'passed' ? parsed.text : input.text
       const after = analyzeProse(finalText)

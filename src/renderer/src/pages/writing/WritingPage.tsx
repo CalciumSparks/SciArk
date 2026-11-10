@@ -74,7 +74,7 @@ const QUICK_ACTIONS = [
   { id: 'english', label: '英文摘要', icon: <Notebook size={13} /> }
 ] as const
 
-type AssistantMode = 'compose' | 'polish' | 'custom' | 'review'
+type AssistantMode = 'compose' | 'polish' | 'custom' | 'review' | 'fill'
 
 interface HumanizerView {
   status: 'idle' | 'running' | 'done' | 'error'
@@ -461,6 +461,13 @@ export function WritingPage(): React.JSX.Element {
       // Experience is an enhancement, never a precondition for writing.
     }
 
+    const evidence = {
+      review: context.review,
+      experiment: context.experiment,
+      analysis: context.analysis,
+      notes: context.notes,
+      papers
+    }
     let handle: AIStreamHandle
     if (mode === 'review') {
       const fullText = draftMarkdown(draft, project.title)
@@ -493,6 +500,24 @@ export function WritingPage(): React.JSX.Element {
         maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })
+    } else if (mode === 'fill') {
+      handle = startAI({
+        messages: buildPolishMessages({
+          text: activeSection.content,
+          mode: 'custom',
+          venue: style,
+          instruction:
+            '补齐本节所有【待补充：…】项：能用项目证据的用证据并在引用处标注 [Pn]；证据不足时写出具体、可执行的建议并用【建议：…】标注，不要保留【待补充】。不得编造样本量、统计值、伦理批号或具体文献结论。',
+          experience,
+          variation,
+          evidence,
+          allowPlaceholderFill: true
+        }),
+        agentId: 'editor',
+        temperature: 0.5,
+        maxTokens: 8192,
+        onDelta: (_chunk, full) => setAiOutput(full)
+      })
     } else if (mode === 'custom') {
       const instruction = customInstruction.trim()
       if (!instruction) {
@@ -507,7 +532,9 @@ export function WritingPage(): React.JSX.Element {
           venue: style,
           instruction,
           experience,
-          variation
+          variation,
+          evidence,
+          allowPlaceholderFill: /待补充|补充|补全|完善/.test(instruction)
         }),
         agentId: 'editor',
         temperature: 0.75,
@@ -521,7 +548,8 @@ export function WritingPage(): React.JSX.Element {
           mode,
           venue: style,
           experience,
-          variation
+          variation,
+          evidence
         }),
         agentId: 'editor',
         temperature: 0.6,
@@ -558,7 +586,9 @@ export function WritingPage(): React.JSX.Element {
           text: firstEnforced.text,
           style,
           sample,
-          experience
+          experience,
+          allowPlaceholderFill:
+            mode === 'fill' || (mode === 'custom' && /待补充|补充|补全|完善/.test(customInstruction))
         })
         cancelRef.current = () => humanizerHandle.cancel()
         try {
@@ -1231,6 +1261,16 @@ export function WritingPage(): React.JSX.Element {
                 >
                   按指令修改
                 </Button>
+                {activeSection?.content.includes('待补充') ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!hasKey || aiBusy}
+                    onClick={() => void runAssistant('fill', '补齐待补充')}
+                  >
+                    补齐待补充
+                  </Button>
+                ) : null}
               </div>
               <button
                 type="button"

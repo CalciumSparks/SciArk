@@ -52,6 +52,16 @@ describe('humanizer-zh guard rails', () => {
     expect(messages[1].content).toContain(templated)
   })
 
+  it('protects placeholders by default but allows filling when requested', () => {
+    const original = '纳入标准【待补充：检索年限】；样本 120 人 [P3]。'
+    const filled = '纳入标准：2020 年以来的中英文研究；样本 120 人 [P3]。'
+    const strict = findMissingProtectedTokens(original, filled)
+    expect(strict.some((token) => token.includes('待补充'))).toBe(true)
+    const allowed = findMissingProtectedTokens(original, filled, { allowPlaceholderFill: true })
+    expect(allowed.some((token) => token.includes('待补充'))).toBe(false)
+    expect(allowed).not.toContain('120')
+  })
+
   it('sanitizes lessons and drops citation payloads', () => {
     expect(sanitizeLesson('  - 避免堆砌 [P2]；https://x.test/a  \n 保留主语 ')).toBe('避免堆砌；保留主语')
   })
