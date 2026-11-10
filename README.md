@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.4.1-x64.exe`：NSIS 安装包；
-- `SciArk-1.4.1-portable.exe`：单文件便携版；
-- `SciArk-1.4.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.4.2-x64.exe`：NSIS 安装包；
+- `SciArk-1.4.2-portable.exe`：单文件便携版；
+- `SciArk-1.4.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,15 @@ SciArk/
 
 ## 路线图
 
-1.4.1（当前）：
+1.4.2（当前）：
+
+- 修复写作舱「humanizer-zh 文体检查未完成：模型输出达到单次 Token 上限」：
+  文体检查的 token 预算改为按正文长度计算（最低 4k，最高 16k），失败会再用 16k 重试一次。
+- 重试仍失败时不再把整段生成为错误：保留初稿正文，只提示“文体检查未完成”，
+  不再出现红色失败态；可在设置中提高「单次最大输出 Token」。
+- 写作舱的起草、润色、审读调用统一使用 8k 输出预算，降低长段落被截断的概率。
+
+1.4.1：
 
 - 修复综述工作流偶发「模型没有返回文本」：部分 OpenAI 兼容网关在 `stream: true` 时仍返回整段 JSON，
   旧解析器只认 SSE `delta`，现已同时读取 `message.content`（非流式响应）。
@@ -684,6 +692,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 

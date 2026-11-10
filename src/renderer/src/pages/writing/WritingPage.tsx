@@ -458,6 +458,7 @@ export function WritingPage(): React.JSX.Element {
       handle = startAI({
         messages: buildReviewerMessages({ text: fullText, question: project.question }),
         agentId: 'reviewer',
+        maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })
     } else if (mode === 'compose') {
@@ -480,6 +481,7 @@ export function WritingPage(): React.JSX.Element {
         }),
         agentId: 'editor',
         temperature: 0.4,
+        maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })
     } else if (mode === 'custom') {
@@ -498,6 +500,7 @@ export function WritingPage(): React.JSX.Element {
           experience
         }),
         agentId: 'editor',
+        maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })
     } else {
@@ -509,6 +512,7 @@ export function WritingPage(): React.JSX.Element {
           experience
         }),
         agentId: 'editor',
+        maxTokens: 8192,
         onDelta: (_chunk, full) => setAiOutput(full)
       })
     }
