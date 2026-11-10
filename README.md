@@ -393,9 +393,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-1.4.0-x64.exe`：NSIS 安装包；
-- `SciArk-1.4.0-portable.exe`：单文件便携版；
-- `SciArk-1.4.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-1.4.1-x64.exe`：NSIS 安装包；
+- `SciArk-1.4.1-portable.exe`：单文件便携版；
+- `SciArk-1.4.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
@@ -550,7 +550,18 @@ SciArk/
 
 ## 路线图
 
-1.4.0（当前）：
+1.4.1（当前）：
+
+- 修复综述工作流偶发「模型没有返回文本」：部分 OpenAI 兼容网关在 `stream: true` 时仍返回整段 JSON，
+  旧解析器只认 SSE `delta`，现已同时读取 `message.content`（非流式响应）。
+- 空响应诊断细分：识别 `finish_reason=length`（输出被截断）、只返回推理过程、内容过滤等情况，
+  提示提高「单次最大输出 Token」或减少文献数量，不再笼统报"没有返回文本"。
+- 审读步骤首次失败会自动以 16k token 预算重试一次；仍失败时保留已生成的综述正文并给出提示，
+  不再让整个流程失败。
+- 综述正文与审读调用显式使用 8k token 输出预算，降低推理模型写不完正文的概率。
+- 新增非流式响应解析测试（共 112 项）。
+
+1.4.0：
 
 - **课题不再存进应用自带的数据库**：每个课题落在自己的文件夹里
   （`课题名/课题名.sciarkproj` + `课题名/sciark.db`），应用数据库只保留设置、加密凭据与
@@ -673,6 +684,7 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
 </p>
+
 
 
 

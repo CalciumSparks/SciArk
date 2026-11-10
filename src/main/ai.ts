@@ -4,6 +4,7 @@ import type { AIRequest, AIStreamEvent, AITestResult } from '../shared/types'
 import { IPC } from '../shared/ipc'
 import { AGENT_BY_ID } from '../shared/agents'
 import { buildAIHeaders, isOpenCodeEndpoint, normalizeChatEndpoint, normalizeModelsEndpoint, parseModelsResponse, type AIModelInfo } from '../shared/aiProvider'
+import { readCompletion, type CompletionPayload } from '../shared/aiResponse'
 import type { SettingsStore } from './settings'
 import type { WebContents } from 'electron'
 
@@ -186,6 +187,31 @@ export class AIService {
     return requestId
   }
 
+  private emitEmptyContent(
+    sender: WebContents | null,
+    requestId: string,
+    agentId: AIRequest['agentId'],
+    info: { finishReason?: string; reasoningChars?: number }
+  ): void {
+    const finish = (info.finishReason ?? '').toLowerCase()
+    const reasoningChars = info.reasoningChars ?? 0
+    let error = '模型没有返回正文文本。'
+    let code = 'NO_CONTENT'
+    if (finish === 'length') {
+      error = '模型输出达到单次 Token 上限，正文被截断或尚未开始。请在设置里提高「单次最大输出 Token」，或减少本次文献数量后重试。'
+      code = 'LENGTH'
+    } else if (finish === 'content_filter') {
+      error = '内容被模型服务商的安全策略拦截，没有返回正文。可调整措辞或更换模型。'
+      code = 'FILTERED'
+    } else if (reasoningChars > 0) {
+      error = `模型只返回了推理过程（约 ${reasoningChars} 字），没有最终正文。通常是推理占满了输出预算；请提高「单次最大输出 Token」后重试。`
+      code = 'REASONING_ONLY'
+    } else if (finish) {
+      error = `模型没有返回正文（finish_reason=${finish}）。`
+    }
+    this.emit(sender, { requestId, type: 'error', error, code, agentId })
+  }
+
   private emit(sender: WebContents | null, event: AIStreamEvent): void {
     if (sender && !sender.isDestroyed()) {
       sender.send(IPC.aiEvent, event)
@@ -282,11 +308,42 @@ export class AIService {
         return
       }
 
+      const contentType = response.headers.get('content-type') ?? ''
+      if (/application\/json/i.test(contentType)) {
+        const payload = (await response.json()) as CompletionPayload
+        const completion = readCompletion(payload)
+        if (!completion.content.trim()) {
+          this.emitEmptyContent(sender, requestId, request.agentId, {
+            finishReason: completion.finishReason,
+            reasoningChars: completion.reasoning.length
+          })
+          return
+        }
+        this.emit(sender, { requestId, type: 'delta', content: completion.content, agentId: request.agentId })
+        this.emit(sender, {
+          requestId,
+          type: 'done',
+          content: completion.content,
+          usage: payload.usage
+            ? {
+                promptTokens: payload.usage.prompt_tokens,
+                completionTokens: payload.usage.completion_tokens,
+                totalTokens: payload.usage.total_tokens
+              }
+            : undefined,
+          model: settings.ai.model,
+          agentId: request.agentId
+        })
+        return
+      }
+
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
       let eventData = ''
       let full = ''
+      let finishReason = ''
+      let reasoningChars = 0
       let usage: AIStreamEvent['usage']
 
       const dispatch = (): void => {
@@ -295,27 +352,22 @@ export class AIService {
         eventData = ''
         if (!data || data === '[DONE]') return
         try {
-          const parsed = JSON.parse(data) as {
-            choices?: {
-              delta?: { content?: string; reasoning_content?: string }
-              finish_reason?: string
-            }[]
-            usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
-            error?: { message?: string }
-          }
+          const parsed = JSON.parse(data) as CompletionPayload & { error?: { message?: string } }
           if (parsed.error?.message) throw new Error(parsed.error.message)
-          const delta = parsed.choices?.[0]?.delta
-          if (delta?.reasoning_content) {
+          const completion = readCompletion(parsed)
+          if (completion.finishReason) finishReason = completion.finishReason
+          if (completion.reasoning) {
+            reasoningChars += completion.reasoning.length
             this.emit(sender, {
               requestId,
               type: 'reasoning',
-              content: delta.reasoning_content,
+              content: completion.reasoning,
               agentId: request.agentId
             })
           }
-          if (delta?.content) {
-            full += delta.content
-            this.emit(sender, { requestId, type: 'delta', content: delta.content, agentId: request.agentId })
+          if (completion.content) {
+            full += completion.content
+            this.emit(sender, { requestId, type: 'delta', content: completion.content, agentId: request.agentId })
           }
           if (parsed.usage) {
             usage = {
@@ -361,13 +413,7 @@ export class AIService {
       dispatch()
 
       if (!full.trim()) {
-        this.emit(sender, {
-          requestId,
-          type: 'error',
-          error: '模型没有返回文本。可能是模型不支持当前接口，或内容被安全策略拦截。',
-          code: 'NO_CONTENT',
-          agentId: request.agentId
-        })
+        this.emitEmptyContent(sender, requestId, request.agentId, { finishReason, reasoningChars })
         return
       }
       this.emit(sender, {

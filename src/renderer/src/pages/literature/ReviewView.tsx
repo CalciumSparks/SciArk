@@ -173,6 +173,7 @@ export function ReviewView({
         messages: buildLiteratureMatrixMessages(question || project.question, contextPapers, instructions),
         agentId: 'synthesizer',
         json: true,
+        maxTokens: 8192,
         onDelta: (_chunk, full) => setStreamText(full)
       })
       cancelRef.current = () => matrixHandle.cancel()
@@ -198,6 +199,7 @@ export function ReviewView({
           experience
         ),
         agentId: 'editor',
+        maxTokens: 8192,
         onDelta: (_chunk, full) => setStreamText(full)
       })
       cancelRef.current = () => reviewHandle.cancel()
@@ -251,17 +253,54 @@ export function ReviewView({
       setActiveStep(2)
       currentStepIndex = 2
       setStreamText('')
-      const critiqueHandle = startAI({
-        messages: buildReviewerMessages({
-          text: finalNarrative,
-          question: question || project.question,
-          focus: '文献综述的证据覆盖、比较是否公平、是否有过度结论或伪引用'
-        }),
-        agentId: 'reviewer',
-        onDelta: (_chunk, full) => setStreamText(full)
+      const critiqueMessages = buildReviewerMessages({
+        text: finalNarrative,
+        question: question || project.question,
+        focus: '文献综述的证据覆盖、比较是否公平、是否有过度结论或伪引用'
       })
-      cancelRef.current = () => critiqueHandle.cancel()
-      const critiqueText = await critiqueHandle.promise
+      let critiqueText = ''
+      try {
+        const critiqueHandle = startAI({
+          messages: critiqueMessages,
+          agentId: 'reviewer',
+          maxTokens: 8192,
+          onDelta: (_chunk, full) => setStreamText(full)
+        })
+        cancelRef.current = () => critiqueHandle.cancel()
+        critiqueText = await critiqueHandle.promise
+      } catch (err) {
+        if (isAborted(err)) throw err
+        // Reasoning models can spend the whole budget before writing the answer.
+        // Retry once with a larger budget instead of failing the whole workflow.
+        setStreamText('')
+        const retryHandle = startAI({
+          messages: critiqueMessages,
+          agentId: 'reviewer',
+          maxTokens: 16384,
+          onDelta: (_chunk, full) => setStreamText(full)
+        })
+        cancelRef.current = () => retryHandle.cancel()
+        try {
+          critiqueText = await retryHandle.promise
+        } catch (second) {
+          if (isAborted(second)) throw second
+          const note = second instanceof AIRequestError ? second.message : readableError(second)
+          current = updateStep(current, 2, {
+            status: 'error',
+            error: note,
+            finishedAt: new Date().toISOString()
+          })
+          current.status = 'done'
+          setRun(current)
+          await persist(current)
+          await onRefreshRuns()
+          setStreamText('')
+          setActiveStep(-1)
+          setResultTab('review')
+          toast.info('综述正文已保存；审读意见这次没有生成，可稍后重新运行本流程。')
+          return
+        }
+      }
       current = updateStep(current, 2, {
         status: 'done',
         finishedAt: new Date().toISOString(),
