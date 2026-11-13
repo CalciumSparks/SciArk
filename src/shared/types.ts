@@ -1,3 +1,5 @@
+import type { UsageSettings } from './usage'
+
 export type LiteratureSourceId =
   | 'openalex'
   | 'crossref'
@@ -52,10 +54,13 @@ export interface CampusSettings {
   note: string
 }
 
+export type ThemeId = 'voyage' | 'observatory' | 'herbarium' | 'celadon'
+
 export interface UISettings {
   reduceMotion: boolean
   density: 'comfortable' | 'compact'
   fontScale: number
+  theme: ThemeId
 }
 
 export interface AppSettings {
@@ -66,6 +71,7 @@ export interface AppSettings {
   literature: LiteratureSettings
   campus: CampusSettings
   ui: UISettings
+  usage: UsageSettings
   lastBackupAt: string | null
 }
 
@@ -784,7 +790,13 @@ export interface AIStreamEvent {
   requestId: string
   type: 'start' | 'delta' | 'reasoning' | 'done' | 'error'
   content?: string
-  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number }
+  usage?: {
+    promptTokens?: number
+    completionTokens?: number
+    totalTokens?: number
+    cachedTokens?: number
+    reasoningTokens?: number
+  }
   error?: string
   code?: string
   model?: string

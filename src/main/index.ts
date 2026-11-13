@@ -8,6 +8,13 @@ import { SettingsStore } from './settings'
 import { LiteratureService } from './literature'
 import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
+import { UsageLedger } from './usage'
+import { AnnotationsService } from './annotations'
+import { JobService } from './jobs'
+import { PiKernel } from './piAgent'
+import { RagService } from './rag'
+import { RunService } from './runs'
+import { ZoteroService } from './zotero'
 import { registerIpc } from './ipc'
 import { IPC } from '../shared/ipc'
 
@@ -41,11 +48,12 @@ if (!gotLock) app.quit()
 const rootDir = dirname(fileURLToPath(import.meta.url))
 const preloadPath = join(rootDir, '../preload/index.cjs')
 const campusPreloadPath = join(rootDir, '../preload/campus.cjs')
-let mainWindow: BrowserWindow | null = null
+let mainWindow: Electron.BrowserWindow | null = null
 let projectStore: ProjectStore | null = null
 let settingsStore: SettingsStore | null = null
 let aiService: AIService | null = null
 let campus: CampusBrowser | null = null
+let piKernel: PiKernel | null = null
 let quitting = false
 
 function sendMenuAction(action: string): void {
@@ -123,7 +131,7 @@ function appIconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(app.getAppPath(), 'build', 'icon.ico')
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(): Electron.BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -218,9 +226,23 @@ app.whenReady().then(() => {
     return
   }
   settingsStore = new SettingsStore()
-  aiService = new AIService(settingsStore)
+  const usageLedger = new UsageLedger(db, settingsStore)
+  aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
   const literature = new LiteratureService(settingsStore)
   const evolution = new EvolutionService(db, userData)
+  const annotations = new AnnotationsService(db, projectStore, aiService)
+  const broadcast = (channel: string, payload: unknown): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(channel, payload)
+    }
+  }
+  const jobs = new JobService(db, projectStore, (event) => broadcast(IPC.jobsEvent, event))
+  piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event))
+  const rag = new RagService(db, aiService)
+  const runs = new RunService(db, projectStore, aiService, rag, (event) =>
+    broadcast(IPC.runsEvent, event)
+  )
+  const zotero = new ZoteroService()
   buildMenu()
   mainWindow = createMainWindow()
   writeStartupLog('main window created')
@@ -233,6 +255,13 @@ app.whenReady().then(() => {
     literature,
     evolution,
     campus,
+    usage: usageLedger,
+    annotations,
+    jobs,
+    agent: piKernel,
+    rag,
+    runs,
+    zotero,
     getMainWindow: () => mainWindow,
     preloadPath
   })
@@ -265,6 +294,8 @@ app.on('before-quit', () => {
   if (quitting) return
   quitting = true
   aiService?.cancelAll()
+  void piKernel?.disposeAll()
   campus?.close()
   projectStore?.close()
 })
+

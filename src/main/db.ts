@@ -34,6 +34,19 @@ import type {
   SnapshotImportResult,
   WorkflowRun
 } from '../shared/types'
+import type { AnnotationColor, AnnotationInput, AnnotationRect, PdfAnnotation } from '../shared/annotations'
+import type { AgentMessage, AgentSessionDetail, AgentSessionInfo, AgentUsage } from '../shared/agentKernel'
+import type { ComputeJob, JobKind, JobStatus } from '../shared/jobs'
+import type {
+  ContextBreakdown,
+  UsageFeature,
+  UsageRecord,
+  UsageRecordInput,
+  UsageSummary
+} from '../shared/usage'
+import type { RunFrame, RunState, RunStatus, RunUsage } from '../shared/runProtocol'
+import { isTerminal } from '../shared/runProtocol'
+import type { RunSummary } from '../shared/runs'
 import { defaultSkippedStages, normalizeSkippedStages } from '../shared/researchRoute'
 
 type Row = Record<string, unknown>
@@ -65,6 +78,58 @@ function json<T>(value: unknown, fallback: T): T {
 
 function now(): string {
   return new Date().toISOString()
+}
+
+const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted']
+
+function normalizeRunStatus(value: string): RunStatus {
+  return RUN_STATUSES.includes(value as RunStatus) ? (value as RunStatus) : 'queued'
+}
+
+const ANNOTATION_COLORS: AnnotationColor[] = ['amber', 'teal', 'rose', 'slate']
+
+function normalizeAnnotationColor(value: AnnotationColor | string | undefined): AnnotationColor {
+  return ANNOTATION_COLORS.includes(value as AnnotationColor) ? (value as AnnotationColor) : 'amber'
+}
+
+function normalizeAnnotationRects(value: unknown): AnnotationRect[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null
+      const rect = item as Record<string, unknown>
+      const x = Math.min(1, Math.max(0, Number(rect.x) || 0))
+      const y = Math.min(1, Math.max(0, Number(rect.y) || 0))
+      const width = Math.min(1 - x, Math.max(0, Number(rect.width) || 0))
+      const height = Math.min(1 - y, Math.max(0, Number(rect.height) || 0))
+      return width > 0 && height > 0 ? { x, y, width, height } : null
+    })
+    .filter((rect): rect is AnnotationRect => Boolean(rect))
+    .slice(0, 200)
+}
+
+const JOB_STATUSES: JobStatus[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted']
+
+function normalizeJobStatus(value: string): JobStatus {
+  return JOB_STATUSES.includes(value as JobStatus) ? (value as JobStatus) : 'failed'
+}
+
+const USAGE_FEATURES: UsageFeature[] = [
+  'search-strategy',
+  'review',
+  'draft',
+  'polish',
+  'humanizer',
+  'paper-ask',
+  'rag',
+  'deep-research',
+  'agent',
+  'chat',
+  'other'
+]
+
+function normalizeUsageFeature(value: string): UsageFeature {
+  return USAGE_FEATURES.includes(value as UsageFeature) ? (value as UsageFeature) : 'other'
 }
 
 function normalizeTitle(title: string): string {
@@ -314,6 +379,93 @@ export class SciArkDB {
         updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_templates_project ON paper_templates(project_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS annotations (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        page INTEGER NOT NULL,
+        quote TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        color TEXT NOT NULL DEFAULT 'amber',
+        rects TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_annotations_paper ON annotations(project_id, paper_id, page);
+
+      CREATE TABLE IF NOT EXISTS compute_jobs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        code TEXT NOT NULL DEFAULT '',
+        stdout TEXT NOT NULL DEFAULT '',
+        stderr TEXT NOT NULL DEFAULT '',
+        exit_code INTEGER,
+        artifacts TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_compute_jobs_project ON compute_jobs(project_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS ai_usage (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        feature TEXT NOT NULL DEFAULT 'chat',
+        model TEXT NOT NULL DEFAULT '',
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        cached_tokens INTEGER NOT NULL DEFAULT 0,
+        reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        breakdown TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ai_usage_project ON ai_usage(project_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS agent_sessions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        title TEXT NOT NULL DEFAULT '新研究对话',
+        status TEXT NOT NULL DEFAULT 'idle',
+        model TEXT NOT NULL DEFAULT '',
+        pi_session_path TEXT,
+        messages TEXT NOT NULL DEFAULT '[]',
+        usage TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_sessions_project ON agent_sessions(project_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS runs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'deep-research',
+        title TEXT NOT NULL DEFAULT '深度研究',
+        status TEXT NOT NULL DEFAULT 'queued',
+        seq INTEGER NOT NULL DEFAULT 0,
+        acked_seq INTEGER NOT NULL DEFAULT 0,
+        usage TEXT NOT NULL DEFAULT '{}',
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS run_frames (
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        ts INTEGER NOT NULL,
+        frame TEXT NOT NULL,
+        PRIMARY KEY (run_id, seq)
+      );
+      CREATE INDEX IF NOT EXISTS idx_run_frames_run ON run_frames(run_id, seq);
     `)
 
     // SQLite migrations: keep existing drafts working when template bindings
@@ -345,6 +497,12 @@ export class SciArkDB {
       ['file_path', 'TEXT']
     ] as const) {
       if (!projectColumns.includes(column)) this.db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`)
+    }
+
+    // Context composition is estimated locally per request (dsh-context style).
+    const usageColumns = this.queryAll('PRAGMA table_info(ai_usage)').map((row) => text(row.name))
+    if (!usageColumns.includes('breakdown')) {
+      this.db.exec("ALTER TABLE ai_usage ADD COLUMN breakdown TEXT NOT NULL DEFAULT '{}'")
     }
   }
 
@@ -793,16 +951,18 @@ export class SciArkDB {
       starred: patch.starred ?? current.starred,
       abstract: patch.abstract ?? current.abstract,
       fullText: patch.fullText ?? current.fullText,
+      metadata: patch.metadata ?? current.metadata,
       updatedAt: now()
     }
     this.exec(
-      'UPDATE papers SET tags=?, notes=?, reading_status=?, starred=?, abstract=?, full_text=?, updated_at=? WHERE id=?',
+      'UPDATE papers SET tags=?, notes=?, reading_status=?, starred=?, abstract=?, full_text=?, metadata=?, updated_at=? WHERE id=?',
       JSON.stringify(next.tags),
       next.notes,
       next.readingStatus,
       next.starred ? 1 : 0,
       next.abstract,
       next.fullText,
+      JSON.stringify(next.metadata ?? {}),
       next.updatedAt,
       paperId
     )
@@ -1555,7 +1715,7 @@ export class SciArkDB {
 
   createPdfPaper(
     projectId: string,
-    input: { title: string; authors: string[]; fullText: string; fileName: string; pages: number; chars: number }
+    input: { title: string; authors: string[]; fullText: string; fileName: string; pages: number; chars: number; file?: string }
   ): Paper {
     const stamp = now()
     const paper: Paper = {
@@ -1576,7 +1736,13 @@ export class SciArkDB {
       notes: '',
       readingStatus: 'unread',
       starred: false,
-      metadata: { importFormat: 'pdf', fileName: input.fileName, pages: input.pages, chars: input.chars },
+      metadata: {
+        importFormat: 'pdf',
+        fileName: input.fileName,
+        pages: input.pages,
+        chars: input.chars,
+        ...(input.file ? { pdfFile: input.file } : {})
+      },
       fullText: input.fullText,
       addedAt: stamp,
       updatedAt: stamp
@@ -1679,6 +1845,519 @@ export class SciArkDB {
   clearExperiences(agentId?: string): void {
     if (agentId) this.exec('DELETE FROM learned_experiences WHERE agent_id = ?', agentId)
     else this.exec('DELETE FROM learned_experiences')
+  }
+
+  getPaper(projectId: string, paperId: string): Paper | null {
+    const row = this.queryOne('SELECT * FROM papers WHERE project_id = ? AND id = ?', projectId, paperId)
+    return row ? this.mapPaper(row) : null
+  }
+
+  listAnnotations(projectId: string, paperId?: string): PdfAnnotation[] {
+    const rows = paperId
+      ? this.queryAll(
+          'SELECT * FROM annotations WHERE project_id = ? AND paper_id = ? ORDER BY page ASC, created_at ASC',
+          projectId,
+          paperId
+        )
+      : this.queryAll('SELECT * FROM annotations WHERE project_id = ? ORDER BY created_at DESC', projectId)
+    return rows.map((row) => this.mapAnnotation(row))
+  }
+
+  saveAnnotation(projectId: string, paperId: string, input: AnnotationInput): PdfAnnotation {
+    const existing = input.id
+      ? this.queryOne('SELECT * FROM annotations WHERE id = ? AND project_id = ?', input.id, projectId)
+      : undefined
+    const id = existing ? text(existing.id) : randomUUID()
+    const stamp = now()
+    const quote = String(input.quote ?? '').slice(0, 20_000)
+    const note = String(input.note ?? '').slice(0, 20_000)
+    const color: AnnotationColor = normalizeAnnotationColor(input.color)
+    const rects = normalizeAnnotationRects(input.rects)
+    const page = Math.max(1, Math.round(Number(input.page) || 1))
+    if (existing) {
+      this.exec(
+        'UPDATE annotations SET page=?, quote=?, note=?, color=?, rects=?, updated_at=? WHERE id=?',
+        page,
+        quote,
+        note,
+        color,
+        JSON.stringify(rects),
+        stamp,
+        id
+      )
+    } else {
+      this.exec(
+        'INSERT INTO annotations (id, project_id, paper_id, page, quote, note, color, rects, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id,
+        projectId,
+        paperId,
+        page,
+        quote,
+        note,
+        color,
+        JSON.stringify(rects),
+        stamp,
+        stamp
+      )
+    }
+    const row = this.queryOne('SELECT * FROM annotations WHERE id = ?', id)
+    if (!row) throw new Error('批注写入失败。')
+    this.touchProject(projectId)
+    return this.mapAnnotation(row)
+  }
+
+  removeAnnotation(projectId: string, id: string): void {
+    this.exec('DELETE FROM annotations WHERE project_id = ? AND id = ?', projectId, id)
+  }
+
+  listJobs(projectId: string): ComputeJob[] {
+    const rows = this.queryAll('SELECT * FROM compute_jobs WHERE project_id = ? ORDER BY created_at DESC', projectId)
+    return rows.map((row) => this.mapJob(row))
+  }
+
+  getJob(projectId: string, id: string): ComputeJob | null {
+    const row = this.queryOne('SELECT * FROM compute_jobs WHERE project_id = ? AND id = ?', projectId, id)
+    return row ? this.mapJob(row) : null
+  }
+
+  createJob(projectId: string, input: { id?: string; kind: JobKind; title: string; code: string }): ComputeJob {
+    const stamp = now()
+    const id = input.id ?? randomUUID()
+    const kind: JobKind = input.kind === 'r' ? 'r' : 'python'
+    this.exec(
+      'INSERT INTO compute_jobs (id, project_id, kind, title, status, code, stdout, stderr, exit_code, artifacts, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      projectId,
+      kind,
+      input.title.slice(0, 200) || (kind === 'r' ? 'R 任务' : 'Python 任务'),
+      'queued',
+      input.code,
+      '',
+      '',
+      null,
+      '[]',
+      stamp
+    )
+    const job = this.getJob(projectId, id)
+    if (!job) throw new Error('任务创建失败。')
+    return job
+  }
+
+  saveJob(projectId: string, job: ComputeJob): void {
+    this.exec(
+      'UPDATE compute_jobs SET status=?, stdout=?, stderr=?, exit_code=?, artifacts=?, started_at=?, finished_at=? WHERE id=? AND project_id=?',
+      job.status,
+      job.stdout,
+      job.stderr,
+      job.exitCode,
+      JSON.stringify(job.artifacts ?? []),
+      job.startedAt,
+      job.finishedAt,
+      job.id,
+      projectId
+    )
+  }
+
+  updateJobStream(projectId: string, id: string, stream: 'stdout' | 'stderr', textDelta: string): void {
+    const column = stream === 'stderr' ? 'stderr' : 'stdout'
+    this.exec(`UPDATE compute_jobs SET ${column} = ${column} || ? WHERE id = ? AND project_id = ?`, textDelta, id, projectId)
+  }
+
+  markRunningJobsInterrupted(projectId: string): void {
+    this.exec(
+      "UPDATE compute_jobs SET status='interrupted', finished_at=?, stderr=stderr || ? WHERE project_id=? AND status IN ('queued','running')",
+      now(),
+      '\n[SciArk] 应用退出，任务已中断。\n',
+      projectId
+    )
+  }
+
+  recordUsage(
+    projectId: string,
+    input: UsageRecordInput & { id?: string; costUsd?: number }
+  ): UsageRecord {
+    const prompt = Math.max(0, Math.round(Number(input.promptTokens) || 0))
+    const completion = Math.max(0, Math.round(Number(input.completionTokens) || 0))
+    const cached = Math.min(prompt, Math.max(0, Math.round(Number(input.cachedTokens) || 0)))
+    const reasoning = Math.max(0, Math.round(Number(input.reasoningTokens) || 0))
+    const total = Math.max(0, Math.round(Number(input.totalTokens) || prompt + completion))
+    const stamp = now()
+    const id = input.id ?? randomUUID()
+    this.exec(
+      'INSERT INTO ai_usage (id, project_id, feature, model, prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens, cost_usd, duration_ms, breakdown, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      projectId,
+      input.feature,
+      input.model.slice(0, 120),
+      prompt,
+      completion,
+      cached,
+      reasoning,
+      total,
+      Number(input.costUsd) || 0,
+      Math.max(0, Math.round(Number(input.durationMs) || 0)),
+      JSON.stringify(input.breakdown ?? {}),
+      stamp
+    )
+    const row = this.queryOne('SELECT * FROM ai_usage WHERE id = ?', id)
+    if (!row) throw new Error('用量记录失败。')
+    return this.mapUsage(row)
+  }
+
+  listUsage(projectId: string, limit = 100): UsageRecord[] {
+    const rows = this.queryAll(
+      'SELECT * FROM ai_usage WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',
+      projectId,
+      Math.min(500, Math.max(1, Math.round(limit)))
+    )
+    return rows.map((row) => this.mapUsage(row))
+  }
+
+  usageSummary(projectId: string, days = 30, budgetUsd = 0): UsageSummary {
+    const windowDays = Math.min(365, Math.max(1, Math.round(days)))
+    const since = new Date(Date.now() - (windowDays - 1) * 86_400_000)
+    const sinceIso = `${since.toISOString().slice(0, 10)}T00:00:00.000Z`
+    const rows = this.queryAll(
+      'SELECT * FROM ai_usage WHERE project_id = ? AND created_at >= ? ORDER BY created_at ASC',
+      projectId,
+      sinceIso
+    )
+    const records = rows.map((row) => this.mapUsage(row))
+    const byFeature = new Map<UsageFeature, { requests: number; tokens: number; costUsd: number }>()
+    const byDay = new Map<string, { requests: number; tokens: number; costUsd: number }>()
+    let promptTokens = 0
+    let completionTokens = 0
+    let cachedTokens = 0
+    let reasoningTokens = 0
+    let totalTokens = 0
+    let costUsd = 0
+    for (const record of records) {
+      promptTokens += record.promptTokens
+      completionTokens += record.completionTokens
+      cachedTokens += record.cachedTokens
+      reasoningTokens += record.reasoningTokens
+      totalTokens += record.totalTokens
+      costUsd += record.costUsd
+      const feature = byFeature.get(record.feature) ?? { requests: 0, tokens: 0, costUsd: 0 }
+      feature.requests += 1
+      feature.tokens += record.totalTokens
+      feature.costUsd += record.costUsd
+      byFeature.set(record.feature, feature)
+      const day = record.createdAt.slice(0, 10)
+      const bucket = byDay.get(day) ?? { requests: 0, tokens: 0, costUsd: 0 }
+      bucket.requests += 1
+      bucket.tokens += record.totalTokens
+      bucket.costUsd += record.costUsd
+      byDay.set(day, bucket)
+    }
+    const dayList: UsageSummary['byDay'] = []
+    for (let offset = windowDays - 1; offset >= 0; offset -= 1) {
+      const date = new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10)
+      const bucket = byDay.get(date) ?? { requests: 0, tokens: 0, costUsd: 0 }
+      dayList.push({ date, ...bucket })
+    }
+    return {
+      days: windowDays,
+      requests: records.length,
+      promptTokens,
+      completionTokens,
+      cachedTokens,
+      reasoningTokens,
+      totalTokens,
+      cacheHitRate: promptTokens > 0 ? cachedTokens / promptTokens : 0,
+      costUsd: Number(costUsd.toFixed(6)),
+      budgetUsd: Math.max(0, Number(budgetUsd) || 0),
+      budgetUsed: budgetUsd > 0 ? Math.min(1, costUsd / budgetUsd) : 0,
+      byFeature: [...byFeature.entries()]
+        .map(([feature, value]) => ({ feature, ...value, costUsd: Number(value.costUsd.toFixed(6)) }))
+        .sort((a, b) => b.costUsd - a.costUsd),
+      byDay: dayList.map((day) => ({
+        ...day,
+        costUsd: Number(day.costUsd.toFixed(6))
+      }))
+    }
+  }
+
+  listAgentSessions(projectId: string): AgentSessionInfo[] {
+    const rows = this.queryAll(
+      'SELECT * FROM agent_sessions WHERE project_id = ? ORDER BY updated_at DESC',
+      projectId
+    )
+    return rows.map((row) => this.mapAgentSession(row))
+  }
+
+  getAgentSession(projectId: string, id: string): AgentSessionDetail | null {
+    const row = this.queryOne(
+      'SELECT * FROM agent_sessions WHERE project_id = ? AND id = ?',
+      projectId,
+      id
+    )
+    if (!row) return null
+    return {
+      session: this.mapAgentSession(row),
+      messages: json<AgentMessage[]>(row.messages, [])
+    }
+  }
+
+  saveAgentSession(projectId: string, session: AgentSessionInfo, messages: AgentMessage[]): void {
+    const existing = this.queryOne(
+      'SELECT id FROM agent_sessions WHERE project_id = ? AND id = ?',
+      projectId,
+      session.id
+    )
+    const stamp = now()
+    if (existing) {
+      this.exec(
+        'UPDATE agent_sessions SET title=?, status=?, model=?, pi_session_path=?, messages=?, usage=?, updated_at=? WHERE project_id=? AND id=?',
+        session.title.slice(0, 200),
+        session.status,
+        session.model,
+        session.piSessionPath ?? null,
+        JSON.stringify(messages),
+        JSON.stringify(session.usage),
+        stamp,
+        projectId,
+        session.id
+      )
+    } else {
+      this.exec(
+        'INSERT INTO agent_sessions (id, project_id, title, status, model, pi_session_path, messages, usage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        session.id,
+        projectId,
+        session.title.slice(0, 200),
+        session.status,
+        session.model,
+        session.piSessionPath ?? null,
+        JSON.stringify(messages),
+        JSON.stringify(session.usage),
+        session.createdAt || stamp,
+        stamp
+      )
+    }
+  }
+
+  deleteAgentSession(projectId: string, id: string): void {
+    this.exec('DELETE FROM agent_sessions WHERE project_id = ? AND id = ?', projectId, id)
+  }
+
+  listRuns(projectId: string, limit = 20): RunSummary[] {
+    const rows = this.queryAll(
+      'SELECT * FROM runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',
+      projectId,
+      Math.min(100, Math.max(1, Math.round(limit)))
+    )
+    return rows.map((row) => this.mapRun(row))
+  }
+
+  getRun(projectId: string, id: string): RunSummary | null {
+    const row = this.queryOne('SELECT * FROM runs WHERE project_id = ? AND id = ?', projectId, id)
+    return row ? this.mapRun(row) : null
+  }
+
+  createRun(
+    projectId: string,
+    input: { id?: string; kind?: string; title?: string }
+  ): RunSummary {
+    const id = input.id || randomUUID()
+    const stamp = now()
+    this.exec(
+      'INSERT INTO runs (id, project_id, kind, title, status, seq, acked_seq, usage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      projectId,
+      input.kind || 'deep-research',
+      (input.title || '深度研究').slice(0, 200),
+      'queued',
+      0,
+      0,
+      '{}',
+      stamp,
+      stamp
+    )
+    const run = this.getRun(projectId, id)
+    if (!run) throw new Error('运行创建失败')
+    return run
+  }
+
+  appendRunFrame(projectId: string, runId: string, frame: RunFrame, state: RunState): RunSummary {
+    const existing = this.getRun(projectId, runId)
+    if (!existing) throw new Error('运行不存在')
+    const stamp = now()
+    this.exec(
+      'INSERT OR REPLACE INTO run_frames (run_id, seq, ts, frame) VALUES (?, ?, ?, ?)',
+      runId,
+      frame.seq,
+      Number.isFinite(frame.ts) ? frame.ts : Date.now(),
+      JSON.stringify(frame)
+    )
+    const terminal = isTerminal(state.status)
+    this.exec(
+      'UPDATE runs SET status=?, seq=?, usage=?, error=?, updated_at=?, finished_at=? WHERE project_id=? AND id=?',
+      state.status,
+      state.seq,
+      JSON.stringify(state.usage ?? {}),
+      state.error ?? null,
+      stamp,
+      terminal ? (existing.finishedAt || stamp) : null,
+      projectId,
+      runId
+    )
+    const updated = this.getRun(projectId, runId)
+    if (!updated) throw new Error('运行写入失败')
+    return updated
+  }
+
+  listRunFrames(projectId: string, runId: string): RunFrame[] {
+    const rows = this.queryAll(
+      'SELECT f.frame FROM run_frames f JOIN runs r ON r.id = f.run_id WHERE r.project_id = ? AND f.run_id = ? ORDER BY f.seq ASC',
+      projectId,
+      runId
+    )
+    return rows
+      .map((row) => json<RunFrame | null>(row.frame, null))
+      .filter((frame): frame is RunFrame => Boolean(frame && typeof frame === 'object'))
+  }
+
+  ackRun(projectId: string, runId: string, seq: number): RunSummary | null {
+    const run = this.getRun(projectId, runId)
+    if (!run) return null
+    const ackedSeq = Math.max(0, Math.min(Math.floor(seq), run.seq))
+    this.exec(
+      'UPDATE runs SET acked_seq=?, updated_at=? WHERE project_id=? AND id=?',
+      ackedSeq,
+      now(),
+      projectId,
+      runId
+    )
+    return this.getRun(projectId, runId)
+  }
+
+  markRunningRunsInterrupted(projectId: string, activeIds: string[] = []): void {
+    const rows = this.queryAll(
+      "SELECT id FROM runs WHERE project_id = ? AND status IN ('queued','running')",
+      projectId
+    )
+    for (const row of rows) {
+      const id = text(row.id)
+      if (activeIds.includes(id)) continue
+      this.exec(
+        "UPDATE runs SET status='interrupted', error=?, updated_at=?, finished_at=? WHERE project_id=? AND id=?",
+        '应用退出或重启，运行已中断；可以重新发起。',
+        now(),
+        now(),
+        projectId,
+        id
+      )
+    }
+  }
+
+  private mapRun(row: Row): RunSummary {
+    return {
+      id: text(row.id),
+      projectId: text(row.project_id),
+      kind: text(row.kind, 'deep-research') === 'deep-research' ? 'deep-research' : 'deep-research',
+      title: text(row.title, '深度研究'),
+      status: normalizeRunStatus(text(row.status)),
+      seq: num(row.seq),
+      createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at),
+      finishedAt: (row.finished_at as string | null) || undefined,
+      error: (row.error as string | null) || undefined,
+      usage: json<RunUsage>(row.usage, {}),
+      ackedSeq: num(row.acked_seq)
+    }
+  }
+
+  private mapAnnotation(row: Row): PdfAnnotation {
+    return {
+      id: text(row.id),
+      projectId: text(row.project_id),
+      paperId: text(row.paper_id),
+      page: Math.max(1, num(row.page, 1)),
+      quote: text(row.quote),
+      note: text(row.note),
+      color: normalizeAnnotationColor(text(row.color) as AnnotationColor),
+      rects: normalizeAnnotationRects(json<unknown>(row.rects, [])),
+      createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at)
+    }
+  }
+
+  private mapJob(row: Row): ComputeJob {
+    return {
+      id: text(row.id),
+      projectId: text(row.project_id),
+      kind: text(row.kind, 'python') === 'r' ? 'r' : 'python',
+      title: text(row.title),
+      status: normalizeJobStatus(text(row.status)),
+      code: text(row.code),
+      stdout: text(row.stdout),
+      stderr: text(row.stderr),
+      exitCode: numOrNull(row.exit_code),
+      artifacts: json<string[]>(row.artifacts, []).filter((item) => typeof item === 'string'),
+      createdAt: text(row.created_at),
+      startedAt: (row.started_at as string | null) || null,
+      finishedAt: (row.finished_at as string | null) || null
+    }
+  }
+
+  private mapUsage(row: Row): UsageRecord {
+    return {
+      id: text(row.id),
+      projectId: text(row.project_id),
+      feature: normalizeUsageFeature(text(row.feature)),
+      model: text(row.model),
+      promptTokens: num(row.prompt_tokens),
+      completionTokens: num(row.completion_tokens),
+      cachedTokens: num(row.cached_tokens),
+      reasoningTokens: num(row.reasoning_tokens),
+      totalTokens: num(row.total_tokens),
+      costUsd: num(row.cost_usd),
+      durationMs: num(row.duration_ms),
+      createdAt: text(row.created_at),
+      breakdown: this.mapContextBreakdown(row.breakdown)
+    }
+  }
+
+  private mapContextBreakdown(value: unknown): ContextBreakdown | undefined {
+    const raw = json<Partial<ContextBreakdown>>(value, {})
+    if (!raw || typeof raw !== 'object') return undefined
+    const keys: (keyof ContextBreakdown)[] = [
+      'system',
+      'tools',
+      'user',
+      'injected',
+      'assistant',
+      'toolResults',
+      'reserved',
+      'window'
+    ]
+    const present = keys.some((key) => Number(raw[key]) > 0)
+    if (!present) return undefined
+    const result = {} as ContextBreakdown
+    for (const key of keys) result[key] = Math.max(0, Math.round(Number(raw[key]) || 0))
+    return result
+  }
+
+  private mapAgentSession(row: Row): AgentSessionInfo {
+    const messages = json<AgentMessage[]>(row.messages, [])
+    const usage = json<Partial<AgentUsage>>(row.usage, {})
+    return {
+      id: text(row.id),
+      projectId: text(row.project_id),
+      title: text(row.title, '新研究对话'),
+      status: text(row.status, 'idle') as AgentSessionInfo['status'],
+      model: text(row.model),
+      messageCount: messages.length,
+      usage: {
+        promptTokens: num(usage.promptTokens),
+        completionTokens: num(usage.completionTokens),
+        totalTokens: num(usage.totalTokens),
+        costUsd: num(usage.costUsd)
+      },
+      createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at),
+      piSessionPath: (row.pi_session_path as string | null) || null
+    }
   }
 
   dashboard(projectId: string): DashboardSummary {

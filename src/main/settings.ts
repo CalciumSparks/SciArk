@@ -2,9 +2,10 @@ import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { AppSettings, UserProfile } from '../shared/types'
+import type { AppSettings, ThemeId, UserProfile } from '../shared/types'
 import { DEFAULT_CAMPUS_URL } from '../shared/sources'
 import { rememberModel } from '../shared/aiProvider'
+import { DEFAULT_USAGE_SETTINGS } from '../shared/usage'
 import type { SettingsPatch } from '../shared/ipc'
 
 interface SecretBundle {
@@ -41,9 +42,12 @@ const DEFAULT_SETTINGS: AppSettings = {
     autoOpenOnLaunch: false,
     note: '登录青岛科技大学 VPN 后，可在知网等已购数据库检索并导出题录；SciArk 不绕过任何访问控制。'
   },
-  ui: { reduceMotion: false, density: 'comfortable', fontScale: 1 },
+  ui: { reduceMotion: false, density: 'comfortable', fontScale: 1, theme: 'voyage' },
+  usage: { ...DEFAULT_USAGE_SETTINGS },
   lastBackupAt: null
 }
+
+const THEMES: ThemeId[] = ['voyage', 'observatory', 'herbarium', 'celadon']
 
 type DeepPartial<T> = { [P in keyof T]?: T[P] extends object ? DeepPartial<T[P]> : T[P] }
 
@@ -95,7 +99,9 @@ export class SettingsStore {
     try {
       if (!existsSync(this.settingsPath)) return structuredClone(DEFAULT_SETTINGS)
       const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as DeepPartial<AppSettings>
-      return merge(structuredClone(DEFAULT_SETTINGS), raw)
+      const settings = merge(structuredClone(DEFAULT_SETTINGS), raw)
+      if (!THEMES.includes(settings.ui.theme)) settings.ui.theme = 'voyage'
+      return settings
     } catch {
       return structuredClone(DEFAULT_SETTINGS)
     }
@@ -186,6 +192,11 @@ export class SettingsStore {
       Math.max(5, Math.round(Number(this.settings.literature.maxResultsPerSource) || 20))
     )
     this.settings.ui.fontScale = Math.min(1.2, Math.max(0.9, Number(this.settings.ui.fontScale) || 1))
+    if (!THEMES.includes(this.settings.ui.theme)) this.settings.ui.theme = 'voyage'
+    this.settings.usage.inputPerM = Math.max(0, Number(this.settings.usage.inputPerM) || 0)
+    this.settings.usage.outputPerM = Math.max(0, Number(this.settings.usage.outputPerM) || 0)
+    this.settings.usage.cacheReadPerM = Math.max(0, Number(this.settings.usage.cacheReadPerM) || 0)
+    this.settings.usage.budgetUsd = Math.max(0, Number(this.settings.usage.budgetUsd) || 0)
     this.persistSettings()
     if (ai?.apiKey || ai?.clearApiKey || literature?.semanticScholarApiKey || literature?.openAlexApiKey || literature?.clearSemanticScholarKey || literature?.clearOpenAlexKey) {
       this.persistSecrets()
@@ -220,3 +231,4 @@ export class SettingsStore {
     return { settings: this.settingsPath, secrets: this.secretsPath }
   }
 }
+

@@ -40,6 +40,14 @@ import type {
   LanPeerState,
   LanSessionInfo
 } from '../shared/types'
+import type { AgentCreateInput, AgentEvent, AgentSessionDetail, AgentSessionInfo } from '../shared/agentKernel'
+import type { AnnotationInput, PaperAskRequest, PaperAskResult, PaperText, PdfAnnotation } from '../shared/annotations'
+import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from '../shared/jobs'
+import type { RagAskResult, RagSearchResult, RagStatus } from '../shared/ragApi'
+import type { RunFrame } from '../shared/runProtocol'
+import type { RunDetail, RunEvent, RunStartInput, RunSummary } from '../shared/runs'
+import type { ZoteroCollection, ZoteroDetectResult } from '../shared/zotero'
+import type { UsageRecord, UsageSummary } from '../shared/usage'
 // Sandboxed preloads cannot require local chunks, so channel names stay inline.
 const IPC = {
   appBootstrap: 'app:bootstrap', appOpenExternal: 'app:open-external', appOpenDataFolder: 'app:open-data-folder',
@@ -54,8 +62,8 @@ const IPC = {
   projectsOpenFile: 'projects:open-file', projectsSaveAsFile: 'projects:save-as-file', projectsRevealFile: 'projects:reveal-file',
   projectsCreateDemo: 'projects:create-demo', papersSearch: 'papers:search', papersList: 'papers:list',
   papersAdd: 'papers:add', papersAddRecords: 'papers:add-records', papersUpdate: 'papers:update',
-  papersRemove: 'papers:remove', papersImportFile: 'papers:import-file', papersImportPdf: 'papers:import-pdf', papersResolveDoi: 'papers:resolve-doi',
-  papersHistory: 'papers:history', papersMarkAllRead: 'papers:mark-all-read', datasetsList: 'datasets:list',
+  papersRemove: 'papers:remove', papersImportFile: 'papers:import-file', papersImportPdf: 'papers:import-pdf', papersBindPdf: 'papers:bind-pdf', papersResolveDoi: 'papers:resolve-doi',
+  papersHistory: 'papers:history', papersMarkAllRead: 'papers:mark-all-read', papersPdfData: 'papers:pdf-data', datasetsList: 'datasets:list',
   datasetsGet: 'datasets:get', datasetsSave: 'datasets:save', datasetsRemove: 'datasets:remove',
   analysesList: 'analyses:list', analysesSave: 'analyses:save', analysesRemove: 'analyses:remove',
   chartsList: 'charts:list', chartsSave: 'charts:save', chartsRemove: 'charts:remove',
@@ -76,6 +84,18 @@ const IPC = {
   evolutionSnapshot: 'evolution:snapshot', evolutionLearn: 'evolution:learn', evolutionContext: 'evolution:context',
   evolutionClear: 'evolution:clear', evolutionOpenFolder: 'evolution:open-folder',
   aiCancel: 'ai:cancel', aiEvent: 'ai:event', campusOpen: 'campus:open', campusClose: 'campus:close',
+  annotationsList: 'annotations:list', annotationsSave: 'annotations:save', annotationsRemove: 'annotations:remove',
+  annotationsPaperText: 'annotations:paper-text', annotationsAsk: 'annotations:ask',
+  jobsList: 'jobs:list', jobsCreate: 'jobs:create', jobsCancel: 'jobs:cancel', jobsRetry: 'jobs:retry',
+  jobsReveal: 'jobs:reveal', jobsRuntimes: 'jobs:runtimes', jobsEvent: 'jobs:event',
+  usageSummary: 'usage:summary', usageRecords: 'usage:records',
+  agentCreate: 'agent:create', agentList: 'agent:list', agentOpen: 'agent:open', agentPrompt: 'agent:prompt',
+  agentAbort: 'agent:abort', agentDispose: 'agent:dispose', agentEvent: 'agent:event',
+  ragStats: 'rag:stats', ragSearch: 'rag:search', ragAsk: 'rag:ask',
+  zoteroDetect: 'zotero:detect', zoteroCollections: 'zotero:collections', zoteroImport: 'zotero:import',
+  zoteroBibtex: 'zotero:bibtex',
+  runsList: 'runs:list', runsGet: 'runs:get', runsFrames: 'runs:frames', runsStart: 'runs:start',
+  runsCancel: 'runs:cancel', runsAck: 'runs:ack', runsEvent: 'runs:event',
   campusNavigate: 'campus:navigate', campusOpenExternal: 'campus:open-external', campusGetState: 'campus:get-state',
   campusState: 'campus:state'
 } as const
@@ -131,9 +151,11 @@ const api: SciArkAPI = {
     remove: (projectId: string, paperId: string) => invoke<void>(IPC.papersRemove, projectId, paperId),
     importFile: (projectId: string) => invoke<{ added: number; duplicates: number; skipped: number; fileName?: string } | null>(IPC.papersImportFile, projectId),
     importPdf: (projectId: string, filePath?: string) => invoke<Paper | null>(IPC.papersImportPdf, projectId, filePath),
+    bindPdf: (projectId: string, paperId: string, filePath?: string) => invoke<Paper>(IPC.papersBindPdf, projectId, paperId, filePath),
     resolveDoi: (doi: string) => invoke<RawSearchResult | null>(IPC.papersResolveDoi, doi),
     history: (projectId) => invoke<SearchHistoryEntry[]>(IPC.papersHistory, projectId),
-    markAllRead: (projectId) => invoke<void>(IPC.papersMarkAllRead, projectId)
+    markAllRead: (projectId) => invoke<void>(IPC.papersMarkAllRead, projectId),
+    pdfData: (projectId: string, paperId: string) => invoke<Uint8Array>(IPC.papersPdfData, projectId, paperId)
   },
   datasets: {
     list: (projectId) => invoke<Dataset[]>(IPC.datasetsList, projectId),
@@ -225,6 +247,73 @@ const api: SciArkAPI = {
       const listener = (_: unknown, event: AIStreamEvent): void => callback(event)
       ipcRenderer.on(IPC.aiEvent, listener)
       return () => ipcRenderer.removeListener(IPC.aiEvent, listener)
+    }
+  },
+  annotations: {
+    list: (projectId: string, paperId?: string) => invoke<PdfAnnotation[]>(IPC.annotationsList, projectId, paperId),
+    save: (projectId: string, paperId: string, input: AnnotationInput) => invoke<PdfAnnotation>(IPC.annotationsSave, projectId, paperId, input),
+    remove: (projectId: string, id: string) => invoke<void>(IPC.annotationsRemove, projectId, id),
+    paperText: (projectId: string, paperId: string) => invoke<PaperText>(IPC.annotationsPaperText, projectId, paperId),
+    ask: (projectId: string, paperId: string, request: PaperAskRequest) => invoke<PaperAskResult>(IPC.annotationsAsk, projectId, paperId, request)
+  },
+  jobs: {
+    list: (projectId: string) => invoke<ComputeJob[]>(IPC.jobsList, projectId),
+    create: (projectId: string, input: JobInput) => invoke<ComputeJob>(IPC.jobsCreate, projectId, input),
+    cancel: (projectId: string, id: string) => invoke<ComputeJob>(IPC.jobsCancel, projectId, id),
+    retry: (projectId: string, id: string) => invoke<ComputeJob>(IPC.jobsRetry, projectId, id),
+    reveal: (projectId: string, id: string) => invoke<void>(IPC.jobsReveal, projectId, id),
+    runtimes: () => invoke<RuntimeInfo[]>(IPC.jobsRuntimes),
+    onEvent: (callback: (event: JobEvent) => void) => {
+      const listener = (_: unknown, event: JobEvent): void => callback(event)
+      ipcRenderer.on(IPC.jobsEvent, listener)
+      return () => ipcRenderer.removeListener(IPC.jobsEvent, listener)
+    }
+  },
+  usage: {
+    summary: (projectId: string, days?: number) => invoke<UsageSummary>(IPC.usageSummary, projectId, days),
+    records: (projectId: string, limit?: number) => invoke<UsageRecord[]>(IPC.usageRecords, projectId, limit)
+  },
+  agent: {
+    create: (projectId: string, input?: AgentCreateInput) => invoke<AgentSessionInfo>(IPC.agentCreate, projectId, input),
+    list: (projectId: string) => invoke<AgentSessionInfo[]>(IPC.agentList, projectId),
+    open: (projectId: string, sessionId: string) => invoke<AgentSessionDetail>(IPC.agentOpen, projectId, sessionId),
+    prompt: (projectId: string, sessionId: string, text: string) => invoke<void>(IPC.agentPrompt, projectId, sessionId, text),
+    abort: (projectId: string, sessionId: string) => invoke<void>(IPC.agentAbort, projectId, sessionId),
+    dispose: (projectId: string, sessionId: string) => invoke<void>(IPC.agentDispose, projectId, sessionId),
+    onEvent: (callback: (event: AgentEvent) => void) => {
+      const listener = (_: unknown, event: AgentEvent): void => callback(event)
+      ipcRenderer.on(IPC.agentEvent, listener)
+      return () => ipcRenderer.removeListener(IPC.agentEvent, listener)
+    }
+  },
+  rag: {
+    stats: (projectId: string) => invoke<RagStatus>(IPC.ragStats, projectId),
+    search: (projectId: string, query: string, limit?: number) =>
+      invoke<RagSearchResult>(IPC.ragSearch, projectId, query, limit),
+    ask: (projectId: string, question: string) => invoke<RagAskResult>(IPC.ragAsk, projectId, question)
+  },
+  zotero: {
+    detect: () => invoke<ZoteroDetectResult>(IPC.zoteroDetect),
+    collections: () => invoke<ZoteroCollection[]>(IPC.zoteroCollections),
+    importCollection: (projectId: string, collectionId: number) =>
+      invoke<ImportRecord[]>(IPC.zoteroImport, projectId, collectionId),
+    exportBibtex: (projectId: string) => invoke<string>(IPC.zoteroBibtex, projectId)
+  },
+  runs: {
+    list: (projectId: string) => invoke<RunSummary[]>(IPC.runsList, projectId),
+    get: (projectId: string, runId: string) => invoke<RunDetail | null>(IPC.runsGet, projectId, runId),
+    frames: (projectId: string, runId: string, afterSeq = 0) =>
+      invoke<RunFrame[]>(IPC.runsFrames, projectId, runId, afterSeq),
+    start: (projectId: string, input: RunStartInput) =>
+      invoke<RunSummary>(IPC.runsStart, projectId, input),
+    cancel: (projectId: string, runId: string) =>
+      invoke<RunSummary | null>(IPC.runsCancel, projectId, runId),
+    ack: (projectId: string, runId: string, seq: number) =>
+      invoke<RunSummary | null>(IPC.runsAck, projectId, runId, seq),
+    onEvent: (callback: (event: RunEvent) => void) => {
+      const listener = (_: unknown, event: RunEvent): void => callback(event)
+      ipcRenderer.on(IPC.runsEvent, listener)
+      return () => ipcRenderer.removeListener(IPC.runsEvent, listener)
     }
   },
   campus: {

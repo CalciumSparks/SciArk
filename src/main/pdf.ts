@@ -37,6 +37,29 @@ export async function extractPdf(bytes: Uint8Array): Promise<PdfExtraction> {
   }
 }
 
+/** Per-page text for the reader; page numbers are one-based. */
+export async function extractPdfPages(bytes: Uint8Array): Promise<{ pages: string[]; totalPages: number }> {
+  if (bytes.byteLength > MAX_BYTES) throw new Error('PDF 超过 120 MB 限制。')
+  const pdf = await getDocumentProxy(bytes)
+  try {
+    const result = await extractText(pdf, { mergePages: false })
+    const raw = Array.isArray(result.text) ? result.text : [result.text]
+    return {
+      totalPages: result.totalPages,
+      pages: raw.map((page) =>
+        String(page ?? '')
+          .replace(/\r\n/g, '\n')
+          .replace(/\u0000/g, '')
+          .replace(/[ \t]+\n/g, '\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      )
+    }
+  } finally {
+    await Promise.resolve((pdf as unknown as { cleanup?: () => Promise<void> }).cleanup?.()).catch(() => undefined)
+  }
+}
+
 /** Pick a readable title from the first pages when the PDF has no metadata. */
 export function guessPdfTitle(extraction: PdfExtraction, fileName: string): string {
   const metaTitle = extraction.title.replace(/\s+/g, ' ').trim()

@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
   ArrowSquareOut,
+  BookOpen,
+  Books,
   Check,
   Copy,
   FileArrowUp,
+  FilePdf,
   MagnifyingGlass,
   Star,
   Trash,
@@ -19,6 +22,9 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/Field'
 import { Segmented } from '@/components/ui/Tabs'
 import { cx, formatDate, splitAuthors } from '@/lib/format'
+import { ZoteroImportDialog } from './ZoteroImportDialog'
+
+const PaperReader = lazy(() => import('./PaperReader'))
 
 type Filter = 'all' | 'unread' | 'reading' | 'read' | 'starred'
 
@@ -55,6 +61,9 @@ export function LibraryView({
   const [deleteArmed, setDeleteArmed] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [sort, setSort] = useState<'added' | 'year' | 'title'>('added')
+  const [readerOpen, setReaderOpen] = useState(false)
+  const [bindingPdf, setBindingPdf] = useState(false)
+  const [zoteroOpen, setZoteroOpen] = useState(false)
 
   const active = papers.find((paper) => paper.id === activeId) ?? papers[0] ?? null
 
@@ -200,6 +209,20 @@ export function LibraryView({
     }
   }
 
+  const bindPdf = async (): Promise<void> => {
+    if (!active) return
+    setBindingPdf(true)
+    try {
+      await getAPI().papers.bindPdf(project.id, active.id)
+      await onRefresh()
+      toast.success('PDF 已绑定，可以开始阅读、批注与按页问答。')
+    } catch (err) {
+      toast.error(readableError(err))
+    } finally {
+      setBindingPdf(false)
+    }
+  }
+
   return (
     <div className="library-view">
       <div className="library-toolbar">
@@ -232,6 +255,9 @@ export function LibraryView({
             <option value="title">标题</option>
           </select>
           <Button size="sm" variant="ghost" icon={<FileArrowUp size={13} />} onClick={onOpenImport}>导入</Button>
+          <Button size="sm" variant="ghost" icon={<Books size={13} />} onClick={() => setZoteroOpen(true)}>
+            Zotero
+          </Button>
         </div>
       </div>
 
@@ -379,6 +405,34 @@ export function LibraryView({
               <span className="hint" style={{ marginLeft: 'auto' }}>收入于 {formatDate(active.addedAt)}</span>
             </div>
 
+            <div className="reader-launch">
+              {Boolean(active.metadata?.pdfFile) ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<BookOpen size={14} />}
+                  onClick={() => setReaderOpen(true)}
+                >
+                  阅读全文与批注
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="default"
+                  icon={<FilePdf size={14} />}
+                  onClick={() => void bindPdf()}
+                  disabled={bindingPdf}
+                >
+                  {bindingPdf ? '正在解析 PDF…' : '绑定 PDF 全文'}
+                </Button>
+              )}
+              <span className="hint">
+                {active.fullText
+                  ? `已提取 ${active.fullText.length.toLocaleString('zh-CN')} 字全文，可用于按页问答与引用。`
+                  : '绑定后可在应用内阅读、四色高亮，并按页向 AI 提问。'}
+              </span>
+            </div>
+
             <section className="library-section">
               <h3 className="library-section__title">摘要</h3>
               <p className="abstract-body">{active.abstract || '该来源没有提供摘要。请打开原文页面查看。'}</p>
@@ -446,6 +500,19 @@ export function LibraryView({
           </article>
         ) : null}
       </div>
+
+      {readerOpen && active ? (
+        <Suspense fallback={<div className="reader-loading">正在加载 PDF 阅读器…</div>}>
+          <PaperReader projectId={project.id} paper={active} onClose={() => setReaderOpen(false)} />
+        </Suspense>
+      ) : null}
+
+      <ZoteroImportDialog
+        open={zoteroOpen}
+        onOpenChange={setZoteroOpen}
+        projectId={project.id}
+        onImported={onRefresh}
+      />
     </div>
   )
 }

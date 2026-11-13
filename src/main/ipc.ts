@@ -1,5 +1,5 @@
 import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { IPC, type ChartInput, type DatasetInput, type SettingsPatch, type StatsVerifyInput } from '../shared/ipc'
@@ -30,10 +30,22 @@ import { AGENT_BY_ID } from '../shared/agents'
 import type { SciArkDB } from './db'
 import type { ProjectStore } from './projectStore'
 import type { SettingsStore } from './settings'
+import type { AnnotationInput, PaperAskRequest } from '../shared/annotations'
+import type { JobInput } from '../shared/jobs'
+import type { AgentCreateInput } from '../shared/agentKernel'
+import type { RunStartInput } from '../shared/runs'
 import type { AIService } from './ai'
 import type { EvolutionService } from './evolution'
 import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
+import type { UsageLedger } from './usage'
+import type { AnnotationsService } from './annotations'
+import type { JobService } from './jobs'
+import type { PiKernel } from './piAgent'
+import type { RagService } from './rag'
+import type { RunService } from './runs'
+import { ZoteroService } from './zotero'
+import { papersToBibtex } from '../shared/zotero'
 import { searchKnowledge } from './knowledge'
 import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
@@ -59,7 +71,14 @@ interface IpcContext {
   literature: LiteratureService
   evolution: EvolutionService
   campus: CampusBrowser
-  getMainWindow: () => BrowserWindow | null
+  usage: UsageLedger
+  annotations: AnnotationsService
+  jobs: JobService
+  agent: PiKernel
+  rag: RagService
+  zotero: ZoteroService
+  runs: RunService
+  getMainWindow: () => Electron.BrowserWindow | null
   preloadPath: string
 }
 
@@ -152,7 +171,8 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext): void {
-  const { db, projects, settings, ai, literature, evolution, campus, getMainWindow } = ctx
+  const { db, projects, settings, ai, literature, evolution, campus, usage, annotations, jobs, agent, rag, zotero, runs, getMainWindow } =
+    ctx
   const snapshots = new SnapshotStore(app.getPath('userData'))
   if (!lanService) lanService = new LanService({ db, snapshots, dataDir: app.getPath('userData') })
 
@@ -542,13 +562,65 @@ export function registerIpc(ctx: IpcContext): void {
     const extraction = await extractPdf(new Uint8Array(bytes))
     if (!extraction.text.trim()) throw new Error('这个 PDF 没有可提取的文本层（可能是扫描件，需要 OCR）。')
     const title = guessPdfTitle(extraction, basename(filePath))
-    return db.createPdfPaper(pid, {
+    const paper = db.createPdfPaper(pid, {
       title,
       authors: extraction.author ? [extraction.author] : [],
       fullText: extraction.text,
       fileName: basename(filePath),
       pages: extraction.pages,
       chars: extraction.chars
+    })
+    const folder = projects.folderOf(pid)
+    if (folder && paper?.id) {
+      const attachmentDir = join(folder, 'attachments')
+      mkdirSync(attachmentDir, { recursive: true })
+      const relativePath = join('attachments', `${paper.id}.pdf`).replace(/\\/g, '/')
+      copyFileSync(filePath, join(folder, relativePath))
+      const metadata = { ...(paper.metadata ?? {}), pdfFile: relativePath }
+      db.updatePaper(pid, paper.id, { metadata })
+    }
+    return paper
+  })
+
+  handle(IPC.papersBindPdf, async (projectId, paperId, directPath) => {
+    const pid = asProject(projectId)
+    const id = asString(paperId, 120)
+    const paper = db.getPaper(pid, id)
+    if (!paper) throw new Error('文献不存在。')
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: `为「${paper.title.slice(0, 40)}」绑定 PDF 全文`,
+      properties: ['openFile'],
+      filters: [{ name: 'PDF 论文', extensions: ['pdf'] }]
+    }
+    let filePath = asString(directPath, 4000)
+    if (!filePath) {
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      if (result.canceled || !result.filePaths.length) throw new Error('已取消绑定 PDF。')
+      filePath = result.filePaths[0]
+    }
+    if (!/\.pdf$/i.test(filePath)) throw new Error('请选择 PDF 文件。')
+    if (!existsSync(filePath)) throw new Error('PDF 文件不存在。')
+    const folder = projects.folderOf(pid)
+    if (!folder) throw new Error('课题文件夹不存在，无法保存 PDF。')
+    const attachmentDir = join(folder, 'attachments')
+    mkdirSync(attachmentDir, { recursive: true })
+    const relativePath = join('attachments', `${paper.id}.pdf`).replace(/\\/g, '/')
+    copyFileSync(filePath, join(folder, relativePath))
+    let extraction: Awaited<ReturnType<typeof extractPdf>> | null = null
+    try {
+      extraction = await extractPdf(new Uint8Array(readFileSync(filePath)))
+    } catch {
+      extraction = null
+    }
+    const metadata = {
+      ...(paper.metadata ?? {}),
+      pdfFile: relativePath,
+      ...(extraction ? { pdfPages: extraction.pages, pdfChars: extraction.chars } : {})
+    }
+    return db.updatePaper(pid, paper.id, {
+      fullText: extraction?.text?.trim() ? extraction.text : paper.fullText,
+      metadata
     })
   })
 
@@ -871,6 +943,81 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.aiCancel, (requestId) => ai.cancel(asString(requestId, 80)))
 
+  // ── V2: PDF annotations, compute jobs, usage ledger, research agent ────────
+  handle(IPC.papersPdfData, (projectId, paperId) =>
+    annotations.readPdf(asProject(projectId), asString(paperId, 80))
+  )
+
+  handle(IPC.annotationsList, (projectId, paperId) =>
+    annotations.list(asProject(projectId), paperId ? asString(paperId, 80) : undefined)
+  )
+  handle(IPC.annotationsSave, (projectId, paperId, input) =>
+    annotations.save(asProject(projectId), asString(paperId, 80), input as AnnotationInput)
+  )
+  handle(IPC.annotationsRemove, (projectId, id) =>
+    annotations.remove(asProject(projectId), asString(id, 80))
+  )
+  handle(IPC.annotationsPaperText, (projectId, paperId) =>
+    annotations.paperText(asProject(projectId), asString(paperId, 80))
+  )
+  handle(IPC.annotationsAsk, (projectId, paperId, request) =>
+    annotations.ask(asProject(projectId), asString(paperId, 80), request as PaperAskRequest)
+  )
+
+  handle(IPC.jobsList, (projectId) => jobs.list(asProject(projectId)))
+  handle(IPC.jobsCreate, (projectId, input) => jobs.create(asProject(projectId), input as JobInput))
+  handle(IPC.jobsCancel, (projectId, id) => jobs.cancel(asProject(projectId), asString(id, 80)))
+  handle(IPC.jobsRetry, (projectId, id) => jobs.retry(asProject(projectId), asString(id, 80)))
+  handle(IPC.jobsReveal, (projectId, id) => jobs.reveal(asProject(projectId), asString(id, 80)))
+  handle(IPC.jobsRuntimes, () => jobs.runtimes())
+
+  handle(IPC.usageSummary, (projectId, days) => usage.summary(asProject(projectId), typeof days === 'number' ? days : 30))
+  handle(IPC.usageRecords, (projectId, limit) =>
+    usage.records(asProject(projectId), typeof limit === 'number' ? limit : 100)
+  )
+
+  handle(IPC.agentCreate, (projectId, input) => agent.create(asProject(projectId), input as AgentCreateInput | undefined))
+  handle(IPC.agentList, (projectId) => agent.list(asProject(projectId)))
+  handle(IPC.agentOpen, (projectId, sessionId) => agent.open(asProject(projectId), asString(sessionId, 80)))
+  handle(IPC.agentPrompt, (projectId, sessionId, text) =>
+    agent.prompt(asProject(projectId), asString(sessionId, 80), asString(text, 100_000))
+  )
+  handle(IPC.agentAbort, (projectId, sessionId) => agent.abort(asProject(projectId), asString(sessionId, 80)))
+  handle(IPC.agentDispose, (projectId, sessionId) => agent.dispose(asProject(projectId), asString(sessionId, 80)))
+
+  handle(IPC.ragStats, (projectId) => rag.stats(asProject(projectId)))
+  handle(IPC.ragSearch, (projectId, query, limit) =>
+    rag.search(asProject(projectId), asString(query, 4000), Number(limit) || 8)
+  )
+  handle(IPC.ragAsk, (projectId, question) => rag.ask(asProject(projectId), asString(question, 4000)))
+
+  handle(IPC.runsList, (projectId) => runs.list(asProject(projectId)))
+  handle(IPC.runsGet, (projectId, runId) => runs.get(asProject(projectId), asString(runId)))
+  handle(IPC.runsFrames, (projectId, runId, afterSeq) =>
+    runs.frames(asProject(projectId), asString(runId), Number(afterSeq) || 0)
+  )
+  handle(IPC.runsStart, (projectId, input) =>
+    runs.start(asProject(projectId), input as RunStartInput)
+  )
+  handle(IPC.runsCancel, (projectId, runId) =>
+    runs.cancel(asProject(projectId), asString(runId))
+  )
+  handle(IPC.runsAck, (projectId, runId, seq) =>
+    runs.ack(asProject(projectId), asString(runId), Number(seq) || 0)
+  )
+
+  handle(IPC.zoteroDetect, () => zotero.detect())
+  handle(IPC.zoteroCollections, () => zotero.collections())
+  handle(IPC.zoteroImport, (projectId, collectionId) => {
+    const pid = asProject(projectId)
+    const id = Number(collectionId)
+    if (!Number.isFinite(id)) throw new Error('Zotero 分类 id 无效。')
+    const records = zotero.importCollection(id)
+    if (records.length > 0) db.addPaperRecords(pid, records)
+    return records
+  })
+  handle(IPC.zoteroBibtex, (projectId) => papersToBibtex(db.listPapers(asProject(projectId))))
+
   handle(IPC.campusOpen, (targetUrl) => {
     campus.open(typeof targetUrl === 'string' ? targetUrl : undefined)
   })
@@ -890,3 +1037,4 @@ export function registerIpc(ctx: IpcContext): void {
     // The settings store creates on first update; nothing to do here.
   }
 }
+

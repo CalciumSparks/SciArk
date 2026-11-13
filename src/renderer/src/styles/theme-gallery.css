@@ -1,0 +1,916 @@
+/* ============================================================
+   THEME GALLERY / 四套材质
+   Each card is rendered with its own data-theme attribute, so
+   the card itself — not just its miniature — uses the target
+   palette, typeface and corner language. The four cards should
+   read as four materials: paper, glass, sand, porcelain.
+   ============================================================ */
+
+.theme-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding-top: 4px;
+}
+
+.theme-gallery__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 7px;
+}
+
+.theme-gallery__eyebrow {
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.theme-gallery__count {
+  color: var(--muted-light);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.theme-gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ---------- card shell ---------- */
+
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    transform 180ms var(--ease-soft),
+    box-shadow 180ms var(--ease-soft),
+    border-color 180ms var(--ease-soft);
+}
+
+.theme-card:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-soft);
+}
+
+.theme-card:focus-visible {
+  outline: 2px solid var(--signal-dark);
+  outline-offset: 3px;
+}
+
+.theme-card.is-current {
+  border-color: var(--pine);
+}
+
+.theme-card.is-current::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pine);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pine) 16%, transparent);
+  pointer-events: none;
+}
+
+.theme-card:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.theme-card:disabled:not(.is-busy) {
+  filter: saturate(0.85);
+}
+
+.theme-card.is-busy {
+  opacity: 0.8;
+}
+
+.theme-gallery--compact .theme-card:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+/* ---------- miniature ---------- */
+
+.theme-card__preview {
+  position: relative;
+  display: flex;
+  gap: 7px;
+  height: 108px;
+  padding: 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.theme-preview__rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 34%;
+  flex: 0 0 34%;
+  padding: 8px 7px;
+  border-radius: 2px;
+  background: var(--chrome-bg);
+}
+
+.theme-preview__dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+.theme-preview__line {
+  display: block;
+  height: 2px;
+  width: 86%;
+  background: color-mix(in srgb, var(--chrome-fg) 34%, transparent);
+}
+
+.theme-preview__line--short {
+  width: 58%;
+}
+
+.theme-preview__page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  background: var(--paper);
+}
+
+.theme-preview__eyebrow {
+  display: block;
+  width: 24px;
+  height: 3px;
+  background: var(--red);
+}
+
+.theme-preview__title {
+  display: block;
+  margin: 1px 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.theme-preview__meta {
+  display: block;
+  width: 42%;
+  height: 2px;
+  background: var(--line-strong);
+}
+
+.theme-preview__card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  margin-top: 2px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 1px;
+  background: var(--paper-raised);
+}
+
+.theme-preview__card i {
+  display: block;
+  height: 2px;
+  width: 72%;
+  background: var(--line-strong);
+}
+
+.theme-preview__card i:last-child {
+  width: 44%;
+  background: var(--pine);
+}
+
+.theme-preview__accent {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+
+.theme-preview__accent--pine {
+  background: var(--pine);
+}
+
+.theme-preview__accent--red {
+  right: 22px;
+  background: var(--red);
+}
+
+.theme-preview__accent--signal {
+  right: 32px;
+  background: var(--signal);
+  border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+/* ---------- card body ---------- */
+
+.theme-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px 12px;
+}
+
+.theme-card__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.theme-card__name {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+.theme-card__en {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.theme-card__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid var(--pine);
+  border-radius: 2px;
+  background: var(--pine-soft);
+  color: var(--pine);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.theme-card__concept {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-family: var(--font-serif);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.theme-card__specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.theme-card__spec {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.theme-card__swatches {
+  display: flex;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.theme-card__swatches i {
+  display: block;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--line-soft);
+  border-radius: 1px;
+}
+
+/* ============================================================
+   VOYAGE — printed plate
+   ============================================================ */
+
+.theme-card[data-theme='voyage'] {
+  border-color: var(--line-strong);
+  border-radius: 0;
+  background: var(--paper);
+  box-shadow: 4px 4px 0 rgba(21, 20, 15, 0.08);
+}
+
+.theme-card[data-theme='voyage']:hover:not(:disabled) {
+  border-color: var(--ink);
+  box-shadow: 6px 6px 0 rgba(21, 20, 15, 0.12);
+}
+
+.theme-card[data-theme='voyage'].is-current {
+  border-color: var(--ink);
+  box-shadow: 4px 4px 0 var(--coral);
+}
+
+.theme-card[data-theme='voyage'].is-current::after {
+  border-radius: 0;
+  background: var(--coral);
+  box-shadow: none;
+}
+
+.theme-card[data-theme='voyage'] .theme-card__preview {
+  border-bottom: 1px solid var(--line-strong);
+  background:
+    repeating-linear-gradient(0deg, rgba(21, 20, 15, 0.028) 0 1px, transparent 1px 4px),
+    var(--paper);
+}
+
+.theme-card[data-theme='voyage'] .theme-preview__rail {
+  background: var(--chrome-bg);
+  border-radius: 0;
+}
+
+.theme-card[data-theme='voyage'] .theme-preview__page {
+  border-color: var(--line-strong);
+  border-radius: 0;
+}
+
+.theme-card[data-theme='voyage'] .theme-preview__title {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.theme-card[data-theme='voyage'] .theme-preview__card {
+  border-radius: 0;
+}
+
+.theme-card[data-theme='voyage'] .theme-preview__accent {
+  border-radius: 0;
+}
+
+.theme-card[data-theme='voyage'] .theme-card__name {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.theme-card[data-theme='voyage'] .theme-card__mark {
+  border-radius: 0;
+  border-color: var(--coral);
+  background: transparent;
+  color: var(--red);
+}
+
+.theme-card[data-theme='voyage'] .theme-card__concept {
+  font-family: var(--font-serif);
+}
+
+.theme-card[data-theme='voyage'] .theme-card__spec {
+  border-radius: 0;
+  border-color: var(--line-strong);
+  font-family: var(--font-serif);
+  letter-spacing: 0.04em;
+}
+
+.theme-card[data-theme='voyage'] .theme-card__swatches i {
+  border-radius: 0;
+  border-color: var(--line-strong);
+}
+
+/* ============================================================
+   OBSERVATORY — instrument panel
+   ============================================================ */
+
+.theme-card[data-theme='observatory'] {
+  border-color: var(--line);
+  border-radius: 4px;
+  background:
+    linear-gradient(rgba(30, 58, 95, 0.18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 58, 95, 0.18) 1px, transparent 1px),
+    #0d1626;
+  background-size: 18px 18px, 18px 18px, 100% 100%;
+  box-shadow: inset 0 0 0 1px rgba(0, 212, 255, 0.04);
+}
+
+.theme-card[data-theme='observatory']:hover:not(:disabled) {
+  border-color: var(--pine);
+  box-shadow: 0 0 18px rgba(0, 212, 255, 0.12);
+}
+
+.theme-card[data-theme='observatory'].is-current {
+  border-color: var(--pine);
+  box-shadow: 0 0 22px rgba(0, 212, 255, 0.14), inset 0 0 0 1px rgba(0, 212, 255, 0.18);
+}
+
+.theme-card[data-theme='observatory'].is-current::after {
+  border-radius: 0;
+  background: var(--pine);
+  box-shadow: 0 0 8px var(--pine);
+}
+
+.theme-card[data-theme='observatory'] .theme-card__preview {
+  border-bottom: 1px solid var(--line);
+  background:
+    linear-gradient(rgba(0, 212, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 212, 255, 0.05) 1px, transparent 1px),
+    #080e1a;
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.theme-card[data-theme='observatory'] .theme-card__preview::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(0, 212, 255, 0.12);
+  pointer-events: none;
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__rail {
+  background: #060b14;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__dot {
+  border-radius: 0;
+  box-shadow: 0 0 6px var(--signal);
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__line {
+  background: color-mix(in srgb, var(--pine) 38%, transparent);
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__page {
+  border-color: var(--line);
+  border-radius: 2px;
+  background-color: #0b1120;
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__eyebrow {
+  width: 18px;
+  height: 2px;
+  background: var(--pine);
+  box-shadow: 0 0 6px var(--pine);
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__title {
+  font-family: var(--font-mono);
+  font-size: 19px;
+  color: var(--pine);
+  text-shadow: 0 0 10px rgba(0, 212, 255, 0.35);
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__meta {
+  background: var(--line-strong);
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__card {
+  border-color: var(--line);
+  border-radius: 2px;
+  background: #111827;
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__card i {
+  background: rgba(0, 212, 255, 0.32);
+}
+
+.theme-card[data-theme='observatory'] .theme-preview__card i:last-child {
+  background: var(--pine);
+}
+
+.theme-card[data-theme='observatory'] .theme-card__name {
+  color: var(--chrome-fg);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.theme-card[data-theme='observatory'] .theme-card__en {
+  color: var(--signal);
+  letter-spacing: 0.14em;
+}
+
+.theme-card[data-theme='observatory'] .theme-card__mark {
+  border-radius: 2px;
+  border-color: var(--pine);
+  background: rgba(0, 212, 255, 0.1);
+  color: var(--pine);
+  font-family: var(--font-mono);
+}
+
+.theme-card[data-theme='observatory'] .theme-card__concept {
+  color: var(--ink-faint);
+  font-family: var(--font-ui);
+  font-size: 10px;
+}
+
+.theme-card[data-theme='observatory'] .theme-card__spec {
+  border-radius: 2px;
+  border-color: var(--line);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.theme-card[data-theme='observatory'] .theme-card__swatches i {
+  border-radius: 2px;
+  border-color: var(--line);
+}
+
+/* ============================================================
+   HERBARIUM — labelled specimen sheet
+   ============================================================ */
+
+.theme-card[data-theme='herbarium'] {
+  border-color: var(--line);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(27, 54, 93, 0.04);
+}
+
+.theme-card[data-theme='herbarium']:hover:not(:disabled) {
+  border-color: var(--pine);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 5px 16px rgba(27, 54, 93, 0.06);
+}
+
+.theme-card[data-theme='herbarium'].is-current {
+  border-color: var(--pine);
+}
+
+.theme-card[data-theme='herbarium'].is-current::after {
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 3px rgba(169, 113, 63, 0.14);
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__preview {
+  border-bottom: 1px dashed var(--line-strong);
+  background:
+    repeating-linear-gradient(92deg, rgba(27, 54, 93, 0.02) 0 1px, transparent 1px 5px),
+    var(--paper);
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__rail {
+  background: #f0eee4;
+  border: 1px dashed var(--line-strong);
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__dot {
+  background: var(--pine);
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__line {
+  background: rgba(27, 54, 93, 0.22);
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__page {
+  border-color: var(--line);
+  background: #fffefb;
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__title {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__eyebrow {
+  background: var(--pine);
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__card {
+  border-radius: 4px;
+  background: var(--paper-raised);
+}
+
+.theme-card[data-theme='herbarium'] .theme-preview__accent {
+  border-radius: 0;
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__name {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__en {
+  color: var(--pine);
+  font-family: var(--font-serif);
+  letter-spacing: 0.08em;
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__mark {
+  border-radius: 3px;
+  border-color: var(--pine);
+  background: var(--pine-soft);
+  color: var(--pine-deep);
+  font-family: var(--font-serif);
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__concept {
+  font-family: var(--font-serif);
+  color: var(--ink-faint);
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__spec {
+  border-radius: 3px;
+  border-style: dashed;
+  font-family: var(--font-serif);
+  letter-spacing: 0.02em;
+}
+
+.theme-card[data-theme='herbarium'] .theme-card__swatches i {
+  border-radius: 3px;
+  border-color: var(--line-strong);
+}
+
+/* ============================================================
+   CELADON — porcelain plaque
+   ============================================================ */
+
+.theme-card[data-theme='celadon'] {
+  border-color: var(--line-soft);
+  border-radius: 20px;
+  background: linear-gradient(150deg, #f8fbf9, #eef3ef);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 28px rgba(31, 59, 50, 0.05);
+}
+
+.theme-card[data-theme='celadon']:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 16px 36px rgba(31, 59, 50, 0.08);
+}
+
+.theme-card[data-theme='celadon'].is-current {
+  border-color: var(--pine);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 14px 34px rgba(31, 59, 50, 0.08);
+}
+
+.theme-card[data-theme='celadon'].is-current::after {
+  border-radius: 50%;
+  background: var(--pine);
+  box-shadow: 0 0 0 4px rgba(53, 108, 92, 0.1);
+}
+
+.theme-card[data-theme='celadon'] .theme-card__preview {
+  border-bottom: 1px solid var(--line-soft);
+  background:
+    repeating-linear-gradient(58deg, rgba(53, 108, 92, 0.035) 0 1px, transparent 1px 34px),
+    #e6eee9;
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__rail {
+  background: #eef3ef;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__dot {
+  background: var(--pine);
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__line {
+  background: rgba(31, 59, 50, 0.18);
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__page {
+  border-color: rgba(255, 255, 255, 0.8);
+  border-radius: 12px;
+  background: #f8fbf9;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__title {
+  font-family: var(--font-serif);
+  font-size: 23px;
+  font-weight: 300;
+  letter-spacing: 0.05em;
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__eyebrow {
+  width: 28px;
+  height: 2px;
+  background: var(--pine);
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__card {
+  border-color: var(--line-soft);
+  border-radius: 8px;
+  background: #f8fbf9;
+}
+
+.theme-card[data-theme='celadon'] .theme-preview__accent {
+  border-radius: 50%;
+}
+
+.theme-card[data-theme='celadon'] .theme-card__name {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+}
+
+.theme-card[data-theme='celadon'] .theme-card__en {
+  font-family: var(--font-serif);
+  letter-spacing: 0.16em;
+}
+
+.theme-card[data-theme='celadon'] .theme-card__mark {
+  border-radius: 999px;
+  border-color: var(--line-strong);
+  background: #f8fbf9;
+  color: var(--pine);
+  font-family: var(--font-ui);
+}
+
+.theme-card[data-theme='celadon'] .theme-card__concept {
+  font-family: var(--font-serif);
+  color: var(--ink-faint);
+}
+
+.theme-card[data-theme='celadon'] .theme-card__spec {
+  border-radius: 999px;
+  border-color: var(--line-soft);
+  font-family: var(--font-ui);
+  letter-spacing: 0.04em;
+}
+
+.theme-card[data-theme='celadon'] .theme-card__swatches i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border-color: rgba(255, 255, 255, 0.7);
+}
+
+/* ---------- messages ---------- */
+
+.theme-gallery__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--red) 32%, var(--line));
+  border-radius: var(--control-radius);
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.theme-gallery__error svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.theme-gallery__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.theme-gallery__note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--ink-faint);
+}
+
+/* ---------- compact (sidebar-sized) ---------- */
+
+.theme-gallery--compact .theme-gallery__head {
+  padding-bottom: 6px;
+}
+
+.theme-gallery--compact .theme-gallery__grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.theme-gallery--compact .theme-card__preview {
+  height: 64px;
+  padding: 8px;
+  gap: 5px;
+}
+
+.theme-gallery--compact .theme-preview__rail {
+  width: 38%;
+  flex-basis: 38%;
+  padding: 6px 5px;
+  gap: 4px;
+}
+
+.theme-gallery--compact .theme-preview__title {
+  font-size: 16px;
+}
+
+.theme-gallery--compact .theme-preview__card {
+  height: 14px;
+}
+
+.theme-gallery--compact .theme-preview__accent {
+  display: none;
+}
+
+.theme-gallery--compact .theme-card__body {
+  gap: 5px;
+  padding: 8px 9px 9px;
+}
+
+.theme-gallery--compact .theme-card__name {
+  font-size: 13px;
+}
+
+.theme-gallery--compact .theme-card__en {
+  display: none;
+}
+
+.theme-gallery--compact .theme-card__concept,
+.theme-gallery--compact .theme-card__specs {
+  display: none;
+}
+
+.theme-gallery--compact .theme-card__swatches i {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 1240px) {
+  .theme-gallery__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .theme-gallery--compact .theme-gallery__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .theme-gallery__grid,
+  .theme-gallery--compact .theme-gallery__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theme-gallery--compact .theme-card__preview {
+    height: 74px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-card {
+    transition: none;
+  }
+
+  .theme-card:hover:not(:disabled) {
+    transform: none;
+  }
+}

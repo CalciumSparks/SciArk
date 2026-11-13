@@ -124,16 +124,16 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
 }
 
 export class CampusBrowser {
-  private win: BrowserWindow | null = null
-  private view: WebContentsView | null = null
+  private win: Electron.BrowserWindow | null = null
+  private view: Electron.WebContentsView | null = null
   private state: CampusState | null = null
   private homeUrl: string
   private preloadPath: string
-  private parent: BrowserWindow | null
+  private parent: Electron.BrowserWindow | null
   private settings: SettingsStore
   private closedHandler: (() => void) | null = null
 
-  constructor(settings: SettingsStore, preloadPath: string, parent: BrowserWindow | null) {
+  constructor(settings: SettingsStore, preloadPath: string, parent: Electron.BrowserWindow | null) {
     this.settings = settings
     this.preloadPath = preloadPath
     this.parent = parent
@@ -287,3 +287,4 @@ export class CampusBrowser {
 }
 
 export { TOOLBAR_HEIGHT }
+

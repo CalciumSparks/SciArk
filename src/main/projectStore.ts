@@ -318,3 +318,4 @@ export class ProjectStore {
     return `${slugifyProjectTitle(project?.title ?? 'sciark-project')}`
   }
 }
+

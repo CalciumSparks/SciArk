@@ -11,9 +11,10 @@ import { Tabs } from '@/components/ui/Tabs'
 import { SearchView } from './SearchView'
 import { LibraryView } from './LibraryView'
 import { ReviewView } from './ReviewView'
+import { RagView } from './RagView'
 import { ImportDialog } from './ImportDialog'
 
-type LiteratureTab = 'search' | 'library' | 'review'
+type LiteratureTab = 'search' | 'library' | 'review' | 'rag'
 
 export function LiteraturePage(): React.JSX.Element {
   const project = useActiveProject()
@@ -140,7 +141,8 @@ export function LiteraturePage(): React.JSX.Element {
           items={[
             { id: 'search', label: '检索题录' },
             { id: 'library', label: '我的文献', count: papers.length },
-            { id: 'review', label: '证据综述', count: reviewRuns.length }
+            { id: 'review', label: '证据综述', count: reviewRuns.length },
+            { id: 'rag', label: '文献问答' }
           ]}
           value={tab}
           onChange={(next) => setTab(next as LiteratureTab)}
@@ -194,6 +196,8 @@ export function LiteraturePage(): React.JSX.Element {
           onGoSearch={() => setTab('search')}
         />
       ) : null}
+
+      {tab === 'rag' ? <RagView project={project} paperCount={papers.length} /> : null}
 
       <ImportDialog
         open={importOpen}

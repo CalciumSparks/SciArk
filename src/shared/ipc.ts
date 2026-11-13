@@ -1,4 +1,12 @@
 import type { AIModelInfo } from './aiProvider'
+import type { AnnotationInput, PaperAskRequest, PaperAskResult, PaperText, PdfAnnotation } from './annotations'
+import type { AgentCreateInput, AgentEvent, AgentSessionDetail, AgentSessionInfo } from './agentKernel'
+import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from './jobs'
+import type { RagAskResult, RagSearchResult } from './ragApi'
+import type { RunFrame } from './runProtocol'
+import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
+import type { ZoteroCollection, ZoteroDetectResult } from './zotero'
+import type { UsageRecord, UsageSummary } from './usage'
 import type {
   AIRequest,
   AIStreamEvent,
@@ -46,7 +54,7 @@ import type {
   AnalysisRecord
 } from './types'
 
-export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'literature' | 'campus' | 'ui' | 'version'>> & {
+export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'literature' | 'campus' | 'ui' | 'usage' | 'version'>> & {
   profile?: Partial<UserProfile>
   ai?: Partial<Omit<AppSettings['ai'], 'hasApiKey' | 'keyHint'>> & {
     apiKey?: string
@@ -60,6 +68,7 @@ export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'litera
   }
   campus?: Partial<AppSettings['campus']>
   ui?: Partial<AppSettings['ui']>
+  usage?: Partial<AppSettings['usage']>
 }
 
 export interface ProjectUpdate {
@@ -192,6 +201,8 @@ export interface SciArkAPI {
     remove(projectId: string, paperId: string): Promise<void>
     importFile(projectId: string): Promise<{ added: number; duplicates: number; skipped: number; fileName?: string } | null>
     importPdf(projectId: string, filePath?: string): Promise<Paper | null>
+    bindPdf(projectId: string, paperId: string, filePath?: string): Promise<Paper>
+    pdfData(projectId: string, paperId: string): Promise<Uint8Array>
     resolveDoi(doi: string): Promise<RawSearchResult | null>
     history(projectId: string): Promise<SearchHistoryEntry[]>
     markAllRead(projectId: string): Promise<void>
@@ -270,6 +281,55 @@ export interface SciArkAPI {
     cancel(requestId: string): Promise<void>
     onEvent(callback: (event: AIStreamEvent) => void): () => void
   }
+  annotations: {
+    list(projectId: string, paperId?: string): Promise<PdfAnnotation[]>
+    save(projectId: string, paperId: string, input: AnnotationInput): Promise<PdfAnnotation>
+    remove(projectId: string, id: string): Promise<void>
+    paperText(projectId: string, paperId: string): Promise<PaperText>
+    ask(projectId: string, paperId: string, request: PaperAskRequest): Promise<PaperAskResult>
+  }
+  jobs: {
+    list(projectId: string): Promise<ComputeJob[]>
+    create(projectId: string, input: JobInput): Promise<ComputeJob>
+    cancel(projectId: string, id: string): Promise<ComputeJob>
+    retry(projectId: string, id: string): Promise<ComputeJob>
+    reveal(projectId: string, id: string): Promise<void>
+    runtimes(): Promise<RuntimeInfo[]>
+    onEvent(callback: (event: JobEvent) => void): () => void
+  }
+  usage: {
+    summary(projectId: string, days?: number): Promise<UsageSummary>
+    records(projectId: string, limit?: number): Promise<UsageRecord[]>
+  }
+  agent: {
+    create(projectId: string, input?: AgentCreateInput): Promise<AgentSessionInfo>
+    list(projectId: string): Promise<AgentSessionInfo[]>
+    open(projectId: string, sessionId: string): Promise<AgentSessionDetail>
+    prompt(projectId: string, sessionId: string, text: string): Promise<void>
+    abort(projectId: string, sessionId: string): Promise<void>
+    dispose(projectId: string, sessionId: string): Promise<void>
+    onEvent(callback: (event: AgentEvent) => void): () => void
+  }
+  rag: {
+    stats(projectId: string): Promise<RagSearchResult['stats']>
+    search(projectId: string, query: string, limit?: number): Promise<RagSearchResult>
+    ask(projectId: string, question: string): Promise<RagAskResult>
+  }
+  zotero: {
+    detect(): Promise<ZoteroDetectResult>
+    collections(): Promise<ZoteroCollection[]>
+    importCollection(projectId: string, collectionId: number): Promise<ImportRecord[]>
+    exportBibtex(projectId: string): Promise<string>
+  }
+  runs: {
+    list(projectId: string): Promise<RunSummary[]>
+    get(projectId: string, runId: string): Promise<RunDetail | null>
+    frames(projectId: string, runId: string, afterSeq?: number): Promise<RunFrame[]>
+    start(projectId: string, input: RunStartInput): Promise<RunSummary>
+    cancel(projectId: string, runId: string): Promise<RunSummary | null>
+    ack(projectId: string, runId: string, seq: number): Promise<RunSummary | null>
+    onEvent(callback: (event: RunEvent) => void): () => void
+  }
   campus: CampusAPI
 }
 
@@ -310,6 +370,8 @@ export const IPC = {
   papersRemove: 'papers:remove',
   papersImportFile: 'papers:import-file',
   papersImportPdf: 'papers:import-pdf',
+  papersBindPdf: 'papers:bind-pdf',
+  papersPdfData: 'papers:pdf-data',
   papersResolveDoi: 'papers:resolve-doi',
   papersHistory: 'papers:history',
   papersMarkAllRead: 'papers:mark-all-read',
@@ -371,6 +433,41 @@ export const IPC = {
   aiStream: 'ai:stream',
   aiCancel: 'ai:cancel',
   aiEvent: 'ai:event',
+  annotationsList: 'annotations:list',
+  annotationsSave: 'annotations:save',
+  annotationsRemove: 'annotations:remove',
+  annotationsPaperText: 'annotations:paper-text',
+  annotationsAsk: 'annotations:ask',
+  jobsList: 'jobs:list',
+  jobsCreate: 'jobs:create',
+  jobsCancel: 'jobs:cancel',
+  jobsRetry: 'jobs:retry',
+  jobsReveal: 'jobs:reveal',
+  jobsRuntimes: 'jobs:runtimes',
+  jobsEvent: 'jobs:event',
+  usageSummary: 'usage:summary',
+  usageRecords: 'usage:records',
+  agentCreate: 'agent:create',
+  agentList: 'agent:list',
+  agentOpen: 'agent:open',
+  agentPrompt: 'agent:prompt',
+  agentAbort: 'agent:abort',
+  agentDispose: 'agent:dispose',
+  agentEvent: 'agent:event',
+  ragStats: 'rag:stats',
+  ragSearch: 'rag:search',
+  ragAsk: 'rag:ask',
+  zoteroDetect: 'zotero:detect',
+  zoteroCollections: 'zotero:collections',
+  zoteroImport: 'zotero:import',
+  zoteroBibtex: 'zotero:bibtex',
+  runsList: 'runs:list',
+  runsGet: 'runs:get',
+  runsFrames: 'runs:frames',
+  runsStart: 'runs:start',
+  runsCancel: 'runs:cancel',
+  runsAck: 'runs:ack',
+  runsEvent: 'runs:event',
   campusOpen: 'campus:open',
   campusClose: 'campus:close',
   campusNavigate: 'campus:navigate',

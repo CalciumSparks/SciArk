@@ -11,7 +11,9 @@ import {
   FolderOpen,
   FolderSimple,
   Plus,
+  Robot,
   Sparkle,
+  TerminalWindow,
   Trash,
   XCircle
 } from '@phosphor-icons/react'
@@ -41,7 +43,8 @@ const NAV: { group: string; items: { id: PageId; label: string; index: string }[
     group: '知识协作 / Intelligence',
     items: [
       { id: 'knowledge', label: '知识库', index: '07' },
-      { id: 'agents', label: '协作台', index: '08' }
+      { id: 'agents', label: '协作台', index: '08' },
+      { id: 'agent', label: '研究代理', index: '09' }
     ]
   }
 ]
@@ -335,6 +338,14 @@ export function Sidebar(): React.JSX.Element {
           </button>
           <button
             type="button"
+            className={cx('nav-item', page === 'jobs' && 'is-active')}
+            onClick={() => setPage('jobs')}
+          >
+            <span className="nav-item__index"><TerminalWindow size={12} /></span>
+            <span className="nav-item__label">计算任务</span>
+          </button>
+          <button
+            type="button"
             className="nav-item"
             onClick={() => setPage('literature')}
           >
@@ -380,7 +391,9 @@ const PAGE_META: Record<PageId, { index: string; label: string }> = {
   writing: { index: '06', label: '写作舱' },
   knowledge: { index: '07', label: '知识库' },
   agents: { index: '08', label: '协作台' },
-  settings: { index: '09', label: '设置' }
+  agent: { index: '09', label: '研究代理' },
+  jobs: { index: '10', label: '计算任务' },
+  settings: { index: '11', label: '设置' }
 }
 
 export function TopBar(): React.JSX.Element {

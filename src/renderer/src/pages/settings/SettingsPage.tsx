@@ -4,6 +4,7 @@ import {
   ArrowsClockwise,
   BookOpen,
   CheckCircle,
+  Coins,
   Database,
   Eye,
   EyeSlash,
@@ -32,14 +33,17 @@ import { Segmented } from '@/components/ui/Tabs'
 import { Modal } from '@/components/ui/Modal'
 import { LogoMark } from '@/components/brand/Logo'
 import { cx } from '@/lib/format'
+import { UsagePanel } from '@/components/settings/UsagePanel'
+import ThemeGallery from '@/components/settings/ThemeGallery'
 
-type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'data' | 'about'
+type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'usage' | 'data' | 'about'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
   { id: 'ai', label: 'AI 引擎', icon: <Sparkle size={14} /> },
   { id: 'sources', label: '文献来源', icon: <BookOpen size={14} /> },
   { id: 'campus', label: '校园通道', icon: <LockKey size={14} /> },
   { id: 'appearance', label: '外观与动效', icon: <Palette size={14} /> },
+  { id: 'usage', label: '用量与预算', icon: <Coins size={14} /> },
   { id: 'data', label: '数据与隐私', icon: <Database size={14} /> },
   { id: 'about', label: '引导与关于', icon: <GearSix size={14} /> }
 ]
@@ -654,6 +658,8 @@ export function SettingsPage(): React.JSX.Element {
             </section>
           ) : null}
 
+          {section === 'usage' ? <UsagePanel /> : null}
+
           {section === 'appearance' ? (
             <section className="settings-panel">
               <div className="settings-panel__head">
@@ -679,6 +685,7 @@ export function SettingsPage(): React.JSX.Element {
                     onChange={(value) => void updateUI({ fontScale: Number(value) })}
                   />
                 </Field>
+                <ThemeGallery />
                 <div className="appearance-note">
                   <Palette size={16} />
                   <div>

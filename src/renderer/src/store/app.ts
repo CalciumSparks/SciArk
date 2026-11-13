@@ -12,6 +12,8 @@ export type PageId =
   | 'writing'
   | 'knowledge'
   | 'agents'
+  | 'agent'
+  | 'jobs'
   | 'settings'
 
 export interface NavIntent {
@@ -61,6 +63,8 @@ const PAGE_IDS: PageId[] = [
   'writing',
   'knowledge',
   'agents',
+  'agent',
+  'jobs',
   'settings'
 ]
 
@@ -207,6 +211,7 @@ export function applyDocumentPreferences(settings: AppSettings): void {
   const root = document.documentElement
   root.classList.toggle('reduce-motion', settings.ui.reduceMotion)
   root.dataset.fontScale = String(settings.ui.fontScale)
+  root.dataset.theme = settings.ui.theme || 'voyage'
   void getAPI()
     .app.setZoom(settings.ui.fontScale || 1)
     .catch(() => undefined)

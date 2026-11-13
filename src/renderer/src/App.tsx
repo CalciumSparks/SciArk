@@ -24,6 +24,8 @@ const ChartsPage = lazy(() => import('@/pages/charts/ChartsPage').then((m) => ({
 const WritingPage = lazy(() => import('@/pages/writing/WritingPage').then((m) => ({ default: m.WritingPage })))
 const KnowledgePage = lazy(() => import('@/pages/knowledge/KnowledgePage').then((m) => ({ default: m.KnowledgePage })))
 const AgentsPage = lazy(() => import('@/pages/agents/AgentsPage').then((m) => ({ default: m.AgentsPage })))
+const AgentPage = lazy(() => import('@/pages/agent/AgentPage').then((m) => ({ default: m.AgentPage })))
+const JobsPage = lazy(() => import('@/pages/jobs/JobsPage'))
 const SettingsPage = lazy(() => import('@/pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 const PAGE_COMPONENTS = {
@@ -35,6 +37,8 @@ const PAGE_COMPONENTS = {
   writing: WritingPage,
   knowledge: KnowledgePage,
   agents: AgentsPage,
+  agent: AgentPage,
+  jobs: JobsPage,
   settings: SettingsPage
 } as const
 
