@@ -102,6 +102,7 @@ export class PiKernel {
     this.projects = projects
     this.settings = settings
     this.emit = emit
+    this.db.markRunningAgentSessionsInterrupted()
   }
 
   list(projectId: string): AgentSessionInfo[] {

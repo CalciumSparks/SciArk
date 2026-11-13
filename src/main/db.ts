@@ -2140,6 +2140,11 @@ export class SciArkDB {
     this.exec('DELETE FROM agent_sessions WHERE project_id = ? AND id = ?', projectId, id)
   }
 
+  /** App restart means no turn can still be executing; keep stale rows from looking live forever. */
+  markRunningAgentSessionsInterrupted(): void {
+    this.exec("UPDATE agent_sessions SET status = 'idle', updated_at = ? WHERE status = 'running'", now())
+  }
+
   listRuns(projectId: string, limit = 20): RunSummary[] {
     const rows = this.queryAll(
       'SELECT * FROM runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',

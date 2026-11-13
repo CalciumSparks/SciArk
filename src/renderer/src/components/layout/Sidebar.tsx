@@ -31,6 +31,7 @@ const NAV: { group: string; items: { id: PageId; label: string; index: string }[
   {
     group: '研究航程 / Voyage',
     items: [
+      { id: 'workbench', label: '研究工作台', index: '00' },
       { id: 'dashboard', label: '研究航图', index: '01' },
       { id: 'literature', label: '文献雷达', index: '02' },
       { id: 'design', label: '方案设计', index: '03' },
@@ -383,6 +384,7 @@ export function Sidebar(): React.JSX.Element {
 }
 
 const PAGE_META: Record<PageId, { index: string; label: string }> = {
+  workbench: { index: '00', label: '研究工作台' },
   dashboard: { index: '01', label: '研究航图' },
   literature: { index: '02', label: '文献雷达' },
   design: { index: '03', label: '方案设计' },

@@ -17,6 +17,7 @@ import { LogoMark } from '@/components/brand/Logo'
 import { FolderOpen, GraduationCap, Plus } from '@phosphor-icons/react'
 
 const DashboardPage = lazy(() => import('@/pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+const WorkbenchPage = lazy(() => import('@/pages/workbench/WorkbenchPage').then((m) => ({ default: m.WorkbenchPage })))
 const LiteraturePage = lazy(() => import('@/pages/literature/LiteraturePage').then((m) => ({ default: m.LiteraturePage })))
 const DesignPage = lazy(() => import('@/pages/design/DesignPage').then((m) => ({ default: m.DesignPage })))
 const DataPage = lazy(() => import('@/pages/data/DataPage').then((m) => ({ default: m.DataPage })))
@@ -29,6 +30,7 @@ const JobsPage = lazy(() => import('@/pages/jobs/JobsPage'))
 const SettingsPage = lazy(() => import('@/pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 const PAGE_COMPONENTS = {
+  workbench: WorkbenchPage,
   dashboard: DashboardPage,
   literature: LiteraturePage,
   design: DesignPage,

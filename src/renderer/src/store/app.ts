@@ -4,6 +4,7 @@ import { getAPI, readableError } from '@/lib/api'
 import { toast } from './toast'
 
 export type PageId =
+  | 'workbench'
   | 'dashboard'
   | 'literature'
   | 'design'
@@ -55,6 +56,7 @@ interface AppState {
 }
 
 const PAGE_IDS: PageId[] = [
+  'workbench',
   'dashboard',
   'literature',
   'design',
@@ -70,7 +72,7 @@ const PAGE_IDS: PageId[] = [
 
 function readStoredPage(): PageId {
   const stored = sessionStorage.getItem('sciark.page') as PageId | null
-  return stored && PAGE_IDS.includes(stored) ? stored : 'dashboard'
+  return stored && PAGE_IDS.includes(stored) ? stored : 'workbench'
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -202,7 +204,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     else localStorage.removeItem('sciark.activeProject')
   },
   resetToOnboarding: () => {
-    set({ page: 'dashboard' })
+    set({ page: 'workbench' })
     void get().refresh()
   }
 }))
