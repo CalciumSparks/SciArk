@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { shell } from 'electron'
+import { electronApi } from './electronFacade'
 import type {
   AgentId,
   EvolvedSkillDocument,
@@ -231,7 +231,7 @@ export class EvolutionService {
 
   openFolder(): Promise<string> {
     this.ensureDir()
-    return shell.openPath(this.skillsDir)
+    return electronApi()?.shell.openPath(this.skillsDir) ?? Promise.resolve('网页端不支持打开本地文件夹。')
   }
 }
 

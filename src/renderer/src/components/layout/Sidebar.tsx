@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   ArrowSquareOut,
+  Atom,
   Calculator,
   CaretUpDown,
   GearSix,
   GraduationCap,
   Lifebuoy,
+  List,
   FileArrowDown,
   FolderOpen,
   FolderSimple,
@@ -15,6 +17,7 @@ import {
   Sparkle,
   TerminalWindow,
   Trash,
+  UsersThree,
   XCircle
 } from '@phosphor-icons/react'
 import { AGENT_BY_ID } from '@shared/agents'
@@ -177,7 +180,7 @@ export function Sidebar(): React.JSX.Element {
                   <DropdownMenu.Item
                     className="project-menu__item"
                     onSelect={() => {
-                      if (item.id !== activeId) selectProject(item.id)
+                      if (item.id !== activeId) void selectProject(item.id)
                     }}
                   >
                     <span className="project-menu__title">{item.title}</span>
@@ -347,6 +350,22 @@ export function Sidebar(): React.JSX.Element {
           </button>
           <button
             type="button"
+            className={cx('nav-item', page === 'molecule' && 'is-active')}
+            onClick={() => setPage('molecule')}
+          >
+            <span className="nav-item__index"><Atom size={12} /></span>
+            <span className="nav-item__label">分子工作台</span>
+          </button>
+          <button
+            type="button"
+            className={cx('nav-item', page === 'lan' && 'is-active')}
+            onClick={() => setPage('lan')}
+          >
+            <span className="nav-item__index"><UsersThree size={12} /></span>
+            <span className="nav-item__label">协作网络</span>
+          </button>
+          <button
+            type="button"
             className="nav-item"
             onClick={() => setPage('literature')}
           >
@@ -395,10 +414,12 @@ const PAGE_META: Record<PageId, { index: string; label: string }> = {
   agents: { index: '08', label: '协作台' },
   agent: { index: '09', label: '研究代理' },
   jobs: { index: '10', label: '计算任务' },
-  settings: { index: '11', label: '设置' }
+  molecule: { index: '11', label: '分子工作台' },
+  lan: { index: '12', label: '协作网络' },
+  settings: { index: '13', label: '设置' }
 }
 
-export function TopBar(): React.JSX.Element {
+export function TopBar({ onMenu }: { onMenu?: () => void }): React.JSX.Element {
   const page = useAppStore((s) => s.page)
   const setPage = useAppStore((s) => s.setPage)
   const setCommandOpen = useAppStore((s) => s.setCommandOpen)
@@ -409,6 +430,11 @@ export function TopBar(): React.JSX.Element {
 
   return (
     <header className="topbar">
+      {onMenu ? (
+        <button type="button" className="mobile-nav-toggle" aria-label="打开导航" onClick={onMenu}>
+          <List size={18} />
+        </button>
+      ) : null}
       <div className="topbar__crumb">
         <span className="topbar__crumb-index">{meta.index}</span>
         <span className="topbar__crumb-title">{meta.label}</span>

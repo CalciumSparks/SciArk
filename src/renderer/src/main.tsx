@@ -14,9 +14,20 @@ import '@/styles/agents.css'
 import '@/styles/settings.css'
 import '@/styles/refinement.css'
 import '@/styles/themes.css'
+import { installWebBridge } from '@/lib/webBridge'
 import { StrictMode, Component, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+
+const isWebClient = !('sciark' in window) && location.protocol.startsWith('http')
+installWebBridge()
+if (isWebClient && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((error) => {
+      console.warn('[SciArk] service worker registration failed', error)
+    })
+  })
+}
 import { Button } from '@/components/ui/Button'
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {

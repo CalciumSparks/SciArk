@@ -28,6 +28,7 @@ import type {
   ImportRecord,
   KnowledgeHit,
   LanDevice,
+  LanDiscoveredPeer,
   LanGroup,
   LanMessage,
   LanPeerState,
@@ -128,6 +129,9 @@ export interface LanAPI {
   start(projectId: string): Promise<LanSessionInfo>
   stop(): Promise<void>
   status(): Promise<LanSessionInfo>
+  discover(projectId?: string): Promise<LanDiscoveredPeer[]>
+  peers(): Promise<LanDiscoveredPeer[]>
+  stopDiscovery(): Promise<void>
   createGroup(projectId: string, name: string): Promise<LanGroup>
   assignDevice(projectId: string, deviceId: string, groupId: string | null): Promise<void>
   removeDevice(projectId: string, deviceId: string): Promise<void>
@@ -186,6 +190,7 @@ export interface SciArkAPI {
     }): Promise<Project>
     update(id: string, patch: ProjectUpdate): Promise<Project>
     remove(id: string): Promise<void>
+    open(id: string): Promise<Project | null>
     openFile(): Promise<Project | null>
     saveAsFile(id: string): Promise<Project | null>
     revealFile(id: string): Promise<void>
@@ -357,6 +362,7 @@ export const IPC = {
   projectsCreate: 'projects:create',
   projectsUpdate: 'projects:update',
   projectsRemove: 'projects:remove',
+  projectsOpen: 'projects:open',
   projectsOpenFile: 'projects:open-file',
   projectsSaveAsFile: 'projects:save-as-file',
   projectsRevealFile: 'projects:reveal-file',
@@ -407,6 +413,9 @@ export const IPC = {
   lanStart: 'lan:start',
   lanStop: 'lan:stop',
   lanStatus: 'lan:status',
+  lanDiscover: 'lan:discover',
+  lanPeers: 'lan:peers',
+  lanStopDiscovery: 'lan:stop-discovery',
   lanGroupCreate: 'lan:group-create',
   lanDeviceAssign: 'lan:device-assign',
   lanDeviceRemove: 'lan:device-remove',

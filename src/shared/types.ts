@@ -399,6 +399,17 @@ export interface LanSessionInfo {
   error?: string
 }
 
+/** UDP 自动发现到的附近主机。 */
+export interface LanDiscoveredPeer {
+  id: string
+  name: string
+  host: string
+  port: number
+  projectTitle: string
+  address: string
+  lastSeen: number
+}
+
 export interface LanJoinResult {
   token: string
   hostDevice: LanDevice

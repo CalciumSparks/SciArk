@@ -857,3 +857,66 @@
   .wb-composer { padding: 10px 20px 14px; }
   .wb-center__status .wb-mono { display: none; }
 }
+
+@media (max-width: 760px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - var(--topbar-h) - 34px);
+    min-height: 0;
+  }
+
+  .wb-left {
+    max-height: 178px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .wb-new {
+    margin: 10px 12px 8px;
+  }
+
+  .wb-left__head,
+  .wb-left__foot {
+    display: none;
+  }
+
+  .wb-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 12px 10px;
+    scrollbar-width: none;
+  }
+
+  .wb-item {
+    min-width: 214px;
+    max-width: 214px;
+    border: 1px solid var(--line-soft);
+    border-radius: 5px;
+  }
+
+  .wb-center__head {
+    padding: 12px 14px 10px;
+  }
+
+  .wb-center__head h1 {
+    font-size: 18px;
+  }
+
+  .wb-center__status {
+    display: none;
+  }
+
+  .wb-stream {
+    padding: 16px 14px;
+  }
+
+  .wb-composer {
+    padding: 8px 12px 10px;
+  }
+
+  .wb-right {
+    display: none;
+  }
+}

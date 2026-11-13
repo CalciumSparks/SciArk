@@ -10,6 +10,8 @@ electronDownload:
 files:
   - out/**/*
   - package.json
+  # Pi SDK 以动态 import 在运行时加载，必须随包携带生产依赖树
+  - node_modules/**/*
   - '!**/*.map'
 extraResources:
   - from: build/icon.ico
@@ -27,6 +29,19 @@ win:
         - x64
   artifactName: SciArk-${version}-${arch}.${ext}
   requestedExecutionLevel: asInvoker
+linux:
+  icon: build/icon.png
+  category: Education
+  synopsis: 本地优先的科研工作台
+  description: 智研方舟 SciArk 是本地优先的科研工作台：文献检索与综述、PDF 阅读批注、RAG 问答、实验与数据、写作、知识库、分子建模与局域网协作。
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  artifactName: SciArk-${version}-${arch}.${ext}
 nsis:
   oneClick: false
   perMachine: false

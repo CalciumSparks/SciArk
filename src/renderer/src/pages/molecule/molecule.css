@@ -1,0 +1,430 @@
+.molecule-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.molecule-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.molecule-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.molecule-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 356px;
+  gap: 16px;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.molecule-stage {
+  position: relative;
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(78, 205, 216, 0.08), transparent 42%),
+    linear-gradient(180deg, #0b1120 0%, #0b1120 40%, #0a0f1b 100%);
+  box-shadow: var(--shadow-soft);
+}
+
+.molecule-stage__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(78, 205, 216, 0.16);
+  background: rgba(17, 24, 39, 0.78);
+  color: #d7e6f7;
+  z-index: 2;
+}
+
+.molecule-stage__identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.molecule-stage__identity strong {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.molecule-stage__identity .mono {
+  color: #8ba3c7;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.molecule-stage__presets {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.molecule-stage__presets button {
+  border: 1px solid rgba(78, 205, 216, 0.22);
+  background: rgba(78, 205, 216, 0.07);
+  color: #c6e7ee;
+  border-radius: 4px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.molecule-stage__presets button:hover {
+  border-color: rgba(78, 205, 216, 0.55);
+  background: rgba(78, 205, 216, 0.14);
+}
+
+.molecule-canvas-host {
+  position: relative;
+  flex: 1;
+  min-height: 540px;
+}
+
+.molecule-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.molecule-canvas:active {
+  cursor: grabbing;
+}
+
+.molecule-canvas-hint {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  padding: 5px 8px;
+  border: 1px solid rgba(139, 163, 199, 0.18);
+  border-radius: 4px;
+  background: rgba(8, 13, 24, 0.72);
+  color: #7f97b5;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}
+
+.molecule-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.molecule-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-raised);
+  overflow: hidden;
+}
+
+.molecule-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.molecule-card > header .mono {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.molecule-add {
+  display: grid;
+  grid-template-columns: 1fr repeat(3, 1fr) auto;
+  gap: 6px;
+  align-items: end;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.molecule-add label,
+.molecule-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.molecule-add input,
+.molecule-add select,
+.molecule-fields input,
+.molecule-fields select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 5px 6px;
+  font: inherit;
+  font-size: 11px;
+}
+
+.molecule-add button {
+  margin-bottom: 1px;
+}
+
+.molecule-atoms {
+  max-height: 168px;
+  overflow: auto;
+  padding: 4px 6px;
+}
+
+.molecule-atom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 4px;
+}
+
+.molecule-atom.is-selected {
+  background: var(--pine-soft);
+}
+
+.molecule-atom__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  padding: 4px 5px;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.molecule-atom__main strong {
+  width: 22px;
+  font-size: 11px;
+}
+
+.molecule-atom__main .mono {
+  color: var(--muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.molecule-atom__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12) inset;
+}
+
+.molecule-atom__remove {
+  border: 0;
+  background: transparent;
+  color: var(--muted-light);
+  padding: 4px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.molecule-atom__remove:hover {
+  color: var(--red);
+  background: var(--red-soft);
+}
+
+.molecule-export {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.molecule-export button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.molecule-export button:hover {
+  border-color: var(--pine);
+  color: var(--pine-deep);
+}
+
+.molecule-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.molecule-code {
+  max-height: 176px;
+  overflow: auto;
+  margin: 0 12px 10px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper-deep);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.molecule-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.molecule-result {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.molecule-result__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.molecule-result__grid > div {
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  padding: 6px 7px;
+  background: var(--paper);
+  min-width: 0;
+}
+
+.molecule-result__grid span {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.molecule-result__grid strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.molecule-result p {
+  margin: 0;
+  font-size: 10px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.molecule-error {
+  color: var(--red) !important;
+}
+
+.molecule-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.molecule-upload:hover {
+  border-color: var(--pine);
+  color: var(--pine-deep);
+  background: var(--pine-soft);
+}
+
+@media (max-width: 1180px) {
+  .molecule-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .molecule-stage {
+    min-height: 480px;
+  }
+
+  .molecule-inspector {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 720px) {
+  .molecule-head {
+    flex-direction: column;
+  }
+
+  .molecule-stage__bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .molecule-add {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .molecule-add button {
+    grid-column: 1 / -1;
+  }
+}

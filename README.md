@@ -7,18 +7,43 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  Windows 桌面 · 本地优先 · 开放文献优先 · 多智能体科研工作台
+  <strong>2.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
-  <code>Electron 45</code> · <code>React 19</code> · <code>TypeScript</code> · <code>SQLite</code> · <code>ECharts</code>
+  本地优先 · 开放文献优先 · 持久化研究任务 · 多智能体 · 可核算的 AI 成本
 </p>
 
-![研究航图](./docs/screenshots/dashboard.png)
+<p align="center">
+  <code>Electron 45</code> · <code>React 19</code> · <code>TypeScript</code> · <code>SQLite</code> ·
+  <code>Pi Agent SDK</code> · <code>ECharts</code> · <code>Three.js</code> · <code>pdf.js</code>
+</p>
 
-> 截图使用内置演示课题；该课题的数据集是明确标注的合成数据，仅用于体验流程。所有 AI 产物仍需研究者逐条核验。
+![研究工作台](./docs/screenshots/v2/workbench-research.png)
 
-> 智研方舟（SciArk）不是又一个通用聊天窗口。它把 **文献检索、证据综述、实验方案设计、数据分析、图表生成、论文写作与审读** 放进同一张研究航图：每个 AI 角色有明确职责，每个产物有来源，每一次推进都能回看。
+> 2.0 的研究工作台：左侧任务流、中间对话/深度研究、右侧上下文与运行环境。截图使用真实课题数据；所有 AI 产物仍需研究者逐条核验。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/molecule.png" width="49%" alt="分子与计算化学工作台">
+  <img src="./docs/screenshots/v2/lan-host.png" width="49%" alt="局域网协作与动态密码">
+</p>
+
+<p align="center"><sub>三维分子 / Gaussian / ORCA 输入与结果 · 局域网自动发现与 6 位动态密码</sub></p>
+
+<p align="center">
+  <img src="./docs/screenshots/v2/mobile.png" width="24%" alt="移动端工作台">
+  <img src="./docs/screenshots/v2/mobile-nav.png" width="24%" alt="移动端抽屉导航">
+  <img src="./docs/screenshots/v2/theme-observatory.png" width="24%" alt="观星台主题">
+  <img src="./docs/screenshots/v2/theme-herbarium.png" width="24%" alt="标本册主题">
+</p>
+
+<p align="center"><sub>同一套 Web 控制台在 Android/移动浏览器以 PWA 运行 · 四套结构性主题</sub></p>
+
+![研究航图 1.x](./docs/screenshots/dashboard.png)
+
+> 1.x 的研究航图仍保留为默认的「航程」主题；截图使用内置演示课题，数据集为明确标注的合成数据。所有 AI 产物仍需研究者逐条核验。
+
+> 智研方舟（SciArk）不是又一个通用聊天窗口。它把 **文献检索、证据综述、PDF 阅读与批注问答、RAG 文献库、Zotero 导入、实验方案设计、数据分析、图表生成、论文写作与审读、分子建模与计算化学、局域网协作** 放进同一张研究航图：每个 AI 角色有明确职责，每个产物有来源，每一次推进都能回看，每一次模型调用都能核算。
 
 <p align="center">
   <img src="./docs/screenshots/onboarding.png" width="49%" alt="五步启航引导">
@@ -26,6 +51,21 @@
 </p>
 
 <p align="center"><sub>五步启航引导 · 内置可检索的使用手册 · 可跳过的 AI 配置</sub></p>
+
+---
+
+## 2.0 一页看懂
+
+2.0 不是把功能堆进侧边栏，而是围绕四个在真实科研里反复出现的问题重做工作流：
+
+| 真实业务问题 | 2.0 的回应 | 用到的技术 |
+| --- | --- | --- |
+| **信息分散**：文献在 Zotero、PDF 在文件夹、笔记在另一处，问答只能靠复制粘贴 | 文献库 RAG、PDF 阅读/批注/页内问答、Zotero 只读导入与 BibTeX 导出，全部落在一个课题里 | 本地 BM25 + CJK n-gram + 256 维哈希向量混合检索；pdf.js 文本层与归一化批注坐标；Zotero SQLite 只读快照 |
+| **重复劳动**：每次都要重新解释课题、重新贴文献、长任务一关页面就断 | ClawsGo 式持久任务流：受理与执行分离，运行帧落库，断线用 snapshot 恢复；Pi 研究代理保留项目会话 | Pi Agent SDK、自定义科研工具、RunService（seq/part/snapshot/ack）、SQLite 帧存储 |
+| **服务响应**：多人改同一课题靠传文件；没有 GUI 的服务器/WSL 跑不起来 | 局域网自动发现 + 6 位 30 秒动态密码 + 多端消息/快照；无 Electron 的 HTTP/Web 控制台 | UDP 47899 广播、HTTP + SSE + 动态码、Web bridge、Node 服务器复用主进程服务 |
+| **AI 成本与可信度**：不知道一次请求花了多少、缓存有没有命中、结论来自哪一段 | 每次请求记录 token/缓存/成本与上下文构成；RAG/深度研究强制 `[R]`、`[P]`、`[p.N]` 引用；失败态可恢复 | 用量账本、dsh-context 风格上下文面板、缓存友好提示词布局、失败谱系 |
+
+此外，2.0 把「计算化学」从文档工具变成可操作的工作台：三维分子、成键推断、Gaussian/ORCA 输入生成与日志解析；并用 OpenDesign 的四套设计系统重写外壳，而不是只换颜色。
 
 ---
 
@@ -221,6 +261,107 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 ![PDF 全文入库](./docs/acceptance/pdf-library.png)
 
+### 12 · 持久研究工作台（ClawsGo 式）
+
+2.0 的主界面从「一个聊天窗口」改成一张持久工作台：
+
+- **左侧任务流**：研究对话与深度研究运行合并在同一条时间线上，按最近活动排序；每个任务有状态点、消息数、上下文占用与最近更新时间。
+- **中间工作面**：对话模式由 Pi 研究代理执行，可读项目文件、检索文献、列笔记；深度研究模式由 RunService 执行，先检索证据，再生成带 `[R]` 引用的综述式回答。
+- **右侧仪表**：当前上下文六段堆叠条、30 天 token/缓存命中/估算成本、运行环境（AI/Pi/Python/R）、课题资料计数、最近活动、失败与恢复说明。
+- **受理与执行分离**：发送后先创建本地 run 与帧状态，再提交执行；关闭页面只停止“观看”，不会中断任务。回到工作台时用 snapshot + seq 恢复，已看过的帧通过 `ack` 上报。
+- **失败可恢复**：运行状态分为 queued/running/succeeded/failed/cancelled/interrupted，失败保留已产生的帧与错误信息；重启后把遗留的 running 标记为 interrupted，避免“永远转圈”。
+
+![研究工作台](./docs/screenshots/v2/workbench-research.png)
+
+### 13 · 文献库 RAG
+
+- 对课题内文献的摘要与全文分块（900–1400 字符，160 字符重叠），建立内存索引；索引签名由论文 id、更新时间与文本长度生成，文献变化时自动重建。
+- 检索是 **BM25 + 标题加权 + CJK 2–4 gram + 256 维哈希向量** 的混合排序，不是神经网络 embedding；界面明确标注这一点。英文查询与中文关键词都能命中。
+- 两种回答：**综合回答**（先检索，再由模型基于 `[R]` 片段综合）与 **只检索片段**（不调用模型，直接看证据）。
+- 引用可点击回原文；无命中时明确说明“当前文献库没有足够证据”，不编造。
+- 深度研究运行复用同一套检索结果，并在回答中区分方法共同点、分歧、证据强度、研究空白与下一步。
+
+![文献库 RAG](./docs/screenshots/v2/workbench-chat.png)
+
+### 14 · Zotero 与 BibTeX
+
+- **Zotero 只读连接**：自动探测 `ZOTERO_DATA_DIR`、用户目录与 `%APPDATA%\Zotero`，把 `zotero.sqlite` 连同 WAL/SHM 复制到临时目录后只读打开，绝不写回你的 Zotero 库。
+- 按分类浏览、批量导入题录；过滤附件、笔记、批注与已删除条目；作者顺序、期刊、DOI、年份、摘要按 Zotero 字段还原。
+- **BibTeX 导出**：当前课题全部文献可复制为 BibTeX，key 由“姓 + 年份 + 标题首词”稳定生成，处理 LaTeX 特殊字符与 `article`/`inproceedings` 类型。
+- 本机未安装 Zotero 时明确显示“未检测到”，不静默失败；手动选择数据库路径的入口保留。
+
+### 15 · PDF 阅读、批注与页内问答
+
+- PDF 复制进课题的 `attachments/`，用 pdf.js 渲染 canvas 与透明文本层；支持翻页、缩放、适宽、键盘 ←/→/Esc。
+- 选中文字即可四色批注（琥珀/青/玫瑰/石板），批注坐标归一化到 0–1，窗口缩放不漂移；批注随课题数据库持久化。
+- 右侧「AI 问答」把当前页 ±2 页的文本作为证据，回答用 `[p.N]` 标注页码；引用可回到对应页。
+- 旧文献可随时「绑定 PDF 全文」，绑定后自动提取文本、页数与字符数，并进入 RAG 索引。
+- 扫描件没有文本层时会明确提示需要 OCR，不假装能读。
+
+### 16 · 分子与计算化学工作台
+
+- Three.js 三维球棍模型，OrbitControls 旋转/缩放；点击原子选中，可增删原子、修改元素与坐标、推断成键。
+- 内置水、甲烷、苯预设；支持 XYZ（多帧）与 PDB（含 CONECT 键级）导入/导出。
+- **Gaussian 输入**：任务类型（opt/freq/opt freq/ts）、方法、基组、溶剂、电荷/多重度、附加关键词；并行用官方 `%nprocshared=`。
+- **ORCA 输入**：`!` 简单输入行 + `%pal`/`%maxcore` + `* xyz` 坐标块。
+- **结果解析**：识别正常/错误终止、SCF 能量、HOMO/LUMO/gap（统一 eV）、偶极（Debye）、频率（cm⁻¹）、末帧几何；解析失败时保留原始文本并说明原因。
+- 这是“建模与输入/结果准备”工作台，不是量子化学计算引擎；真正的计算仍在你自己的 Gaussian/ORCA 与算力上执行。
+
+![分子工作台](./docs/screenshots/v2/molecule.png)
+
+### 17 · 局域网协作 2.0
+
+- **自动发现**：UDP 47899 广播（`sciark-lan-v1`），TTL 6.5 秒、2 秒广播一次；只显示同一局域网内、正在协作的主机，过滤自己。
+- **动态密码**：主持人开启协作后显示 6 位密码，30 秒轮换；加入者输入密码即可，不需要配置文件。
+- 设备按 MAC 识别、可分组；消息、在线状态、文献快照只在局域网内传输。
+- 未开启协作时也可被动监听附近主机，用于“加入”页的发现列表。
+- 当前验证为同一台机器的 Web 控制台 + Electron 双端；真实双机发现与跨设备消息仍需在局域网环境验收。
+
+![局域网协作](./docs/screenshots/v2/lan-host.png)
+
+### 18 · 四套结构性主题
+
+主题不是换一组颜色，而是换一套排版与空间语法：
+
+| 主题 | 设计系统 | 阅读感受 |
+| --- | --- | --- |
+| **航程 voyage** | atelier-zero | 羊皮纸、书目录侧栏、Charter 衬线、珊瑚书签、2px 直角 |
+| **观星台 observatory** | mission-control | 深空网格、HUD 角标、等宽数据、青色信号、仪表轨道 |
+| **标本册 herbarium** | kami | 压花纸、标本抽屉、衬线 500、虚线分隔、近零阴影 |
+| **青瓷 celadon** | kami 的青瓷变体 | 灰青釉、开片纹理、宋体大标题、292px 展柜侧栏、20px 圆角 |
+
+四套主题在侧栏宽度、顶栏高度、导航形态、面板圆角、按钮/输入/表格形态上使用不同尺寸 token；切换即时生效并写入本机设置。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/theme-voyage.png" width="24%" alt="航程">
+  <img src="./docs/screenshots/v2/theme-observatory.png" width="24%" alt="观星台">
+  <img src="./docs/screenshots/v2/theme-herbarium.png" width="24%" alt="标本册">
+  <img src="./docs/screenshots/v2/theme-celadon.png" width="24%" alt="青瓷">
+</p>
+
+### 19 · 上下文与 AI 成本面板
+
+- 每次请求记录：prompt/completion/total token、缓存命中 token、推理 token、估算成本、耗时、功能标签（检索式/综述/写作/润色/RAG/深度研究/代理等）。
+- **当前上下文**：按 system / tools / user / injected / assistant / tool results / reserved 七类估算，画出窗口占用与本次请求构成；估算值与服务商实际值并列，不混淆。
+- **逐次请求趋势**：每次调用的堆叠柱状图，悬停看构成；最近调用表可回看模型、功能与成本。
+- **30 天 KPI**：请求数、总 token、缓存命中率、估算成本、预算进度；费率可在面板内修改。
+- 提示词布局把“稳定的课题背景”放在 system 前缀，“随问题变化的内容”放在 user，历史按轮次保留，尽量提高前缀缓存命中率。
+
+![上下文与成本](./docs/screenshots/v2/project-tabs.png)
+
+### 20 · 跨平台与 Web 控制台
+
+- **Windows / Linux**：同一套 Electron 主进程，electron-builder 提供 NSIS/portable 与 AppImage/deb 目标；主进程通过 `electronFacade` 在无 Electron 时降级。
+- **Android / 移动浏览器**：不打包原生 APK，而是通过响应式 Web 控制台 + PWA（manifest、service worker、主屏图标）接入；侧栏在窄屏变为抽屉，工作台变为单列。
+- **WSL / 无 GUI 服务器**：`node out/server/index.cjs --host 0.0.0.0 --port 7788` 启动 HTTP/Web 控制台，复用同一套 IPC 服务；支持 Bearer、Cookie 与一次性 token。
+- Web 端的限制会明确提示：本地文件对话框、文件夹定位、系统缩放不可用；PDF 以 base64 传输。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/mobile.png" width="24%" alt="移动端工作台">
+  <img src="./docs/screenshots/v2/mobile-nav.png" width="24%" alt="移动端抽屉导航">
+  <img src="./docs/screenshots/v2/project-tabs.png" width="48%" alt="多项目标签页">
+</p>
+
 ## 多智能体与工作流编排
 
 | 角色 | 职责 | 关键边界 |
@@ -235,6 +376,7 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 | 学术编辑 Editor | 章节起草与润色 | 保留数字、引文与不确定性 |
 | 审稿人 Reviewer | 论证、方法、可复现性审读 | 意见必须落到具体位置 |
 | 知识馆员 Librarian | 项目知识检索与引用回答 | 片段不足时明确说明 |
+| 研究代理 Pi Agent | 项目内多轮工具调用、文献/笔记检索、深度研究 | 只读项目、不编造、不改用户数据 |
 
 ### 主工作流：文献证据综述
 
@@ -264,16 +406,35 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 ```mermaid
 flowchart TB
-  UI[React 19 Renderer<br/>Electron + TypeScript] -->|typed IPC| Preload[Preload<br/>contextBridge]
+  subgraph Clients[三种客户端]
+    UI[React 19 Renderer<br/>Electron]
+    WEB[浏览器 / Android PWA]
+    CLI[Node Web Console<br/>WSL / 无 GUI 服务器]
+  end
+
+  UI -->|typed IPC| Preload[Preload contextBridge]
+  WEB -->|HTTP /api/invoke + SSE| Server[Web Console Server]
+  CLI --> Server
   Preload --> Main[Electron Main]
-  Main --> DB[(SQLite<br/>node:sqlite)]
-  Main --> Key[DPAPI / safeStorage]
-  Main --> AI[OpenAI-compatible<br/>streaming API]
-  Main --> Sources[OpenAlex / Crossref / EPMC<br/>arXiv / PubMed / DOAJ / S2]
-  Main --> Campus[WebVPN WebContentsView<br/>isolated session]
-  UI --> Stats[Local Statistics Engine]
-  UI --> Charts[ECharts + Export]
-  UI --> Docs[DOCX / Markdown / CSV]
+  Server --> Services[同一套主进程服务层]
+
+  Main --> Services
+  Services --> DB[(SQLite WAL<br/>项目内 sciark.db)]
+  Services --> Key[DPAPI / safeStorage<br/>或 AES-256-GCM]
+  Services --> AI[OpenAI-compatible<br/>统一 AIService]
+  Services --> Pi[Pi Agent SDK<br/>持久会话 + 自定义工具]
+  Services --> RAG[BM25 + CJK gram<br/>+ hash vector]
+  Services --> Run[RunService<br/>runs / run_frames]
+  Services --> Jobs[Python / R 任务]
+  Services --> LAN[LAN HTTP + UDP 发现]
+  Services --> Zotero[Zotero 只读 SQLite]
+  Services --> Usage[UsageLedger<br/>token / 缓存 / 成本]
+  Services --> Sources[OpenAlex / Crossref / EPMC<br/>arXiv / PubMed / DOAJ / S2]
+
+  UI --> Stats[本地统计引擎]
+  UI --> Charts[ECharts]
+  UI --> Mol[Three.js 分子工作台]
+  UI --> PDF[pdf.js 阅读/批注]
 ```
 
 详见 [架构文档](./docs/ARCHITECTURE.md)。
@@ -294,6 +455,66 @@ flowchart TB
 - **保真守卫**：改写前后比较数字、引用、URL、`【待补充】` 标记；缺失时保留第一版，不把“更自然”置于事实之上。
 - 综述工作流也在正文写入工作流前运行同一检查，并把结果保存到 `workflow_runs.steps[].humanizer`。
 - 这里的“人味”是编辑质量，不是 AI 检测规避；UI 和文档都不承诺任何检测分数。
+
+### Pi 研究代理
+
+- 2.0 的「研究对话」不是把聊天记录塞进提示词，而是用 **Pi Agent SDK** 启动一个持久会话：每个课题在 `.sciark/agent/sessions` 下保存会话文件，重启后继续。
+- 模型通过 `ModelRuntime.registerProvider` 注册为 OpenAI-compatible provider，API Key 只存在于主进程内存与操作系统密钥库，不写入会话文件、不写入 models.json。
+- 系统提示由 `DefaultResourceLoader.appendSystemPromptOverride` 追加：只读项目、不编造、引用必须带 `[P#]`/`[p.N]`。
+- 三个只读科研工具：`sciark_project`（课题概况与资料计数）、`sciark_search_papers`（关键词查项目文献）、`sciark_list_notes`（最近笔记片段）。
+- 事件流统一为 `status/message/delta/reasoning/tool/usage/error`；主进程把消息与工具调用落库，渲染层只负责展示与重连。
+- 明确边界：代理可以读项目、查文献、看笔记，但不能替用户改数据或对外提交；所有写入仍由用户操作。
+
+### 持久运行协议（RunService）
+
+ClawsGo 最值得迁移的不是界面，而是「任务生命周期长于连接」的协议。SciArk 用 `runProtocol.ts` 与 `RunService` 实现了一个本地版本：
+
+```text
+POST start
+  → createRun(queued)
+  → run-started
+  → evidence / plan parts
+  → delta*  (seq 单调递增，每帧落库)
+  → done / error
+  ← snapshot（断线重连时）
+  ← ack(seq)（客户端已消费）
+```
+
+- **帧**：`part` 新增/更新、`status`、`usage`、`error`；单 part 上限 200k 字符、最多 200 个 part，超出保留尾部/丢弃最旧。
+- **去重与恢复**：同一 seq 只保留最后出现；客户端用 `applyRunFrame` 不可变累积；重连先取 snapshot，再补 `framesAfter`。
+- **结算权威**：数据库里的 run 行与 terminal frame 是唯一结算依据；终态后客户端 ack，服务端记录 `acked_seq`。
+- **中断恢复**：应用启动时把遗留的 queued/running 标为 interrupted，并保留已有帧；用户可以重试，不会看到永远转圈。
+- **取消**：停止只结束当前轮，已产生的证据与部分答案保留。
+
+### RAG、Zotero 与引用纪律
+
+- RAG 索引在内存中按项目缓存，签名由论文 id/updatedAt/摘要与全文长度生成；文献变更后自动重建，不需要手动“重建索引”。
+- 分块 900–1400 字符、160 字符重叠；BM25 的 `k1=1.3, b=0.75`，标题权重 ×3，CJK 2–4 gram，256 维哈希向量权重 0.2；这是可解释的词袋混合检索，不是黑盒 embedding。
+- Zotero 连接器只读复制 `zotero.sqlite` + WAL/SHM 到临时目录，按 `collections/collectionItems/items/itemData` 还原题录；绝不写回 Zotero。
+- 引用编号在单次回答内稳定：RAG 用 `[R1]`，文献用 `[P1]`，PDF 用 `[p.N]`；UI 可点击回到来源，导出时保留编号。
+
+### 成本、缓存与上下文
+
+- `UsageLedger` 在每次请求完成时写入 `ai_usage`：功能、模型、prompt/completion/cached/reasoning token、成本、耗时、上下文构成。
+- 成本按“未缓存输入 × 输入单价 + 缓存命中 × 缓存单价 + 输出 × 输出单价”计算；费率可在「设置 → 用量」修改，预算可设为 0 表示不启用。
+- 缓存命中 token 依次读取 `prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens`、`cached_tokens`、`cache_read_input_tokens`，兼容不同网关。
+- 提示词布局把稳定课题背景放在 system 前缀，动态问题放在 user，历史按轮次保留；长文献先做确定性句子压缩，再进入上下文。
+- 上下文面板把估算构成与实际 token 并列展示，避免把“估算”伪装成“账单”。
+
+### 跨平台与 Web 控制台
+
+- 主进程通过 `paths.ts` 解析用户数据、文档与项目目录，通过 `electronFacade.ts` 在无 Electron 时降级；`SettingsStore` 在无 `safeStorage` 时使用 AES-256-GCM + 本地密钥文件。
+- `src/server/index.ts` 把同一套 IPC handler 挂到 HTTP transport：`POST /api/invoke`、`GET /api/events`（SSE）、静态资源与健康检查；token 可用 Bearer、Cookie 或查询参数。
+- 渲染层 `webBridge.ts` 在浏览器里安装 `window.sciark` 的递归 Proxy，把方法名映射为 IPC channel，把 SSE 事件转成 `onEvent`；因此同一份 React 代码既能跑 Electron，也能跑浏览器。
+- Electron 的目标是 Windows NSIS/portable 与 Linux AppImage/deb；Android 不打包原生 APK，而是用响应式 Web + PWA（manifest、service worker、主屏图标）。
+- 安全边界：Web 控制台默认只监听 127.0.0.1，开局域网需显式 `--host 0.0.0.0` 并设置 token；所有本地文件操作在浏览器端会明确拒绝，而不是静默失败。
+
+### 分子与计算化学
+
+- `src/shared/molecule.ts` 是纯函数库：元素表、分子式/分子量、XYZ/PDB 解析与序列化、共价半径成键推断、Gaussian/ORCA 输入生成、日志解析；47 项单测覆盖。
+- UI 用 Three.js 渲染球棍模型，Three.js 只负责显示；所有化学数据与输入文本都由纯函数生成，便于测试与导出。
+- 成键推断基于共价半径与空间哈希，只补缺失键，不覆盖用户手工设置的键；芳香环无法仅凭几何可靠区分，文档明确标注。
+- 结果解析识别正常/错误终止、SCF、HOMO/LUMO/gap、偶极、频率与末帧几何；解析失败保留原文，不把“没解析到”说成“计算失败”。
 
 ### 本地自学习与技能进化
 
@@ -339,11 +560,15 @@ skills/
 - 数据：本地统计 → `Analyst` 解释 → `Chart Director` 映射（如果用户选择）。
 - 写作：项目上下文 + 模板规划 → `Editor` 建议 → humanizer-zh 检查 → 用户确认 → 自动快照后写入 → 采纳经验。
 - 模板：解析 → 规则规划 → Agent 规划（可选）→ 绑定到文稿 → 逐节撰写与图表位插入。
+- 深度研究：RAG 检索 → 证据筛选 → `[R]` 编号 → 长文生成（推理与回答分轨）→ 终态落库 → 断线 snapshot 恢复。
+- PDF：绑定/解析 → 页内文本 → 批注 → 页内问答；批注与问答都可回到页码。
+- 分子：XYZ/PDB/日志导入 → 成键推断 → 3D 编辑 → Gaussian/ORCA 输入 → 结果解析。
 
 ### 知识库与数据库
 
-- SQLite（WAL）保存项目、文献、数据集、分析、图表、方案、文稿、版本、笔记、活动、工作流、模板与经验信号。
+- SQLite（WAL）保存项目、文献、数据集、分析、图表、方案、文稿、版本、笔记、活动、工作流、模板、经验信号、批注、AI 用量、持久运行与运行帧、计算任务、代理会话。
 - 知识检索不依赖向量数据库：对中文二元/三元组与英文词做本地评分，标题、标签与内容权重不同；来源类型也参与排序。
+- 2.0 新增四张核心表：`annotations`（PDF 批注）、`ai_usage`（请求级 token/成本/上下文构成）、`runs` + `run_frames`（持久运行与帧）、`compute_jobs`（Python/R 任务）；代理会话存在 `agent_sessions`。
 - 每个 Product artifact 都可回到它所属的项目与工作流；模板规划与版本快照一起保存。
 
 ### 插件调用与连接器
@@ -389,21 +614,36 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 ## 快速开始
 
-### 使用已构建的 Windows 包
+### 使用已构建的安装包
 
 构建产物位于 `release/`：
 
-- `SciArk-1.4.6-x64.exe`：NSIS 安装包；
-- `SciArk-1.4.6-portable.exe`：单文件便携版；
-- `SciArk-1.4.6-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.0.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.0.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.0.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
+- Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
 
 启动后按五步引导完成配置。也可以先载入演示课题体验完整工作区。演示数据中标明：文献元数据来自真实公开题录，数据为程序生成的合成数据。
 
-绿色版 ZIP 无需安装：解压到任意可写目录（不建议放在 `Program Files`），双击 `SciArk.exe`。项目数据仍然保存在 `%APPDATA%\SciArk`；卸载/删除绿色版目录不会自动删除项目数据，请先备份。
+项目默认存放在 `文档\SciArk Projects\<课题名>\`，每个课题是一个独立文件夹（`.sciarkproj` + `sciark.db` + `exports/` + `attachments/`）。设置与密钥在 `%APPDATA%\SciArk`，卸载/删除绿色版目录不会删除课题数据，请先备份。
 
-> 当前构建未做代码签名，Windows SmartScreen 可能提示“未知发布者”。请核对文件来自本仓库的 `release/` 目录，并在分发前自行签名。
+> 当前 Windows 构建未做代码签名，SmartScreen 可能提示“未知发布者”。核对文件来自本仓库 `release/`，并在分发前自行签名。
+
+### 使用 Web 控制台（WSL / 服务器 / 手机）
+
+```powershell
+pnpm build:web
+pnpm build:server
+$env:SCIARK_WEB_TOKEN="换成你自己的长 token"
+node out/server/index.cjs --host 0.0.0.0 --port 7788
+```
+
+- 浏览器打开 `http://<主机IP>:7788/?token=...`；也可只监听 `127.0.0.1`。
+- Android/手机用同一地址访问，可“添加到主屏幕”作为 PWA；窄屏会自动切换为抽屉导航与单列工作台。
+- 无 GUI 的 WSL/Linux 只需 Node.js，不需要 Electron；本地文件对话框、文件夹定位不可用，界面会明确提示。
+- 只建议在可信局域网使用；公网部署请自行加反向代理、TLS 与访问控制。
 
 ### 配置 AI
 
@@ -433,8 +673,9 @@ Key 只保存在本机，由 Windows 系统凭据能力加密。没有 Key 也�
 
 - Node.js ≥ 22.19（本仓库使用 Node 24）
 - pnpm 12+
-- Windows 10/11 x64
-- 无需安装 Python、R、数据库服务或本地模型运行时；统计复核会自动探测 Python/R，未安装时仍生成可复跑的脚本。
+- Windows 10/11 x64 或 Linux x64
+- 无需安装 Python、R、数据库服务或本地模型运行时；统计复核与计算任务会自动探测 Python/R，未安装时仍可生成可复跑脚本、导出输入文件。
+- Web 控制台只需 Node.js；Android 通过浏览器/PWA 接入，不需要 Android SDK。
 
 ### 安装与运行
 
@@ -443,7 +684,7 @@ pnpm install
 pnpm dev
 ```
 
-> 如果终端预设了 `ELECTRON_RUN_AS_NODE=1`，请在启动前清除：`$env:ELECTRON_RUN_AS_NODE=$null`。
+> 如果终端预设了 `ELECTRON_RUN_AS_NODE=1`，请在启动前清除：`$env:ELECTRON_RUN_AS_NODE=$null`。否则 Electron 会以 Node 模式启动，窗口不会出现。
 
 ### 质量检查
 
@@ -451,6 +692,8 @@ pnpm dev
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm build:web
+pnpm build:server
 ```
 
 ### 打包
@@ -458,11 +701,14 @@ pnpm build
 ```powershell
 pnpm package:win
 pnpm package:zip
+pnpm package:linux   # Linux AppImage + deb
 ```
 
 - `package:win` 生成 NSIS 安装包、单文件便携版和 `release/win-unpacked/`。
 - `package:zip` 把 `win-unpacked` 打为绿色版 ZIP（含 `使用说明.txt`、Electron 许可证与 SciArk LICENSE），无需安装。
-- 使用本机已解包的 Electron 作为 `electronDist`，不需要重新下载 Electron。生产包只包含 `out/`，不包含源码或开发依赖。
+- 2.0 的生产包除 `out/` 外还包含 `node_modules/`：Pi Agent SDK 以动态 `import()` 加载，不能只打 `out/`；`app.asar.unpacked` 会保留原生模块。
+- 打包前先关闭正在运行的 SciArk，否则 `release/win-unpacked` 中的 DLL 被占用会导致 EPERM。
+- Android 不生成 APK：使用 Web 控制台 + PWA。
 
 ### 本地模拟 AI
 
@@ -477,19 +723,19 @@ node scripts/mock-ai-server.mjs
 
 ## 数据、隐私与安全
 
-- **本地优先**：项目、文献、数据、文稿和运行记录保存在本地 SQLite。
-- **Key 加密**：Electron `safeStorage` / Windows DPAPI。
+- **本地优先**：项目、文献、数据、文稿和运行记录保存在本地 SQLite；每个课题独立文件夹。
+- **Key 加密**：Electron `safeStorage` / Windows DPAPI；无 Electron 的 Web 控制台使用 AES-256-GCM + 本机密钥文件（`0o600`）。
 - **最小权限**：渲染进程无 Node；preload 只暴露白名单；外部校园网页无 preload。
 - **无遥测**：没有 SciArk 服务器、崩溃上报或使用统计。
-- **可删除**：删除项目会级联删除该项目物证；目前不提供整库恢复，请自行备份数据目录。
-- **可控的 AI 边界**：AI 只收到当前任务所需片段；文献检索 API 只收到检索式。
+- **可删除**：删除项目会级联删除该项目物证；删除进入回收站目录，可在项目文件夹中恢复；整库恢复仍需自行备份。
+- **可控的 AI 边界**：AI 只收到当前任务所需片段；文献检索 API 只收到检索式；RAG/深度研究会在回答中标注引用。
 
 完整说明：[隐私与数据](./docs/PRIVACY.md)。
 
 ## 验证与质量
 
-- `pnpm typecheck`：主进程、preload、渲染进程严格 TypeScript 检查。
-- `pnpm test`：52 个单元测试覆盖：
+- `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
+- `pnpm test`：26 个测试文件、241 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -500,11 +746,15 @@ node scripts/mock-ai-server.mjs
   - 统计复核脚本生成（Python / R / SPSS）与列名映射；
   - 快照导入的按 id/更新时间合并、跳过与更新规则；
   - Markdown/TeX/Typst/DOCX 模板解析、图表位识别、模板规划与严格输出截断；
-  - AI JSON 容错解析。
-- 生产包 smoke test：`file://` 加载、懒加载页面 chunk、SQLite 访问。
+  - AI JSON 容错解析、模型列表与 OpenCode Go 请求头；
+  - 用量成本估算、缓存 token 读取、上下文构成归一化；
+  - RAG 分块/BM25/CJK gram/引用；Zotero 题录映射与 BibTeX；运行帧 seq/去重/snapshot/ack/clip；UDP 发现编解码；分子 XYZ/PDB/成键/输入/日志解析。
+- 生产包 smoke test：`file://` 加载、懒加载页面 chunk、SQLite 访问、Pi 动态 import、单实例、多项目标签。
+- Web 控制台 smoke test：`/health`、`app:bootstrap`、静态资源、PWA manifest/service worker、移动端 Playwright 截图、SSE 事件。
 - 本地 loopback mock 服务验证：AI 流式返回、多角色顺序、停止与错误、工作流落库。
 - **真实验收**：真实 DeepSeek Key、真实校园 WebVPN 与知网、真实课题「钠电池阳极材料综述」的完整走查，含 64 条开放题录检索、20 篇入藏、三智能体综述、知网 EndNote 导入与写作舱起草。记录见 [真实验收](./docs/ACCEPTANCE.md)。
 - **路线图验收（1.1.0）**：统计顾问判定 + Python 复核一致（t = −2.321, p = 0.0253）、PDF 全文解析、混合检索、快照提交与同步、局域网加入/建组/设备注销/会话跨重启、DOCX 导出与 NSIS 安装/卸载。记录见 [路线图验收](./docs/ACCEPTANCE-ROADMAP.md) 与 [实现说明](./docs/ROADMAP.md)。
+- **2.0 验收**：深度研究 run `fb7b2b3f` 成功（8 段证据、8 篇文献、seq 2135）；打包版 Pi 回复“可用”；单实例第二次启动 4 秒内退出；多项目标签切换；四主题截图；Windows 与 Web 控制台双端。完整记录见 [2.0 验收](./docs/ACCEPTANCE-2.0.md)。
 - 独立视觉与 UX 走查记录见 [设计说明](./docs/DESIGN.md) 与 [双评审记录](./docs/REVIEW.md)。
 - 统计 p 值曾发现分布参数调用错误，已通过已知数值测试锁定并修复；这不是“指标”，而是本项目质量流程的一部分。
 
@@ -525,7 +775,12 @@ node scripts/mock-ai-server.mjs
 - **知识检索不是语义向量检索**：当前使用本地关键词/中文 n-gram 评分；对高度同义的提问可能漏召回。
 - **出版社更正记录会被当作独立题录**：Crossref 上的更正/勘误条目（如期刊更正页）按现有 DOI 与标题归一规则无法与其原文合并，导入后需手动删除或合并。
 - **未接入本地 OCR**：PDF 文本层可解析并进入检索；扫描版 PDF 没有文本层，会明确提示，尚未接入 OCR。
-- **只支持 Windows**：UI 与标题栏按 Windows 设计；尚无 macOS/Linux 发布物。
+- **跨平台是“同一套代码 + 分目标构建”**：Windows 已验证打包与运行；Linux 已配置 AppImage/deb 目标但未在本机产出安装包；Android 不是原生 APK，而是浏览器/PWA。
+- **分子工作台不是量子化学引擎**：只做建模、输入生成与结果文本解析，不执行 Gaussian/ORCA 计算；复杂波函数分析、激发态、周期性体系未覆盖。
+- **Zotero 是只读连接**：不写回 Zotero，不同步附件文件；只导入题录，PDF 仍需单独绑定。
+- **运行协议是单机/单服务实现**：runs 与 run_frames 存在项目 SQLite 中，没有云端多副本、跨设备接管或服务端队列；同一课题不建议多端同时写。
+- **局域网已验证单机双端**：自动发现、动态密码、消息与快照代码已落地；真实双机/多设备并发仍需在目标局域网验收。动态密码与会话令牌走明文 HTTP，只在可信局域网使用。
+- **Web 控制台默认单用户**：token 是共享密钥，没有多用户账号、权限分级与审计日志；公网部署需自行加反向代理、TLS 与访问控制。
 - **没有自动更新通道**：安装包需手动替换。
 - **演示数据是合成的**：不会用于真实研究；界面明确标注。
 
@@ -536,21 +791,46 @@ SciArk/
 ├─ electron.vite.config.ts
 ├─ electron-builder.yml
 ├─ src/
-│  ├─ main/          Electron 主进程、SQLite、AI、来源、校园浏览、经验进化
+│  ├─ main/          Electron 主进程、SQLite、AI、Pi、RAG、运行、任务、LAN、Zotero
+│  ├─ server/        无 Electron 的 HTTP/SSE Web 控制台
 │  ├─ preload/       白名单桥接
-│  ├─ shared/        领域类型、智能体、Prompt、humanizer、模板规划、统计、解析
-│  └─ renderer/      React 界面、设计系统、页面与本地引擎
+│  ├─ shared/        领域类型、智能体、Prompt、Run 协议、RAG、Zotero、分子、统计、解析
+│  └─ renderer/      React 界面、设计系统、工作台/分子/LAN 页面与本地引擎
 ├─ skills/           可审阅的科研 Skill 文档（运行时经验在用户数据目录）
 ├─ tests/            单元测试与导入/模板夹具
-├─ docs/             架构、用户指南、隐私、来源、设计、验收与路线图
+├─ docs/             架构、用户指南、隐私、来源、设计、验收、REA 与架构图
 ├─ scripts/          本地模拟 AI 与开发工具
 ├─ resources/fonts/  Instrument Serif（OFL）
 └─ build/            应用图标
 ```
 
+### 关键目录补充
+
+- `src/main/runs.ts` + `src/shared/runProtocol.ts`：持久研究运行与帧协议。
+- `src/main/rag.ts` + `src/shared/rag.ts`：本地文献库混合检索。
+- `src/main/piAgent.ts`：Pi 研究代理与只读科研工具。
+- `src/server/index.ts` + `src/renderer/src/lib/webBridge.ts`：Web 控制台与浏览器桥。
+- `src/shared/molecule.ts` + `src/renderer/src/pages/molecule/`：分子建模与计算化学输入/结果。
+- `docs/diagrams/sciark-2.0-architecture.html`：2.0 架构图（Archify 生成）。
+- `docs/CLAWSGO-REA.md`：ClawsGo 静态复核证据与迁移边界。
+
 ## 路线图
 
-1.4.6（当前）：
+2.0.0（当前）：
+
+- **持久研究工作台**：合并研究对话与深度研究运行；左侧任务流、中间对话/运行、右侧上下文与运行环境；断线 snapshot 恢复、终态 ack、失败可重试。
+- **Pi 研究代理**：项目内持久会话、只读科研工具、系统提示与引用纪律；Key 不落会话文件，打包版端到端验证“可用”。
+- **文献库 RAG**：BM25 + CJK gram + 256 维哈希向量，综合回答与只检索两种模式，`[R]` 引用。
+- **Zotero/BibTeX**：只读探测 Zotero SQLite，按分类导入题录；全库 BibTeX 导出。
+- **PDF 阅读/批注/页内问答**：pdf.js、四色批注、归一化坐标、`[p.N]` 引用、绑定旧文献。
+- **分子与计算化学**：Three.js 三维编辑、XYZ/PDB、Gaussian/ORCA 输入与日志解析。
+- **LAN 2.0**：UDP 47899 自动发现、6 位 30 秒动态密码、多端消息/快照。
+- **跨平台 + Web 控制台**：Windows/Linux 构建目标、浏览器与 Android PWA、无 GUI 的 Node 服务；同一套 IPC 通过 HTTP/SSE 暴露。
+- **四套结构性主题**：voyage / observatory / herbarium / celadon。
+- **上下文与成本**：请求级 token/缓存/成本账本与 dsh-context 风格面板。
+- 26 个测试文件、241 项单测；Windows 与 Web 双端验收。
+
+1.4.6：
 
 - 「补齐待补充」与「从项目起草」现在会把**已纳入文献的摘要**（前 12 篇，按 [Pn] 对应引用）一起交给编辑，
   先归纳这些研究实际采用的设计、样本、测量与纳入/排除标准，再补全方法/摘要中的占位内容，并标注 [Pn]。

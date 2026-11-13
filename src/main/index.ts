@@ -41,9 +41,14 @@ process.on('unhandledRejection', (reason) => {
 if (process.env.SCIARK_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.SCIARK_DEBUG_PORT)
 }
+if (process.platform === 'win32') app.setAppUserModelId('SciArk')
 const gotLock = app.requestSingleInstanceLock()
 writeStartupLog(`single instance lock=${gotLock}`)
-if (!gotLock) app.quit()
+if (!gotLock) {
+  // 立即退出，避免第二个实例继续注册 whenReady 后再弹出窗口。
+  app.exit(0)
+  process.exit(0)
+}
 
 const rootDir = dirname(fileURLToPath(import.meta.url))
 const preloadPath = join(rootDir, '../preload/index.cjs')
@@ -216,7 +221,10 @@ app.whenReady().then(() => {
   const userData = app.getPath('userData')
   let db
   try {
-    projectStore = new ProjectStore()
+    projectStore = new ProjectStore({
+      userData: app.getPath('userData'),
+      projectsDir: process.env.SCIARK_PROJECTS_DIR?.trim() || join(app.getPath('documents'), 'SciArk Projects')
+    })
     db = projectStore.db
     writeStartupLog('project store ready (per-project folders)')
   } catch (error) {
@@ -225,7 +233,7 @@ app.whenReady().then(() => {
     app.quit()
     return
   }
-  settingsStore = new SettingsStore()
+  settingsStore = new SettingsStore({ dataDir: app.getPath('userData') })
   const usageLedger = new UsageLedger(db, settingsStore)
   aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
   const literature = new LiteratureService(settingsStore)
@@ -263,7 +271,9 @@ app.whenReady().then(() => {
     runs,
     zotero,
     getMainWindow: () => mainWindow,
-    preloadPath
+    preloadPath,
+    dataDir: app.getPath('userData'),
+    appVersion: app.getVersion()
   })
   writeStartupLog('ipc registered')
 
@@ -280,8 +290,9 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', () => {
-  if (mainWindow) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore()
+    if (!mainWindow.isVisible()) mainWindow.show()
     mainWindow.focus()
   }
 })

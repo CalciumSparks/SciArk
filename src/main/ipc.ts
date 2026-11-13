@@ -1,4 +1,6 @@
-import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
+import type * as Electron from 'electron'
+import { electronApi } from './electronFacade'
+import { resolveDocumentsDir } from './paths'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -63,7 +65,7 @@ export function shutdownLan(): void {
   }
 }
 
-interface IpcContext {
+export interface IpcContext {
   db: SciArkDB
   projects: ProjectStore
   settings: SettingsStore
@@ -80,7 +82,30 @@ interface IpcContext {
   runs: RunService
   getMainWindow: () => Electron.BrowserWindow | null
   preloadPath: string
+  dataDir: string
+  appVersion: string
 }
+
+export interface IpcTransport {
+  handle(channel: string, handler: (event: unknown, ...args: any[]) => unknown): void
+  removeHandler(channel: string): void
+}
+
+function electronTransport(): IpcTransport {
+  const api = electronApi()
+  const ipcMain = api?.ipcMain
+  if (!ipcMain) throw new Error('Electron IPC 不可用。')
+  return {
+    handle(channel, handler) {
+      ipcMain.handle(channel, (event, ...args) => handler(event, ...args))
+    },
+    removeHandler(channel) {
+      ipcMain.removeHandler(channel)
+    }
+  }
+}
+
+let activeTransport: IpcTransport | null = null
 
 const MAX_IMPORT_BYTES = 80 * 1024 * 1024
 const MAX_ROWS = 200_000
@@ -159,8 +184,10 @@ function resultsToImportRecords(records: unknown): ImportRecord[] {
 }
 
 function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
-  ipcMain.removeHandler(channel)
-  ipcMain.handle(channel, async (_event, ...args: unknown[]) => {
+  const transport = activeTransport
+  if (!transport) throw new Error('IPC 传输层尚未初始化。')
+  transport.removeHandler(channel)
+  transport.handle(channel, async (_event, ...args: unknown[]) => {
     try {
       return await fn(...args)
     } catch (error) {
@@ -170,11 +197,35 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
   })
 }
 
-export function registerIpc(ctx: IpcContext): void {
+export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronTransport()): void {
   const { db, projects, settings, ai, literature, evolution, campus, usage, annotations, jobs, agent, rag, zotero, runs, getMainWindow } =
     ctx
-  const snapshots = new SnapshotStore(app.getPath('userData'))
-  if (!lanService) lanService = new LanService({ db, snapshots, dataDir: app.getPath('userData') })
+  const electron = electronApi()
+  const dialog = electron?.dialog ?? ({
+    showSaveDialog: async () => {
+      throw new Error('网页控制台暂不支持系统保存对话框，请使用浏览器下载。')
+    },
+    showOpenDialog: async () => {
+      throw new Error('网页控制台暂不支持系统文件对话框，请使用浏览器上传。')
+    }
+  } as unknown as Electron.Dialog)
+  const shell = electron?.shell ?? {
+    openExternal: async () => {
+      throw new Error('网页控制台请在浏览器中打开链接。')
+    },
+    openPath: async () => '网页控制台不支持打开本地文件夹。',
+    showItemInFolder: () => undefined
+  }
+  const clipboard = electron?.clipboard ?? {
+    writeText: async () => undefined,
+    readText: async () => ''
+  }
+  const BrowserWindow = electron?.BrowserWindow ?? {
+    getFocusedWindow: () => ctx.getMainWindow()
+  }
+  activeTransport = transport
+  const snapshots = new SnapshotStore(ctx.dataDir)
+  if (!lanService) lanService = new LanService({ db, snapshots, dataDir: ctx.dataDir })
 
   handle(IPC.appBootstrap, (): AppBootstrap => {
     const all = settings.getAll()
@@ -182,10 +233,10 @@ export function registerIpc(ctx: IpcContext): void {
     return {
       settings: all,
       projects: projectList,
-      appVersion: app.getVersion(),
+      appVersion: ctx.appVersion,
       electronVersion: process.versions.electron,
       platform: process.platform,
-      dataPath: app.getPath('userData'),
+      dataPath: ctx.dataDir,
       firstRun: !all.onboarded,
       demoSeedAvailable: !projectList.some((p) => p.title.includes('演示课题'))
     }
@@ -198,7 +249,7 @@ export function registerIpc(ctx: IpcContext): void {
   })
 
   handle(IPC.appOpenDataFolder, async () => {
-    await shell.openPath(app.getPath('userData'))
+    await shell.openPath(ctx.dataDir)
   })
 
   handle(IPC.appSaveAs, async (request) => {
@@ -257,17 +308,18 @@ export function registerIpc(ctx: IpcContext): void {
   })
 
   handle(IPC.appVersion, () => ({
-    app: app.getVersion(),
+    app: ctx.appVersion,
     electron: process.versions.electron,
     node: process.versions.node,
     chrome: process.versions.chrome
   }))
 
-  ipcMain.removeHandler(IPC.appSetZoom)
-  ipcMain.handle(IPC.appSetZoom, (event, factor) => {
+  transport.removeHandler(IPC.appSetZoom)
+  transport.handle(IPC.appSetZoom, (event, factor) => {
     const numeric = Number(factor)
     if (!Number.isFinite(numeric)) return
-    event.sender.setZoomFactor(Math.max(0.9, Math.min(1.2, numeric)))
+    const sender = event as { sender?: { setZoomFactor?: (value: number) => void } }
+    sender.sender?.setZoomFactor?.(Math.max(0.9, Math.min(1.2, numeric)))
   })
 
   handle(IPC.settingsGet, () => settings.getAll())
@@ -343,6 +395,8 @@ export function registerIpc(ctx: IpcContext): void {
     })
   })
 
+  handle(IPC.projectsOpen, (id) => projects.openById(asProject(id)))
+
   handle(IPC.projectsOpenFile, async () => {
     const win = BrowserWindow.getFocusedWindow()
     const options: Electron.OpenDialogOptions = {
@@ -365,7 +419,7 @@ export function registerIpc(ctx: IpcContext): void {
     const win = BrowserWindow.getFocusedWindow()
     const options: Electron.SaveDialogOptions = {
       title: '复制课题文件到…',
-      defaultPath: join(app.getPath('documents'), `${slugifyProjectTitle(project.title)}${PROJECT_FILE_EXTENSION}`),
+      defaultPath: join(resolveDocumentsDir(), `${slugifyProjectTitle(project.title)}${PROJECT_FILE_EXTENSION}`),
       filters: [{ name: 'SciArk 课题', extensions: [PROJECT_FILE_EXTENSION.replace('.', '')] }]
     }
     const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
@@ -834,6 +888,11 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.lanStart, (projectId) => lanService!.start(asProject(projectId)))
   handle(IPC.lanStop, () => lanService!.stop())
   handle(IPC.lanStatus, () => lanService!.status())
+  handle(IPC.lanDiscover, (projectId) =>
+    lanService!.startDiscovery(projectId ? asProject(projectId) : undefined)
+  )
+  handle(IPC.lanPeers, () => lanService!.discovered())
+  handle(IPC.lanStopDiscovery, () => lanService!.stopDiscovery())
   handle(IPC.lanGroupCreate, (projectId, name) => lanService!.createGroup(asProject(projectId), asString(name, 40)))
   handle(IPC.lanDeviceAssign, (projectId, deviceId, groupId) =>
     lanService!.assignDevice(asProject(projectId), asString(deviceId, 80), groupId ? asString(groupId, 80) : null)
@@ -920,8 +979,8 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.evolutionClear, (agentId) => evolution.clear(agentId ? asString(agentId, 40) : undefined))
   handle(IPC.evolutionOpenFolder, () => evolution.openFolder())
 
-  ipcMain.removeHandler(IPC.aiStream)
-  ipcMain.handle(IPC.aiStream, async (event, request: AIRequest) => {
+  transport.removeHandler(IPC.aiStream)
+  transport.handle(IPC.aiStream, async (event, request: AIRequest) => {
     if (!request || !Array.isArray(request.messages)) throw new Error('AI 请求格式无效。')
     if (!request.requestId) request.requestId = randomUUID()
     const req = {
@@ -937,7 +996,7 @@ export function registerIpc(ctx: IpcContext): void {
       maxTokens: typeof request.maxTokens === 'number' ? request.maxTokens : undefined,
       json: Boolean(request.json)
     }
-    ai.start(req, event.sender)
+    ai.start(req, (event as { sender: Parameters<AIService['start']>[1] }).sender)
     return { requestId: req.requestId }
   })
 

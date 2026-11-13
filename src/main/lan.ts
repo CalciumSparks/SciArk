@@ -14,6 +14,7 @@ import type {
 } from '../shared/types'
 import type { SciArkDB } from './db'
 import type { SnapshotStore } from './snapshots'
+import { LanDiscovery, type DiscoveredPeer } from './discovery'
 
 interface LanStateFile {
   version: 1
@@ -130,6 +131,7 @@ export class LanService {
   private peers = new Map<string, LanPeerState>()
   private peerFile: string
   private hostDeviceId: string | null = null
+  private discovery: LanDiscovery | null = null
 
   constructor(options: { db: SciArkDB; snapshots: SnapshotStore; dataDir: string }) {
     this.db = options.db
@@ -224,6 +226,46 @@ export class LanService {
       .sort((a, b) => Number(b.isHost) - Number(a.isHost) || a.label.localeCompare(b.label))
   }
 
+  /** 启动 UDP 自动发现。主持人广播端口；未开协作时只监听不广播。 */
+  async startDiscovery(projectId?: string): Promise<DiscoveredPeer[]> {
+    this.discovery?.stop()
+    const identity = localIdentity()
+    const discovery = new LanDiscovery({
+      selfId: deviceIdFor(identity.mac),
+      onError: () => undefined
+    })
+    this.discovery = discovery
+    if (this.server && this.port) {
+      const pid = projectId ?? this.projectId
+      let title = ''
+      if (pid) {
+        try {
+          title = this.db.getProject(pid)?.title ?? ''
+        } catch {
+          title = ''
+        }
+      }
+      await discovery.start({
+        id: deviceIdFor(identity.mac),
+        name: identity.hostname,
+        port: this.port,
+        projectTitle: title
+      })
+    } else {
+      await discovery.startPassive()
+    }
+    return discovery.peers()
+  }
+
+  discovered(): DiscoveredPeer[] {
+    return this.discovery?.peers() ?? []
+  }
+
+  stopDiscovery(): void {
+    this.discovery?.stop()
+    this.discovery = null
+  }
+
   async start(projectId: string): Promise<LanSessionInfo> {
     if (this.server && this.projectId === projectId) return this.status()
     await this.stop()
@@ -267,6 +309,11 @@ export class LanService {
     const port = await this.listen()
     this.projectId = projectId
     this.port = port
+    try {
+      await this.startDiscovery(projectId)
+    } catch {
+      // UDP 发现失败不应阻断协作服务本身。
+    }
     return this.status()
   }
 
@@ -294,6 +341,7 @@ export class LanService {
   }
 
   async stop(): Promise<void> {
+    this.stopDiscovery()
     if (this.server) {
       await new Promise<void>((resolve) => this.server!.close(() => resolve()))
       this.server = null

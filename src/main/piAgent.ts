@@ -90,6 +90,7 @@ export class PiKernel {
   private emit: (event: AgentEvent) => void
   private runtimes = new Map<string, Runtime>()
   private statuses = new Map<string, AgentStatus>()
+  private reconciledProjects = new Set<string>()
   private piModule: Promise<PiModule> | null = null
 
   constructor(
@@ -102,10 +103,15 @@ export class PiKernel {
     this.projects = projects
     this.settings = settings
     this.emit = emit
-    this.db.markRunningAgentSessionsInterrupted()
   }
 
   list(projectId: string): AgentSessionInfo[] {
+    // 启动时没有打开的课题，不能在这里直接访问项目库；等某个课题第一次被列会话时，
+    // 再把上次异常退出遗留的 running 状态收敛成 idle。
+    if (!this.reconciledProjects.has(projectId)) {
+      this.db.markRunningAgentSessionsInterrupted()
+      this.reconciledProjects.add(projectId)
+    }
     return this.db.listAgentSessions(projectId).map((session) => ({
       ...session,
       status: this.statuses.get(session.id) ?? session.status

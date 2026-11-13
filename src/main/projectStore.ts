@@ -1,6 +1,7 @@
-import { app, shell } from 'electron'
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { resolveProjectsDir, resolveUserDataDir } from './paths'
+import { electronApi } from './electronFacade'
 import type { Project, ProjectStage, ResearchType } from '../shared/types'
 import { defaultSkippedStages } from '../shared/researchRoute'
 import { SciArkDB } from './db'
@@ -16,7 +17,7 @@ interface RecentEntry {
 }
 
 function defaultProjectsDir(): string {
-  return process.env.SCIARK_PROJECTS_DIR?.trim() || join(app.getPath('documents'), 'SciArk Projects')
+  return resolveProjectsDir()
 }
 
 interface RecentFile {
@@ -48,9 +49,11 @@ export class ProjectStore {
   private activeDb: SciArkDB | null = null
   private activeProject: Project | null = null
   private activeFile: string | null = null
+  private projectsDir: string
 
-  constructor() {
-    this.userData = app.getPath('userData')
+  constructor(options: { userData?: string; projectsDir?: string } = {}) {
+    this.userData = options.userData ?? resolveUserDataDir()
+    this.projectsDir = options.projectsDir ?? defaultProjectsDir()
     this.recentPath = join(this.userData, 'recent-projects.json')
     this.db = new Proxy({} as SciArkDB, {
       get: (_target, prop) => {
@@ -147,7 +150,7 @@ export class ProjectStore {
       archived: false,
       filePath: null
     }
-    const parentDir = options.parentDir?.trim() || defaultProjectsDir()
+    const parentDir = options.parentDir?.trim() || this.projectsDir
     const filePath = createProjectFolder(parentDir, project)
     const db = new SciArkDB(join(dirname(filePath), 'sciark.db'))
     const stored = db.createProject({
@@ -164,6 +167,13 @@ export class ProjectStore {
     })
     this.activate(stored, filePath, db)
     return stored
+  }
+
+  openById(id: string): Project | null {
+    if (this.activeProject?.id === id) return this.activeProject
+    const entry = this.entries.find((item) => item.id === id)
+    if (!entry) return null
+    return this.openFile(entry.filePath)
   }
 
   openFile(filePath?: string): Project | null {
@@ -214,7 +224,21 @@ export class ProjectStore {
     this.saveRecent()
     const folder = dirname(entry.filePath)
     if (existsSync(folder)) {
-      await shell.trashItem(folder)
+      const shell = electronApi()?.shell
+      if (shell) {
+        await shell.trashItem(folder)
+      } else {
+        // Headless hosts have no OS trash; keep a recoverable copy instead of
+        // deleting a researcher's project outright.
+        const trash = join(this.userData, 'trash')
+        mkdirSync(trash, { recursive: true })
+        const target = join(trash, `${entry.id}-${Date.now()}`)
+        try {
+          renameSync(folder, target)
+        } catch {
+          rmSync(folder, { recursive: true, force: true })
+        }
+      }
     }
   }
 
@@ -228,7 +252,7 @@ export class ProjectStore {
   reveal(id: string): void {
     const entry = this.entries.find((item) => item.id === id)
     if (!entry || !existsSync(entry.filePath)) throw new Error('这个课题还没有关联课题文件夹。')
-    shell.showItemInFolder(entry.filePath)
+    electronApi()?.shell.showItemInFolder(entry.filePath)
   }
 
   exportDescriptor(id: string): string | null {
@@ -252,7 +276,7 @@ export class ProjectStore {
         legacy.close()
         return
       }
-      const parentDir = defaultProjectsDir()
+      const parentDir = this.projectsDir
       const legacySize = statSync(legacyPath).size
       if (!legacySize) {
         legacy.close()

@@ -1,9 +1,10 @@
-import React, { Suspense, lazy, useEffect } from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { useAppStore } from '@/store/app'
 import { ToastHost } from '@/components/ui/ToastHost'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { TitleBar } from '@/components/layout/TitleBar'
 import { Sidebar, TopBar, openCampus } from '@/components/layout/Sidebar'
+import { ProjectTabs } from '@/components/layout/ProjectTabs'
 import { CommandPalette } from '@/components/layout/CommandPalette'
 import { HelpDrawer } from '@/components/layout/HelpDrawer'
 import { NewProjectModal } from '@/components/layout/NewProjectModal'
@@ -27,6 +28,8 @@ const KnowledgePage = lazy(() => import('@/pages/knowledge/KnowledgePage').then(
 const AgentsPage = lazy(() => import('@/pages/agents/AgentsPage').then((m) => ({ default: m.AgentsPage })))
 const AgentPage = lazy(() => import('@/pages/agent/AgentPage').then((m) => ({ default: m.AgentPage })))
 const JobsPage = lazy(() => import('@/pages/jobs/JobsPage'))
+const MoleculePage = lazy(() => import('@/pages/molecule/MoleculePage').then((m) => ({ default: m.MoleculePage })))
+const LanPage = lazy(() => import('@/pages/lan/LanPage').then((m) => ({ default: m.LanPage })))
 const SettingsPage = lazy(() => import('@/pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 const PAGE_COMPONENTS = {
@@ -41,6 +44,8 @@ const PAGE_COMPONENTS = {
   agents: AgentsPage,
   agent: AgentPage,
   jobs: JobsPage,
+  molecule: MoleculePage,
+  lan: LanPage,
   settings: SettingsPage
 } as const
 
@@ -55,19 +60,25 @@ function PageLoading(): React.JSX.Element {
 function Shell(): React.JSX.Element {
   const page = useAppStore((s) => s.page)
   const Page = PAGE_COMPONENTS[page]
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  useEffect(() => setMobileNavOpen(false), [page])
   return (
-    <div className="app-shell">
+    <div className={`app-shell${mobileNavOpen ? ' is-mobile-open' : ''}`}>
       <TitleBar />
       <div className="app-body">
         <Sidebar />
         <main className="main">
-          <TopBar />
+          <TopBar onMenu={() => setMobileNavOpen(true)} />
+          <ProjectTabs />
           <div className="content-scroll">
             <Suspense fallback={<PageLoading />}>
               <Page />
             </Suspense>
           </div>
         </main>
+        {mobileNavOpen ? (
+          <button type="button" className="mobile-scrim" aria-label="关闭导航" onClick={() => setMobileNavOpen(false)} />
+        ) : null}
       </div>
     </div>
   )

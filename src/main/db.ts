@@ -2142,7 +2142,7 @@ export class SciArkDB {
 
   /** App restart means no turn can still be executing; keep stale rows from looking live forever. */
   markRunningAgentSessionsInterrupted(): void {
-    this.exec("UPDATE agent_sessions SET status = 'idle', updated_at = ? WHERE status = 'running'", now())
+    this.exec("UPDATE agent_sessions SET status = 'idle' WHERE status = 'running'")
   }
 
   listRuns(projectId: string, limit = 20): RunSummary[] {

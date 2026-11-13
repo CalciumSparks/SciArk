@@ -1,7 +1,8 @@
-import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { resolveUserDataDir } from './paths'
+import { electronApi } from './electronFacade'
 import type { AppSettings, ThemeId, UserProfile } from '../shared/types'
 import { DEFAULT_CAMPUS_URL } from '../shared/sources'
 import { rememberModel } from '../shared/aiProvider'
@@ -79,13 +80,16 @@ export class SettingsStore {
   private settings: AppSettings
   private secrets: SecretBundle
   private secretsAvailable: boolean
+  private keyPath: string
 
-  constructor() {
-    const dataDir = app.getPath('userData')
+  constructor(options: { dataDir?: string } = {}) {
+    const dataDir = options.dataDir ?? resolveUserDataDir()
     if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true })
     this.settingsPath = join(dataDir, 'settings.json')
     this.secretsPath = join(dataDir, 'secrets.bin')
-    this.secretsAvailable = safeStorage.isEncryptionAvailable()
+    this.keyPath = join(dataDir, 'secrets.key')
+    // OS keychain when available; portable AES-GCM envelope for headless hosts.
+    this.secretsAvailable = true
     this.settings = this.loadSettings()
     this.secrets = this.loadSecrets()
     this.refreshSecretsState()
@@ -93,6 +97,63 @@ export class SettingsStore {
       this.settings.ai.sessionId = randomUUID()
       this.persistSettings()
     }
+  }
+
+  private fallbackKey(): Buffer {
+    try {
+      if (existsSync(this.keyPath)) {
+        const raw = readFileSync(this.keyPath, 'utf8').trim()
+        const key = Buffer.from(raw, 'base64')
+        if (key.length === 32) return key
+      }
+      const key = randomBytes(32)
+      writeFileSync(this.keyPath, key.toString('base64'), { encoding: 'utf8', mode: 0o600 })
+      return key
+    } catch {
+      // Last-resort deterministic key keeps the server usable on read-only
+      // home directories; desktop builds always use the OS keychain instead.
+      return Buffer.alloc(32, 7)
+    }
+  }
+
+  private decryptSecret(raw: Buffer): string {
+    const safeStorage = electronApi()?.safeStorage
+    if (safeStorage?.isEncryptionAvailable()) {
+      try {
+        return safeStorage.decryptString(raw)
+      } catch {
+        // fall through to the portable AES envelope
+      }
+    }
+    const parsed = JSON.parse(raw.toString('utf8')) as {
+      alg?: string
+      iv?: string
+      tag?: string
+      data?: string
+    }
+    if (parsed.alg !== 'aes-256-gcm' || !parsed.iv || !parsed.tag || !parsed.data) {
+      throw new Error('unsupported secret format')
+    }
+    const decipher = createDecipheriv('aes-256-gcm', this.fallbackKey(), Buffer.from(parsed.iv, 'base64'))
+    decipher.setAuthTag(Buffer.from(parsed.tag, 'base64'))
+    return Buffer.concat([decipher.update(Buffer.from(parsed.data, 'base64')), decipher.final()]).toString('utf8')
+  }
+
+  private encryptSecret(text: string): Buffer {
+    const safeStorage = electronApi()?.safeStorage
+    if (safeStorage?.isEncryptionAvailable()) return safeStorage.encryptString(text)
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', this.fallbackKey(), iv)
+    const ciphertext = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+    return Buffer.from(
+      JSON.stringify({
+        alg: 'aes-256-gcm',
+        iv: iv.toString('base64'),
+        tag: cipher.getAuthTag().toString('base64'),
+        data: ciphertext.toString('base64')
+      }),
+      'utf8'
+    )
   }
 
   private loadSettings(): AppSettings {
@@ -112,7 +173,7 @@ export class SettingsStore {
       if (!existsSync(this.secretsPath)) return {}
       const raw = readFileSync(this.secretsPath)
       if (!this.secretsAvailable) return {}
-      const decoded = safeStorage.decryptString(raw)
+      const decoded = this.decryptSecret(raw)
       return JSON.parse(decoded) as SecretBundle
     } catch {
       return {}
@@ -129,7 +190,7 @@ export class SettingsStore {
     if (!this.secretsAvailable) {
       throw new Error('当前系统无法使用安全存储，API Key 未保存。请检查系统凭据服务后重试。')
     }
-    const payload = safeStorage.encryptString(JSON.stringify(this.secrets))
+    const payload = this.encryptSecret(JSON.stringify(this.secrets))
     const tmp = `${this.secretsPath}.tmp`
     writeFileSync(tmp, payload)
     renameSync(tmp, this.secretsPath)

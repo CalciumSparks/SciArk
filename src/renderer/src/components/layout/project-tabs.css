@@ -1,0 +1,111 @@
+.project-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper-raised) 72%, var(--paper));
+  overflow: hidden;
+}
+
+.project-tabs__scroll {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.project-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 220px;
+  min-width: 96px;
+  padding: 0 8px 0 11px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  color: var(--ink-soft);
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  top: 1px;
+  transition: background 120ms var(--ease, ease), color 120ms var(--ease, ease);
+}
+
+.project-tab:hover {
+  background: var(--surface-tint, rgba(0, 0, 0, 0.035));
+  color: var(--ink);
+}
+
+.project-tab.is-active {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.project-tab__dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted-light);
+}
+
+.project-tab.is-active .project-tab__dot {
+  background: var(--red);
+}
+
+.project-tab__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+
+.project-tab__close {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.project-tab:hover .project-tab__close,
+.project-tab.is-active .project-tab__close {
+  opacity: 1;
+}
+
+.project-tab__close:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.project-tabs__add {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  flex: 0 0 auto;
+  margin: 4px 0 4px 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+.project-tabs__add:hover {
+  background: var(--surface-tint, rgba(0, 0, 0, 0.05));
+  color: var(--ink);
+}
