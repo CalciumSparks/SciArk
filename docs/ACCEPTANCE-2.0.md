@@ -65,9 +65,10 @@
 
 ## 8. 打包版与单实例
 
-- `release/win-unpacked/SciArk.exe` 启动成功，CDP 页面正常。
+- `release/win-unpacked/SciArk.exe` 启动成功，CDP 页面正常；`startup.log` 记录 `packaged=true`、`single instance lock=true`。
 - 打包版 Pi 端到端：prompt「只回复两个字：可用」→ 回答「可用」，status idle。
-- 单实例：第二次启动同 exe，进程数保持 4，第二个进程 4 秒内退出（exitCode 9）。
+- 单实例：先启动一个实例，再启动同 exe；第二个进程 6 秒内以 exitCode 0 退出，进程数保持 4，`startup.log` 记录 `single instance lock=false`。
+- 排查记录：若 shell 里残留 `ELECTRON_RUN_AS_NODE=1`，Electron 会以 Node 模式运行，启动参数被 Node 拒绝，表现为 exit 9 且没有 `startup.log`；启动安装包/绿色版前需清除该环境变量。
 - 多项目标签：切换到「钠电池阳极材料综述」，两个标签并存，当前课题正确切换。
 - 截图：`.research/shots/v2-70-packaged-agent.png`、`v2-71-project-tabs.png`。
 
