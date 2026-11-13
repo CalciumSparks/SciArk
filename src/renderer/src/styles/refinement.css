@@ -7,30 +7,30 @@
 .tab { font-size: 13px; }
 
 /* literature */
-.search-console__sources-count { font-size: 9.5px; }
-.source-toggle { font-size: 10.5px; height: 26px; }
+.search-console__sources-count { font-size: 11px; }
+.source-toggle { font-size: 11px; height: 26px; }
 .tool-btn { font-size: 11px; }
 .search-start p { font-size: 13px; }
 .suggestion-row { font-size: 13px; }
-.result-source { font-size: 9px; }
-.result-meta-row { font-size: 10px; }
+.result-source { font-size: 11px; }
+.result-meta-row { font-size: 11px; }
 .result-title { font-size: 14.5px; }
 .result-sub { font-size: 11px; }
 .result-abstract { font-size: 11.5px; line-height: 1.65; }
-.results-meta { font-size: 10.5px; }
-.source-report { font-size: 10.5px; }
-.source-error { font-size: 9.5px; }
-.search-report__foot { font-size: 9px; }
+.results-meta { font-size: 11px; }
+.source-report { font-size: 11px; }
+.source-error { font-size: 11px; }
+.search-report__foot { font-size: 11px; }
 .search-next__body p { font-size: 11.5px; }
 .library-row__title { font-size: 12.5px; }
-.library-row__meta { font-size: 10px; }
+.library-row__meta { font-size: 11px; }
 .abstract-body { font-size: 12px; }
 .library-note { font-size: 12px; }
 .review-headline p { font-size: 12.5px; }
 .review-manuscript .markdown { font-size: 14px; }
-.review-evidence b { font-size: 10.5px; }
-.review-evidence span { font-size: 9px; }
-.review-aside .eyebrow { font-size: 9px; }
+.review-evidence b { font-size: 11px; }
+.review-evidence span { font-size: 11px; }
+.review-aside .eyebrow { font-size: 11px; }
 .campus-step p { font-size: 11.5px; }
 
 /* design */
@@ -38,146 +38,146 @@
 .design-form .input,
 .design-form .textarea,
 .design-form .select-native { font-size: 12px; }
-.design-form__agent { font-size: 10px; }
-.design-form__fine { font-size: 9.5px; }
+.design-form__agent { font-size: 11px; }
+.design-form__fine { font-size: 11px; }
 .protocol__summary { font-size: 12px; }
-.protocol-table .data-table th { font-size: 9.5px; }
+.protocol-table .data-table th { font-size: 11px; }
 .protocol-table .data-table td { font-size: 11px; }
 .protocol-group b { font-size: 11px; }
-.protocol-group p { font-size: 10px; }
-.protocol-step__body p { font-size: 10.5px; }
-.protocol-outcome { font-size: 10px; }
-.protocol-list { font-size: 10.5px; }
-.protocol-risk b { font-size: 10px; }
-.protocol-risk p { font-size: 9.5px; }
-.protocol-checklist li { font-size: 10px; }
+.protocol-group p { font-size: 11px; }
+.protocol-step__body p { font-size: 11px; }
+.protocol-outcome { font-size: 11px; }
+.protocol-list { font-size: 11px; }
+.protocol-risk b { font-size: 11px; }
+.protocol-risk p { font-size: 11px; }
+.protocol-checklist li { font-size: 11px; }
 .protocol-sections summary { font-size: 11px; }
-.protocol-sections p { font-size: 10px; }
-.protocol__foot { font-size: 8.5px; }
-.sample-tool__note { font-size: 9px; }
-.sample-tool .label { font-size: 10px; }
+.protocol-sections p { font-size: 11px; }
+.protocol__foot { font-size: 11px; }
+.sample-tool__note { font-size: 11px; }
+.sample-tool .label { font-size: 11px; }
 
 /* data */
 .dataset-item__main b { font-size: 11px; }
-.dataset-item__main span { font-size: 9px; }
-.dataset-meta { font-size: 10px; }
-.profile-kpi small { font-size: 9.5px; }
+.dataset-item__main span { font-size: 11px; }
+.dataset-meta { font-size: 11px; }
+.profile-kpi small { font-size: 11px; }
 .quality-item b { font-size: 11px; }
-.quality-item span:last-child { font-size: 9.5px; }
+.quality-item span:last-child { font-size: 11px; }
 .profile-block__head h3 { font-size: 12px; }
-.column-table .data-table th { font-size: 9px; }
-.column-table .data-table td { font-size: 10.5px; }
-.dataset-table td { font-size: 10.5px; }
-.dataset-table th { font-size: 9.5px; }
+.column-table .data-table th { font-size: 11px; }
+.column-table .data-table td { font-size: 11px; }
+.dataset-table td { font-size: 11px; }
+.dataset-table th { font-size: 11px; }
 .clean-option b { font-size: 11px; }
-.clean-option span:last-child { font-size: 9.5px; }
-.clean-description { font-size: 10px; }
+.clean-option span:last-child { font-size: 11px; }
+.clean-description { font-size: 11px; }
 .impute-row__info b { font-size: 11px; }
-.impute-row__info span { font-size: 9px; }
+.impute-row__info span { font-size: 11px; }
 .analysis-kind b { font-size: 11px; }
-.analysis-kind span { font-size: 8.5px; line-height: 1.45; }
-.analysis-controls .label { font-size: 10.5px; }
-.analysis-results__time { font-size: 9px; }
-.analysis-aside__card p { font-size: 10px; }
-.analysis-aside__note { font-size: 8.5px; }
-.result-view .data-table th { font-size: 9px; }
-.result-view .data-table td { font-size: 10px; }
-.test-card__head { font-size: 10.5px; }
-.test-card__note { font-size: 9px; }
-.result-footnote { font-size: 9px; }
+.analysis-kind span { font-size: 11px; line-height: 1.45; }
+.analysis-controls .label { font-size: 11px; }
+.analysis-results__time { font-size: 11px; }
+.analysis-aside__card p { font-size: 11px; }
+.analysis-aside__note { font-size: 11px; }
+.result-view .data-table th { font-size: 11px; }
+.result-view .data-table td { font-size: 11px; }
+.test-card__head { font-size: 11px; }
+.test-card__note { font-size: 11px; }
+.result-footnote { font-size: 11px; }
 
 /* charts */
-.chart-control-group .eyebrow { font-size: 9px; }
-.chart-control-group .label { font-size: 10px; }
+.chart-control-group .eyebrow { font-size: 11px; }
+.chart-control-group .label { font-size: 11px; }
 .chart-control-group .input,
 .chart-control-group .select-native { font-size: 11px; }
-.chart-type-btn { font-size: 9px; min-height: 50px; }
-.chart-switches .check { font-size: 10px; }
-.chart-ai-actions .link-btn { font-size: 9px; }
+.chart-type-btn { font-size: 11px; min-height: 50px; }
+.chart-switches .check { font-size: 11px; }
+.chart-ai-actions .link-btn { font-size: 11px; }
 .chart-subtitle-input { font-size: 11px; }
 .chart-caption-input { font-size: 11px; }
-.chart-summary p { font-size: 10px; }
-.chart-warning { font-size: 9px; }
-.chart-summary__data { font-size: 8px; }
-.saved-chart-type { font-size: 8px; }
+.chart-summary p { font-size: 11px; }
+.chart-warning { font-size: 11px; }
+.chart-summary__data { font-size: 11px; }
+.saved-chart-type { font-size: 11px; }
 .saved-chart-main b { font-size: 11px; }
-.saved-chart-main > span:last-child { font-size: 8.5px; }
-.saved-charts__empty { font-size: 10.5px; }
+.saved-chart-main > span:last-child { font-size: 11px; }
+.saved-charts__empty { font-size: 11px; }
 
 /* writing */
 .outline-item { font-size: 11.5px; }
-.outline-item__index { font-size: 8px; }
-.outline-item__count { font-size: 8px; }
-.outline-action { font-size: 9.5px; }
+.outline-item__index { font-size: 11px; }
+.outline-item__count { font-size: 11px; }
+.outline-action { font-size: 11px; }
 .paper__title-input { font-size: 20px; }
-.paper__section-label { font-size: 8px; }
-.save-state { font-size: 9px; }
-.paper__wordcount { font-size: 8px; }
+.paper__section-label { font-size: 11px; }
+.save-state { font-size: 11px; }
+.paper__wordcount { font-size: 11px; }
 .paper__editor { font-size: 15px; }
-.paper__foot { font-size: 7.5px; }
-.paper__foot-hint { font-size: 9px; }
-.assistant-context { font-size: 9.5px; }
-.assistant-field .label { font-size: 9.5px; }
-.assistant-field .select-native { font-size: 10px; }
-.quick-action { font-size: 9px; min-height: 48px; }
-.custom-action .textarea { font-size: 10.5px; }
-.review-whole { font-size: 9.5px; }
+.paper__foot { font-size: 11px; }
+.paper__foot-hint { font-size: 11px; }
+.assistant-context { font-size: 11px; }
+.assistant-field .label { font-size: 11px; }
+.assistant-field .select-native { font-size: 11px; }
+.quick-action { font-size: 11px; min-height: 48px; }
+.custom-action .textarea { font-size: 11px; }
+.review-whole { font-size: 11px; }
 .assistant-suggestion { font-size: 11px; }
-.assistant-review .markdown { font-size: 10px; }
-.assistant-rerun { font-size: 9px; }
-.evidence-group p { font-size: 9px; }
-.evidence-group__head { font-size: 10.5px; }
-.evidence-foot { font-size: 8px; }
+.assistant-review .markdown { font-size: 11px; }
+.assistant-rerun { font-size: 11px; }
+.evidence-group p { font-size: 11px; }
+.evidence-group__head { font-size: 11px; }
+.evidence-foot { font-size: 11px; }
 .version-row__main b { font-size: 11.5px; }
-.version-row__main span { font-size: 9px; }
+.version-row__main span { font-size: 11px; }
 
 /* knowledge */
-.knowledge-stats small { font-size: 9.5px; }
-.knowledge-index-note { font-size: 9px; }
-.ask-suggestion { font-size: 10px; }
+.knowledge-stats small { font-size: 11px; }
+.knowledge-index-note { font-size: 11px; }
+.ask-suggestion { font-size: 11px; }
 .answer-body .markdown { font-size: 13px; }
-.answer-meta { font-size: 8px; }
+.answer-meta { font-size: 11px; }
 .evidence-hit b { font-size: 11px; }
-.evidence-hit p { font-size: 10px; }
-.ask-aside__card p { font-size: 10.5px; }
-.ask-aside__card ul { font-size: 10px; }
+.evidence-hit p { font-size: 11px; }
+.ask-aside__card p { font-size: 11px; }
+.ask-aside__card ul { font-size: 11px; }
 .note-list-item__title { font-size: 11.5px; }
-.note-list-item__excerpt { font-size: 9.5px; }
+.note-list-item__excerpt { font-size: 11px; }
 .note-textarea { font-size: 12.5px; }
 
 /* agents */
 .agent-console__head p { font-size: 11px; }
 .orchestration-node b { font-size: 11px; }
-.orchestration-node small { font-size: 8px; }
-.agent-card p { font-size: 10px; }
-.agent-card__role { font-size: 9.5px; }
-.agent-card__caps .tag { font-size: 8px; height: 17px; line-height: 15px; }
-.agent-card__link { font-size: 7.5px; }
-.recipe-card p { font-size: 10px; }
+.orchestration-node small { font-size: 11px; }
+.agent-card p { font-size: 11px; }
+.agent-card__role { font-size: 11px; }
+.agent-card__caps .tag { font-size: 11px; height: 17px; line-height: 15px; }
+.agent-card__link { font-size: 11px; }
+.recipe-card p { font-size: 11px; }
 .recipe-card h3 { font-size: 13px; }
-.run-table__head { font-size: 8px; }
+.run-table__head { font-size: 11px; }
 .run-row__title b { font-size: 11px; }
-.run-row__title span { font-size: 8px; }
-.run-status { font-size: 9px; }
+.run-row__title span { font-size: 11px; }
+.run-status { font-size: 11px; }
 .agent-detail__desc { font-size: 12px; }
-.agent-prompt { font-size: 10.5px; }
+.agent-prompt { font-size: 11px; }
 
 /* settings */
 .settings-panel__head p { font-size: 11.5px; }
 .settings-nav__item { font-size: 11.5px; }
 .settings-form .label { font-size: 11px; }
-.settings-form .hint { font-size: 10px; }
+.settings-form .hint { font-size: 11px; }
 .settings-form .input { font-size: 12px; }
 .settings-source b { font-size: 11px; }
-.settings-source span { font-size: 9px; }
-.settings-source small { font-size: 7.5px; }
+.settings-source span { font-size: 11px; }
+.settings-source small { font-size: 11px; }
 .settings-row-toggle b { font-size: 11.5px; }
-.settings-row-toggle span { font-size: 9.5px; }
+.settings-row-toggle span { font-size: 11px; }
 .privacy-card b { font-size: 11px; }
-.privacy-card p { font-size: 9.5px; }
+.privacy-card p { font-size: 11px; }
 .about-card b { font-size: 11.5px; }
-.about-card span { font-size: 9.5px; }
-.about-meta span:last-child { font-size: 9px; }
+.about-card span { font-size: 11px; }
+.about-meta span:last-child { font-size: 11px; }
 
 .free-lib-grid {
   display: grid;
@@ -215,18 +215,18 @@
   width: 100%;
 }
 .free-lib-card b {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 .free-lib-card > span:nth-child(2) {
-  font-size: 8.5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--muted);
 }
 .free-lib-access {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 6.5px;
+  font-size: 11px;
   letter-spacing: 0.02em;
   border-radius: 2px;
   padding: 1px 4px;
@@ -237,14 +237,14 @@
 .free-lib-access.is-school { color: var(--red); background: var(--red-soft); }
 
 /* Readability: make metadata and explanatory text comfortable at native scale */
-.voyage-current__hint { font-size: 9px; }
-.task-meta { font-size: 9.5px; }
-.task-foot { font-size: 9px; }
+.voyage-current__hint { font-size: 11px; }
+.task-meta { font-size: 11px; }
+.task-foot { font-size: 11px; }
 .log-title { font-size: 11px; }
-.log-detail { font-size: 9.5px; }
-.log-time { font-size: 8.5px; }
-.inventory-cell__meta { font-size: 9.5px; }
-.growth-bar__value, .growth-bar__label { font-size: 8px; }
+.log-detail { font-size: 11px; }
+.log-time { font-size: 11px; }
+.inventory-cell__meta { font-size: 11px; }
+.growth-bar__value, .growth-bar__label { font-size: 11px; }
 
 /* numeric comparability */
 .data-table th.num,

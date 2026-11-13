@@ -1,6 +1,6 @@
 # SciArk 2.0 验收记录
 
-日期：2026-11-13  
+日期：2026-11-14（2.0.1 修订）  
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 11  
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -16,7 +16,7 @@
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.5 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.0.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.0.1-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）。
 
@@ -58,7 +58,7 @@
 
 ## 7. 跨平台与 Web 控制台
 
-- `node out/server/index.cjs --port 7799`，`/health` 返回 `{"ok":true,"version":"2.0.0","platform":"win32"}`。
+- `node out/server/index.cjs --port 7799`，`/health` 返回 `{"ok":true,"version":"2.0.1","platform":"win32"}`。
 - `app:bootstrap` 经 HTTP RPC 返回设置与 3 个项目。
 - Playwright Pixel 7：PWA manifest、service worker、移动端抽屉导航、工作台单列均正常。
 - 截图：`.research/shots/web-console.png`、`v2-63-web-mobile.png`、`v2-64-web-mobile-nav.png`。
@@ -77,14 +77,24 @@
 四套主题在字体、侧栏宽度、顶栏高度、导航形态、面板圆角与背景纹理上有结构性差异：
 
 - voyage：羊皮纸、书目录、珊瑚；observatory：深空网格、HUD、青色；
-- herbarium：压花纸、标本抽屉、衬线；celadon：灰青釉、开片、胶囊导航、大留白。
+- herbarium：压花纸、标本抽屉、无衬线 500；celadon：灰青釉、开片、胶囊导航、大留白。
 
 截图：`docs/screenshots/v2/theme-{voyage,observatory,herbarium,celadon}.png`。
 
-## 10. 未完成/已知限制
+## 10. 2.0.1 可读性与 Android 修订
+
+- **字体**：25 个 renderer CSS 完成去衬线；所有 UI 字体回落到 `Segoe UI Variable Text / Segoe UI / Microsoft YaHei UI / Noto Sans SC / system-ui`；正文 15px/500，最小标注 11px；删除未使用的 Instrument Serif 与 `@font-face`。
+- **回归**：替换脚本一度产生 `$1500` 错误，已修复；`pnpm run build:web` 与 `pnpm run typecheck` 通过。
+- **托盘**：`startup.log` 记录 `tray ready`；关闭窗口后进程存活、CDP target 消失；再次启动同 exe 只恢复已有窗口并退出第二个进程。
+- **手机 390×844**：任务流横向滚动、卡片 186px、抽屉导航、composer 单列、输入 16px；无横向溢出或控制台错误。截图 `research/shots/v2-92-android-phone.png`。
+- **平板 820×1180**：阅读边距与触控目标放大，左任务轨与中栏保持双栏，右栏自动隐藏；无横向溢出或控制台错误。截图 `research/shots/v2-93-android-tablet.png`。
+- **PWA**：manifest、service worker 与图标允许匿名获取，安装条件不再被 token 401 阻断。
+
+## 11. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
 - Web 控制台为单用户共享 token，无多用户权限与审计；公网部署需自行加 TLS/反代。
+- 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。

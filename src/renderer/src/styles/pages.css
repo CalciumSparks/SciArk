@@ -36,12 +36,12 @@
   padding: 15px 26px 0;
 }
 .voyage-board__stamp {
-  font-size: 8.5px; color: var(--muted); letter-spacing: .08em;
+  font-size: 11px; color: var(--muted); letter-spacing: .08em;
   border: 1px solid var(--line); border-radius: 2px; padding: 1px 5px;
 }
-.voyage-board__day { font-size: 9.5px; letter-spacing: .1em; color: var(--red); display: inline-flex; align-items: center; gap: 7px; }
+.voyage-board__day { font-size: 11px; letter-spacing: .1em; color: var(--red); display: inline-flex; align-items: center; gap: 7px; }
 .voyage-board__day::before { content:''; width: 5px; height: 5px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 3px rgba(200,75,49,.1); }
-.voyage-board__coords { font-size: 8.5px; letter-spacing: .1em; color: var(--muted); }
+.voyage-board__coords { font-size: 11px; letter-spacing: .1em; color: var(--muted); }
 .voyage-board__head .compass { opacity: .6; }
 
 .voyage-route { position: relative; z-index: 1; padding: 21px 26px 0; }
@@ -72,10 +72,10 @@
 }
 .voyage-stage:hover .voyage-stage__name .display { color: var(--pine); }
 .voyage-stage__top { position: absolute; top: 0; left: 0; right: 0; height: 27px; display: flex; justify-content: center; align-items: flex-start; }
-.voyage-stage__en { font-size: 8px; letter-spacing: .1em; color: var(--muted-light); }
+.voyage-stage__en { font-size: 11px; letter-spacing: .1em; color: var(--muted-light); }
 .voyage-stage__current {
   display: inline-flex; align-items: center; gap: 5px;
-  font-family: var(--font-mono); font-size: 8px; letter-spacing: .08em; color: var(--red);
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; color: var(--red);
 }
 .voyage-stage__current::before { content:''; width: 4px; height: 4px; border-radius: 50%; background: var(--red); }
 .voyage-stage > .stage-glyph { position: absolute; top: 25px; left: 50%; transform: translateX(-50%); }
@@ -84,22 +84,22 @@
   position: absolute; top: 64px; left: 0; right: 0;
   display: flex; align-items: baseline; justify-content: center; gap: 7px;
 }
-.voyage-stage__index { font-size: 8px; color: var(--muted-light); }
+.voyage-stage__index { font-size: 11px; color: var(--muted-light); }
 .voyage-stage__name .display { font-size: 25px; line-height: 1; color: var(--ink-soft); transition: color 160ms; }
 .voyage-stage.is-current .voyage-stage__name .display { color: var(--ink); }
 .voyage-stage.is-done .voyage-stage__name .display { color: var(--ink); }
 .voyage-stage__meta {
   position: absolute; top: 96px; left: 0; right: 0;
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  font-size: 10px; color: var(--muted); line-height: 1.4;
+  font-size: 11px; color: var(--muted); line-height: 1.4;
 }
-.voyage-stage__tick { font-size: 8px; color: var(--signal-dark); letter-spacing: .06em; }
+.voyage-stage__tick { font-size: 11px; color: var(--signal-dark); letter-spacing: .06em; }
 .voyage-stage.is-current .stage-glyph__outer { border-color: var(--red); }
 .voyage-stage.is-current .stage-glyph__inner { background: var(--red); box-shadow: 0 0 0 5px rgba(200,75,49,.1); }
 .voyage-stage.is-done .stage-glyph__outer { border-color: var(--ink); background: var(--ink); }
 .voyage-stage.is-done .stage-glyph__inner { background: var(--signal); width: 8px; height: 8px; }
 .voyage-stage.is-done .stage-glyph::after {
-  content: '✓'; position: absolute; color: var(--signal); font-size: 9px; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  content: '✓'; position: absolute; color: var(--signal); font-size: 11px; top: 50%; left: 50%; transform: translate(-50%, -50%);
 }
 .voyage-stage.is-done .stage-glyph__inner { opacity: 0; }
 .voyage-stage__connector { display: none; }
@@ -123,7 +123,7 @@
 }
 .voyage-current__body { min-width: 0; }
 .voyage-current__title {
-  font-family: var(--font-serif); font-weight: 400; font-size: 27px; line-height: 1.2; letter-spacing: -.02em;
+  font-family: var(--font-ui); font-weight: 500; font-size: 27px; line-height: 1.2; letter-spacing: -.02em;
   margin: 1px 0 5px;
 }
 .voyage-current__desc {
@@ -131,7 +131,7 @@
 }
 .voyage-current__actions { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; flex: 0 0 auto; }
 .voyage-current__actions .btn { min-width: 184px; }
-.voyage-current__hint { font-family: var(--font-mono); font-size: 8px; color: var(--muted-light); letter-spacing: .02em; white-space: nowrap; }
+.voyage-current__hint { font-family: var(--font-mono); font-size: 11px; color: var(--muted-light); letter-spacing: .02em; white-space: nowrap; }
 
 .dash-lower {
   display: grid;
@@ -158,17 +158,17 @@
 .inventory-cell:hover { background: rgba(36,77,64,.035); }
 .inventory-cell > svg { color: var(--muted); margin-bottom: 5px; }
 .inventory-cell__value { font-size: 30px; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.inventory-cell__label { font-size: 10.5px; color: var(--ink-faint); margin-top: 3px; }
-.inventory-cell__meta { font-size: 9px; color: var(--muted-light); margin-top: 1px; }
+.inventory-cell__label { font-size: 11px; color: var(--ink-faint); margin-top: 3px; }
+.inventory-cell__meta { font-size: 11px; color: var(--muted-light); margin-top: 1px; }
 
 .inventory-growth { padding: 13px 16px 15px; }
 .growth-bars { display: flex; align-items: flex-end; gap: 9px; height: 48px; }
 .growth-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; height: 100%; }
-.growth-bar__value { font-size: 7.5px; color: var(--muted); height: 10px; line-height: 1; }
+.growth-bar__value { font-size: 11px; color: var(--muted); height: 10px; line-height: 1; }
 .growth-bar__track { width: 100%; flex: 1; display: flex; align-items: flex-end; background: rgba(23,32,28,.035); border-radius: 1px; min-height: 6px; }
 .growth-bar__fill { display: block; width: 100%; background: var(--pine); opacity: .72; border-radius: 1px; min-height: 3px; transition: height 500ms var(--ease-out); }
 .growth-bar:last-child .growth-bar__fill { background: var(--red); opacity: .8; }
-.growth-bar__label { font-size: 7.5px; color: var(--muted); }
+.growth-bar__label { font-size: 11px; color: var(--muted); }
 
 .task-progress { display: flex; align-items: center; gap: 7px; }
 .task-progress__bar { width: 66px; height: 3px; border-radius: 2px; background: var(--line-soft); overflow: hidden; display: block; }
@@ -181,46 +181,46 @@
 .task-row:last-child { border-bottom: 0; }
 .task-check {
   width: 22px; height: 22px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 50%;
-  background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 8px; display: grid; place-items: center;
+  background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 11px; display: grid; place-items: center;
 }
 .task-check:hover { border-color: var(--pine); color: var(--pine); }
 .task-row.is-done .task-check { background: var(--pine); border-color: var(--pine); color: var(--signal); }
 .task-main { flex: 1; min-width: 0; background: none; border: 0; text-align: left; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .task-label { font-size: 11.5px; color: var(--ink); line-height: 1.5; }
 .task-row.is-done .task-label { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
-.task-meta { font-size: 9px; color: var(--muted); }
+.task-meta { font-size: 11px; color: var(--muted); }
 .task-arrow { border: 0; background: none; color: var(--muted-light); padding: 3px; }
 .task-arrow:hover { color: var(--ink); }
-.task-foot { border-top: 1px solid var(--line-soft); padding: 8px 16px 10px; font-size: 8.5px; color: var(--muted-light); }
+.task-foot { border-top: 1px solid var(--line-soft); padding: 8px 16px 10px; font-size: 11px; color: var(--muted-light); }
 
 .dash-log .log-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; padding: 2px 16px 7px; }
 .log-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); min-width: 0; }
 .log-kind {
   width: 22px; height: 22px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 3px;
-  display: grid; place-items: center; font-size: 9.5px; color: var(--ink-faint); background: rgba(255,253,247,.5);
+  display: grid; place-items: center; font-size: 11px; color: var(--ink-faint); background: rgba(255,253,247,.5);
 }
 .log-kind--paper { color: var(--pine); border-color: #cbd9cc; background: var(--pine-soft); }
 .log-kind--chart { color: var(--gold); border-color: #dfcfb9; background: #f6efe2; }
 .log-kind--analysis, .log-kind--dataset { color: var(--sky); border-color: #cbdde4; background: var(--sky-soft); }
 .log-kind--writing { color: var(--red); border-color: #ecd0c7; background: var(--red-soft); }
 .log-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0; }
-.log-title { font-size: 10.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.log-detail { font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.log-time { font-size: 8px; color: var(--muted-light); flex: 0 0 auto; }
+.log-title { font-size: 11px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-detail { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-time { font-size: 11px; color: var(--muted-light); flex: 0 0 auto; }
 .log-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 11px; padding: 24px; }
 .log-loading { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; padding: 12px 0; }
 
 .dash-footnote {
   display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap;
   margin-top: 14px; padding: 0 2px;
-  font-family: var(--font-mono); font-size: 7.5px; letter-spacing: .1em; color: rgba(23,32,28,.28);
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; color: rgba(23,32,28,.28);
 }
 
 @media (max-width: 1260px) {
   .voyage-current { grid-template-columns: 72px minmax(0,1fr) auto; gap: 16px; }
   .voyage-current__number { font-size: 66px; }
   .voyage-current__title { font-size: 24px; }
-  .voyage-current__desc { font-size: 10.5px; }
+  .voyage-current__desc { font-size: 11px; }
   .voyage-current__actions .btn { min-width: 168px; }
   .dash-lower { grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); }
   .inventory-cell__value { font-size: 26px; }
@@ -249,7 +249,7 @@
 .task-index {
   width: 17px;
   flex: 0 0 auto;
-  font-size: 7.5px;
+  font-size: 11px;
   color: var(--muted-light);
   letter-spacing: 0.02em;
 }

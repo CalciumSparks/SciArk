@@ -95,7 +95,7 @@
 }
 
 .lan-card .eyebrow {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -104,7 +104,7 @@
   border-radius: 999px;
   padding: 4px 9px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -145,7 +145,7 @@
   color: var(--ink-soft);
   padding: 7px 9px;
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -171,7 +171,7 @@
   color: var(--ink-soft);
   padding: 6px 8px;
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -194,7 +194,7 @@
 .lan-meta span {
   display: block;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.05em;
 }
 
@@ -297,7 +297,7 @@
 .lan-peer__body span,
 .lan-device__body span {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -308,7 +308,7 @@
   border-radius: 999px;
   padding: 2px 7px;
   color: var(--ink-soft);
-  font-size: 9px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -338,13 +338,13 @@
 }
 
 .lan-message__meta strong {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
 .lan-message__meta span {
   color: var(--muted-light);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .lan-message p {
@@ -399,7 +399,7 @@
 
 .lan-group .mono {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .lan-form {
@@ -413,7 +413,7 @@
   flex-direction: column;
   gap: 5px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 

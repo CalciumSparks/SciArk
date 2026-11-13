@@ -148,7 +148,14 @@ export class PiKernel {
   }
 
   async open(projectId: string, sessionId: string): Promise<AgentSessionDetail> {
-    await this.ensureRuntime(projectId, sessionId)
+    try {
+      await this.ensureRuntime(projectId, sessionId)
+    } catch (error) {
+      // 没有配置 Key、或 Web 端无法解密本机凭据时，仍允许查看历史对话；
+      // 真正发送消息时 prompt() 会再次校验并给出明确提示。
+      const message = error instanceof Error ? error.message : String(error)
+      if (!message.includes('API Key')) throw error
+    }
     return this.get(projectId, sessionId)
   }
 

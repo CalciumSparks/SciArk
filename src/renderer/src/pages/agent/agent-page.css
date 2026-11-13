@@ -21,7 +21,7 @@
   border-radius: 999px;
   background: var(--paper-raised);
   color: var(--ink-soft);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   max-width: 220px;
   overflow: hidden;
@@ -75,7 +75,7 @@
   border: 0;
   background: none;
   color: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
   text-decoration: underline;
 }
@@ -107,7 +107,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 13px 14px 9px;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.16em;
   color: var(--muted);
 }
@@ -211,7 +211,7 @@
 }
 
 .agent-session__text small {
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -246,7 +246,7 @@
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 1px 8px;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -301,7 +301,7 @@
 }
 
 .agent-chat__eyebrow {
-  font-size: 8.5px;
+  font-size: 11px;
   letter-spacing: 0.14em;
   color: var(--muted);
 }
@@ -310,7 +310,7 @@
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted-light);
   white-space: nowrap;
 }
@@ -395,7 +395,7 @@
 }
 
 .agent-empty__hint {
-  font-size: 10px !important;
+  font-size: 11px !important;
   color: var(--muted-light) !important;
 }
 
@@ -452,7 +452,7 @@
   border-left: 2px solid var(--line);
   padding-left: 10px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .agent-reasoning summary {
@@ -489,20 +489,20 @@
   background: none;
   color: var(--ink-soft);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   text-align: left;
 }
 
 .agent-tool__name {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .agent-tool__status {
   margin-left: auto;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.05em;
 }
 
@@ -516,7 +516,7 @@
 
 .agent-tool__caret {
   color: var(--muted-light);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .agent-tool__output {
@@ -526,7 +526,7 @@
   max-height: 220px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1.55;
   white-space: pre-wrap;
   color: var(--muted);
@@ -599,7 +599,7 @@
 }
 
 .agent-composer__foot > span {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted-light);
   letter-spacing: 0.02em;
 }

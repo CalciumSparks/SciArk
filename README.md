@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.0.1</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -325,12 +325,14 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 | 主题 | 设计系统 | 阅读感受 |
 | --- | --- | --- |
-| **航程 voyage** | atelier-zero | 羊皮纸、书目录侧栏、Charter 衬线、珊瑚书签、2px 直角 |
+| **航程 voyage** | atelier-zero | 羊皮纸、书目录侧栏、人文无衬线标题、珊瑚书签、2px 直角 |
 | **观星台 observatory** | mission-control | 深空网格、HUD 角标、等宽数据、青色信号、仪表轨道 |
-| **标本册 herbarium** | kami | 压花纸、标本抽屉、衬线 500、虚线分隔、近零阴影 |
-| **青瓷 celadon** | kami 的青瓷变体 | 灰青釉、开片纹理、宋体大标题、292px 展柜侧栏、20px 圆角 |
+| **标本册 herbarium** | kami | 压花纸、标本抽屉、无衬线 500、虚线分隔、近零阴影 |
+| **青瓷 celadon** | kami 的青瓷变体 | 灰青釉、开片纹理、大字标题、292px 展柜侧栏、20px 圆角 |
 
 四套主题在侧栏宽度、顶栏高度、导航形态、面板圆角、按钮/输入/表格形态上使用不同尺寸 token；切换即时生效并写入本机设置。
+
+> 2.0.1 起全局 UI 字体统一为无衬线（Segoe UI / 微软雅黑 / Noto Sans SC 回退栈），最小正文 15px、最小标注 11px，字重不低于 500；不再使用衬线或细字重。
 
 <p align="center">
   <img src="./docs/screenshots/v2/theme-voyage.png" width="24%" alt="航程">
@@ -352,14 +354,15 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 ### 20 · 跨平台与 Web 控制台
 
 - **Windows / Linux**：同一套 Electron 主进程，electron-builder 提供 NSIS/portable 与 AppImage/deb 目标；主进程通过 `electronFacade` 在无 Electron 时降级。
-- **Android / 移动浏览器**：不打包原生 APK，而是通过响应式 Web 控制台 + PWA（manifest、service worker、主屏图标）接入；侧栏在窄屏变为抽屉，工作台变为单列。
+- **Android / 移动浏览器**：不打包原生 APK，而是通过响应式 Web 控制台 + PWA（manifest、service worker、主屏图标）接入；手机（≤600px）侧栏变抽屉、任务流横向滚动、输入框 16px 防聚焦缩放；平板（761–1100px）使用更舒展的阅读边距，触控操作不小于 44px，并处理刘海/底部手势安全区。
+- **后台托盘**：关闭窗口默认隐藏到托盘，研究运行不中断；托盘菜单可显示工作台、新建课题、打开数据目录或真正退出；单实例锁保证再次点击图标只恢复已有窗口。
 - **WSL / 无 GUI 服务器**：`node out/server/index.cjs --host 0.0.0.0 --port 7788` 启动 HTTP/Web 控制台，复用同一套 IPC 服务；支持 Bearer、Cookie 与一次性 token。
 - Web 端的限制会明确提示：本地文件对话框、文件夹定位、系统缩放不可用；PDF 以 base64 传输。
 
 <p align="center">
-  <img src="./docs/screenshots/v2/mobile.png" width="24%" alt="移动端工作台">
-  <img src="./docs/screenshots/v2/mobile-nav.png" width="24%" alt="移动端抽屉导航">
-  <img src="./docs/screenshots/v2/project-tabs.png" width="48%" alt="多项目标签页">
+  <img src="./docs/screenshots/v2/android-phone.png" width="24%" alt="Android 手机工作台">
+  <img src="./docs/screenshots/v2/android-tablet.png" width="36%" alt="Android 平板工作台">
+  <img src="./docs/screenshots/v2/mobile-nav.png" width="24%" alt="手机抽屉导航">
 </p>
 
 ## 多智能体与工作流编排
@@ -618,9 +621,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.0.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.0.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.0.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.0.1-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.0.1-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.0.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -800,8 +803,7 @@ SciArk/
 ├─ tests/            单元测试与导入/模板夹具
 ├─ docs/             架构、用户指南、隐私、来源、设计、验收、REA 与架构图
 ├─ scripts/          本地模拟 AI 与开发工具
-├─ resources/fonts/  Instrument Serif（OFL）
-└─ build/            应用图标
+└─ build/            应用图标与托盘图标
 ```
 
 ### 关键目录补充
@@ -816,7 +818,14 @@ SciArk/
 
 ## 路线图
 
-2.0.0（当前）：
+2.0.1（当前）：
+
+- **可读性修订**：移除全部 UI 衬线字体与细字重；正文 15px/500、标注不小于 11px；修复旧主题中字体 token 的混杂。
+- **后台托盘**：关闭窗口隐藏到托盘、托盘菜单、双击恢复、退出时才真正结束；与单实例锁配合。
+- **Android 手机/平板**：手机横向任务流与抽屉导航、平板阅读边距、触控目标 44px、安全区、PWA 安装条件（manifest/图标/service worker 可匿名获取）。
+- **Web 控制台健壮性**：没有 Key 时仍可浏览历史会话；PWA 静态资源不再被 token 拦截。
+
+2.0.0：
 
 - **持久研究工作台**：合并研究对话与深度研究运行；左侧任务流、中间对话/运行、右侧上下文与运行环境；断线 snapshot 恢复、终态 ack、失败可重试。
 - **Pi 研究代理**：项目内持久会话、只读科研工具、系统提示与引用纪律；Key 不落会话文件，打包版端到端验证“可用”。
@@ -994,7 +1003,6 @@ SciArk/
 ## 许可与致谢
 
 - 项目代码：MIT License（见 [LICENSE](./LICENSE)）。
-- Instrument Serif 字体：SIL Open Font License 1.1，许可证随 `resources/fonts/InstrumentSerif-OFL.txt` 分发。
 - 开放文献数据来自 Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar；请遵守各自使用条款与速率限制。
 - 界面设计方法参考 [Oil UI](https://github.com/oil-oil/oil-ui)（MIT）的方向探索、视觉层级与真实画面验收流程。
 - 特别致谢所有坚持开放获取、开放元数据与开放基础设施的研究者与维护者。

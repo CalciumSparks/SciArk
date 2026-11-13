@@ -11,7 +11,7 @@
 ## 视觉识别
 
 - **纸面 + 海图**：暖纸底、深墨侧栏、黄绿航标和朱红校正印。界面中没有紫蓝渐变、发光弥散或玻璃拟态。
-- **字体层级**：Instrument Serif 用于拉丁展示与数字；中文标题使用 Noto Serif SC / SimSun 衬线；正文用 Noto Sans SC / Microsoft YaHei；元数据使用 Cascadia Mono / Consolas。
+- **字体层级（2.0.1 起）**：全部 UI 使用无衬线字族（Segoe UI / Microsoft YaHei UI / Noto Sans SC / system-ui）；正文 15px/500，最小标注 11px；仅数据与编号使用 Cascadia Mono / Consolas。2.0.1 已移除早期版本的衬线与细字重。
 - **图形语言**：细线网格、坐标刻度、虚线航线、圆圈节点、朱红印章。所有图形均由代码绘制，没有图库摄影依赖。
 - **导航**：左侧深色仪器栏，编号 + 中文名称，当前项翻为纸色，黄色航标标识 AI 工作流入口。标题栏融合项目、航行日与坐标。
 
@@ -61,8 +61,8 @@
 --red: #C84B31;       /* 校正 / 风险 / 当前 */
 --signal: #D9ED72;    /* AI 运行 / 航标 */
 --line: #D6CFBF;
---font-serif: 'Instrument Serif', 'Noto Serif SC', …
---font-ui: 'Noto Sans SC', 'Microsoft YaHei UI', …
+--font-ui: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans SC', sans-serif;
+--font-serif: var(--font-ui); /* 兼容旧 token，不再使用衬线 */
 ```
 
 间距采用 4px 基准的 8 / 12 / 16 / 24 / 32。描边 1px；圆角 3 / 5 / 8 / 12；阴影很少，仅用于浮层和主窗口模态。

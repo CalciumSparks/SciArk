@@ -45,9 +45,9 @@
   }
 }
 .boot-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 46px;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0.04em;
   margin: 4px 0;
 }
@@ -106,7 +106,7 @@
 .boot-coords {
   position: absolute;
   bottom: 24px;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: rgba(242, 239, 230, 0.28);
 }
@@ -167,7 +167,7 @@
 .no-project__coords {
   position: absolute;
   bottom: 28px;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.14em;
   color: var(--muted);
 }
@@ -223,10 +223,10 @@
 }
 
 .onboarding__headline {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: clamp(38px, 3.5vw, 49px);
   line-height: 1.12;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: -0.026em;
   margin: 16px 0 22px;
   color: var(--paper);
@@ -277,7 +277,7 @@
   place-items: center;
   border: 1px solid rgba(242, 239, 230, 0.18);
   border-radius: 50%;
-  font-size: 8px;
+  font-size: 11px;
   color: inherit;
   flex: 0 0 auto;
   transition: all 180ms ease;
@@ -318,7 +318,7 @@
 }
 
 .ob-progress__sub {
-  font-size: 10px;
+  font-size: 11px;
   color: rgba(242, 239, 230, 0.28);
   letter-spacing: 0.01em;
 }
@@ -336,7 +336,7 @@
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid rgba(242, 239, 230, 0.1);
-  font-size: 9.5px;
+  font-size: 11px;
   color: rgba(242, 239, 230, 0.3);
   letter-spacing: 0.02em;
 }
@@ -401,7 +401,7 @@
   align-items: center;
   gap: 9px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--red);
@@ -416,9 +416,9 @@
 }
 
 .ob-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: clamp(38px, 4vw, 48px);
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.08;
   letter-spacing: -0.03em;
   color: var(--ink);
@@ -501,7 +501,7 @@
   display: grid;
   place-items: center;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--pine);
   flex: 0 0 auto;
 }
@@ -525,7 +525,7 @@
 }
 
 .provider-card small {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -554,7 +554,7 @@
 
 .ob-fineprint {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.65;
   margin-top: 14px;
 }
@@ -614,7 +614,7 @@
 }
 
 .source-card__desc {
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -655,7 +655,7 @@
 }
 
 .campus-callout p {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.55;
   color: var(--muted);
 }
@@ -693,7 +693,7 @@
 
 .project-choice__badge {
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--red);
   border: 1px solid rgba(200, 75, 49, 0.28);
@@ -702,7 +702,7 @@
 }
 
 .project-choice__title {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 23px;
   line-height: 1.2;
 }
@@ -714,7 +714,7 @@
 }
 
 .project-choice__note {
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1.55;
   color: var(--muted);
   margin-top: auto;
@@ -737,9 +737,9 @@
 }
 
 .demo-preview h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 24px;
-  font-weight: 400;
+  font-weight: 500;
   margin-bottom: 5px;
 }
 
@@ -755,14 +755,14 @@
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .demo-preview__stats b {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 17px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--ink);
   margin-right: 3px;
 }
@@ -811,7 +811,7 @@
 }
 
 .departure-row span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -819,7 +819,7 @@
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   padding: 2px 0;
   border-bottom: 1px solid transparent;
 }
@@ -839,7 +839,7 @@
   border-radius: var(--radius-sm);
   background: var(--red-soft);
   color: #7e3b28;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.65;
 }
 
@@ -864,7 +864,7 @@
 .ob-principle ol {
   margin-left: 1.1em;
   color: var(--ink-faint);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.7;
 }
 
@@ -890,7 +890,7 @@
 }
 
 .ob-footer__hint {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   font-family: var(--font-mono);
   letter-spacing: 0.04em;
@@ -911,7 +911,7 @@
   justify-content: flex-end;
   gap: 6px;
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 11px;
   letter-spacing: 0.13em;
   color: rgba(23, 32, 28, 0.24);
 }
@@ -1008,6 +1008,6 @@
 }
 
 .no-project__item-meta {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-faint);
 }

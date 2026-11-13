@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, shell, session } from 'electron'
+import { app, BrowserWindow, Menu, Tray, nativeImage, dialog, shell, session } from 'electron'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appendFileSync, mkdirSync } from 'node:fs'
@@ -59,7 +59,9 @@ let settingsStore: SettingsStore | null = null
 let aiService: AIService | null = null
 let campus: CampusBrowser | null = null
 let piKernel: PiKernel | null = null
+let tray: Electron.Tray | null = null
 let quitting = false
+let trayHintShown = false
 
 function sendMenuAction(action: string): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appMenuEvent, action)
@@ -136,6 +138,66 @@ function appIconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(app.getAppPath(), 'build', 'icon.ico')
 }
 
+function trayIconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'build', 'icon.png')
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function createTray(): void {
+  if (tray) return
+  try {
+    let image = nativeImage.createFromPath(trayIconPath())
+    if (image.isEmpty()) {
+      writeStartupLog(`tray icon missing: ${trayIconPath()}`)
+      image = nativeImage.createEmpty()
+    }
+    if (process.platform === 'win32') {
+      image = image.resize({ width: 16, height: 16, quality: 'best' })
+    }
+    tray = new Tray(image)
+    tray.setToolTip('智研方舟 SciArk · 后台运行中')
+    const menu = Menu.buildFromTemplate([
+      { label: '显示研究工作台', click: () => showMainWindow() },
+      {
+        label: '隐藏到托盘',
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+        }
+      },
+      { type: 'separator' },
+      {
+        label: '新建研究课题',
+        click: () => {
+          showMainWindow()
+          sendMenuAction('new-project')
+        }
+      },
+      {
+        label: '打开数据目录',
+        click: () => {
+          void shell.openPath(app.getPath('userData'))
+        }
+      },
+      { type: 'separator' },
+      { label: '退出 SciArk', click: () => app.quit() }
+    ])
+    tray.setContextMenu(menu)
+    tray.on('double-click', () => showMainWindow())
+    writeStartupLog('tray ready')
+  } catch (error) {
+    writeStartupLog(`tray error: ${(error as Error).message}`)
+  }
+}
+
 function createMainWindow(): Electron.BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
@@ -193,6 +255,19 @@ function createMainWindow(): Electron.BrowserWindow {
   })
 
   win.once('ready-to-show', () => win.show())
+  win.on('close', (event) => {
+    if (quitting || !tray) return
+    event.preventDefault()
+    win.hide()
+    if (process.platform === 'win32' && tray && !trayHintShown) {
+      trayHintShown = true
+      tray.displayBalloon({
+        title: 'SciArk 仍在后台运行',
+        content: '窗口已收进托盘；右键托盘图标可以退出。',
+        iconType: 'info'
+      })
+    }
+  })
   win.on('closed', () => {
     mainWindow = null
   })
@@ -253,6 +328,7 @@ app.whenReady().then(() => {
   const zotero = new ZoteroService()
   buildMenu()
   mainWindow = createMainWindow()
+  createTray()
   writeStartupLog('main window created')
   campus = new CampusBrowser(settingsStore, campusPreloadPath, mainWindow)
   registerIpc({
@@ -279,9 +355,7 @@ app.whenReady().then(() => {
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow()
-    }
+    showMainWindow()
   })
 }).catch((error: Error) => {
   writeStartupLog(`whenReady failure: ${error.stack ?? error.message}`)
@@ -290,15 +364,19 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    if (!mainWindow.isVisible()) mainWindow.show()
-    mainWindow.focus()
-  }
+  showMainWindow()
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform === 'darwin') return
+  // 有托盘时关闭窗口只是隐藏；真正的退出由托盘菜单/应用菜单触发。
+  if (tray && !quitting) return
+  app.quit()
+})
+
+app.on('will-quit', () => {
+  tray?.destroy()
+  tray = null
 })
 
 app.on('before-quit', () => {

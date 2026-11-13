@@ -207,7 +207,13 @@ const server = createServer(async (request, response) => {
       sendJson(response, 200, { ok: true, version: appVersion, platform: process.platform })
       return
     }
-    if (!authorized(request)) {
+    // PWA 的 manifest / service worker / 图标必须能被浏览器匿名抓取，
+    // 否则 Android 安装提示与离线外壳会因为首次请求还没有会话 cookie 而失败。
+    const publicAsset =
+      url.pathname === '/manifest.webmanifest' ||
+      url.pathname === '/sw.js' ||
+      /^\/icon-\d+\.png$/.test(url.pathname)
+    if (!authorized(request) && !publicAsset) {
       response.writeHead(401, { 'content-type': 'text/html; charset=utf-8' })
       response.end('<h1>需要访问令牌</h1><p>请使用启动时终端打印的带 token 链接打开 SciArk。</p>')
       return

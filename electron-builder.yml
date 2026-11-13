@@ -16,6 +16,8 @@ files:
 extraResources:
   - from: build/icon.ico
     to: icon.ico
+  - from: build/icon.png
+    to: icon.png
 asar: true
 compression: normal
 win:

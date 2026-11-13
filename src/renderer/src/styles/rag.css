@@ -57,7 +57,7 @@
   gap: 7px;
   padding: 13px 16px 0;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--pine);
@@ -73,7 +73,7 @@
   padding: 12px 16px 8px;
   background: transparent;
   color: var(--ink);
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 16px;
   line-height: 1.65;
 }
@@ -116,7 +116,7 @@
 }
 
 .rag-composer__hint {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted-light);
   margin-left: auto;
 }
@@ -148,7 +148,7 @@
 
 .rag-recent > span {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -215,7 +215,7 @@
 
 .rag-result__badge {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--paper-raised);
@@ -249,7 +249,7 @@
 .rag-answer h1,
 .rag-answer h2,
 .rag-answer h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   line-height: 1.35;
   margin: 1.4em 0 0.55em;
 }
@@ -331,7 +331,7 @@
 .rag-citation__terms span,
 .rag-hit__terms span {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 2px 5px;
   border-radius: 3px;
   background: var(--paper-deep);
@@ -341,7 +341,7 @@
 .rag-citation__terms em {
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--muted-light);
   align-self: center;
 }
@@ -368,7 +368,7 @@
 
 .rag-hit__section {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pine);
   background: var(--pine-soft);
@@ -379,7 +379,7 @@
 .rag-hit__score {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -403,7 +403,7 @@
 
 .rag-suggestions__title {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -461,7 +461,7 @@
 
 .rag-run__kicker {
   display: block;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.14em;
   color: var(--muted);
   margin-bottom: 4px;
@@ -482,7 +482,7 @@
 }
 
 .rag-run__status {
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   padding: 3px 8px;
   border-radius: 999px;
@@ -516,7 +516,7 @@
   border-radius: 999px;
   padding: 4px 9px;
   font: inherit;
-  font-size: 9.5px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -540,7 +540,7 @@
 }
 
 .rag-run__meta > span {
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: var(--muted-light);
 }
@@ -556,13 +556,13 @@
   border: 1px dashed var(--line);
   border-radius: 7px;
   padding: 7px 10px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .rag-run__reasoning summary {
   cursor: pointer;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--muted-light);
 }
 
@@ -572,7 +572,7 @@
   overflow: auto;
   white-space: pre-wrap;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.55;
 }
 
@@ -581,7 +581,7 @@
   border-radius: 7px;
   background: color-mix(in srgb, var(--red) 7%, transparent);
   color: var(--red);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .rag-run__foot {
@@ -591,7 +591,7 @@
   border-top: 1px solid var(--line-soft);
   padding-top: 9px;
   color: var(--muted-light);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .rag-runs {
@@ -605,7 +605,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--muted);
   margin-bottom: 7px;
@@ -628,7 +628,7 @@
   color: var(--ink-soft);
   padding: 4px 10px;
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -665,7 +665,7 @@
 
 .rag-runs__status {
   color: var(--muted-light);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 @media (max-width: 720px) {
