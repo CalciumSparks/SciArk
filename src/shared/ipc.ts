@@ -16,6 +16,8 @@ import type {
   AppBootstrap,
   AppSettings,
   CampusState,
+  CampusSearchRequest,
+  CampusSearchResponse,
   ChartArtifact,
   DashboardSummary,
   Dataset,
@@ -155,6 +157,7 @@ export interface CampusAPI {
   navigate(action: 'back' | 'forward' | 'reload' | 'home' | 'cnki' | 'wanfang'): Promise<void>
   openExternal(targetUrl?: string): Promise<void>
   getState(): Promise<CampusState | null>
+  search(request: CampusSearchRequest): Promise<CampusSearchResponse>
   onState(callback: (state: CampusState) => void): () => void
 }
 
@@ -502,6 +505,7 @@ export const IPC = {
   campusNavigate: 'campus:navigate',
   campusOpenExternal: 'campus:open-external',
   campusGetState: 'campus:get-state',
+  campusSearch: 'campus:search',
   campusState: 'campus:state'
 } as const
 

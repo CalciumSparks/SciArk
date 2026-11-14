@@ -155,6 +155,9 @@ const USAGE_FEATURES: UsageFeature[] = [
   'paper-ask',
   'rag',
   'deep-research',
+  'cluster',
+  'manuscript',
+  'campus-search',
   'agent',
   'chat',
   'other'

@@ -228,6 +228,13 @@
 .source-report__name { flex: 1; color: var(--ink-faint); }
 .source-report__meta { color: var(--muted); font-size: 11px; }
 .source-error { font-size: 11px; color: var(--red); line-height: 1.5; padding: 3px 0 4px; }
+.source-warning { font-size: 11px; color: var(--signal-dark); line-height: 1.5; padding: 3px 0 4px; }
+.source-campus-dbs { margin: 8px 0 0; border-top: 1px dashed var(--line-soft); padding-top: 8px; }
+.source-campus-dbs > summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); list-style: none; }
+.source-campus-dbs > summary::-webkit-details-marker { display: none; }
+.source-campus-dbs > summary::after { content: '+'; margin-left: auto; font-family: var(--font-mono); color: var(--muted-light); }
+.source-campus-dbs[open] > summary::after { content: '−'; }
+.source-campus-dbs .campus-databases { margin-top: 10px; }
 .search-report__foot { padding: 7px 13px 9px; border-top: 1px solid var(--line-soft); font-size: 11px; color: var(--muted-light); line-height: 1.5; }
 .search-next__body { padding: 12px 13px; display: flex; flex-direction: column; gap: 7px; }
 .search-next__body p { font-size: 11px; color: var(--ink-faint); line-height: 1.65; margin-bottom: 3px; }

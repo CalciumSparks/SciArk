@@ -1,9 +1,21 @@
-import type { LiteratureSourceId, RawSearchResult, SearchRequest, SearchResponse, SearchSourceReport } from '../shared/types'
+import type {
+  CampusSearchRequest,
+  CampusSearchResponse,
+  LiteratureSourceId,
+  RawSearchResult,
+  SearchRequest,
+  SearchResponse,
+  SearchSourceReport
+} from '../shared/types'
 import { queryForSource } from '../shared/queryClean'
 import type { SettingsStore } from './settings'
 
 const USER_AGENT = 'SciArk/1.0 (academic research desktop app; local-first)'
 const SOURCE_TIMEOUT = 22_000
+
+export interface CampusSearchChannel {
+  search(request: CampusSearchRequest): Promise<CampusSearchResponse>
+}
 
 interface ProviderContext {
   request: SearchRequest
@@ -11,6 +23,7 @@ interface ProviderContext {
   email: string
   s2Key?: string
   openAlexKey?: string
+  campusSearch?: CampusSearchChannel | null
 }
 
 interface ProviderResult {
@@ -233,8 +246,25 @@ async function searchGoogleResearch(ctx: ProviderContext): Promise<ProviderResul
   }
 }
 
-function openAlexAbstract(inverted: unknown): string {
-  if (!inverted || typeof inverted !== 'object') return ''
+async function searchCampusSource(
+  ctx: ProviderContext,
+  source: 'cnki' | 'wanfang' | 'scholar'
+): Promise<ProviderResult> {
+  if (!ctx.campusSearch) {
+    throw new Error('校园隐藏检索仅在桌面版可用；Web 控制台暂不支持。')
+  }
+  const response = await ctx.campusSearch.search({
+    query: ctx.request.query,
+    source,
+    limit: ctx.limit
+  })
+  return {
+    records: response.records,
+    warning: response.warning
+  }
+}
+
+function openAlexAbstract(inverted: unknown): string {  if (!inverted || typeof inverted !== 'object') return ''
   const index = inverted as Record<string, number[]>
   const positions: { word: string; pos: number }[] = []
   for (const [word, list] of Object.entries(index)) {
@@ -673,6 +703,9 @@ const PROVIDERS: Record<LiteratureSourceId, ProviderDefinition> = {
   doaj: { id: 'doaj', search: searchDoaj },
   'google-scholar': { id: 'google-scholar', search: searchGoogleScholar },
   'google-research': { id: 'google-research', search: searchGoogleResearch },
+  'campus-cnki': { id: 'campus-cnki', search: (ctx) => searchCampusSource(ctx, 'cnki') },
+  'campus-wanfang': { id: 'campus-wanfang', search: (ctx) => searchCampusSource(ctx, 'wanfang') },
+  'campus-scholar': { id: 'campus-scholar', search: (ctx) => searchCampusSource(ctx, 'scholar') },
   semanticscholar: { id: 'semanticscholar', search: searchSemanticScholar }
 }
 
@@ -736,9 +769,11 @@ function relevanceScore(record: RawSearchResult, index: number): number {
 
 export class LiteratureService {
   private settings: SettingsStore
+  private campusSearch: CampusSearchChannel | null
 
-  constructor(settings: SettingsStore) {
+  constructor(settings: SettingsStore, campusSearch: CampusSearchChannel | null = null) {
     this.settings = settings
+    this.campusSearch = campusSearch
   }
 
   async search(request: SearchRequest): Promise<SearchResponse> {
@@ -762,7 +797,8 @@ export class LiteratureService {
       limit,
       email: allSettings.literature.contactEmail,
       s2Key: secrets.semanticScholarApiKey,
-      openAlexKey: secrets.openAlexApiKey
+      openAlexKey: secrets.openAlexApiKey,
+      campusSearch: this.campusSearch
     }
     const reports: SearchSourceReport[] = []
     const batches = await Promise.all(

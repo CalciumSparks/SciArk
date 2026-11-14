@@ -4,6 +4,8 @@ import type {
   AIStreamEvent,
   AppBootstrap,
   AppSettings,
+  CampusSearchRequest,
+  CampusSearchResponse,
   CampusState,
   ChartArtifact,
   DashboardSummary,
@@ -103,6 +105,7 @@ const IPC = {
   researchCapabilities: 'research:capabilities', researchInvoke: 'research:invoke',
   researchCluster: 'research:cluster', researchManuscript: 'research:manuscript',
   campusNavigate: 'campus:navigate', campusOpenExternal: 'campus:open-external', campusGetState: 'campus:get-state',
+  campusSearch: 'campus:search',
   campusState: 'campus:state'
 } as const
 import type { AddPapersResult, ChartInput, DatasetInput, KnowledgeSearchResult, PaperUpdate, ProjectUpdate, SciArkAPI, SettingsPatch } from '../shared/ipc'
@@ -346,6 +349,8 @@ const api: SciArkAPI = {
     navigate: (action) => invoke<void>(IPC.campusNavigate, action),
     openExternal: (targetUrl?: string) => invoke<void>(IPC.campusOpenExternal, targetUrl),
     getState: () => invoke<CampusState | null>(IPC.campusGetState),
+    search: (request: CampusSearchRequest) =>
+      invoke<CampusSearchResponse>(IPC.campusSearch, request),
     onState: (callback: (state: CampusState) => void) => {
       const listener = (_: unknown, state: CampusState): void => callback(state)
       ipcRenderer.on(IPC.campusState, listener)

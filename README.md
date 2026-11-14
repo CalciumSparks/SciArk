@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.1.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.2.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -384,7 +384,7 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 ### 21 · 可指挥的能力、集群与一键成稿
 
-研究工作台不只回答问题，也可以执行研究动作。工作台顶部的命令入口与 Pi Agent 共用同一个能力注册表：项目概况、文献检索、RAG 问答、笔记、分析、图表、写作、计算任务、分子解析、协作状态、用量等 23 项能力都带参数说明；Pi 通过两个工具发现与调用，不必为每个模块写一次提示词。
+研究工作台不只回答问题，也可以执行研究动作。工作台顶部的命令入口与 Pi Agent 共用同一个能力注册表：项目概况、文献检索、RAG 问答、笔记、分析、图表、写作、计算任务、分子解析、协作状态、用量和校园检索等 24 项能力都带参数说明；Pi 通过两个工具发现与调用，不必为每个模块写一次提示词。
 
 - **人在环上**：提交计算代码等危险能力标注「需确认」，Agent 必须先向研究者说明参数与影响。
 - **多智能体集群**：侦察员、方法学家、证据审读员、编辑四个角色并行工作，最后由主编合并；分歧与证据强度保留在结果里，不会被一段漂亮的综合掩盖。
@@ -628,7 +628,7 @@ skills/
 
 ### 默认免费来源
 
-Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic Scholar、Google Scholar、Google Research 可选。**免费检索 ≠ 免费全文**：只有来源标注为 OA 且链接可访问时，才能阅读全文。Google Scholar 可能触发人机验证，SciArk 会显示对应提示；Google Research 通过 OpenAlex 机构过滤检索，不抓取验证页。
+Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic Scholar、Google Scholar、Google Research 与校园 CNKI / 万方 / Scholar 可选。**免费检索 ≠ 免费全文**：只有来源标注为 OA 且链接可访问时，才能阅读全文。Google Scholar 可能触发人机验证，SciArk 会显示对应提示；Google Research 通过 OpenAlex 机构过滤检索，不抓取验证页。
 
 参考：
 
@@ -650,10 +650,17 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 4. 正常检索并导出 RIS / EndNote。
 5. 回到 SciArk 导入题录。
 
+校园来源也可以直接在文献雷达里勾选：登录校园通道后，后台隐藏浏览器复用同一会话检索，DOM 可解析时直接提取题录，页面结构不熟时由 AI 从可见正文提取；遇到登录页、验证码或空结果会明确提示，不伪造记录。
+
 门户地址：
 SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动填写你所在学校的 WebVPN / 图书馆门户地址；留空时校园窗口会显示填写引导，不会自动打开第三方地址。界面上的经纬度来自运行时定位（IP 或设备定位），不是固定在代码里的城市坐标。
 
 学校账号不会被 SciArk 保存；能否访问全文取决于学校订阅与数据库许可。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/campus-sources.png" width="48%" alt="校园来源与免费来源并列">
+  <img src="./docs/screenshots/v2/campus-directory.png" width="48%" alt="校园数据库目录 30 项">
+</p>
 
 详细清单：[文献来源说明](./docs/DATA-SOURCES.md)。
 
@@ -663,9 +670,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.1.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.1.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.1.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.2.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.2.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.2.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -780,7 +787,7 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：28 个测试文件、257 项单测，覆盖：
+- `pnpm test`：29 个测试文件、261 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -860,7 +867,14 @@ SciArk/
 
 ## 路线图
 
-2.1.0（当前）：
+2.2.0（当前）：
+
+- **校园隐藏检索通道**：用户登录校园 WebVPN 后，文献雷达新增「校园 CNKI / 校园 万方 / 校园 Scholar」三个来源；后台复用同一校园会话的隐藏浏览器完成检索，DOM 提取优先，页面结构不熟时由 AI 从可见正文提取题录；登录页、验证码与空结果都给出明确提示，不伪造数据。
+- **Pi Agent 校园检索 API**：注册第 24 项研究能力 literature.campusSearch，Pi 可通过 sciark_call 直接检索校园来源，与免费来源在同一结果池去重。
+- **来源与隐私**：新增 Google Scholar / Google Research 可选来源；不预置任何学校入口，校园门户由用户手动填写；经纬度优先设备定位、失败回退 IP 定位。
+- 29 个测试文件、261 项单测；Windows 打包与 Web 控制台双端验收。
+
+2.1.0：
 
 - **可指挥的研究工作台**：工作台命令栏可直接用自然语言调度 23 项研究能力（项目、文献、RAG、笔记、分析、图表、写作、计算、分子、协作、运行、设置），Pi Agent 通过 `sciark_capabilities` / `sciark_call` 调用；危险操作在执行前要求确认。
 - **多智能体集群**：四个研究角色并行给出方法、证据与审读意见，再由主编综合；结果卡保留每个角色的原始意见。
@@ -1073,21 +1087,3 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH</sub>
 </p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

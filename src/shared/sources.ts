@@ -123,6 +123,42 @@ export const LITERATURE_SOURCES: SourceMeta[] = [
     homepage: 'https://research.google/pubs/',
     coverage: 'Google 研究论文',
     defaultEnabled: false
+  },
+  {
+    id: 'campus-cnki',
+    name: '校园 · 知网',
+    shortName: '校园 CNKI',
+    description: '使用校园登录会话在隐藏浏览器中检索知网，由 AI 提取当前页可见题录；需先在校园通道登录。',
+    domain: '中文文献 / 多学科',
+    access: 'metadata',
+    requiresKey: false,
+    homepage: 'https://www.cnki.net/',
+    coverage: '知网公开检索结果',
+    defaultEnabled: false
+  },
+  {
+    id: 'campus-wanfang',
+    name: '校园 · 万方',
+    shortName: '校园 万方',
+    description: '使用校园登录会话在隐藏浏览器中检索万方，由 AI 提取当前页可见题录；需先在校园通道登录。',
+    domain: '中文文献 / 多学科',
+    access: 'metadata',
+    requiresKey: false,
+    homepage: 'https://www.wanfangdata.com.cn/',
+    coverage: '万方公开检索结果',
+    defaultEnabled: false
+  },
+  {
+    id: 'campus-scholar',
+    name: '校园 · Google Scholar',
+    shortName: '校园 Scholar',
+    description: '复用校园浏览器的 Google 登录/验证会话检索 Scholar，降低人机验证概率。',
+    domain: '多学科',
+    access: 'metadata',
+    requiresKey: false,
+    homepage: 'https://scholar.google.com/',
+    coverage: '全球学术网页索引',
+    defaultEnabled: false
   }
 ]
 
@@ -208,5 +244,3 @@ export const CAMPUS_CATEGORY_LABEL: Record<CampusDatabaseCategory, string> = {
   chinese: '中文数据库',
   trial: '试用数据库'
 }
-
-

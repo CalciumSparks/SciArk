@@ -20,6 +20,7 @@ const FEATURE_LABEL: Record<string, string> = {
   'deep-research': '深度研究',
   cluster: '多智能体集群',
   manuscript: '一键成稿',
+  'campus-search': '校园智能检索',
   agent: '研究代理',
   chat: '对话',
   other: '其它'

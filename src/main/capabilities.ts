@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AIService } from './ai'
 import type { AnnotationsService } from './annotations'
+import type { CampusSearchService } from './campusSearch'
 import type { SciArkDB } from './db'
 import type { JobService } from './jobs'
 import type { LanService } from './lan'
@@ -31,6 +32,7 @@ interface CapabilityDeps {
   runs: RunService
   lan: () => LanService | null
   annotations: AnnotationsService
+  campusSearch?: CampusSearchService | null
 }
 
 const SPECS: ResearchCapability[] = [
@@ -39,6 +41,7 @@ const SPECS: ResearchCapability[] = [
   { id: 'papers.list', label: '列出文献', category: 'literature', description: '列出文献库题录，可传 limit（默认 20，最多 100）。', argumentsHint: '{"limit":20}' },
   { id: 'papers.search', label: '本地文献检索', category: 'literature', description: '在当前课题文献库中按关键词检索标题、摘要、作者和期刊。', argumentsHint: '{"query":"hard carbon","limit":8}' },
   { id: 'literature.search', label: '外部文献检索', category: 'literature', description: '调用 Crossref/PubMed/arXiv 等来源检索外部文献，可传 query、sources、limit。', argumentsHint: '{"query":"sodium anode","limit":10}' },
+  { id: 'literature.campusSearch', label: '校园智能检索', category: 'literature', description: '使用已登录的校园会话在隐藏浏览器中检索知网、万方或 Google Scholar，并由 AI 提取当前页题录。', argumentsHint: '{"query":"硬碳 首效","source":"cnki","limit":10}' },
   { id: 'rag.search', label: '文献库 RAG 检索', category: 'literature', description: '在全文分块索引中检索证据段落，返回 [R#] 引用。', argumentsHint: '{"query":"首效 硬碳","limit":8}' },
   { id: 'rag.ask', label: '文献库 RAG 问答', category: 'literature', description: '基于全文索引回答问题并给出引用；可能耗时。', argumentsHint: '{"question":"这批文献的方法分歧是什么？"}' },
   { id: 'notes.list', label: '列出笔记', category: 'knowledge', description: '列出知识库笔记标题、标签与片段。', argumentsHint: '{"limit":20}' },
@@ -162,6 +165,35 @@ export class CapabilityRegistry {
               year: item.year,
               venue: item.venue,
               doi: item.doi
+            }))
+          }
+        }
+      }
+      case 'literature.campusSearch': {
+        if (!deps.campusSearch) throw new Error('校园隐藏检索仅在桌面版可用。')
+        const query = text('query')
+        if (!query) throw new Error('请提供 query。')
+        const sourceValue = text('source')
+        const source = (['cnki', 'wanfang', 'scholar'] as const).includes(sourceValue as never)
+          ? (sourceValue as 'cnki' | 'wanfang' | 'scholar')
+          : 'cnki'
+        const response = await deps.campusSearch.search({ query, source, limit: limit(10, 20) })
+        return {
+          capability: capabilityId,
+          summary: response.warning
+            ? response.warning
+            : `校园检索“${query}”提取 ${response.records.length} 条（${response.extractedBy}）。`,
+          data: {
+            url: response.url,
+            title: response.title,
+            extractedBy: response.extractedBy,
+            warning: response.warning,
+            results: response.records.slice(0, limit(10, 20)).map((item) => ({
+              title: item.title,
+              authors: item.authors,
+              year: item.year,
+              venue: item.venue,
+              url: item.url
             }))
           }
         }

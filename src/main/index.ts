@@ -8,6 +8,7 @@ import { SettingsStore } from './settings'
 import { LiteratureService } from './literature'
 import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
+import { CampusSearchService } from './campusSearch'
 import { UsageLedger } from './usage'
 import { AnnotationsService } from './annotations'
 import { JobService } from './jobs'
@@ -63,6 +64,7 @@ let projectStore: ProjectStore | null = null
 let settingsStore: SettingsStore | null = null
 let aiService: AIService | null = null
 let campus: CampusBrowser | null = null
+let campusSearch: CampusSearchService | null = null
 let piKernel: PiKernel | null = null
 let tray: Electron.Tray | null = null
 let quitting = false
@@ -459,7 +461,8 @@ app.whenReady().then(() => {
   settingsStore = new SettingsStore({ dataDir: app.getPath('userData') })
   const usageLedger = new UsageLedger(db, settingsStore)
   aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
-  const literature = new LiteratureService(settingsStore)
+  campusSearch = new CampusSearchService(settingsStore, aiService)
+  const literature = new LiteratureService(settingsStore, campusSearch)
   const evolution = new EvolutionService(db, userData)
   const annotations = new AnnotationsService(db, projectStore, aiService)
   const broadcast = (channel: string, payload: unknown): void => {
@@ -485,7 +488,8 @@ app.whenReady().then(() => {
     jobs,
     runs,
     lan: currentLan,
-    annotations
+    annotations,
+    campusSearch
   })
   piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event), {
     capabilities,
@@ -506,6 +510,7 @@ app.whenReady().then(() => {
     literature,
     evolution,
     campus,
+    campusSearch,
     usage: usageLedger,
     annotations,
     jobs,
@@ -559,6 +564,7 @@ app.on('before-quit', () => {
   quitting = true
   aiService?.cancelAll()
   void piKernel?.disposeAll()
+  campusSearch?.close()
   campus?.close()
   projectStore?.close()
 })

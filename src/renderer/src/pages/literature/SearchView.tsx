@@ -24,8 +24,9 @@ import type {
   SearchResultPaper,
   SearchSourceReport
 } from '@shared/types'
-import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
+import { CAMPUS_DATABASES, LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { buildSearchStrategyMessages } from '@shared/prompts'
+import { CampusDatabases } from '@/components/literature/CampusDatabases'
 import { combineSearchResponses } from '@shared/searchMerge'
 import { extractQueryTerms } from '@shared/queryClean'
 import { parseSearchStrategy, type SearchStrategy } from '@shared/validation'
@@ -381,6 +382,12 @@ export function SearchView({
               </button>
             ))}
           </div>
+          <details className="source-campus-dbs">
+            <summary>
+              <GraduationCap size={13} /> 校园数据库目录 · {CAMPUS_DATABASES.length} 个订阅入口
+            </summary>
+            <CampusDatabases />
+          </details>
           <div className="search-console__tool-actions">
             <button type="button" className="tool-btn" onClick={() => setShowFilters((v) => !v)}>
               <Funnel size={13} /> 筛选
@@ -840,6 +847,9 @@ export function SearchView({
                 ))}
                 {response.reports.filter((r) => r.status === 'error').map((report) => (
                   <div key={`${report.source}-error`} className="source-error">{SOURCE_BY_ID[report.source]?.shortName}: {report.message}</div>
+                ))}
+                {response.reports.filter((r) => r.status !== 'error' && r.message).map((report) => (
+                  <div key={`${report.source}-warning`} className="source-warning">{SOURCE_BY_ID[report.source]?.shortName}: {report.message}</div>
                 ))}
               </div>
               <div className="search-report__foot">

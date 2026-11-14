@@ -41,6 +41,7 @@ import type { AIService } from './ai'
 import type { EvolutionService } from './evolution'
 import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
+import type { CampusSearchService } from './campusSearch'
 import type { UsageLedger } from './usage'
 import type { AnnotationsService } from './annotations'
 import type { JobService } from './jobs'
@@ -81,6 +82,7 @@ export interface IpcContext {
   literature: LiteratureService
   evolution: EvolutionService
   campus: CampusBrowser
+  campusSearch?: CampusSearchService | null
   usage: UsageLedger
   annotations: AnnotationsService
   jobs: JobService
@@ -209,7 +211,7 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronTransport()): void {
-  const { db, projects, settings, ai, literature, evolution, campus, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
+  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
     ctx
   const electron = electronApi()
   const dialog = electron?.dialog ?? ({
@@ -514,7 +516,10 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
       'semanticscholar',
       'doaj',
       'google-scholar',
-      'google-research'
+      'google-research',
+      'campus-cnki',
+      'campus-wanfang',
+      'campus-scholar'
     ])
     const sanitized: SearchRequest = {
       query,
@@ -1131,6 +1136,23 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   })
   handle(IPC.campusOpenExternal, (targetUrl) => campus.openExternal(typeof targetUrl === 'string' ? targetUrl : undefined))
   handle(IPC.campusGetState, () => campus.getState())
+  handle(IPC.campusSearch, (request) => {
+    if (!campusSearch) {
+      throw new Error('校园隐藏检索仅在桌面版可用；Web 控制台暂不支持。')
+    }
+    if (!request || typeof request !== 'object') throw new Error('校园检索参数无效。')
+    const input = request as { query?: unknown; source?: unknown; limit?: unknown }
+    const query = typeof input.query === 'string' ? input.query.trim() : ''
+    const sources = ['cnki', 'wanfang', 'scholar'] as const
+    if (!query) throw new Error('请输入检索词。')
+    if (!sources.includes(input.source as never)) throw new Error('不支持的校园数据库。')
+    const limit = typeof input.limit === 'number' ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 10
+    return campusSearch.search({
+      query,
+      source: input.source as (typeof sources)[number],
+      limit
+    })
+  })
 
   // Validate that sensitive top-level files still exist; useful for diagnostics.
   void ctx.preloadPath

@@ -1,7 +1,7 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-14（2.1.0 修订）  
-环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12  
+日期：2026-11-14（2.2.0 修订）
+环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
 > 本记录只列可复现的证据与限制，不把“页面能打开”写成“科学结论正确”。所有 AI 输出仍需研究者核对。
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 28 个文件、257 项通过 |
+| 单元测试 | `pnpm test` | 29 个文件、261 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.5 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.1.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.2.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -118,7 +118,16 @@
 - **工作台头部**：改为「RESEARCH WORKBENCH + 研究对话/深度研究 pill」的纵向标题区与独立动作行，窄中栏不再把标题压成 `p...`。
 - 质量门：typecheck 通过，`pnpm test` 28 文件 257 项通过；`pnpm build:web`/`build:server` 通过。
 
-## 13. 未完成/已知限制
+## 13. 2.2.0 校园隐藏检索与来源扩展
+
+- **校园隐藏检索**：登录校园通道后，文献雷达新增「校园 CNKI / 校园 万方 / 校园 Scholar」；后台隐藏浏览器复用 `persist:sciark-campus` 会话，DOM 优先提取，结构不熟时由 AI 从可见正文提取。门户为空、登录页、验证码、零结果均返回明确 warning，不伪造记录。
+- **实测**：临时以 `https://www.cnki.net/` 作为门户，`campus.search({query:'hard carbon anode',source:'cnki',limit:5})` 23,983ms 返回 5 条、`extractedBy='dom'`、首条「Optimally Carbonized Mangrove Wood-Derived Hard Carbon…」，随后清空门户；真实学校 WebVPN 登录后的机构全文权限仍需用户配置后验收。
+- **Pi API**：第 24 项能力 `literature.campusSearch` 注册到能力注册表；`research.invoke` 与 Pi 的 `sciark_call` 均可调用；空门户时返回中文 warning。
+- **来源扩展**：Google Scholar / Google Research 加入来源；Scholar 人机验证返回 warning，Research 通过 OpenAlex Google 机构过滤检索。
+- **来源 UI**：12 个来源、校园数据库目录 30 项、来源级 warning；截图 `.research/shots/campus-sources.png`、`campus-directory.png`、`campus-warning.png`。
+- **隐私与去硬编码**：不预置学校门户；`settings version 2` 迁移清空旧学校地址；经纬度优先设备定位、失败回退 IP；仓库中不再有青岛/QUST/固定城市坐标。
+- 质量门：typecheck 通过，`pnpm test` 29 文件 261 项通过。
+## 14. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -126,5 +135,3 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
-
-

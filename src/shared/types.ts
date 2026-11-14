@@ -10,6 +10,9 @@ export type LiteratureSourceId =
   | 'doaj'
   | 'google-scholar'
   | 'google-research'
+  | 'campus-cnki'
+  | 'campus-wanfang'
+  | 'campus-scholar'
 
 export type ProjectStage = 'question' | 'literature' | 'design' | 'data' | 'writing' | 'done'
 export type ReadingStatus = 'unread' | 'reading' | 'read' | 'archived'
@@ -192,6 +195,25 @@ export interface SearchResponse {
   totalBeforeDedupe: number
   duplicatesRemoved: number
 }
+
+export type CampusSearchSource = 'cnki' | 'wanfang' | 'scholar'
+
+export interface CampusSearchRequest {
+  query: string
+  source: CampusSearchSource
+  limit?: number
+}
+
+export interface CampusSearchResponse {
+  source: CampusSearchSource
+  url: string
+  title: string
+  records: RawSearchResult[]
+  extractedBy: 'dom' | 'ai' | 'none'
+  warning?: string
+  tookMs: number
+}
+
 
 export interface ImportRecord {
   title: string

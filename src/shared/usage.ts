@@ -18,6 +18,7 @@ export type UsageFeature =
   | 'deep-research'
   | 'cluster'
   | 'manuscript'
+  | 'campus-search'
   | 'agent'
   | 'chat'
   | 'other'
@@ -33,6 +34,7 @@ export const USAGE_FEATURES: UsageFeature[] = [
   'deep-research',
   'cluster',
   'manuscript',
+  'campus-search',
   'agent',
   'chat',
   'other'
