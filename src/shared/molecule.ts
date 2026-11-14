@@ -1272,6 +1272,85 @@ export function toPdb(mol: Molecule): string {
   return `${lines.join('\n')}\n`
 }
 
+/** 读取 MDL MOL/SDF（V2000）首个记录；SDF 多记录时只取第一帧。 */
+export function parseMol(text: string, name = 'MOL molecule'): Molecule {
+  const source = asText(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  if (!source.trim()) return emptyMolecule(name, 'mol', 'MOL 文本为空')
+  const lines = source.split('\n')
+  if (lines.length < 4) return emptyMolecule(name, 'mol', 'MOL 文件行数不足')
+  const counts = lines[3] ?? ''
+  const atomCount = Number.parseInt(counts.slice(0, 3), 10)
+  const bondCount = Number.parseInt(counts.slice(3, 6), 10)
+  if (!Number.isFinite(atomCount) || !Number.isFinite(bondCount) || atomCount <= 0 || atomCount > 20000 || bondCount < 0) {
+    return emptyMolecule(name, 'mol', 'MOL 原子/键数量无效')
+  }
+  const atomLines = lines.slice(4, 4 + atomCount)
+  if (atomLines.length !== atomCount) return emptyMolecule(name, 'mol', 'MOL 原子行不完整')
+  const atoms: MoleculeAtomInput[] = []
+  for (let index = 0; index < atomLines.length; index += 1) {
+    const line = atomLines[index] ?? ''
+    const x = Number.parseFloat(line.slice(0, 10))
+    const y = Number.parseFloat(line.slice(10, 20))
+    const z = Number.parseFloat(line.slice(20, 30))
+    const element = line.slice(31, 34).trim() || line.slice(31).trim().split(/\s+/)[0] || 'C'
+    if (![x, y, z].every(Number.isFinite)) return emptyMolecule(name, 'mol', `MOL 原子行 ${index + 1} 坐标无效`)
+    atoms.push({ element, x, y, z, id: `a${index + 1}` })
+  }
+  const bonds: MoleculeBondInput[] = []
+  const bondLines = lines.slice(4 + atomCount, 4 + atomCount + bondCount)
+  for (const [index, line] of bondLines.entries()) {
+    const a = Number.parseInt(line.slice(0, 3), 10)
+    const b = Number.parseInt(line.slice(3, 6), 10)
+    const order = Number.parseInt(line.slice(6, 9), 10)
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a < 1 || b < 1 || a > atomCount || b > atomCount) {
+      return emptyMolecule(name, 'mol', `MOL 键行 ${index + 1} 无效`)
+    }
+    bonds.push({ a: `a${a}`, b: `a${b}`, order: order === 2 ? 2 : order === 3 ? 3 : 1 })
+  }
+  const chargeMatch = source.match(/^M\s+CHG\s+\d+\s+(.+)$/m)
+  const charges = new Map<number, number>()
+  if (chargeMatch?.[1]) {
+    const values = chargeMatch[1].trim().split(/\s+/).map((item) => Number.parseInt(item, 10))
+    for (let index = 0; index + 1 < values.length; index += 2) {
+      const atom = values[index]
+      const charge = values[index + 1]
+      if (atom && Number.isFinite(charge)) charges.set(atom, charge)
+    }
+  }
+  for (const [atom, charge] of charges) if (atoms[atom - 1]) atoms[atom - 1]!.charge = charge
+  return createMolecule({
+    name: (lines[0] ?? '').trim() || name,
+    atoms,
+    bonds,
+    metadata: { format: 'mol', source: 'file' }
+  })
+}
+
+/** 序列化为 MDL MOL V2000（单记录）。 */
+export function toMol(mol: Molecule): string {
+  const base = coerceMolecule(mol)
+  const pad = (value: string | number, width: number): string => String(value).slice(0, width).padStart(width, ' ')
+  const lines: string[] = [base.name.replace(/[\r\n]+/g, ' ').slice(0, 80), '  SciArk', '']
+  lines.push(`${pad(base.atoms.length, 3)}${pad(base.bonds.length, 3)}  0  0  0  0  0  0  0  0999 V2000`)
+  for (const atom of base.atoms) {
+    lines.push(`${fixed(atom.x).padStart(10)}${fixed(atom.y).padStart(10)}${fixed(atom.z).padStart(10)} ${(atom.element ?? 'C').padEnd(3).slice(0, 3)} 0  0  0  0  0  0  0  0  0  0  0  0`)
+  }
+  for (const bond of base.bonds) {
+    const a = base.atoms.findIndex((atom) => atom.id === bond.a) + 1
+    const b = base.atoms.findIndex((atom) => atom.id === bond.b) + 1
+    if (a <= 0 || b <= 0) continue
+    lines.push(`${pad(a, 3)}${pad(b, 3)}${pad(bond.order, 3)}  0  0  0  0`)
+  }
+  const charged = base.atoms
+    .map((atom, index) => ({ atom, index: index + 1 }))
+    .filter(({ atom }) => Number.isFinite(atom.charge) && atom.charge !== 0)
+  if (charged.length) {
+    lines.push(`M  CHG${pad(charged.length, 3)}${charged.map(({ atom, index }) => `${pad(index, 4)}${pad(atom.charge ?? 0, 4)}`).join('')}`)
+  }
+  lines.push('M  END')
+  return `${lines.join('\n')}\n`
+}
+
 // ---------------------------------------------------------------------------
 // Gaussian / ORCA 输入生成
 // ---------------------------------------------------------------------------

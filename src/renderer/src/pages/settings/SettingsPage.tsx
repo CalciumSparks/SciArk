@@ -11,6 +11,7 @@ import {
   GearSix,
   Key,
   LockKey,
+  MagicWand,
   MagnifyingGlass,
   Monitor,
   Palette,
@@ -35,11 +36,12 @@ import { Segmented } from '@/components/ui/Tabs'
 import { Modal } from '@/components/ui/Modal'
 import { LogoMark } from '@/components/brand/Logo'
 import { cx } from '@/lib/format'
+import { StudioSettingsPanel } from '@/components/settings/StudioSettingsPanel'
 import { UsagePanel } from '@/components/settings/UsagePanel'
 import ThemeGallery from '@/components/settings/ThemeGallery'
 import { CampusDatabases } from '@/components/literature/CampusDatabases'
 
-type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'desktop' | 'usage' | 'data' | 'about'
+type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'desktop' | 'studio' | 'usage' | 'data' | 'about'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
   { id: 'ai', label: 'AI 引擎', icon: <Sparkle size={14} /> },
@@ -47,6 +49,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode }[] 
   { id: 'campus', label: '校园通道', icon: <LockKey size={14} /> },
   { id: 'appearance', label: '外观与动效', icon: <Palette size={14} /> },
   { id: 'desktop', label: '桌面与关闭', icon: <Monitor size={14} /> },
+  { id: 'studio', label: '写作舱', icon: <MagicWand size={14} /> },
   { id: 'usage', label: '用量与预算', icon: <Coins size={14} /> },
   { id: 'data', label: '数据与隐私', icon: <Database size={14} /> },
   { id: 'about', label: '引导与关于', icon: <GearSix size={14} /> }
@@ -729,6 +732,8 @@ export function SettingsPage(): React.JSX.Element {
               </div>
             </section>
           ) : null}
+
+          {section === 'studio' ? <StudioSettingsPanel /> : null}
 
           {section === 'usage' ? <UsagePanel /> : null}
 

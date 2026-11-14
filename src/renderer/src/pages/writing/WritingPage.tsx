@@ -1532,38 +1532,26 @@ export function WritingPage(): React.JSX.Element {
       />
 
       {reviewOpen && draft ? (
-        <div className="manuscript-review-overlay" role="dialog" aria-modal="true" aria-label="逐段审阅">
-          <div className="manuscript-review-overlay__panel">
-            <header className="manuscript-review-overlay__head">
-              <div>
-                <span className="eyebrow">PAPILOT REVIEW · 写作舱审阅模式</span>
-                <strong>逐段圈定、AI 修订、接受后才写回</strong>
-              </div>
-              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setReviewOpen(false)}>关闭审阅</button>
-            </header>
-            <ManuscriptReview
-              projectId={project.id}
-              draft={draft}
-              sectionIndex={sectionIndex}
-              onApply={(content, note) => {
-                const nextSections = draft.sections.map((section, index) =>
-                  index === sectionIndex ? { ...section, content, wordCount: wordCount(content) } : section
-                )
-                void getAPI()
-                  .drafts.snapshot(
-                    project.id,
-                    draft.id,
-                    '审阅前 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-                  )
-                  .catch(() => undefined)
-                markDirty({ ...draft, sections: nextSections })
-                setReviewOpen(false)
-                setView('edit')
-                toast.success(note || '已接受审阅修订。')
-              }}
-            />
-          </div>
-        </div>
+        <ManuscriptReview
+          projectId={project.id}
+          draft={draft}
+          sectionIndex={sectionIndex}
+          onSave={(sections) => {
+            const nextSections = sections.map((section) => ({
+              ...section,
+              wordCount: wordCount(section.content)
+            }))
+            void getAPI()
+              .drafts.snapshot(
+                project.id,
+                draft.id,
+                '审阅前 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+              )
+              .catch(() => undefined)
+            markDirty({ ...draft, sections: nextSections })
+          }}
+          onClose={() => setReviewOpen(false)}
+        />
       ) : null}
 
       {draft.templatePlan ? (

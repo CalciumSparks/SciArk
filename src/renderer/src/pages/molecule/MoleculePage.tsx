@@ -14,10 +14,12 @@ import {
   generateOrcaInput,
   molecularWeight,
   parseGaussianLog,
+  parseMol,
   parseOrcaOutput,
   parsePdb,
   parseXyz,
   removeAtom,
+  toMol,
   toPdb,
   toXyz,
   type GaussianJobType,
@@ -79,6 +81,16 @@ H 1.2390 -2.1460 0.0000`
   }
 ]
 
+const MOLECULE_LIBRARY: { label: string; formula: string; smiles: string }[] = [
+  { label: '咖啡因', formula: 'C₈H₁₀N₄O₂', smiles: 'Cn1c(=O)c2c(ncn2C)n(C)c1=O' },
+  { label: '阿司匹林', formula: 'C₉H₈O₄', smiles: 'CC(=O)Oc1ccccc1C(=O)O' },
+  { label: '苯', formula: 'C₆H₆', smiles: 'c1ccccc1' },
+  { label: '乙醇', formula: 'C₂H₆O', smiles: 'CCO' },
+  { label: '乙酸', formula: 'C₂H₄O₂', smiles: 'CC(=O)O' },
+  { label: '环己烷', formula: 'C₆H₁₂', smiles: 'C1CCCCC1' },
+  { label: '萘', formula: 'C₁₀H₈', smiles: 'c1ccc2ccccc2c1' }
+]
+
 const ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'Si', 'P', 'S', 'Cl', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Br', 'I']
 
 function downloadText(name: string, text: string): void {
@@ -96,20 +108,26 @@ interface SurfacePayload {
   opacity: number
 }
 
-type RenderStyle = 'cpk' | 'cyan-carbon' | 'wireframe'
+type RenderStyle = 'cpk' | 'cyan-carbon' | 'wireframe' | 'soft'
+
+interface CanvasExportApi {
+  capture: (background: 'transparent' | 'white', width?: number) => string | null
+}
 
 function MoleculeCanvas({
   molecule,
   selected,
   onSelect,
   surface,
-  renderStyle
+  renderStyle,
+  onReady
 }: {
   molecule: Molecule
   selected: string | null
   onSelect: (id: string | null) => void
   surface: SurfacePayload | null
   renderStyle: RenderStyle
+  onReady?: (api: CanvasExportApi) => void
 }): React.JSX.Element {
   const host = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<{
@@ -122,6 +140,8 @@ function MoleculeCanvas({
   } | null>(null)
   const selectedRef = useRef(selected)
   selectedRef.current = selected
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
 
   useEffect(() => {
     const element = host.current
@@ -181,6 +201,35 @@ function MoleculeCanvas({
 
     const state = { renderer, scene, camera, controls, group, frame: 0 }
     sceneRef.current = state
+
+    const capture = (background: 'transparent' | 'white', width = 2400): string | null => {
+      const cssWidth = element.clientWidth || 900
+      const cssHeight = element.clientHeight || 640
+      const previousBackground = scene.background
+      const previousFog = scene.fog
+      const previousGrid = grid.visible
+      const previousRatio = renderer.getPixelRatio()
+      try {
+        const scale = Math.max(1, width / cssWidth)
+        scene.background = background === 'white' ? new THREE.Color(0xffffff) : null
+        scene.fog = null
+        grid.visible = false
+        renderer.setPixelRatio(1)
+        renderer.setSize(Math.round(cssWidth * scale), Math.round(cssHeight * scale), false)
+        renderer.render(scene, camera)
+        return renderer.domElement.toDataURL('image/png')
+      } catch {
+        return null
+      } finally {
+        scene.background = previousBackground
+        scene.fog = previousFog
+        grid.visible = previousGrid
+        renderer.setPixelRatio(previousRatio)
+        renderer.setSize(cssWidth, cssHeight)
+      }
+    }
+    onReadyRef.current?.({ capture })
+
     const animate = (): void => {
       state.frame = requestAnimationFrame(animate)
       controls.update()
@@ -221,20 +270,28 @@ function MoleculeCanvas({
       const active = atom.id === selectedRef.current
       const carbon = atom.element.toUpperCase() === 'C'
       const wireframe = renderStyle === 'wireframe'
+      const soft = renderStyle === 'soft'
       const cyan = renderStyle === 'cyan-carbon' && carbon
       const material = wireframe
         ? new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.82 })
         : new THREE.MeshPhysicalMaterial({
-            color: cyan ? new THREE.Color(0x0f4a4d) : color,
-            roughness: cyan ? 0.16 : 0.36,
-            metalness: cyan ? 0.62 : 0.12,
-            clearcoat: cyan ? 1 : 0.25,
-            clearcoatRoughness: cyan ? 0.08 : 0.4,
-            emissive: active ? new THREE.Color(0xffffff) : cyan ? new THREE.Color(0x042728) : new THREE.Color(0x000000),
-            emissiveIntensity: active ? 0.42 : cyan ? 0.24 : 0
+            color: cyan ? new THREE.Color(0x2f8f8f) : color,
+            roughness: soft ? 0.18 : cyan ? 0.14 : 0.36,
+            metalness: soft ? 0.02 : cyan ? 0.48 : 0.12,
+            clearcoat: soft ? 1 : cyan ? 1 : 0.25,
+            clearcoatRoughness: soft ? 0.08 : cyan ? 0.06 : 0.4,
+            transparent: soft,
+            opacity: soft ? 0.6 : 1,
+            depthWrite: !soft,
+            emissive: active ? new THREE.Color(0xffffff) : cyan ? new THREE.Color(0x062b2b) : new THREE.Color(0x000000),
+            emissiveIntensity: active ? 0.42 : cyan ? 0.26 : 0
           })
       const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(0.24, elementCovalentRadius(atom.element) * (cyan ? 0.56 : 0.52)), 32, 22),
+        new THREE.SphereGeometry(
+          Math.max(0.24, elementCovalentRadius(atom.element) * (cyan ? 0.58 : soft ? 0.54 : 0.52)),
+          40,
+          28
+        ),
         material
       )
       sphere.position.set(atom.x, atom.y, atom.z)
@@ -258,8 +315,17 @@ function MoleculeCanvas({
           renderStyle === 'wireframe'
             ? new THREE.MeshBasicMaterial({ color: 0x9fb6c9, wireframe: true, transparent: true, opacity: 0.7 })
             : renderStyle === 'cyan-carbon'
-              ? new THREE.MeshPhysicalMaterial({ color: 0x2a7577, roughness: 0.24, metalness: 0.55, clearcoat: 0.8 })
-              : new THREE.MeshStandardMaterial({ color: 0x9fb6c9, roughness: 0.55, metalness: 0.3 })
+              ? new THREE.MeshPhysicalMaterial({ color: 0x4aa5a2, roughness: 0.18, metalness: 0.45, clearcoat: 0.9 })
+              : renderStyle === 'soft'
+                ? new THREE.MeshPhysicalMaterial({
+                    color: 0xc8d8df,
+                    roughness: 0.22,
+                    metalness: 0.05,
+                    transparent: true,
+                    opacity: 0.5,
+                    clearcoat: 1
+                  })
+                : new THREE.MeshStandardMaterial({ color: 0x9fb6c9, roughness: 0.55, metalness: 0.3 })
         )
         cylinder.position.copy(start).add(end).multiplyScalar(0.5)
         cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize())
@@ -326,9 +392,14 @@ export function MoleculePage(): React.JSX.Element {
   const [cubeDataset, setCubeDataset] = useState(0)
   const [surfaceKind, setSurfaceKind] = useState<'orbital' | 'density' | 'esp'>('orbital')
   const [isoValue, setIsoValue] = useState(0.02)
-  const [renderStyle, setRenderStyle] = useState<RenderStyle>('cpk')
+  const [renderStyle, setRenderStyle] = useState<RenderStyle>('cyan-carbon')
   const [cubeError, setCubeError] = useState('')
   const [smilesInput, setSmilesInput] = useState('')
+  const [charge, setCharge] = useState('0')
+  const [multiplicity, setMultiplicity] = useState('1')
+  const [nproc, setNproc] = useState('4')
+  const [memory, setMemory] = useState('8GB')
+  const canvasApiRef = useRef<CanvasExportApi | null>(null)
 
   const formula = useMemo(() => estimateMolecularFormula(molecule), [molecule])
   const weight = useMemo(() => molecularWeight(molecule), [molecule])
@@ -338,13 +409,25 @@ export function MoleculePage(): React.JSX.Element {
         jobType,
         method,
         basis,
-        charge: molecule.charge,
-        multiplicity: molecule.multiplicity,
+        charge: Number(charge) || 0,
+        multiplicity: Math.max(1, Number(multiplicity) || 1),
         title: molecule.name,
-        solvent: solvent || undefined
+        solvent: solvent || undefined,
+        nproc: Math.max(1, Number(nproc) || 1),
+        mem: memory || undefined
       }),
-    [basis, jobType, method, molecule, solvent]
+    [basis, charge, jobType, memory, method, molecule, multiplicity, nproc, solvent]
   )
+
+  useEffect(() => {
+    const nextCharge = Number(charge) || 0
+    const nextMultiplicity = Math.max(1, Number(multiplicity) || 1)
+    setMolecule((current) =>
+      current.charge === nextCharge && current.multiplicity === nextMultiplicity
+        ? current
+        : { ...current, charge: nextCharge, multiplicity: nextMultiplicity }
+    )
+  }, [charge, multiplicity])
 
   const cubeStat = useMemo(() => {
     if (!cube) return null
@@ -462,15 +545,58 @@ export function MoleculePage(): React.JSX.Element {
   const importFile = async (file: File): Promise<void> => {
     const text = await readFileText(file)
     try {
-      const parsed = file.name.toLowerCase().endsWith('.pdb') ? parsePdb(text, file.name) : parseXyz(text, file.name)
+      const lower = file.name.toLowerCase()
+      const parsed =
+        lower.endsWith('.pdb')
+          ? parsePdb(text, file.name)
+          : lower.endsWith('.mol') || lower.endsWith('.sdf')
+            ? parseMol(text, file.name)
+            : parseXyz(text, file.name)
       if (!parsed.atoms.length) throw new Error(parsed.metadata?.error ? String(parsed.metadata.error) : '没有识别到原子。')
       setMolecule(parsed)
       setSelected(null)
       setResult(null)
+      setCube(null)
+      setCubeName('')
+      setCubeError('')
       toast.success(`已载入 ${parsed.name}（${parsed.atoms.length} 个原子）。`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '无法解析这个结构文件。')
     }
+  }
+
+  const loadLibrary = (entry: (typeof MOLECULE_LIBRARY)[number]): void => {
+    const parsed = parseSmiles(entry.smiles, entry.label)
+    if (parsed.error) {
+      toast.error(parsed.error)
+      return
+    }
+    setMolecule(parsed.molecule)
+    setSelected(null)
+    setResult(null)
+    setCube(null)
+    setCubeName('')
+    setCubeError('')
+    setSmilesInput(entry.smiles)
+    toast.success(`已载入结构库：${entry.label}（${entry.formula}，预览构型）。`)
+  }
+
+  const exportPng = (background: 'transparent' | 'white'): void => {
+    const dataUrl = canvasApiRef.current?.capture(background, 2400)
+    if (!dataUrl) {
+      toast.error('画布尚未准备好，请稍后再导出。')
+      return
+    }
+    const anchor = document.createElement('a')
+    anchor.href = dataUrl
+    anchor.download = `${molecule.name.replace(/\s+/g, '-')}-${background === 'white' ? 'white' : 'transparent'}.png`
+    anchor.click()
+    toast.success(`已导出 ${background === 'white' ? '白底' : '透明背景'} 2400px PNG。`)
+  }
+
+  const exportMol = (): void => {
+    downloadText(`${molecule.name.replace(/\s+/g, '-')}.mol`, toMol(molecule))
+    toast.success('已导出 MDL MOL（V2000）。')
   }
 
   const addManualAtom = (): void => {
@@ -497,6 +623,7 @@ export function MoleculePage(): React.JSX.Element {
     }
     setMolecule(result.molecule)
     setSelected(null)
+    setResult(null)
     setCube(null)
     setCubeName('')
     setCubeError('')
@@ -544,7 +671,7 @@ export function MoleculePage(): React.JSX.Element {
           <input
             ref={fileRef}
             type="file"
-            accept=".xyz,.pdb,.gjf,.com,.log,.out,.fchk,.molden"
+            accept=".xyz,.pdb,.mol,.sdf,.gjf,.com,.log,.out,.fchk,.molden"
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0]
@@ -584,6 +711,16 @@ export function MoleculePage(): React.JSX.Element {
         <Button size="sm" onClick={loadSmiles} disabled={!smilesInput.trim()}>解析 SMILES</Button>
       </div>
 
+      <div className="molecule-library">
+        <span className="eyebrow">STRUCTURE LIBRARY</span>
+        {MOLECULE_LIBRARY.map((entry) => (
+          <button key={entry.label} type="button" onClick={() => loadLibrary(entry)} title={entry.smiles}>
+            {entry.label}
+            <small>{entry.formula}</small>
+          </button>
+        ))}
+      </div>
+
       <div className="molecule-layout">
         <section className="molecule-stage">
           <div className="molecule-stage__bar">
@@ -614,6 +751,7 @@ export function MoleculePage(): React.JSX.Element {
             {([
               ['cpk', 'CPK'],
               ['cyan-carbon', '青碳高光'],
+              ['soft', '柔和透明'],
               ['wireframe', '线框']
             ] as const).map(([value, label]) => (
               <button
@@ -636,7 +774,16 @@ export function MoleculePage(): React.JSX.Element {
             onSelect={setSelected}
             surface={surface}
             renderStyle={renderStyle}
+            onReady={(api) => {
+              canvasApiRef.current = api
+            }}
           />
+          <div className="molecule-stage__exports">
+            <button type="button" onClick={() => exportPng('white')}>导出白底 PNG · 2400px</button>
+            <button type="button" onClick={() => exportPng('transparent')}>导出透明 PNG</button>
+            <button type="button" onClick={exportMol}>导出 .mol</button>
+            <span>出图沿用 Ester 风格：白底、青碳高光、无网格；轨道/ESP 色尺保留在右侧量子表面卡。</span>
+          </div>
         </section>
 
         <aside className="molecule-inspector">
@@ -718,6 +865,22 @@ export function MoleculePage(): React.JSX.Element {
                 溶剂（可空）
                 <input value={solvent} placeholder="水 / 乙腈…" onChange={(event) => setSolvent(event.target.value)} />
               </label>
+              <label>
+                电荷
+                <input value={charge} inputMode="numeric" onChange={(event) => setCharge(event.target.value)} />
+              </label>
+              <label>
+                自旋多重度
+                <input value={multiplicity} inputMode="numeric" onChange={(event) => setMultiplicity(event.target.value)} />
+              </label>
+              <label>
+                核数
+                <input value={nproc} inputMode="numeric" onChange={(event) => setNproc(event.target.value)} />
+              </label>
+              <label>
+                内存（Gaussian）
+                <input value={memory} onChange={(event) => setMemory(event.target.value)} placeholder="8GB" />
+              </label>
             </div>
             <pre className="molecule-code">{inputText}</pre>
             <div className="molecule-export">
@@ -739,7 +902,11 @@ export function MoleculePage(): React.JSX.Element {
                     jobType: jobType as OrcaJobType,
                     method,
                     basis,
-                    solvent: solvent || undefined
+                    solvent: solvent || undefined,
+                    charge: Number(charge) || 0,
+                    multiplicity: Math.max(1, Number(multiplicity) || 1),
+                    nproc: Math.max(1, Number(nproc) || 1),
+                    maxcore: Math.max(256, Number(memory) * 1024 || 4096)
                   })
                   downloadText(`${molecule.name}.inp`, orca)
                 }}

@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.4.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.5.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -198,14 +198,17 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章节排成纸面预览，选中任意段落写下审阅意见，AI 只重写这一段；修订以“原文 / 修订”并排显示，必须逐条选择**接受、拒绝或评论**，接受后才写回文稿，并在写回前自动建立版本快照。这个流程把“整篇重写”拆成可核验的小决定，避免一次生成覆盖作者已经确认的内容。
 
+2.5.0 起，审阅工作面补齐 Papilot 的完整操作层：左侧是待决定改动与批注队列，中间是 A4 纸面与页内 change bar，右侧是对话、批注和历史；顶部显示 `已决定/总数`，支持接受全部、拒绝全部、撤销最近决定和保存到文稿。选中文字后，常用批注以数字圆盘出现，按 `1–5` 可直接执行“润色 / 精简 / 孤行 / 衔接 / 核实”，按 `0` 或 `Esc` 取消；批注默认只保存在本机，引用到 composer 后才发送给 Agent。审阅偏好（备选方案、默认视图、联网核对参考文献、追踪间接影响）、通知场景与可停用的技能库都在「设置 → 写作舱」中配置。
+
 2.4.0 起，写作舱还提供 **LaTeX 源视图**：文稿默认显示整篇 `.tex`，可与结构化章节双向同步，并导出为 `.tex` 文件。内置 26 套期刊模板（Nature / Science / Cell / IEEE / ACM / Elsevier / Springer / ACS / RSC / Wiley / MDPI / PLOS / PNAS / NeurIPS / ICML / CVPR / ACL / APS / MNRAS / A&A 等），每套都带 `documentclass`、常用宏包、章节骨架与参考文献样式。模板是投稿起点，不是出版社官方类文件；投稿前请以期刊最新要求为准。
 
 <p align="center">
-  <img src="./docs/screenshots/v2/latex-writing.png" width="58%" alt="写作舱默认 LaTeX 源视图">
-  <img src="./docs/screenshots/v2/latex-templates.png" width="38%" alt="26 套内置期刊 LaTeX 模板">
+  <img src="./docs/screenshots/v2/latex-writing.png" width="48%" alt="写作舱默认 LaTeX 源视图">
+  <img src="./docs/screenshots/v2/latex-templates.png" width="30%" alt="26 套内置期刊 LaTeX 模板">
+  <img src="./docs/screenshots/v2/studio-settings.png" width="20%" alt="写作舱通知、审阅偏好、批注与技能设置">
 </p>
 
-![Papilot 式逐段审阅](./docs/screenshots/v2/papilot-review.png)
+![Papilot 式三栏审阅与常用批注圆盘](./docs/screenshots/v2/review-studio.png)
 
 #### humanizer-zh 二次检查
 
@@ -701,9 +704,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.4.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.4.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.4.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.5.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.5.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.5.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -818,7 +821,7 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：32 个测试文件、277 项单测，覆盖：
+- `pnpm test`：34 个测试文件、285 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -831,7 +834,8 @@ node scripts/mock-ai-server.mjs
   - Markdown/TeX/Typst/DOCX 模板解析、图表位识别、模板规划与严格输出截断；
   - AI JSON 容错解析、模型列表与 OpenCode Go 请求头；
   - 用量成本估算、缓存 token 读取、上下文构成归一化；
-  - RAG 分块/BM25/CJK gram/引用；Zotero 题录映射与 BibTeX；运行帧 seq/去重/snapshot/ack/clip；UDP 发现编解码；分子 XYZ/PDB/成键/输入/日志解析。
+  - RAG 分块/BM25/CJK gram/引用；Zotero 题录映射与 BibTeX；运行帧 seq/去重/snapshot/ack/clip；UDP 发现编解码；分子 XYZ/PDB/成键/输入/日志解析与 V2000 MOL 往返；
+  - 写作舱词级 diff；斜杠命令解析/参数映射；写作舱设置缺失小节、坏条目与默认值归一化。
 - 生产包 smoke test：`file://` 加载、懒加载页面 chunk、SQLite 访问、Pi 动态 import、单实例、多项目标签。
 - Web 控制台 smoke test：`/health`、`app:bootstrap`、静态资源、PWA manifest/service worker、移动端 Playwright 截图、SSE 事件。
 - 本地 loopback mock 服务验证：AI 流式返回、多角色顺序、停止与错误、工作流落库。
@@ -898,7 +902,15 @@ SciArk/
 
 ## 路线图
 
-2.4.0（当前）：
+2.5.0（当前）：
+
+- **Papilot 式三栏审阅工作室**：左侧待决定改动/批注/章节，中间 A4 纸面与页内 change bar，右侧对话/批注/历史；顶部进度、接受全部、拒绝全部、撤销与保存到文稿；接受只写工作副本，保存时才落盘并建快照。
+- **常用批注圆盘与技能库**：选中文字后 5 条常用批注带数字快捷键，`1–5` 直接生成修订、`0/Esc` 取消；审阅侧栏可搜索并调用全局/本论文技能；批注与技能均可编辑、排序、启停。
+- **审阅偏好与通知**：设置页新增「写作舱」分区，可配置备选方案数量、默认视图、联网核对参考文献、追踪间接影响，以及 5 类通知场景与提示音。
+- **Ester 风格分子出图子集**：四种渲染预设（CPK / 青碳高光 / 柔和透明 / 线框）、白底与透明 2400px PNG 导出、常用结构库、V2000 MOL 导入导出、Gaussian/ORCA 电荷/自旋/核数/内存字段；不伪造 GFN、构象采样等无本地引擎的能力。
+- 34 个测试文件、285 项单测；Windows 打包与 Web 控制台双端验收。
+
+2.4.0：
 
 - **写作舱默认 LaTeX**：文稿增加整篇 `.tex` 源视图，默认打开 LaTeX；可与结构化章节双向同步、从章节重生成、导出 `.tex`，并在版本快照中保存 LaTeX 源。
 - **26 套内置期刊模板**：Nature / Science / Cell / IEEE / ACM / Elsevier / Springer / ACS / RSC / Wiley / MDPI / PLOS / PNAS / NeurIPS / ICML / CVPR / ACL / APS / MNRAS / A&A / Frontiers / BMC / JHEP / Optica / AAS / Generic；每套带 documentclass、宏包、章节骨架与参考文献样式，可从模板新建或套用到现有文稿。

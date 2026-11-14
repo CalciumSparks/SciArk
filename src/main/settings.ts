@@ -6,6 +6,7 @@ import { electronApi } from './electronFacade'
 import type { AppSettings, ThemeId, UserProfile } from '../shared/types'
 import { rememberModel } from '../shared/aiProvider'
 import { DEFAULT_USAGE_SETTINGS } from '../shared/usage'
+import { createDefaultStudioSettings, normalizeStudioSettings } from '../shared/studioDefaults'
 import type { SettingsPatch } from '../shared/ipc'
 
 interface SecretBundle {
@@ -46,6 +47,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   usage: { ...DEFAULT_USAGE_SETTINGS },
   compute: { pythonPath: '', rPath: '' },
   desktop: { closeAction: 'ask', skipClosePrompt: false },
+  studio: createDefaultStudioSettings(),
   lastBackupAt: null
 }
 
@@ -174,6 +176,7 @@ export class SettingsStore {
       if (typeof raw.version !== 'number') settings.version = 1
       if (!THEMES.includes(settings.ui.theme)) settings.ui.theme = 'voyage'
       if (!['ask', 'tray', 'quit'].includes(settings.desktop?.closeAction)) settings.desktop = { ...settings.desktop, closeAction: 'ask' }
+      settings.studio = normalizeStudioSettings(settings.studio)
       return settings
     } catch {
       return structuredClone(DEFAULT_SETTINGS)
@@ -276,6 +279,7 @@ export class SettingsStore {
       pythonPath: String(this.settings.compute?.pythonPath ?? '').trim().slice(0, 2000),
       rPath: String(this.settings.compute?.rPath ?? '').trim().slice(0, 2000)
     }
+    this.settings.studio = normalizeStudioSettings(this.settings.studio)
     this.persistSettings()
     if (ai?.apiKey || ai?.clearApiKey || literature?.semanticScholarApiKey || literature?.openAlexApiKey || literature?.clearSemanticScholarKey || literature?.clearOpenAlexKey) {
       this.persistSecrets()

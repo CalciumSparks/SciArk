@@ -93,6 +93,45 @@ export interface DesktopSettings {
   skipClosePrompt: boolean
 }
 
+export type StudioNotificationScenario = 'reply' | 'approval' | 'review' | 'complete' | 'error'
+
+export interface StudioNotificationSettings {
+  enabled: boolean
+  sound: boolean
+  scenarios: Record<StudioNotificationScenario, 'push' | 'off'>
+}
+
+export interface StudioReviewSettings {
+  /** 0 = 关闭；1–3 = 少量/适中/更多。 */
+  alternatives: number
+  defaultView: 'pdf' | 'changes'
+  verifyReferences: boolean
+  trackIndirect: boolean
+}
+
+export interface StudioAnnotation {
+  id: string
+  label: string
+  prompt: string
+}
+
+export interface StudioSkill {
+  id: string
+  name: string
+  description: string
+  prompt: string
+  builtin: boolean
+  enabled: boolean
+  scope: 'global' | 'paper'
+}
+
+export interface StudioSettings {
+  notifications: StudioNotificationSettings
+  review: StudioReviewSettings
+  annotations: StudioAnnotation[]
+  skills: StudioSkill[]
+}
+
 export interface AppSettings {
   version: number
   onboarded: boolean
@@ -104,6 +143,7 @@ export interface AppSettings {
   usage: UsageSettings
   compute: ComputeSettings
   desktop: DesktopSettings
+  studio: StudioSettings
   lastBackupAt: string | null
 }
 

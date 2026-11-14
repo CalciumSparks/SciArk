@@ -59,7 +59,7 @@ import type {
   AnalysisRecord
 } from './types'
 
-export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'literature' | 'campus' | 'ui' | 'usage' | 'desktop' | 'version'>> & {
+export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'literature' | 'campus' | 'ui' | 'usage' | 'compute' | 'desktop' | 'studio' | 'version'>> & {
   profile?: Partial<UserProfile>
   ai?: Partial<Omit<AppSettings['ai'], 'hasApiKey' | 'keyHint'>> & {
     apiKey?: string
@@ -76,6 +76,7 @@ export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'litera
   usage?: Partial<AppSettings['usage']>
   compute?: Partial<AppSettings['compute']>
   desktop?: Partial<AppSettings['desktop']>
+  studio?: Partial<AppSettings['studio']>
 }
 
 export interface ProjectUpdate {

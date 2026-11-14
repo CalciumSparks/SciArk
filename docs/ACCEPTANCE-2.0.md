@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-14（2.4.0 修订）
+日期：2026-11-14（2.5.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 32 个文件、277 项通过 |
+| 单元测试 | `pnpm test` | 34 个文件、285 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.4.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.5.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -148,7 +148,19 @@
 - **打包版验证**：`app.version()=2.4.0`；已有 3 个项目；写作舱默认 LaTeX 视图可打开；关闭窗口后进程保留、第二实例 exit 0、进程数保持 4；`resources/skills/scientific-figure-making` 随包分发。
 - 质量门：`pnpm run typecheck` 通过；`pnpm test` 32 文件 277 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
 
-## 16. 未完成/已知限制
+## 16. 2.5.0 写作舱设置、批注圆盘与 Ester 风格分子出图
+
+- **写作舱设置**：新增「设置 → 写作舱」四张卡：通知（总开关、提示音、5 个场景）、审阅偏好（备选方案、默认视图、联网核对参考文献、追踪间接影响）、常用批注、技能库。保存后 `window.sciark.settings.get().studio` 返回完整对象，批注 5 条、内置技能 8 条；重启应用仍保留。
+- **三栏审阅工作室**：审阅打开后为左侧改动/批注/章节、中间 A4 纸面、右侧对话/批注/历史；顶部进度 `0/1`、接受全部/拒绝全部、撤销、保存到文稿。选中第一段后出现 6 个批注按钮，数字 1–5 可直接执行，0/Esc 取消；点击「润色」生成 Change 1，BEFORE/AFTER 词级高亮，状态保持待决定。
+- **技能库**：审阅顶部「技能」打开 8 项内置技能，支持搜索与 scope 标签；有选段时直接生成修订，无选段时把 prompt 写入 composer。
+- **通知**：仅在浏览器通知权限已授予时发送；生成修订、错误、保存分别触发 review/error/complete 场景，受总开关与场景开关约束。未授予权限时静默，不阻塞审阅。
+- **Ester 风格分子出图子集**：四种渲染预设、白底/透明 2400px PNG、结构库、V2000 MOL 导入导出、Gaussian/ORCA 电荷/自旋/核数/内存字段；结构库加载咖啡因显示 24 atoms / 25 bonds。截图 `docs/screenshots/v2/molecule-workbench.png`。
+- 截图：`docs/screenshots/v2/review-studio.png`、`studio-settings.png`。
+- **打包**：`SciArk-2.5.0-x64.exe` 151,517,257B、`SciArk-2.5.0-portable.exe` 134,520,130B、`SciArk-2.5.0-win64-portable.zip` 201,594,421B；SHA256 分别 `61b4297ccb2cd1ca7b333127c914741e58ec2b98236b6e4faa156ef0b1cf71f8`、`7af6b61e95d302f2663cbeabb1876b8e42fddd220f4881a05f3a8cfc101731b0`、`61c910e76201b888f9102d273b43487a6b5688e624428304164534f7d9d366f3`。
+- **打包版验证**：`app.version()` 返回 `2.5.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；打开现有课题写作舱「审阅」，默认落在「文稿」，3 个段落正常显示；打包版 `settings.get().studio` 返回 5 条批注、8 条技能。
+- 质量门：`pnpm run typecheck` 通过；`pnpm test` 34 文件 285 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
+
+## 17. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
