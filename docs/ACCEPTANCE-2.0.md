@@ -113,7 +113,7 @@
 - **论文模板**：模板规划弹窗显示图表规范卡（3 条预览、总计 10 条规则）；规则规划自动继承 `FIGURE_RULES`。
 - **关闭与多开**：关闭询问支持托盘/退出/取消、运行任务警告与「不再提醒」；设置中可调整；`instance.lock` + 单实例锁。2.1.0 修复了 `creatingMainWindow` 未复位导致第二次启动无法恢复窗口的问题；`app.closeWindow` 实测触发原生关闭询问，默认按钮「最小化到托盘」可正常隐藏主窗口。
 - **不预置学校**：校园门户默认值为空，设置页由用户填写；空地址时校园窗口显示引导页，不再打开任何学校地址。旧设置的 `vpnUrl/institution` 通过 settings version 2 迁移清空。
-- **运行时定位**：界面经纬度来自 `app.location`（IP 定位，6 小时缓存）；无定位时显示 `LOCAL · POSITION UNAVAILABLE`，不再写死城市坐标。
+- **运行时定位**：界面经纬度优先请求设备定位（`navigator.geolocation`），失败时回退到 `app.location`（IP 定位，6 小时缓存）；无定位时显示 `LOCAL · POSITION UNAVAILABLE`，不再写死城市坐标。
 - **Google 来源**：Google Scholar / Google Research 已加入来源选择；Scholar 遇到人机验证返回明确 warning，Research 通过 OpenAlex 的 Google 机构过滤检索，不抓取验证页。
 - **工作台头部**：改为「RESEARCH WORKBENCH + 研究对话/深度研究 pill」的纵向标题区与独立动作行，窄中栏不再把标题压成 `p...`。
 - 质量门：typecheck 通过，`pnpm test` 28 文件 257 项通过；`pnpm build:web`/`build:server` 通过。

@@ -523,7 +523,10 @@ app.whenReady().then(() => {
   })
   writeStartupLog('ipc registered')
 
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(permission === 'geolocation')
+  })
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'geolocation')
   app.on('activate', () => {
     showMainWindow()
   })

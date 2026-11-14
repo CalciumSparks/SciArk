@@ -5,11 +5,32 @@ import { getAPI } from '@/lib/api'
 let cached: GeoLocation | null | undefined
 let pending: Promise<GeoLocation | null> | null = null
 
+function deviceLocation(): Promise<GeoLocation | null> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          city: '',
+          region: '',
+          country: '',
+          label: '当前设备位置',
+          source: 'gps'
+        })
+      },
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
+    )
+  })
+}
+
 function load(): Promise<GeoLocation | null> {
   if (cached !== undefined) return Promise.resolve(cached)
   if (!pending) {
-    pending = getAPI()
-      .app.location()
+    pending = deviceLocation()
+      .then((gps) => gps ?? getAPI().app.location())
       .then((value) => {
         cached = value
         return value
