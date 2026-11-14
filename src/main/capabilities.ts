@@ -6,6 +6,7 @@ import type { SciArkDB } from './db'
 import type { JobService } from './jobs'
 import type { LanService } from './lan'
 import type { LiteratureService } from './literature'
+import type { LiteratureSmartService } from './literatureSmart'
 import type { ProjectStore } from './projectStore'
 import type { RagService } from './rag'
 import type { RunService } from './runs'
@@ -26,6 +27,7 @@ interface CapabilityDeps {
   settings: SettingsStore
   ai: AIService
   literature: LiteratureService
+  literatureSmart: LiteratureSmartService
   rag: RagService
   usage: UsageLedger
   jobs: JobService
@@ -41,6 +43,7 @@ const SPECS: ResearchCapability[] = [
   { id: 'papers.list', label: '列出文献', category: 'literature', description: '列出文献库题录，可传 limit（默认 20，最多 100）。', argumentsHint: '{"limit":20}' },
   { id: 'papers.search', label: '本地文献检索', category: 'literature', description: '在当前课题文献库中按关键词检索标题、摘要、作者和期刊。', argumentsHint: '{"query":"hard carbon","limit":8}' },
   { id: 'literature.search', label: '外部文献检索', category: 'literature', description: '调用 Crossref/PubMed/arXiv 等来源检索外部文献，可传 query、sources、limit。', argumentsHint: '{"query":"sodium anode","limit":10}' },
+  { id: 'literature.smartSearch', label: '智能文献检索', category: 'literature', description: '把研究问题改写为中英文查询式，跨免费与校园来源检索，并由 AI 按相关度排序。', argumentsHint: '{"query":"hard carbon anode first-cycle efficiency"}' },
   { id: 'literature.campusSearch', label: '校园智能检索', category: 'literature', description: '使用已登录的校园会话在隐藏浏览器中检索知网、万方或 Google Scholar，并由 AI 提取当前页题录。', argumentsHint: '{"query":"硬碳 首效","source":"cnki","limit":10}' },
   { id: 'rag.search', label: '文献库 RAG 检索', category: 'literature', description: '在全文分块索引中检索证据段落，返回 [R#] 引用。', argumentsHint: '{"query":"首效 硬碳","limit":8}' },
   { id: 'rag.ask', label: '文献库 RAG 问答', category: 'literature', description: '基于全文索引回答问题并给出引用；可能耗时。', argumentsHint: '{"question":"这批文献的方法分歧是什么？"}' },
@@ -167,6 +170,16 @@ export class CapabilityRegistry {
               doi: item.doi
             }))
           }
+        }
+      }
+      case 'literature.smartSearch': {
+        const smartQuery = text('query')
+        if (!smartQuery) throw new Error('请提供 query。')
+        const smart = await deps.literatureSmart.search(deps.projects.currentProject()?.id ?? '', smartQuery)
+        return {
+          capability: capabilityId,
+          summary: `检索到 ${smart.items.length} 条候选，已按相关度排序。`,
+          data: smart
         }
       }
       case 'literature.campusSearch': {
@@ -384,4 +397,5 @@ export class CapabilityRegistry {
 export function capabilityIds(): string[] {
   return SPECS.map((spec) => spec.id)
 }
+
 

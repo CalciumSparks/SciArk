@@ -506,6 +506,8 @@ export const IPC = {
   campusOpenExternal: 'campus:open-external',
   campusGetState: 'campus:get-state',
   campusSearch: 'campus:search',
+  campusExportRis: 'campus:export-ris',
+  campusBackToImport: 'campus:back-to-import',
   campusState: 'campus:state'
 } as const
 

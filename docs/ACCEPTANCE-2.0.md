@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-14（2.2.0 修订）
+日期：2026-11-14（2.3.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 29 个文件、261 项通过 |
+| 单元测试 | `pnpm test` | 30 个文件、267 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.5 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.2.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.3.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -127,7 +127,16 @@
 - **来源 UI**：12 个来源、校园数据库目录 30 项、来源级 warning；截图 `.research/shots/campus-sources.png`、`campus-directory.png`、`campus-warning.png`。
 - **隐私与去硬编码**：不预置学校门户；`settings version 2` 迁移清空旧学校地址；经纬度优先设备定位、失败回退 IP；仓库中不再有青岛/QUST/固定城市坐标。
 - 质量门：typecheck 通过，`pnpm test` 29 文件 261 项通过。
-## 14. 未完成/已知限制
+## 14. 2.3.0 斜杠命令、智能检索与 Papilot 式审阅
+
+- **斜杠命令**：工作台 `/` 面板共 27 项，覆盖 24 项能力 + 集群 + 深度研究 + 一键成稿；`/project`、`/query`、`/smiles CCO`、`/note` 等已实测；未知命令返回中文提示。
+- **智能检索**：`/query hard carbon anode first-cycle efficiency` 生成英文布尔式与中文检索词；默认免费源 + Google Research；校园会话有效时追加校园 CNKI/万方；返回 24 条带 score/reason 的候选。截图 `docs/screenshots/v2/slash-smart.png`。
+- **人在环选择**：勾选 2 条并「收入已选」后显示「已收入 2 篇（重复 0）。本轮检索结束。」；未自动收入任何候选。
+- **Papilot 式审阅**：写作舱「审阅」打开纸面预览，选中段落写下意见；AI 只重写该段；修订卡显示原文/修订，可接受、拒绝、评论；接受后写回当前章节并在写回前建立版本快照。实测接受后编辑器正文更新，截图 `docs/screenshots/v2/papilot-review.png`。
+- **校园工具栏**：`#hintRis` 未勾选时提示先勾选；`#hintImport` 聚焦主窗口并打开文献雷达导入框；截图 `docs/screenshots/v2/campus-back-import.png`。
+- 质量门：`pnpm run typecheck` 通过；`pnpm test` 30 文件 267 项通过；`build:web`/`build:server` 通过。
+
+## 15. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -135,3 +144,4 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
+

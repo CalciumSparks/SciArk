@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, session } from 'electron'
 import type { AIService } from './ai'
 import type { SettingsStore } from './settings'
 import type {
@@ -177,6 +177,16 @@ export class CampusSearchService {
   close(): void {
     if (this.activeWindow && !this.activeWindow.isDestroyed()) this.activeWindow.destroy()
     this.activeWindow = null
+  }
+
+  async hasSession(): Promise<boolean> {
+    if (!this.settings.getAll().campus.vpnUrl.trim()) return false
+    try {
+      const cookies = await session.fromPartition(PARTITION).cookies.get({})
+      return cookies.length > 0
+    } catch {
+      return false
+    }
   }
 
   private async execute(request: CampusSearchRequest): Promise<CampusSearchResponse> {
@@ -421,5 +431,6 @@ export class CampusSearchService {
     return records
   }
 }
+
 
 

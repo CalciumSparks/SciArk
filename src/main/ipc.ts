@@ -1136,6 +1136,8 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   })
   handle(IPC.campusOpenExternal, (targetUrl) => campus.openExternal(typeof targetUrl === 'string' ? targetUrl : undefined))
   handle(IPC.campusGetState, () => campus.getState())
+  handle(IPC.campusExportRis, () => campus.exportRis())
+  handle(IPC.campusBackToImport, () => campus.focusForImport())
   handle(IPC.campusSearch, (request) => {
     if (!campusSearch) {
       throw new Error('校园隐藏检索仅在桌面版可用；Web 控制台暂不支持。')

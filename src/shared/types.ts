@@ -214,6 +214,34 @@ export interface CampusSearchResponse {
   tookMs: number
 }
 
+export interface SmartSearchQueries {
+  english: string
+  chinese: string
+  concepts: string[]
+}
+
+export interface SmartSearchItem {
+  title: string
+  authors: string[]
+  year: number | null
+  venue: string
+  doi: string | null
+  url: string | null
+  abstract: string
+  source: LiteratureSourceId
+  score: number
+  reason: string
+}
+
+export interface SmartSearchResult {
+  rawQuery: string
+  queries: SmartSearchQueries
+  sources: LiteratureSourceId[]
+  items: SmartSearchItem[]
+  warnings: string[]
+  tookMs: number
+}
+
 
 export interface ImportRecord {
   title: string

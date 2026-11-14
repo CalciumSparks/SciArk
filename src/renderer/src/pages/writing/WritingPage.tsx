@@ -34,6 +34,7 @@ import type {
   WorkflowRun
 } from '@shared/types'
 import { buildDraftMessages, buildPolishMessages, buildReviewerMessages } from '@shared/prompts'
+import { ManuscriptReview } from '@/components/writing/ManuscriptReview'
 import { citationsToReferenceNumbers, normalizeSectionCitations, stripAbstractCitations } from '@shared/citations'
 import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
 import { formatCitationList } from '@/lib/citations'
@@ -204,6 +205,7 @@ export function WritingPage(): React.JSX.Element {
   const [evolutionContext, setEvolutionContext] = useState<EvolutionContext | null>(null)
   const [humanizer, setHumanizer] = useState<HumanizerView>({ status: 'idle', issues: [], lesson: '', beforeHits: null, afterHits: null })
   const [templateOpen, setTemplateOpen] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const cancelRef = useRef<(() => void) | null>(null)
@@ -1148,6 +1150,7 @@ export function WritingPage(): React.JSX.Element {
               <div className="segmented">
                 <button type="button" className="segmented__item" aria-pressed={view === 'edit'} onClick={() => setView('edit')}>编辑</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>预览</button>
+                <button type="button" className="segmented__item" onClick={() => setReviewOpen(true)}>审阅</button>
               </div>
               <Button size="sm" variant="ghost" title="立即保存（Ctrl+S）" onClick={() => void saveDraft(draft, false)}>保存</Button>
             </div>
@@ -1431,6 +1434,41 @@ export function WritingPage(): React.JSX.Element {
         hasDraft={Boolean(draft)}
         onApply={applyTemplate}
       />
+
+      {reviewOpen && draft ? (
+        <div className="manuscript-review-overlay" role="dialog" aria-modal="true" aria-label="逐段审阅">
+          <div className="manuscript-review-overlay__panel">
+            <header className="manuscript-review-overlay__head">
+              <div>
+                <span className="eyebrow">PAPILOT REVIEW · 写作舱审阅模式</span>
+                <strong>逐段圈定、AI 修订、接受后才写回</strong>
+              </div>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setReviewOpen(false)}>关闭审阅</button>
+            </header>
+            <ManuscriptReview
+              projectId={project.id}
+              draft={draft}
+              sectionIndex={sectionIndex}
+              onApply={(content, note) => {
+                const nextSections = draft.sections.map((section, index) =>
+                  index === sectionIndex ? { ...section, content, wordCount: wordCount(content) } : section
+                )
+                void getAPI()
+                  .drafts.snapshot(
+                    project.id,
+                    draft.id,
+                    '审阅前 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+                  )
+                  .catch(() => undefined)
+                markDirty({ ...draft, sections: nextSections })
+                setReviewOpen(false)
+                setView('edit')
+                toast.success(note || '已接受审阅修订。')
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {draft.templatePlan ? (
         <TemplatePlanModal

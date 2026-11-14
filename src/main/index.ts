@@ -6,6 +6,7 @@ import { AIService } from './ai'
 import { ProjectStore } from './projectStore'
 import { SettingsStore } from './settings'
 import { LiteratureService } from './literature'
+import { LiteratureSmartService } from './literatureSmart'
 import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
 import { CampusSearchService } from './campusSearch'
@@ -463,6 +464,7 @@ app.whenReady().then(() => {
   aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
   campusSearch = new CampusSearchService(settingsStore, aiService)
   const literature = new LiteratureService(settingsStore, campusSearch)
+  const literatureSmart = new LiteratureSmartService(settingsStore, literature, aiService, campusSearch)
   const evolution = new EvolutionService(db, userData)
   const annotations = new AnnotationsService(db, projectStore, aiService)
   const broadcast = (channel: string, payload: unknown): void => {
@@ -483,6 +485,7 @@ app.whenReady().then(() => {
     settings: settingsStore,
     ai: aiService,
     literature,
+    literatureSmart,
     rag,
     usage: usageLedger,
     jobs,
@@ -568,6 +571,7 @@ app.on('before-quit', () => {
   campus?.close()
   projectStore?.close()
 })
+
 
 
 

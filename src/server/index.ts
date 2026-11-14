@@ -19,6 +19,7 @@ import { SettingsStore } from '../main/settings'
 import { AIService } from '../main/ai'
 import { UsageLedger } from '../main/usage'
 import { LiteratureService } from '../main/literature'
+import { LiteratureSmartService } from '../main/literatureSmart'
 import { EvolutionService } from '../main/evolution'
 import { AnnotationsService } from '../main/annotations'
 import { JobService } from '../main/jobs'
@@ -84,6 +85,7 @@ function encode(value: unknown): unknown {
 const usageLedger = new UsageLedger(db, settings)
 const ai = new AIService(settings, usageLedger, () => projectStore.currentProject()?.id ?? null)
 const literature = new LiteratureService(settings)
+const literatureSmart = new LiteratureSmartService(settings, literature, ai, null)
 const evolution = new EvolutionService(db, userData)
 const rag = new RagService(db, ai)
 const annotations = new AnnotationsService(db, projectStore, ai)
@@ -97,6 +99,7 @@ const capabilities = new CapabilityRegistry({
   settings,
   ai,
   literature,
+  literatureSmart,
   rag,
   usage: usageLedger,
   jobs,
@@ -334,3 +337,4 @@ function shutdown(): void {
 
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
+

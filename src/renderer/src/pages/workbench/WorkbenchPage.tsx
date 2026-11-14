@@ -8,6 +8,7 @@ import {
   CircleNotch,
   Clock,
   Command,
+  Check,
   Database,
   FileText,
   Flask,
@@ -33,7 +34,9 @@ import type {
 import type { RunEvent, RunSummary } from '@shared/runs'
 import { applyRunFrame, type RunPart, type RunState } from '@shared/runProtocol'
 import type { ContextBreakdown, UsageRecord, UsageSummary } from '@shared/usage'
-import type { ClusterResult, ManuscriptResult, ResearchCapability } from '@shared/research'
+import type { ClusterResult, ManuscriptResult, ResearchCapability, ResearchInvokeResult } from '@shared/research'
+import type { ImportRecord, SmartSearchResult } from '@shared/types'
+import { parseSlash, slashArgs, slashMatches, type SlashCommand } from '@shared/slashCommands'
 import { RESEARCH_CATEGORY_LABEL } from '@shared/research'
 import type { DashboardSummary } from '@shared/types'
 import { useActiveProject, useAppStore } from '@/store/app'
@@ -194,6 +197,11 @@ export function WorkbenchPage(): React.JSX.Element {
   const [clusterResult, setClusterResult] = useState<ClusterResult | null>(null)
   const [manuscriptBusy, setManuscriptBusy] = useState(false)
   const [manuscriptResult, setManuscriptResult] = useState<ManuscriptResult | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [commandBusy, setCommandBusy] = useState(false)
+  const [smartResult, setSmartResult] = useState<SmartSearchResult | null>(null)
+  const [smartSelected, setSmartSelected] = useState<Set<string>>(new Set())
+  const [commandResult, setCommandResult] = useState<{ label: string; summary: string; data: unknown } | null>(null)
   const setPage = useAppStore((state) => state.setPage)
   const selectionRef = useRef<Selection | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -456,8 +464,88 @@ export function WorkbenchPage(): React.JSX.Element {
     return info.id
   }, [project])
 
+  const runSlash = async (command: SlashCommand, args: string): Promise<void> => {
+    if (!project) return
+    setPaletteOpen(false)
+    setDraft('')
+    setCommandBusy(true)
+    setError('')
+    try {
+      if (command.workflow === 'literature') {
+        const result = await getAPI().research.invoke(project.id, 'literature.smartSearch', {
+          query: args || draft.trim()
+        })
+        const data = result.data as SmartSearchResult
+        setSmartResult(data)
+        setSmartSelected(new Set(data.items.slice(0, 5).map((item) => item.doi || `${item.title}|${item.year ?? ''}`)))
+        toast.success(result.summary)
+      } else if (command.workflow === 'cluster') {
+        await runCluster(args)
+      } else if (command.workflow === 'manuscript') {
+        await runManuscript(args)
+      } else {
+        const result: ResearchInvokeResult = await getAPI().research.invoke(
+          project.id,
+          command.capability,
+          slashArgs(command, args)
+        )
+        setCommandResult({ label: command.label, summary: result.summary, data: result.data })
+        toast.success(result.summary)
+      }
+    } catch (err) {
+      const message = readableError(err)
+      setError(message)
+      toast.error(message)
+    } finally {
+      setCommandBusy(false)
+    }
+  }
+
+  const importSmart = async (): Promise<void> => {
+    if (!project || !smartResult) return
+    const chosen = smartResult.items.filter((item) => smartSelected.has(item.doi || `${item.title}|${item.year ?? ''}`))
+    if (!chosen.length) {
+      toast.info('先勾选要收入的文献。')
+      return
+    }
+    const records: ImportRecord[] = chosen.map((item) => ({
+      title: item.title,
+      authors: item.authors,
+      year: item.year,
+      venue: item.venue,
+      doi: item.doi,
+      abstract: item.abstract,
+      url: item.url,
+      pdfUrl: null,
+      source: item.source,
+      openAccess: false,
+      metadata: { smartQuery: smartResult.rawQuery, relevance: item.score, relevanceReason: item.reason }
+    }))
+    try {
+      const result = await getAPI().papers.addRecords(project.id, records)
+      setCommandResult({
+        label: '文献雷达',
+        summary: `已收入 ${result.added.length} 篇（重复 ${result.duplicates}）。本轮检索结束。`,
+        data: null
+      })
+      setSmartResult(null)
+      toast.success(`已收入 ${result.added.length} 篇文献。`)
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
   const send = useCallback(async (): Promise<void> => {
     const text = draft.trim()
+    const parsed = parseSlash(text)
+    if (parsed) {
+      await runSlash(parsed.command, parsed.args)
+      return
+    }
+    if (text.startsWith('/')) {
+      setError('未知斜杠命令。输入 / 查看可用命令。')
+      return
+    }
     if (!project || !text || busy) return
     setDraft('')
     setError('')
@@ -519,9 +607,9 @@ export function WorkbenchPage(): React.JSX.Element {
     }
   }
 
-  const runCluster = async (): Promise<void> => {
+  const runCluster = async (questionOverride?: string): Promise<void> => {
     if (!project || clusterBusy) return
-    const question = draft.trim() || `围绕「${project.title}」给出下一步研究判断。`
+    const question = questionOverride?.trim() || draft.trim() || `围绕「${project.title}」给出下一步研究判断。`
     setClusterBusy(true)
     setClusterResult(null)
     try {
@@ -535,12 +623,12 @@ export function WorkbenchPage(): React.JSX.Element {
     }
   }
 
-  const runManuscript = async (): Promise<void> => {
+  const runManuscript = async (focusOverride?: string): Promise<void> => {
     if (!project || manuscriptBusy) return
     setManuscriptBusy(true)
     setManuscriptResult(null)
     try {
-      const result = await getAPI().research.manuscript(project.id, undefined, draft.trim())
+      const result = await getAPI().research.manuscript(project.id, undefined, focusOverride?.trim() || draft.trim())
       setManuscriptResult(result)
       toast.success(`文稿已生成：${result.title}`)
     } catch (err) {
@@ -738,6 +826,79 @@ export function WorkbenchPage(): React.JSX.Element {
             </div>
           ) : null}
 
+          {smartResult ? (
+            <div className="wb-smart">
+              <div className="wb-smart__head">
+                <MagnifyingGlass size={15} />
+                <span>智能文献检索</span>
+                <span className="wb-eyebrow">{smartResult.items.length} 条 · 已按相关度排序</span>
+              </div>
+              <div className="wb-smart__queries">
+                {smartResult.queries.english ? <span>EN · {smartResult.queries.english}</span> : null}
+                {smartResult.queries.chinese ? <span>中文 · {smartResult.queries.chinese}</span> : null}
+              </div>
+              {smartResult.warnings.length ? (
+                <div className="wb-smart__warnings">
+                  {smartResult.warnings.map((warning) => <span key={warning}>{warning}</span>)}
+                </div>
+              ) : null}
+              <div className="wb-smart__list">
+                {smartResult.items.map((item) => {
+                  const key = item.doi || `${item.title}|${item.year ?? ''}`
+                  return (
+                    <label key={key} className="wb-smart__item">
+                      <input
+                        type="checkbox"
+                        checked={smartSelected.has(key)}
+                        onChange={(event) => {
+                          setSmartSelected((current) => {
+                            const next = new Set(current)
+                            if (event.target.checked) next.add(key)
+                            else next.delete(key)
+                            return next
+                          })
+                        }}
+                      />
+                      <span className="wb-smart__body">
+                        <b>{item.title}</b>
+                        <span className="wb-smart__meta">
+                          {item.authors.slice(0, 3).join(' / ')}{item.authors.length > 3 ? ' 等' : ''} · {item.year ?? '—'} · {item.venue || item.source}
+                        </span>
+                        <span className="wb-smart__reason">相关度 {Math.round(item.score * 100)}% · {item.reason}</span>
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="wb-smart__actions">
+                <button type="button" className="wb-action" onClick={() => void importSmart()}>
+                  <Check size={13} /> 收入已选（{smartSelected.size}）
+                </button>
+                <button type="button" className="wb-action" onClick={() => setPage('literature')}>
+                  <FileText size={13} /> 去文献雷达
+                </button>
+                <button type="button" className="wb-action" onClick={() => setSmartResult(null)}>
+                  结束本轮
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {commandResult ? (
+            <div className="wb-command-result">
+              <div className="wb-command-result__head">
+                <Command size={15} />
+                <span>{commandResult.label}</span>
+                <span className="wb-eyebrow">本轮命令结果</span>
+              </div>
+              <p>{commandResult.summary}</p>
+              {commandResult.data ? <pre>{JSON.stringify(commandResult.data, null, 2).slice(0, 6000)}</pre> : null}
+              <button type="button" className="wb-action" onClick={() => setCommandResult(null)}>
+                结束本轮
+              </button>
+            </div>
+          ) : null}
+
           {error ? <div className="wb-error"><Warning size={14} /> {error}</div> : null}
         </div>
 
@@ -752,16 +913,46 @@ export function WorkbenchPage(): React.JSX.Element {
               </button>
             </div>
             <span className="wb-composer__hint">
-              {mode === 'research' ? '持久运行 · 断线可用快照恢复' : '可读文献 / 笔记 / 项目数据'}
+              {mode === 'research' ? '持久运行 · 断线可用快照恢复' : '输入 / 调用能力 · 可读文献 / 笔记 / 项目数据'}
             </span>
           </div>
+          {paletteOpen && draft.startsWith('/') && !draft.includes(' ') ? (
+            <div className="wb-slash">
+              <div className="wb-slash__head"><Command size={13} /> 可用斜杠命令 · 输入关键词筛选</div>
+              <div className="wb-slash__list">
+                {slashMatches(draft).slice(0, 12).map((command) => (
+                  <button
+                    key={command.slash}
+                    type="button"
+                    className="wb-slash__item"
+                    onClick={() => {
+                      setDraft(`/${command.slash} `)
+                      setPaletteOpen(false)
+                    }}
+                  >
+                    <code>/{command.slash}</code>
+                    <span>{command.label}</span>
+                    <em>{command.description}</em>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="wb-composer__box">
             <textarea
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={mode === 'research' ? '提出一个需要多篇文献交叉论证的问题…' : '描述你要推进的研究动作…'}
+              onChange={(event) => {
+                const value = event.target.value
+                setDraft(value)
+                setPaletteOpen(value.trimStart().startsWith('/') && !value.includes(' '))
+              }}
+              placeholder={mode === 'research' ? '提出一个需要多篇文献交叉论证的问题… 或输入 / 使用命令' : '描述你要推进的研究动作… 或输入 / 使用命令'}
               rows={3}
               onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setPaletteOpen(false)
+                  return
+                }
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault()
                   void send()
@@ -884,5 +1075,7 @@ export function WorkbenchPage(): React.JSX.Element {
     </div>
   )
 }
+
+
 
 

@@ -5,7 +5,9 @@ const CAMPUS_CHANNELS = {
   navigate: 'campus:navigate',
   openExternal: 'campus:open-external',
   getState: 'campus:get-state',
-  state: 'campus:state'
+  state: 'campus:state',
+  exportRis: 'campus:export-ris',
+  backToImport: 'campus:back-to-import'
 } as const
 type CampusAction = 'back' | 'forward' | 'reload' | 'home' | 'cnki' | 'wanfang'
 
@@ -16,6 +18,8 @@ contextBridge.exposeInMainWorld('campusBridge', {
   home: () => ipcRenderer.invoke(CAMPUS_CHANNELS.navigate, 'home' satisfies CampusAction),
   cnki: () => ipcRenderer.invoke(CAMPUS_CHANNELS.navigate, 'cnki' satisfies CampusAction),
   openExternal: () => ipcRenderer.invoke(CAMPUS_CHANNELS.openExternal),
+  exportRis: () => ipcRenderer.invoke(CAMPUS_CHANNELS.exportRis) as Promise<{ ok: boolean; message: string }>,
+  backToImport: () => ipcRenderer.invoke(CAMPUS_CHANNELS.backToImport) as Promise<boolean>,
   getState: () => ipcRenderer.invoke(CAMPUS_CHANNELS.getState),
   onState: (callback: (state: unknown) => void) => {
     const listener = (_: unknown, state: unknown): void => callback(state)

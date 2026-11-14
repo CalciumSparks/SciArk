@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.2.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.3.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -193,6 +193,12 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 ![写作舱](./docs/screenshots/writing.png)
 
 ![研究产物插入写作](./docs/screenshots/v2/writing-assets.png)
+
+#### Papilot 式逐段审阅
+
+SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路，但不引入 LaTeX 工具链：把当前章节排成纸面预览，选中任意段落写下审阅意见，AI 只重写这一段；修订以“原文 / 修订”并排显示，必须逐条选择**接受、拒绝或评论**，接受后才写回文稿，并在写回前自动建立版本快照。这个流程把“整篇重写”拆成可核验的小决定，避免一次生成覆盖作者已经确认的内容。
+
+![Papilot 式逐段审阅](./docs/screenshots/v2/papilot-review.png)
 
 #### humanizer-zh 二次检查
 
@@ -404,6 +410,22 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 <p align="center">
   <img src="./docs/screenshots/v2/charts-publication.png" width="56%" alt="出版级图表模板与色板">
   <img src="./docs/screenshots/v2/template-figure-rules.png" width="38%" alt="论文模板中的图表规范">
+</p>
+
+### 23 · 斜杠命令与智能文献检索
+
+研究工作台的输入框支持 `/` 命令面板，27 个斜杠命令覆盖全部 24 项能力，以及集群、深度研究和一键成稿。每个命令都走“调用能力 → 结构化结果 → 结束本轮”，不需要记 JSON 参数；`/note`、`/section`、`/run-code` 等仍可直接写 JSON。
+
+`/query` 是一个完整的研究动作：
+
+1. AI 把原始问题改写成英文布尔检索式与中文检索式；
+2. 自动选择可用渠道：默认免费源；只有在设置里填了校园入口且校园会话已登录时，才追加校园 CNKI/万方；
+3. 逐渠道检索、跨源去重，再由 AI 按相关度排序，保留分数与理由；
+4. 等待研究者勾选，收入文献库后才算结束；来源的登录/验证 warning 会随结果一起显示，不伪造题录。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/slash-smart.png" width="56%" alt="斜杠命令生成中英文检索式并按相关度排序">
+  <img src="./docs/screenshots/v2/campus-back-import.png" width="38%" alt="校园窗口回到文献雷达导入">
 </p>
 
 ## 多智能体与工作流编排
@@ -670,9 +692,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.2.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.2.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.2.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.3.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.3.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.3.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -787,7 +809,7 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：29 个测试文件、261 项单测，覆盖：
+- `pnpm test`：30 个测试文件、267 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -867,12 +889,20 @@ SciArk/
 
 ## 路线图
 
-2.2.0（当前）：
+2.3.0（当前）：
+
+- **斜杠命令工作台**：输入 `/` 打开 27 个命令，覆盖全部研究能力；`/query` 自动改写中英文检索式、选择可用渠道、跨源去重、AI 相关度排序，等待勾选收入后才结束本轮；其他命令统一走“调用能力 → 结果卡 → 结束本轮”。
+- **智能文献检索**：新增 `LiteratureSmartService` 与 `literature.smartSearch` 能力；英文布尔式与中文检索式并行；仅在校园会话有效时自动加入校园 CNKI/万方；来源 warning 不隐藏。
+- **Papilot 式逐段审阅**：写作舱新增审阅模式，纸面预览中选中段落，写下意见后 AI 只重写该段；每轮修订以“原文 / 修订”对照，必须接受、拒绝或评论；接受才写回，并在写回前建立版本快照。
+- **校园工具栏可点击**：登录校园门户、进入知网、导出 RIS、回 SciArk 导入四个入口改为按钮；导出会检查勾选并给出明确提示。
+- 30 个测试文件、267 项单测；Windows 打包与 Web 控制台双端验收。
+
+2.2.0：
 
 - **校园隐藏检索通道**：用户登录校园 WebVPN 后，文献雷达新增「校园 CNKI / 校园 万方 / 校园 Scholar」三个来源；后台复用同一校园会话的隐藏浏览器完成检索，DOM 提取优先，页面结构不熟时由 AI 从可见正文提取题录；登录页、验证码与空结果都给出明确提示，不伪造数据。
 - **Pi Agent 校园检索 API**：注册第 24 项研究能力 literature.campusSearch，Pi 可通过 sciark_call 直接检索校园来源，与免费来源在同一结果池去重。
 - **来源与隐私**：新增 Google Scholar / Google Research 可选来源；不预置任何学校入口，校园门户由用户手动填写；经纬度优先设备定位、失败回退 IP 定位。
-- 29 个测试文件、261 项单测；Windows 打包与 Web 控制台双端验收。
+- 30 个测试文件、267 项单测；Windows 打包与 Web 控制台双端验收。
 
 2.1.0：
 
@@ -1087,3 +1117,4 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH</sub>
 </p>
+

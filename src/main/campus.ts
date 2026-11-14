@@ -73,6 +73,10 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
   .url { color: #b9c4b9; font-family: "Cascadia Mono", Consolas, monospace; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .guide { grid-column: 3; grid-row: 1 / 3; display: flex; align-items: center; gap: 8px; padding: 0 16px; color: #9fae9f; font-size: 10.5px; border-left: 1px solid rgba(242,239,230,.12); -webkit-app-region: no-drag; white-space: nowrap; }
   .guide b { color: #f2efe6; font-weight: 500; }
+  .hint { height: 22px; padding: 0 5px; color: #9fae9f; font-size: 10.5px; border-color: transparent; }
+  .hint:hover { color: #f2efe6; background: rgba(242,239,230,.08); border-color: rgba(242,239,230,.14); }
+  .campus-toast { max-width: 300px; color: #d9ed72; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .campus-toast.warn { color: #e2a08f; }
   .sep { width: 1px; height: 18px; background: rgba(242,239,230,.14); margin: 0 3px; }
   .right-actions { display: flex; gap: 4px; margin-left: auto; }
   .status-row { display: flex; align-items: center; gap: 8px; }
@@ -104,10 +108,11 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
       <span id="title" class="title"></span>
     </div>
     <div class="guide">
-      <span><b>登录</b> 校园门户</span><span class="sep"></span>
-      <span>进入知网检索</span><span class="sep"></span>
-      <span>导出 RIS</span><span class="sep"></span>
-      <span><b>回 SciArk 导入</b></span>
+      <button class="hint" id="hintLogin"><b>登录</b> 校园门户</button><span class="sep"></span>
+      <button class="hint" id="hintCnki">进入知网检索</button><span class="sep"></span>
+      <button class="hint" id="hintRis">导出 RIS</button><span class="sep"></span>
+      <button class="hint" id="hintImport"><b>回 SciArk 导入</b></button>
+      <span id="campus-toast" class="campus-toast" role="status"></span>
     </div>
   </div>
   <script>
@@ -128,6 +133,28 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
     $('home').onclick = () => window.campusBridge.home();
     $('cnki').onclick = () => window.campusBridge.cnki();
     $('external').onclick = () => window.campusBridge.openExternal();
+    let toastTimer = 0;
+    function notice(message, tone) {
+      const el = $('campus-toast');
+      el.textContent = message || '';
+      el.className = 'campus-toast' + (tone ? ' ' + tone : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.textContent = ''; el.className = 'campus-toast'; }, 6000);
+    }
+    $('hintLogin').onclick = () => window.campusBridge.home();
+    $('hintCnki').onclick = () => window.campusBridge.cnki();
+    $('hintRis').onclick = async () => {
+      try {
+        const result = await window.campusBridge.exportRis();
+        notice(result && result.message, result && result.ok ? '' : 'warn');
+      } catch (error) { notice('导出 RIS 失败：' + (error && error.message ? error.message : error), 'warn'); }
+    };
+    $('hintImport').onclick = async () => {
+      try {
+        const ok = await window.campusBridge.backToImport();
+        if (!ok) notice('主窗口不可用，请从 SciArk 文献雷达手动导入。', 'warn');
+      } catch (error) { notice('无法返回 SciArk：' + (error && error.message ? error.message : error), 'warn'); }
+    };
     document.addEventListener('keydown', (event) => {
       if (event.altKey && event.key === 'ArrowLeft') window.campusBridge.back();
       if (event.altKey && event.key === 'ArrowRight') window.campusBridge.forward();
@@ -297,6 +324,50 @@ export class CampusBrowser {
   openExternal(targetUrl?: string): void {
     const url = targetUrl || this.state?.url
     if (url && isHttpUrl(url)) void shell.openExternal(url)
+  }
+
+  async exportRis(): Promise<{ ok: boolean; message: string }> {
+    const view = this.view
+    if (!view || view.webContents.isDestroyed()) {
+      return { ok: false, message: '校园窗口未打开，请先登录校园门户。' }
+    }
+    try {
+      const result = (await view.webContents.executeJavaScript(`(() => {
+        const visible = (el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+        };
+        const boxes = [...document.querySelectorAll('input[type=checkbox]:checked')].filter((el) => visible(el) && !el.disabled);
+        if (!boxes.length) return { selected: 0, clicked: false };
+        const candidates = [...document.querySelectorAll('button,a,span,div,li')].filter((el) => {
+          if (!visible(el)) return false;
+          const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+          return text === '导出' || text === '导出/参考文献' || text === '导出参考文献' || text === '批量导出';
+        });
+        const target = candidates.sort((a, b) => a.textContent.length - b.textContent.length)[0];
+        if (!target) return { selected: boxes.length, clicked: false };
+        target.click();
+        return { selected: boxes.length, clicked: true };
+      })()`)) as { selected?: number; clicked?: boolean }
+      const selected = result?.selected ?? 0
+      if (!selected) return { ok: false, message: '请先在知网结果页勾选文献，再点「导出 RIS」。' }
+      if (!result?.clicked) {
+        return { ok: false, message: `已选中 ${selected} 条，但未找到导出按钮；请在页面选择「导出/参考文献」后选 RIS。` }
+      }
+      return { ok: true, message: `已选中 ${selected} 条并打开导出面板，请选择 RIS 格式下载。` }
+    } catch (error) {
+      return { ok: false, message: `导出 RIS 失败：${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+
+  focusForImport(): boolean {
+    const parent = this.parent
+    if (!parent || parent.isDestroyed()) return false
+    if (parent.isMinimized()) parent.restore()
+    parent.show()
+    parent.focus()
+    parent.webContents.send(IPC.appMenuEvent, 'campus-import')
+    return true
   }
 
   onClosed(callback: () => void): void {

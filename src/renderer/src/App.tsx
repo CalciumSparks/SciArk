@@ -144,7 +144,7 @@ export default function App(): React.JSX.Element {
       else if (action === 'help') setHelpOpen(true, 'start')
       else if (action === 'campus') openCampus()
       else if (action === 'sources') setHelpOpen(true, 'sources')
-      else if (action === 'import-papers') setPage('literature', { target: 'import' })
+      else if (action === 'import-papers' || action === 'campus-import') setPage('literature', { target: 'import' })
     })
     return unsubscribe
   }, [setCommandOpen, setHelpOpen, setNewProjectOpen, setPage])
