@@ -1,9 +1,18 @@
 import type { CampusSearchSource } from './types'
+import { CAMPUS_DATABASES } from './sources'
 
-export const CAMPUS_SEARCH_LABELS: Record<CampusSearchSource, string> = {
+export const CAMPUS_SEARCH_LABELS: Record<string, string> = {
   cnki: '中国知网',
   wanfang: '万方',
   scholar: 'Google Scholar'
+}
+
+for (const [index, database] of CAMPUS_DATABASES.entries()) {
+  CAMPUS_SEARCH_LABELS[`campus-db-${index + 1}`] = database.name
+}
+
+export function campusSearchLabel(source: CampusSearchSource): string {
+  return CAMPUS_SEARCH_LABELS[source] ?? String(source)
 }
 
 export function buildCampusSearchUrl(source: CampusSearchSource, query: string, limit = 10): string {
@@ -14,7 +23,10 @@ export function buildCampusSearchUrl(source: CampusSearchSource, query: string, 
   if (source === 'wanfang') {
     return `https://s.wanfangdata.com.cn/paper?q=${encodeURIComponent(q)}`
   }
-  return `https://scholar.google.com/scholar?hl=zh-CN&num=${Math.min(20, Math.max(5, limit))}&q=${encodeURIComponent(q)}`
+  if (source === 'scholar') {
+    return `https://scholar.google.com/scholar?hl=zh-CN&num=${Math.min(20, Math.max(5, limit))}&q=${encodeURIComponent(q)}`
+  }
+  return ''
 }
 
 export function looksLikeCampusLoginPage(url: string, body: string): boolean {

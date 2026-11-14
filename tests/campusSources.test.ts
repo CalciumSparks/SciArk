@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import {
+  CAMPUS_DATABASES,
+  CAMPUS_LITERATURE_SOURCES,
+  LITERATURE_SOURCES,
+  SOURCE_BY_ID,
+  campusDatabaseSourceId
+} from '../src/shared/sources'
+import { CAMPUS_SEARCH_LABELS, campusSearchLabel } from '../src/shared/campusSearch'
+
+describe('campus literature sources', () => {
+  it('creates one selectable source for each school database', () => {
+    expect(CAMPUS_LITERATURE_SOURCES).toHaveLength(CAMPUS_DATABASES.length)
+    expect(CAMPUS_DATABASES.length).toBeGreaterThanOrEqual(30)
+    for (const [index, source] of CAMPUS_LITERATURE_SOURCES.entries()) {
+      expect(source.id).toBe(campusDatabaseSourceId(index))
+      expect(source.campus).toBe(true)
+      expect(source.defaultEnabled).toBe(false)
+      expect(SOURCE_BY_ID[source.id]).toBeTruthy()
+    }
+  })
+
+  it('includes Google Scholar/Research and the 30 campus sources in the catalog', () => {
+    const ids = new Set(LITERATURE_SOURCES.map((source) => source.id))
+    expect(ids.has('google-scholar')).toBe(true)
+    expect(ids.has('google-research')).toBe(true)
+    for (const source of CAMPUS_LITERATURE_SOURCES) expect(ids.has(source.id)).toBe(true)
+  })
+
+  it('labels generic campus sources for warnings and UI', () => {
+    for (const source of CAMPUS_LITERATURE_SOURCES) {
+      expect(campusSearchLabel(source.id)).toBe(CAMPUS_SEARCH_LABELS[source.id])
+      expect(campusSearchLabel(source.id).length).toBeGreaterThan(1)
+    }
+  })
+})

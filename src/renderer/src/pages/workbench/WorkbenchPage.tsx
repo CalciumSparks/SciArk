@@ -452,6 +452,14 @@ export function WorkbenchPage(): React.JSX.Element {
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight
   }, [detail, run, busy])
 
+  useEffect(() => {
+    const outcome = useAppStore.getState().consumeSmartSearchOutcome()
+    if (outcome) {
+      setCommandResult({ label: '文献雷达', summary: outcome, data: null })
+      setError('')
+    }
+  }, [])
+
   const createChat = useCallback(async (): Promise<string | null> => {
     if (!project) return null
     const info = await getAPI().agent.create(project.id, { title: '新的研究任务' })
@@ -476,9 +484,11 @@ export function WorkbenchPage(): React.JSX.Element {
           query: args || draft.trim()
         })
         const data = result.data as SmartSearchResult
-        setSmartResult(data)
-        setSmartSelected(new Set(data.items.slice(0, 5).map((item) => item.doi || `${item.title}|${item.year ?? ''}`)))
-        toast.success(result.summary)
+        setSmartResult(null)
+        setSmartSelected(new Set())
+        useAppStore.getState().setSmartSearch(data)
+        toast.success(`${result.summary} 正在前往文献雷达…`)
+        setPage('literature', { target: 'search' })
       } else if (command.workflow === 'cluster') {
         await runCluster(args)
       } else if (command.workflow === 'manuscript') {

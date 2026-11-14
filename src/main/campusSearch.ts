@@ -9,14 +9,14 @@ import type {
   RawSearchResult
 } from '../shared/types'
 import { extractJson } from '../shared/validation'
-import { buildCampusSearchUrl, CAMPUS_SEARCH_LABELS, looksLikeCampusLoginPage } from '../shared/campusSearch'
+import { buildCampusSearchUrl, campusSearchLabel, looksLikeCampusLoginPage } from '../shared/campusSearch'
 
 const PARTITION = 'persist:sciark-campus'
 const PAGE_TIMEOUT = 26_000
 const SETTLE_TIME = 1_100
 const MAX_PAGE_TEXT = 55_000
 
-const SOURCE_TO_LITERATURE: Record<CampusSearchSource, LiteratureSourceId> = {
+const SOURCE_TO_LITERATURE: Record<string, LiteratureSourceId> = {
   cnki: 'campus-cnki',
   wanfang: 'campus-wanfang',
   scholar: 'campus-scholar'
@@ -194,7 +194,8 @@ export class CampusSearchService {
     const source = request.source
     const query = (request.query ?? '').trim()
     if (!query) throw new Error('请提供校园检索关键词。')
-    if (!SOURCE_TO_LITERATURE[source]) throw new Error('不支持的校园检索来源。')
+    const isGenericDatabase = source.startsWith('campus-db-')
+    if (!SOURCE_TO_LITERATURE[source] && !isGenericDatabase) throw new Error('不支持的校园检索来源。')
     const limit = Math.max(1, Math.min(20, request.limit ?? 10))
     const url = buildCampusSearchUrl(source, query, limit)
     const portal = this.settings.getAll().campus.vpnUrl.trim()
@@ -206,6 +207,17 @@ export class CampusSearchService {
         records: [],
         extractedBy: 'none',
         warning: '尚未配置校园门户。请先在「设置 → 校园通道」填写学校 WebVPN/图书馆门户并登录，再使用校园检索。',
+        tookMs: Date.now() - started
+      }
+    }
+    if (!url) {
+      return {
+        source,
+        url: portal,
+        title: '',
+        records: [],
+        extractedBy: 'none',
+        warning: `${campusSearchLabel(source)} 没有公开检索入口，需要从学校数据库门户手动进入。已保留该来源用于校园账号检索提示。`,
         tookMs: Date.now() - started
       }
     }
@@ -232,7 +244,7 @@ export class CampusSearchService {
         title: scraped.title,
         records: [],
         extractedBy: 'none',
-        warning: `校园会话未登录或要求验证。请先打开校园通道，登录学校门户并进入${CAMPUS_SEARCH_LABELS[source]}完成一次检索；登录状态会保存在本机。`,
+        warning: `校园会话未登录或要求验证。请先打开校园通道，登录学校门户并进入${campusSearchLabel(source)}完成一次检索；登录状态会保存在本机。`,
         tookMs: Date.now() - started
       }
     }
@@ -274,7 +286,7 @@ export class CampusSearchService {
       abstract: item.abstract,
       url: item.url ?? scraped.url,
       pdfUrl: null,
-      source: SOURCE_TO_LITERATURE[source],
+      source: (SOURCE_TO_LITERATURE[source] ?? source) as LiteratureSourceId,
       citationCount: null,
       openAccess: false,
       type: 'campus-record',
@@ -290,7 +302,7 @@ export class CampusSearchService {
     if (!records.length) {
       warning =
         warning ??
-        `没有从${CAMPUS_SEARCH_LABELS[source]}页面提取到题录。可能需要在校园通道中先手动完成一次检索，或页面结构已变化。`
+        `没有从${campusSearchLabel(source)}页面提取到题录。可能需要在校园通道中先手动完成一次检索，或页面结构已变化。`
     }
 
     return {
@@ -389,7 +401,7 @@ export class CampusSearchService {
         {
           role: 'user',
           content: [
-            `数据库：${CAMPUS_SEARCH_LABELS[source]}`,
+            `数据库：${campusSearchLabel(source)}`,
             `检索词：${query}`,
             `页面标题：${scraped.title}`,
             `页面 URL：${scraped.url}`,
@@ -431,6 +443,8 @@ export class CampusSearchService {
     return records
   }
 }
+
+
 
 
 

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AppBootstrap, AppSettings, Project } from '@shared/types'
+import type { AppBootstrap, AppSettings, Project, SmartSearchResult } from '@shared/types'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from './toast'
 
@@ -24,6 +24,11 @@ export interface NavIntent {
   nonce: number
 }
 
+export interface SmartSearchSession {
+  result: SmartSearchResult
+  selected: string[]
+}
+
 interface AppState {
   ready: boolean
   bootError: string | null
@@ -40,6 +45,8 @@ interface AppState {
   globalSearchOpen: boolean
   intent: NavIntent | null
   bootstrap: AppBootstrap | null
+  smartSearch: SmartSearchSession | null
+  smartSearchOutcome: string | null
   init: () => Promise<void>
   refresh: () => Promise<void>
   refreshProjects: () => Promise<void>
@@ -48,6 +55,12 @@ interface AppState {
   closeProjectTab: (id: string) => Promise<void>
   setPage: (page: PageId, intent?: Omit<NavIntent, 'nonce'>) => void
   clearIntent: () => void
+  setSmartSearch: (result: SmartSearchResult) => void
+  toggleSmartSearchSelected: (key: string) => void
+  selectAllSmartSearch: () => void
+  clearSmartSearch: () => void
+  completeSmartSearch: (summary: string) => void
+  consumeSmartSearchOutcome: () => string | null
   setCommandOpen: (open: boolean) => void
   setHelpOpen: (open: boolean, topic?: string) => void
   setNewProjectOpen: (open: boolean) => void
@@ -112,6 +125,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   globalSearchOpen: false,
   intent: null,
   bootstrap: null,
+  smartSearch: null,
+  smartSearchOutcome: null,
 
   init: async () => {
     try {
@@ -238,6 +253,45 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setCommandOpen: (open) => set({ commandOpen: open }),
   clearIntent: () => set({ intent: null }),
+
+  setSmartSearch: (result) =>
+    set({
+      smartSearch: {
+        result,
+        selected: result.items.slice(0, 5).map((item) => item.doi || `${item.title}|${item.year ?? ''}`)
+      }
+    }),
+
+  toggleSmartSearchSelected: (key) => {
+    const current = get().smartSearch
+    if (!current) return
+    const selected = current.selected.includes(key)
+      ? current.selected.filter((item) => item !== key)
+      : [...current.selected, key]
+    set({ smartSearch: { ...current, selected } })
+  },
+
+  selectAllSmartSearch: () => {
+    const current = get().smartSearch
+    if (!current) return
+    const all = current.result.items.map((item) => item.doi || `${item.title}|${item.year ?? ''}`)
+    set({
+      smartSearch: {
+        ...current,
+        selected: current.selected.length === all.length ? [] : all
+      }
+    })
+  },
+
+  clearSmartSearch: () => set({ smartSearch: null }),
+
+  completeSmartSearch: (summary) => set({ smartSearch: null, smartSearchOutcome: summary }),
+
+  consumeSmartSearchOutcome: () => {
+    const value = get().smartSearchOutcome
+    if (value) set({ smartSearchOutcome: null })
+    return value
+  },
   setHelpOpen: (open, topic) => set({ helpOpen: open, ...(topic ? { helpTopic: topic } : {}) }),
   setNewProjectOpen: (open) => set({ newProjectOpen: open }),
   setActiveProject: (project) => {

@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-14（2.3.0 修订）
+日期：2026-11-14（2.4.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 30 个文件、267 项通过 |
+| 单元测试 | `pnpm test` | 32 个文件、277 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
-| Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.5 MB |
+| Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.3.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.4.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -136,7 +136,19 @@
 - **校园工具栏**：`#hintRis` 未勾选时提示先勾选；`#hintImport` 聚焦主窗口并打开文献雷达导入框；截图 `docs/screenshots/v2/campus-back-import.png`。
 - 质量门：`pnpm run typecheck` 通过；`pnpm test` 30 文件 267 项通过；`build:web`/`build:server` 通过。
 
-## 15. 未完成/已知限制
+## 15. 2.4.0 写作舱 LaTeX、期刊模板与全来源智能检索
+
+- **写作舱默认 LaTeX**：`WritingPage` 默认打开 `latex` 视图；整篇 `.tex` 可编辑；「同步到章节」用 `latexToSections` 回写结构化章节；「从章节重生成」用 `defaultLatexSource` 重建；导出 `.tex` 在 Web 端走 Blob 下载。实测默认源 14,681 字符；套用 Nature 模板后下载 17,542 字节，文件名为「现代人工智能是…（初稿）.tex」。
+- **26 套期刊模板**：`src/shared/latexTemplates.ts` 内置 Nature、Science、Cell、IEEE、ACM、Elsevier、Springer、ACS、RSC、Wiley、MDPI、PLOS、PNAS、NeurIPS、ICML、CVPR、ACL、APS/REVTeX、MNRAS、A&A、Frontiers、BMC、JHEP、Optica、AAS、Generic；每套含 documentclass、packages、bibStyle、章节骨架；模板弹层显示 26 张卡。模板为非官方类文件，投稿前需替换出版社最新模板。
+- **智能检索覆盖全部来源**：免费源显式加入 Google Scholar / Google Research；检测到有效校园会话时加入 30 个校园订阅库与 3 个自动检索通道（共 33 个校园来源）。3 个可自动检索的校园源走隐藏浏览器，其余无公开入口的库返回「从校园门户手动进入」的 warning，不伪造记录。
+- **文献雷达接力**：`/query` 在 Workbench 触发后自动跳到文献雷达，候选 24 条带 score/reason 等待勾选；「收入已选并总结」导入后回到工作台，命令结果卡显示「已收入 5 篇（重复 0）。本轮检索结束。」。实测截图 `docs/screenshots/v2/smart-search-radar.png`、`smart-search-summary.png`。
+- **来源选择 UI**：免费源 grid 与「校园订阅来源 · 30 个」折叠区分组；校园库默认关闭；选中后显示来源级 warning。
+- **账号隔离**：调试用学校账号未写入源码、README、测试或安装包；`git grep` 未发现账号/密码。开发设置中的学校门户在交付前清空。
+- **打包**：`SciArk-2.4.0-x64.exe` 151,493,576B、`SciArk-2.4.0-portable.exe` 134,491,221B、`SciArk-2.4.0-win64-portable.zip` 201,568,565B；SHA256 分别 `11eabd267425c3fb5e41e99b17e0e408e2c2e6d22e59de7e2f51c6d001e9d843`、`4853c3c16a982fe6b9c82dea490e564f5e3783f71a6a3e538b043d321a70de03`、`7d4c79b2f2281bee7fad90e33242bbb931bb04a11de3f157c0625e7632890f99`。
+- **打包版验证**：`app.version()=2.4.0`；已有 3 个项目；写作舱默认 LaTeX 视图可打开；关闭窗口后进程保留、第二实例 exit 0、进程数保持 4；`resources/skills/scientific-figure-making` 随包分发。
+- 质量门：`pnpm run typecheck` 通过；`pnpm test` 32 文件 277 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
+
+## 16. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -144,4 +156,7 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
+
+
+
 

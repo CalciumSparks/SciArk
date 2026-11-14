@@ -13,6 +13,7 @@ export type LiteratureSourceId =
   | 'campus-cnki'
   | 'campus-wanfang'
   | 'campus-scholar'
+  | `campus-db-${number}`
 
 export type ProjectStage = 'question' | 'literature' | 'design' | 'data' | 'writing' | 'done'
 export type ReadingStatus = 'unread' | 'reading' | 'read' | 'archived'
@@ -196,7 +197,11 @@ export interface SearchResponse {
   duplicatesRemoved: number
 }
 
-export type CampusSearchSource = 'cnki' | 'wanfang' | 'scholar'
+export type CampusSearchSource =
+  | 'cnki'
+  | 'wanfang'
+  | 'scholar'
+  | `campus-db-${number}`
 
 export interface CampusSearchRequest {
   query: string
@@ -663,6 +668,8 @@ export interface Draft {
   projectId: string
   title: string
   sections: DraftSection[]
+  /** Full LaTeX source when the writing cabin is in LaTeX mode. */
+  latexSource?: string
   templateId?: string
   templateName?: string
   templatePlan?: PaperTemplatePlan
@@ -675,6 +682,7 @@ export interface DraftVersion {
   draftId: string
   label: string
   sections: DraftSection[]
+  latexSource?: string
   templateId?: string
   templateName?: string
   templatePlan?: PaperTemplatePlan
@@ -999,6 +1007,7 @@ export interface DashboardSummary extends ProjectStats {
   paperGrowth: { label: string; value: number }[]
   stageCounts: Record<ProjectStage, number>
 }
+
 
 
 

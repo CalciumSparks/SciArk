@@ -3,6 +3,7 @@ import { Check, FileArrowUp, FileText, Trash, Warning } from '@phosphor-icons/re
 import type { PaperTemplate, PaperTemplatePlan, Project } from '@shared/types'
 import type { ParsedTemplateFile } from '@shared/templates'
 import { detectTemplateSlots } from '@shared/templates'
+import { LATEX_TEMPLATES, builtinToPaperTemplate, type BuiltinLatexTemplate } from '@shared/latexTemplates'
 import {
   buildRuleTemplatePlan,
   buildTemplatePlanMessages,
@@ -36,6 +37,7 @@ export function TemplateModal({ open, onOpenChange, project, hasDraft, onApply }
   const [planning, setPlanning] = useState(false)
   const [parsed, setParsed] = useState<ParsedTemplateFile | null>(null)
   const [selectedSaved, setSelectedSaved] = useState<PaperTemplate | null>(null)
+  const [selectedBuiltin, setSelectedBuiltin] = useState<BuiltinLatexTemplate | null>(null)
   const [includeBody, setIncludeBody] = useState(false)
   const [error, setError] = useState('')
   const [deleteArmed, setDeleteArmed] = useState('')
@@ -61,6 +63,7 @@ export function TemplateModal({ open, onOpenChange, project, hasDraft, onApply }
       if (!result.sections.length) throw new Error('没有从文件中解析出章节或正文。')
       setParsed(result)
       setSelectedSaved(null)
+      setSelectedBuiltin(null)
       setIncludeBody(false)
     } catch (err) {
       setError(readableError(err))
@@ -71,10 +74,11 @@ export function TemplateModal({ open, onOpenChange, project, hasDraft, onApply }
     }
   }
 
-  const activeSections = selectedSaved?.sections ?? parsed?.sections ?? []
-  const activeTitle = selectedSaved?.title ?? parsed?.title ?? ''
-  const activeFormat = selectedSaved?.format ?? parsed?.format ?? ''
-  const activeFile = selectedSaved?.fileName ?? parsed?.fileName ?? ''
+  const builtinTemplate = selectedBuiltin ? builtinToPaperTemplate(selectedBuiltin, projectId) : null
+  const activeSections = builtinTemplate?.sections ?? selectedSaved?.sections ?? parsed?.sections ?? []
+  const activeTitle = builtinTemplate?.title ?? selectedSaved?.title ?? parsed?.title ?? ''
+  const activeFormat = builtinTemplate?.format ?? selectedSaved?.format ?? parsed?.format ?? ''
+  const activeFile = builtinTemplate?.fileName ?? selectedSaved?.fileName ?? parsed?.fileName ?? ''
   const slots = activeSections.length ? detectTemplateSlots(activeSections) : []
   const warnings = parsed?.warnings ?? []
 
@@ -106,7 +110,7 @@ export function TemplateModal({ open, onOpenChange, project, hasDraft, onApply }
     setBusy(true)
     setError('')
     try {
-      let template = selectedSaved
+      let template = selectedBuiltin ? builtinToPaperTemplate(selectedBuiltin, projectId) : selectedSaved
       if (!template) template = await saveToLibrary()
       if (!template) throw new Error('模板尚未解析完成。')
 
@@ -241,6 +245,34 @@ export function TemplateModal({ open, onOpenChange, project, hasDraft, onApply }
           </div>
         ) : null}
 
+        <div className="builtin-latex">
+          <div className="template-section-label">
+            <span>内置期刊 LaTeX 模板</span>
+            <span className="mono">{LATEX_TEMPLATES.length}</span>
+          </div>
+          <p className="builtin-latex__note">非官方类文件，仅提供 documentclass、常用宏包与章节骨架；投稿前请替换为目标期刊最新模板。</p>
+          <div className="builtin-latex__grid">
+            {LATEX_TEMPLATES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={cx('builtin-latex__card', selectedBuiltin?.id === item.id && 'is-active')}
+                onClick={() => {
+                  setSelectedBuiltin(item)
+                  setSelectedSaved(null)
+                  setParsed(null)
+                  setIncludeBody(false)
+                  setError('')
+                }}
+              >
+                <b>{item.name}</b>
+                <span>{item.journal}</span>
+                <span className="mono">{item.documentClass}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         {saved.length ? (
           <div className="saved-templates">
             <div className="template-section-label">
@@ -255,6 +287,7 @@ export function TemplateModal({ open, onOpenChange, project, hasDraft, onApply }
                     className="saved-template__main"
                     onClick={() => {
                       setSelectedSaved(template)
+                      setSelectedBuiltin(null)
                       setParsed(null)
                       setIncludeBody(false)
                       setError('')

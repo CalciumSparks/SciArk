@@ -27,6 +27,7 @@ import type {
 import { CAMPUS_DATABASES, LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { buildSearchStrategyMessages } from '@shared/prompts'
 import { CampusDatabases } from '@/components/literature/CampusDatabases'
+import { SmartSearchPanel } from '@/components/literature/SmartSearchPanel'
 import { combineSearchResponses } from '@shared/searchMerge'
 import { extractQueryTerms } from '@shared/queryClean'
 import { parseSearchStrategy, type SearchStrategy } from '@shared/validation'
@@ -324,6 +325,7 @@ export function SearchView({
 
   return (
     <div className="search-view">
+      <SmartSearchPanel projectId={project.id} />
       <section className="search-console" aria-label="文献检索">
         <div className="search-console__head">
           <div className="row" style={{ gap: 8 }}>
@@ -367,7 +369,7 @@ export function SearchView({
 
         <div className="search-console__tools">
           <div className="source-picker" aria-label="文献来源">
-            {LITERATURE_SOURCES.map((source) => (
+            {LITERATURE_SOURCES.filter((source) => !source.campus).map((source) => (
               <button
                 type="button"
                 key={source.id}
@@ -382,6 +384,27 @@ export function SearchView({
               </button>
             ))}
           </div>
+          <details className="source-campus-picker">
+            <summary>
+              <GraduationCap size={13} /> 校园来源 · {LITERATURE_SOURCES.filter((source) => source.campus).length} 个
+            </summary>
+            <div className="source-picker source-picker--campus" aria-label="校园文献来源">
+              {LITERATURE_SOURCES.filter((source) => source.campus).map((source) => (
+                <button
+                  type="button"
+                  key={source.id}
+                  className={cx('source-toggle', sources.includes(source.id) && 'is-on')}
+                  onClick={() => toggleSource(source.id)}
+                  title={source.description}
+                >
+                  <span className="source-toggle__check">
+                    {sources.includes(source.id) ? <Check size={9} /> : null}
+                  </span>
+                  {source.shortName}
+                </button>
+              ))}
+            </div>
+          </details>
           <details className="source-campus-dbs">
             <summary>
               <GraduationCap size={13} /> 校园数据库目录 · {CAMPUS_DATABASES.length} 个订阅入口
@@ -890,3 +913,6 @@ function SelectSort({ value, onChange }: { value: 'relevance' | 'year' | 'citati
     </select>
   )
 }
+
+
+

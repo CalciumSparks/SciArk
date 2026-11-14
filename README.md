@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.3.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.4.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -196,7 +196,14 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 #### Papilot 式逐段审阅
 
-SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路，但不引入 LaTeX 工具链：把当前章节排成纸面预览，选中任意段落写下审阅意见，AI 只重写这一段；修订以“原文 / 修订”并排显示，必须逐条选择**接受、拒绝或评论**，接受后才写回文稿，并在写回前自动建立版本快照。这个流程把“整篇重写”拆成可核验的小决定，避免一次生成覆盖作者已经确认的内容。
+SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章节排成纸面预览，选中任意段落写下审阅意见，AI 只重写这一段；修订以“原文 / 修订”并排显示，必须逐条选择**接受、拒绝或评论**，接受后才写回文稿，并在写回前自动建立版本快照。这个流程把“整篇重写”拆成可核验的小决定，避免一次生成覆盖作者已经确认的内容。
+
+2.4.0 起，写作舱还提供 **LaTeX 源视图**：文稿默认显示整篇 `.tex`，可与结构化章节双向同步，并导出为 `.tex` 文件。内置 26 套期刊模板（Nature / Science / Cell / IEEE / ACM / Elsevier / Springer / ACS / RSC / Wiley / MDPI / PLOS / PNAS / NeurIPS / ICML / CVPR / ACL / APS / MNRAS / A&A 等），每套都带 `documentclass`、常用宏包、章节骨架与参考文献样式。模板是投稿起点，不是出版社官方类文件；投稿前请以期刊最新要求为准。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/latex-writing.png" width="58%" alt="写作舱默认 LaTeX 源视图">
+  <img src="./docs/screenshots/v2/latex-templates.png" width="38%" alt="26 套内置期刊 LaTeX 模板">
+</p>
 
 ![Papilot 式逐段审阅](./docs/screenshots/v2/papilot-review.png)
 
@@ -390,7 +397,7 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路，但不引入
 
 ### 21 · 可指挥的能力、集群与一键成稿
 
-研究工作台不只回答问题，也可以执行研究动作。工作台顶部的命令入口与 Pi Agent 共用同一个能力注册表：项目概况、文献检索、RAG 问答、笔记、分析、图表、写作、计算任务、分子解析、协作状态、用量和校园检索等 24 项能力都带参数说明；Pi 通过两个工具发现与调用，不必为每个模块写一次提示词。
+研究工作台不只回答问题，也可以执行研究动作。工作台顶部的命令入口与 Pi Agent 共用同一个能力注册表：项目概况、文献检索、RAG 问答、笔记、分析、图表、写作、计算任务、分子解析、协作状态、用量和校园检索等 25 项能力都带参数说明；Pi 通过两个工具发现与调用，不必为每个模块写一次提示词。
 
 - **人在环上**：提交计算代码等危险能力标注「需确认」，Agent 必须先向研究者说明参数与影响。
 - **多智能体集群**：侦察员、方法学家、证据审读员、编辑四个角色并行工作，最后由主编合并；分歧与证据强度保留在结果里，不会被一段漂亮的综合掩盖。
@@ -414,14 +421,16 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路，但不引入
 
 ### 23 · 斜杠命令与智能文献检索
 
-研究工作台的输入框支持 `/` 命令面板，27 个斜杠命令覆盖全部 24 项能力，以及集群、深度研究和一键成稿。每个命令都走“调用能力 → 结构化结果 → 结束本轮”，不需要记 JSON 参数；`/note`、`/section`、`/run-code` 等仍可直接写 JSON。
+研究工作台的输入框支持 `/` 命令面板，27 个斜杠命令覆盖全部 25 项能力，以及集群、深度研究和一键成稿。每个命令都走“调用能力 → 结构化结果 → 结束本轮”，不需要记 JSON 参数；`/note`、`/section`、`/run-code` 等仍可直接写 JSON。
 
 `/query` 是一个完整的研究动作：
 
 1. AI 把原始问题改写成英文布尔检索式与中文检索式；
-2. 自动选择可用渠道：默认免费源；只有在设置里填了校园入口且校园会话已登录时，才追加校园 CNKI/万方；
+2. 自动选择可用渠道：默认接入 7 个免费源，并显式加入 Google Scholar 与 Google Research；只有在设置里填了校园入口且校园会话已登录时，才把 30 个校园订阅库与 3 个自动检索通道（共 33 个校园来源）全部加入；没有公开检索入口的电子书/音视频库会给出“从校园门户手动进入”的说明，而不是伪造结果；
 3. 逐渠道检索、跨源去重，再由 AI 按相关度排序，保留分数与理由；
-4. 等待研究者勾选，收入文献库后才算结束；来源的登录/验证 warning 会随结果一起显示，不伪造题录。
+4. 检索完成后自动跳到「研究航程 02 · 文献雷达」，等待研究者勾选；收入文献库后才回到工作台，以本轮总结结束。
+
+![智能检索在文献雷达中等待勾选](./docs/screenshots/v2/smart-search-radar.png)
 
 <p align="center">
   <img src="./docs/screenshots/v2/slash-smart.png" width="56%" alt="斜杠命令生成中英文检索式并按相关度排序">
@@ -692,9 +701,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.3.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.3.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.3.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.4.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.4.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.4.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -809,7 +818,7 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：30 个测试文件、267 项单测，覆盖：
+- `pnpm test`：32 个测试文件、277 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -889,10 +898,18 @@ SciArk/
 
 ## 路线图
 
-2.3.0（当前）：
+2.4.0（当前）：
+
+- **写作舱默认 LaTeX**：文稿增加整篇 `.tex` 源视图，默认打开 LaTeX；可与结构化章节双向同步、从章节重生成、导出 `.tex`，并在版本快照中保存 LaTeX 源。
+- **26 套内置期刊模板**：Nature / Science / Cell / IEEE / ACM / Elsevier / Springer / ACS / RSC / Wiley / MDPI / PLOS / PNAS / NeurIPS / ICML / CVPR / ACL / APS / MNRAS / A&A / Frontiers / BMC / JHEP / Optica / AAS / Generic；每套带 documentclass、宏包、章节骨架与参考文献样式，可从模板新建或套用到现有文稿。
+- **智能检索覆盖全部来源**：免费源显式加入 Google Scholar 与 Google Research；检测到有效校园会话时，把 30 个校园订阅库与 3 个自动检索通道（共 33 个校园来源）全部加入。可自动检索的 3 个校园库走隐藏浏览器，其余无公开检索入口的库返回“从校园门户手动进入”的明确提示。
+- **文献雷达接力**：`/query` 完成后自动跳到文献雷达，AI 排序结果在雷达页勾选收入；收入后回到工作台，本轮对话以总结结束。
+- 32 个测试文件、277 项单测；Windows 打包与 Web 控制台双端验收。
+
+2.3.0：
 
 - **斜杠命令工作台**：输入 `/` 打开 27 个命令，覆盖全部研究能力；`/query` 自动改写中英文检索式、选择可用渠道、跨源去重、AI 相关度排序，等待勾选收入后才结束本轮；其他命令统一走“调用能力 → 结果卡 → 结束本轮”。
-- **智能文献检索**：新增 `LiteratureSmartService` 与 `literature.smartSearch` 能力；英文布尔式与中文检索式并行；仅在校园会话有效时自动加入校园 CNKI/万方；来源 warning 不隐藏。
+- **智能文献检索**：新增 `LiteratureSmartService` 与 `literature.smartSearch` 能力；英文布尔式与中文检索式并行；校园会话有效时自动加入校园来源；来源 warning 不隐藏。
 - **Papilot 式逐段审阅**：写作舱新增审阅模式，纸面预览中选中段落，写下意见后 AI 只重写该段；每轮修订以“原文 / 修订”对照，必须接受、拒绝或评论；接受才写回，并在写回前建立版本快照。
 - **校园工具栏可点击**：登录校园门户、进入知网、导出 RIS、回 SciArk 导入四个入口改为按钮；导出会检查勾选并给出明确提示。
 - 30 个测试文件、267 项单测；Windows 打包与 Web 控制台双端验收。
@@ -902,7 +919,7 @@ SciArk/
 - **校园隐藏检索通道**：用户登录校园 WebVPN 后，文献雷达新增「校园 CNKI / 校园 万方 / 校园 Scholar」三个来源；后台复用同一校园会话的隐藏浏览器完成检索，DOM 提取优先，页面结构不熟时由 AI 从可见正文提取题录；登录页、验证码与空结果都给出明确提示，不伪造数据。
 - **Pi Agent 校园检索 API**：注册第 24 项研究能力 literature.campusSearch，Pi 可通过 sciark_call 直接检索校园来源，与免费来源在同一结果池去重。
 - **来源与隐私**：新增 Google Scholar / Google Research 可选来源；不预置任何学校入口，校园门户由用户手动填写；经纬度优先设备定位、失败回退 IP 定位。
-- 30 个测试文件、267 项单测；Windows 打包与 Web 控制台双端验收。
+- 29 个测试文件、261 项单测；Windows 打包与 Web 控制台双端验收。
 
 2.1.0：
 
@@ -1117,4 +1134,6 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH</sub>
 </p>
+
+
 

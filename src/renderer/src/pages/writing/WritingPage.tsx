@@ -37,6 +37,7 @@ import { buildDraftMessages, buildPolishMessages, buildReviewerMessages } from '
 import { ManuscriptReview } from '@/components/writing/ManuscriptReview'
 import { citationsToReferenceNumbers, normalizeSectionCitations, stripAbstractCitations } from '@shared/citations'
 import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
+import { defaultLatexSource, latexTemplateById, latexToSections } from '@shared/latexTemplates'
 import { formatCitationList } from '@/lib/citations'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
@@ -180,7 +181,7 @@ export function WritingPage(): React.JSX.Element {
   const [sectionIndex, setSectionIndex] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty' | 'error'>('saved')
-  const [view, setView] = useState<'edit' | 'preview'>('edit')
+  const [view, setView] = useState<'edit' | 'preview' | 'latex'>('latex')
   const [papers, setPapers] = useState<Paper[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
   const [experiments, setExperiments] = useState<ExperimentPlan[]>([])
@@ -217,6 +218,11 @@ export function WritingPage(): React.JSX.Element {
   const learnedRef = useRef(false)
 
   const activeSection = draft?.sections[sectionIndex] ?? null
+  const activeLatexTemplate = useMemo(() => latexTemplateById(draft?.templateId), [draft?.templateId])
+  const latexSource = useMemo(
+    () => (draft ? draft.latexSource ?? defaultLatexSource(draft, activeLatexTemplate.id) : ''),
+    [draft, activeLatexTemplate.id]
+  )
   const writingAssets = useMemo(
     () => notes.filter((note) => note.tags.includes('writing-asset')),
     [notes]
@@ -336,7 +342,8 @@ export function WritingPage(): React.JSX.Element {
   const startDraft = async (): Promise<void> => {
     setCreating(true)
     try {
-      const next = createDraft(project.id, project.title, papers)
+      const base = createDraft(project.id, project.title, papers)
+      const next: Draft = { ...base, latexSource: defaultLatexSource(base) }
       const saved = await getAPI().drafts.save(project.id, next)
       setDraft(saved)
       draftRef.current = saved
@@ -361,11 +368,11 @@ export function WritingPage(): React.JSX.Element {
       saveTimer.current = null
     }
     setSaveState('saving')
-    const savedSignature = JSON.stringify({ title: value.title, sections: value.sections })
+    const savedSignature = JSON.stringify({ title: value.title, sections: value.sections, latexSource: value.latexSource ?? '' })
     try {
       const saved = await getAPI().drafts.save(project.id, value)
       const latest = draftRef.current
-      if (latest && JSON.stringify({ title: latest.title, sections: latest.sections }) === savedSignature) {
+      if (latest && JSON.stringify({ title: latest.title, sections: latest.sections, latexSource: latest.latexSource ?? '' }) === savedSignature) {
         dirtyRef.current = false
         draftRef.current = { ...latest, updatedAt: saved.updatedAt }
         setDraft((current) => (current && current.id === saved.id ? { ...current, updatedAt: saved.updatedAt } : current))
@@ -408,6 +415,29 @@ export function WritingPage(): React.JSX.Element {
     if (!draft || !activeSection) return
     const nextSections = draft.sections.map((section, index) => (index === sectionIndex ? { ...section, title } : section))
     markDirty({ ...draft, sections: nextSections })
+  }
+
+  const updateLatex = (source: string): void => {
+    if (!draft) return
+    markDirty({ ...draft, latexSource: source })
+  }
+
+  const regenerateLatex = (): void => {
+    if (!draft) return
+    markDirty({ ...draft, latexSource: defaultLatexSource(draft, activeLatexTemplate.id) })
+    toast.success(`已按「${activeLatexTemplate.name}」模板从章节重新生成 LaTeX。`)
+  }
+
+  const syncSectionsFromLatex = (): void => {
+    if (!draft) return
+    const sections = latexToSections(latexSource)
+    if (!sections.length) {
+      toast.error('没有识别到 \\section{…}；请保留章节命令后再同步。')
+      return
+    }
+    markDirty({ ...draft, sections, latexSource })
+    setSectionIndex(0)
+    toast.success(`已从 LaTeX 同步 ${sections.length} 个章节；可切回「编辑」逐节检查。`)
   }
 
   const switchSection = (index: number): void => {
@@ -793,13 +823,15 @@ export function WritingPage(): React.JSX.Element {
         }
 
     try {
-      const saved = await getAPI().drafts.save(project.id, next)
+      const nextWithLatex: Draft = { ...next, latexSource: defaultLatexSource(next, template.id) }
+      const saved = await getAPI().drafts.save(project.id, nextWithLatex)
       setDraft(saved)
       draftRef.current = saved
       setDocumentTitle(saved.title)
       dirtyRef.current = false
       setSaveState('saved')
       setSectionIndex(0)
+      setView('latex')
       if (!['writing', 'done'].includes(project.stage)) {
         const updated = await getAPI().projects.update(project.id, { stage: 'writing' })
         useAppStore.setState({ projects: useAppStore.getState().projects.map((p) => (p.id === updated.id ? updated : p)) })
@@ -902,6 +934,33 @@ export function WritingPage(): React.JSX.Element {
       if (!result.canceled) toast.success('已导出 Markdown。')
     } catch (err) {
       toast.error(readableError(err))
+    }
+  }
+
+  const exportLatex = async (): Promise<void> => {
+    if (!draft) return
+    if (dirtyRef.current) await saveDraft(draft, true)
+    const source = draft.latexSource?.trim() ? draft.latexSource : defaultLatexSource(draft, activeLatexTemplate.id)
+    const fileName = `${documentTitle || project.title}.tex`.replace(/[\\/:*?"<>|]+/g, '-')
+    try {
+      if ((window as unknown as { __sciarkWeb?: boolean }).__sciarkWeb) {
+        const url = URL.createObjectURL(new Blob([source], { type: 'application/x-tex' }))
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = fileName
+        anchor.click()
+        URL.revokeObjectURL(url)
+        toast.success('已下载 LaTeX 源文件。')
+        return
+      }
+      const result = await getAPI().app.saveAs({
+        suggestedName: fileName,
+        data: new TextEncoder().encode(source),
+        filters: [{ name: 'LaTeX', extensions: ['tex'] }]
+      })
+      if (!result.canceled) toast.success('已导出 LaTeX 源文件。')
+    } catch (err) {
+      toast.error(`导出 LaTeX 失败：${readableError(err)}`)
     }
   }
 
@@ -1044,6 +1103,9 @@ export function WritingPage(): React.JSX.Element {
                   <DropdownMenu.Item className="dropdown__item" onSelect={() => void exportMarkdown()}>
                     <Notebook size={14} /> Markdown（.md）
                   </DropdownMenu.Item>
+                  <DropdownMenu.Item className="dropdown__item" onSelect={() => void exportLatex()}>
+                    <FileText size={14} /> LaTeX（.tex）
+                  </DropdownMenu.Item>
                   <DropdownMenu.Separator className="dropdown__sep" />
                   <DropdownMenu.Item className="dropdown__item" onSelect={() => void copySection()}>
                     <ClipboardText size={14} /> 复制当前章节
@@ -1148,6 +1210,7 @@ export function WritingPage(): React.JSX.Element {
                 {saveState === 'saved' ? '已落盘' : saveState === 'saving' ? '保存中…' : saveState === 'dirty' ? '未保存' : '保存失败'}
               </span>
               <div className="segmented">
+                <button type="button" className="segmented__item" aria-pressed={view === 'latex'} onClick={() => setView('latex')}>LaTeX</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'edit'} onClick={() => setView('edit')}>编辑</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>预览</button>
                 <button type="button" className="segmented__item" onClick={() => setReviewOpen(true)}>审阅</button>
@@ -1155,16 +1218,47 @@ export function WritingPage(): React.JSX.Element {
               <Button size="sm" variant="ghost" title="立即保存（Ctrl+S）" onClick={() => void saveDraft(draft, false)}>保存</Button>
             </div>
           </div>
-          <div className="paper__section-head">
-            <input
-              className="paper__section-title"
-              value={activeSection?.title ?? ''}
-              onChange={(event) => updateSectionTitle(event.currentTarget.value)}
-              aria-label="章节标题"
-            />
-            <span className="paper__wordcount mono">{activeSection?.wordCount.toLocaleString('zh-CN') ?? 0} 字</span>
-          </div>
-          {view === 'edit' ? (
+          {view !== 'latex' ? (
+            <div className="paper__section-head">
+              <input
+                className="paper__section-title"
+                value={activeSection?.title ?? ''}
+                onChange={(event) => updateSectionTitle(event.currentTarget.value)}
+                aria-label="章节标题"
+              />
+              <span className="paper__wordcount mono">{activeSection?.wordCount.toLocaleString('zh-CN') ?? 0} 字</span>
+            </div>
+          ) : null}
+          {view === 'latex' ? (
+            <div className="paper__latex">
+              <div className="paper__latex-bar">
+                <div>
+                  <span className="eyebrow">BUILT-IN LATEX</span>
+                  <b>{activeLatexTemplate.name}</b>
+                  <span className="mono">{activeLatexTemplate.documentClass} · {activeLatexTemplate.bibStyle}</span>
+                </div>
+                <div className="paper__latex-actions">
+                  <Button size="sm" variant="ghost" onClick={syncSectionsFromLatex}>同步到章节</Button>
+                  <Button size="sm" variant="ghost" onClick={regenerateLatex}>从章节重生成</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void exportLatex()}>导出 .tex</Button>
+                </div>
+              </div>
+              <textarea
+                className="paper__latex-editor"
+                value={latexSource}
+                readOnly={aiBusy}
+                onChange={(event) => updateLatex(event.currentTarget.value)}
+                onBlur={() => {
+                  if (draft && dirtyRef.current) void saveDraft(draft, true)
+                }}
+                spellCheck={false}
+                aria-label="LaTeX 源"
+              />
+              <div className="paper__latex-note">
+                默认以 LaTeX 源为主；内置模板为非官方骨架，投稿前请以出版社最新类文件为准。切换「编辑」可继续按章节写作。
+              </div>
+            </div>
+          ) : view === 'edit' ? (
             <textarea
               ref={editorRef}
               className="paper__editor"
@@ -1191,7 +1285,9 @@ export function WritingPage(): React.JSX.Element {
             </div>
           )}
           <div className="paper__foot">
-            <span className="mono">SECTION {String(sectionIndex + 1).padStart(2, '0')} / {view === 'edit' ? 'EDIT' : 'PREVIEW'}</span>
+            <span className="mono">
+              {view === 'latex' ? `LATEX / ${activeLatexTemplate.id.toUpperCase()}` : `SECTION ${String(sectionIndex + 1).padStart(2, '0')} / ${view === 'edit' ? 'EDIT' : 'PREVIEW'}`}
+            </span>
             <span className="paper__foot-hint">
               {activeSection?.key === 'references' ? '参考文献仅作格式参考，投稿前请按目标期刊核对。' : '保持句子里有具体信息；不确定的内容标为【待补充】。'}
             </span>

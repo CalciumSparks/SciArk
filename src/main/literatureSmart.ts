@@ -64,18 +64,18 @@ export class LiteratureSmartService {
     const warnings: string[] = []
     const queries = await this.expand(rawQuery, projectId)
 
-    const sources = [...FREE_SOURCES]
+    const sources = [...FREE_SOURCES, 'google-scholar', 'google-research'] as LiteratureSourceId[]
     if (this.campusSearch && this.settings.getAll().campus.vpnUrl.trim()) {
       try {
         if (await this.campusSearch.hasSession()) {
-          sources.push('campus-cnki', 'campus-wanfang')
+          // Every subscribed campus database is a source. The three public
+          // search endpoints run in the hidden browser; the remaining channels
+          // return an explicit "open the campus portal" warning.
+          sources.push(...LITERATURE_SOURCES.filter((source) => source.campus).map((source) => source.id))
         }
       } catch {
         // session inspection is best-effort
       }
-    }
-    if (LITERATURE_SOURCES.some((source) => source.id === 'google-research')) {
-      sources.push('google-research')
     }
 
     const uniqueSources = [...new Set(sources)]

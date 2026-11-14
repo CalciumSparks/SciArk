@@ -12,6 +12,8 @@ export interface SourceMeta {
   homepage: string
   coverage: string
   defaultEnabled: boolean
+  /** Campus-subscription channel; requires an authenticated campus session. */
+  campus?: boolean
 }
 
 export const LITERATURE_SOURCES: SourceMeta[] = [
@@ -126,6 +128,7 @@ export const LITERATURE_SOURCES: SourceMeta[] = [
   },
   {
     id: 'campus-cnki',
+    campus: true,
     name: '校园 · 知网',
     shortName: '校园 CNKI',
     description: '使用校园登录会话在隐藏浏览器中检索知网，由 AI 提取当前页可见题录；需先在校园通道登录。',
@@ -138,6 +141,7 @@ export const LITERATURE_SOURCES: SourceMeta[] = [
   },
   {
     id: 'campus-wanfang',
+    campus: true,
     name: '校园 · 万方',
     shortName: '校园 万方',
     description: '使用校园登录会话在隐藏浏览器中检索万方，由 AI 提取当前页可见题录；需先在校园通道登录。',
@@ -150,6 +154,7 @@ export const LITERATURE_SOURCES: SourceMeta[] = [
   },
   {
     id: 'campus-scholar',
+    campus: true,
     name: '校园 · Google Scholar',
     shortName: '校园 Scholar',
     description: '复用校园浏览器的 Google 登录/验证会话检索 Scholar，降低人机验证概率。',
@@ -161,11 +166,6 @@ export const LITERATURE_SOURCES: SourceMeta[] = [
     defaultEnabled: false
   }
 ]
-
-export const SOURCE_BY_ID = Object.fromEntries(LITERATURE_SOURCES.map((s) => [s.id, s])) as Record<
-  LiteratureSourceId,
-  SourceMeta
->
 
 export interface FreeLibrary {
   name: string
@@ -244,3 +244,34 @@ export const CAMPUS_CATEGORY_LABEL: Record<CampusDatabaseCategory, string> = {
   chinese: '中文数据库',
   trial: '试用数据库'
 }
+
+/** Stable id for a campus database card. The index is part of the public source id. */
+export function campusDatabaseSourceId(index: number): LiteratureSourceId {
+  return `campus-db-${index + 1}` as LiteratureSourceId
+}
+
+/**
+ * Every subscribed database is also a first-class literature source. Only the
+ * channels below have a public search endpoint; the rest return an explicit
+ * "open the campus portal" warning instead of fabricated records.
+ */
+export const CAMPUS_LITERATURE_SOURCES: SourceMeta[] = CAMPUS_DATABASES.map((database, index) => ({
+  id: campusDatabaseSourceId(index),
+  name: `校园 · ${database.name}`,
+  shortName: database.name.length > 12 ? `${database.name.slice(0, 11)}…` : database.name,
+  description: `使用校园登录会话检索 ${database.name}；该库可能需要从学校数据库门户进入。`,
+  domain: CAMPUS_CATEGORY_LABEL[database.category],
+  access: 'metadata',
+  requiresKey: false,
+  homepage: database.url || 'https://www.cnki.net/',
+  coverage: '校园订阅资源',
+  defaultEnabled: false,
+  campus: true
+}))
+
+LITERATURE_SOURCES.push(...CAMPUS_LITERATURE_SOURCES)
+
+export const SOURCE_BY_ID = Object.fromEntries(LITERATURE_SOURCES.map((s) => [s.id, s])) as Partial<
+  Record<LiteratureSourceId, SourceMeta>
+>
+

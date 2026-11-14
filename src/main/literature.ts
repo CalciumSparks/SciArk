@@ -248,14 +248,14 @@ async function searchGoogleResearch(ctx: ProviderContext): Promise<ProviderResul
 
 async function searchCampusSource(
   ctx: ProviderContext,
-  source: 'cnki' | 'wanfang' | 'scholar'
+  source: string
 ): Promise<ProviderResult> {
   if (!ctx.campusSearch) {
     throw new Error('校园隐藏检索仅在桌面版可用；Web 控制台暂不支持。')
   }
   const response = await ctx.campusSearch.search({
     query: ctx.request.query,
-    source,
+    source: source as CampusSearchRequest['source'],
     limit: ctx.limit
   })
   return {
@@ -694,7 +694,7 @@ async function searchPubMed(ctx: ProviderContext): Promise<ProviderResult> {
   }
 }
 
-const PROVIDERS: Record<LiteratureSourceId, ProviderDefinition> = {
+const PROVIDERS: Partial<Record<LiteratureSourceId, ProviderDefinition>> = {
   crossref: { id: 'crossref', search: searchCrossref },
   europepmc: { id: 'europepmc', search: searchEuropePmc },
   arxiv: { id: 'arxiv', search: searchArxiv },
@@ -787,7 +787,8 @@ export class LiteratureService {
     const sources = Array.from(
       new Set(
         (request.sources?.length ? request.sources : allSettings.literature.enabledSources).filter(
-          (s): s is LiteratureSourceId => Object.prototype.hasOwnProperty.call(PROVIDERS, s)
+          (s): s is LiteratureSourceId =>
+            Object.prototype.hasOwnProperty.call(PROVIDERS, s) || String(s).startsWith('campus-')
         )
       )
     ) as LiteratureSourceId[]
@@ -805,7 +806,10 @@ export class LiteratureService {
       sources.map(async (source) => {
         const t0 = Date.now()
         try {
-          const result = await PROVIDERS[source].search(ctx)
+          const provider =
+            PROVIDERS[source] ??
+            ({ id: source, search: (providerCtx: ProviderContext) => searchCampusSource(providerCtx, source) } as ProviderDefinition)
+          const result = await provider.search(ctx)
           const records = result.records.filter((r) => r.title.trim())
           reports.push({
             source,
