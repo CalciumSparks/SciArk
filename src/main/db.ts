@@ -34,7 +34,13 @@ import type {
   SnapshotImportResult,
   WorkflowRun
 } from '../shared/types'
-import type { AnnotationColor, AnnotationInput, AnnotationRect, PdfAnnotation } from '../shared/annotations'
+import type {
+  AnnotationColor,
+  AnnotationInput,
+  AnnotationRect,
+  InkStroke,
+  PdfAnnotation
+} from '../shared/annotations'
 import type { AgentMessage, AgentSessionDetail, AgentSessionInfo, AgentUsage } from '../shared/agentKernel'
 import type { ComputeJob, JobKind, JobStatus } from '../shared/jobs'
 import type {
@@ -106,6 +112,32 @@ function normalizeAnnotationRects(value: unknown): AnnotationRect[] {
     })
     .filter((rect): rect is AnnotationRect => Boolean(rect))
     .slice(0, 200)
+}
+
+function normalizeAnnotationStrokes(value: unknown): InkStroke[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item): InkStroke | null => {
+      if (!item || typeof item !== 'object') return null
+      const raw = item as Record<string, unknown>
+      const points = Array.isArray(raw.points)
+        ? raw.points
+            .map((point) => {
+              if (!point || typeof point !== 'object') return null
+              const p = point as Record<string, unknown>
+              const x = Math.min(1, Math.max(0, Number(p.x) || 0))
+              const y = Math.min(1, Math.max(0, Number(p.y) || 0))
+              return { x, y }
+            })
+            .filter((point): point is { x: number; y: number } => Boolean(point))
+            .slice(0, 600)
+        : []
+      if (points.length < 2) return null
+      const width = Math.min(24, Math.max(0.5, Number(raw.width) || 1.8))
+      return { points, width }
+    })
+    .filter((stroke): stroke is InkStroke => Boolean(stroke))
+    .slice(0, 80)
 }
 
 const JOB_STATUSES: JobStatus[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted']
@@ -389,6 +421,7 @@ export class SciArkDB {
         note TEXT NOT NULL DEFAULT '',
         color TEXT NOT NULL DEFAULT 'amber',
         rects TEXT NOT NULL DEFAULT '[]',
+        strokes TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -503,6 +536,12 @@ export class SciArkDB {
     const usageColumns = this.queryAll('PRAGMA table_info(ai_usage)').map((row) => text(row.name))
     if (!usageColumns.includes('breakdown')) {
       this.db.exec("ALTER TABLE ai_usage ADD COLUMN breakdown TEXT NOT NULL DEFAULT '{}'")
+    }
+
+    // Stylus / touch ink strokes live alongside text highlights.
+    const annotationColumns = this.queryAll('PRAGMA table_info(annotations)').map((row) => text(row.name))
+    if (annotationColumns.length && !annotationColumns.includes('strokes')) {
+      this.db.exec("ALTER TABLE annotations ADD COLUMN strokes TEXT NOT NULL DEFAULT '[]'")
     }
   }
 
@@ -1873,21 +1912,23 @@ export class SciArkDB {
     const note = String(input.note ?? '').slice(0, 20_000)
     const color: AnnotationColor = normalizeAnnotationColor(input.color)
     const rects = normalizeAnnotationRects(input.rects)
+    const strokes = normalizeAnnotationStrokes(input.strokes)
     const page = Math.max(1, Math.round(Number(input.page) || 1))
     if (existing) {
       this.exec(
-        'UPDATE annotations SET page=?, quote=?, note=?, color=?, rects=?, updated_at=? WHERE id=?',
+        'UPDATE annotations SET page=?, quote=?, note=?, color=?, rects=?, strokes=?, updated_at=? WHERE id=?',
         page,
         quote,
         note,
         color,
         JSON.stringify(rects),
+        JSON.stringify(strokes),
         stamp,
         id
       )
     } else {
       this.exec(
-        'INSERT INTO annotations (id, project_id, paper_id, page, quote, note, color, rects, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO annotations (id, project_id, paper_id, page, quote, note, color, rects, strokes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         id,
         projectId,
         paperId,
@@ -1896,6 +1937,7 @@ export class SciArkDB {
         note,
         color,
         JSON.stringify(rects),
+        JSON.stringify(strokes),
         stamp,
         stamp
       )
@@ -2282,6 +2324,7 @@ export class SciArkDB {
       note: text(row.note),
       color: normalizeAnnotationColor(text(row.color) as AnnotationColor),
       rects: normalizeAnnotationRects(json<unknown>(row.rects, [])),
+      strokes: normalizeAnnotationStrokes(json<unknown>(row.strokes, [])),
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at)
     }

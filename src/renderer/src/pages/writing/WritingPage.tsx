@@ -215,6 +215,23 @@ export function WritingPage(): React.JSX.Element {
   const learnedRef = useRef(false)
 
   const activeSection = draft?.sections[sectionIndex] ?? null
+  const writingAssets = useMemo(
+    () => notes.filter((note) => note.tags.includes('writing-asset')),
+    [notes]
+  )
+
+  const insertWritingAsset = (note: Note): void => {
+    if (!draft || !activeSection) {
+      toast.info('先创建或选择文稿章节。')
+      return
+    }
+    const nextContent = [activeSection.content.trim(), note.content.trim()].filter(Boolean).join('\n\n')
+    const nextSections = draft.sections.map((section, index) =>
+      index === sectionIndex ? { ...section, content: nextContent, wordCount: wordCount(nextContent) } : section
+    )
+    markDirty({ ...draft, sections: nextSections })
+    toast.success(`已把「${note.title}」插入「${activeSection.title}」。`)
+  }
 
   useEffect(() => {
     draftRef.current = draft
@@ -1385,6 +1402,19 @@ export function WritingPage(): React.JSX.Element {
               <div className="evidence-group">
                 <div className="evidence-group__head"><span>项目笔记</span><span className="tag">{notes.length}</span></div>
                 {notes.slice(0, 3).map((note) => <p key={note.id}>{note.title}</p>)}
+              </div>
+              <div className="evidence-group">
+                <div className="evidence-group__head"><span>研究产物</span><span className="tag">{writingAssets.length}</span></div>
+                {writingAssets.length ? (
+                  writingAssets.slice(0, 4).map((asset) => (
+                    <div key={asset.id} className="writing-asset">
+                      <span>{asset.title}</span>
+                      <Button size="sm" variant="ghost" onClick={() => insertWritingAsset(asset)}>插入本节</Button>
+                    </div>
+                  ))
+                ) : (
+                  <p className="muted">在计算实验台或分子工作台点「加入写作」，这里会出现可插入的方法与结果。</p>
+                )}
               </div>
               <div className="evidence-foot">
                 <span>上下文只包含当前项目的物证，不含外部记忆。</span>

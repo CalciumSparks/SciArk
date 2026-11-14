@@ -35,6 +35,7 @@ import { LogoMark } from '@/components/brand/Logo'
 import { cx } from '@/lib/format'
 import { UsagePanel } from '@/components/settings/UsagePanel'
 import ThemeGallery from '@/components/settings/ThemeGallery'
+import { CampusDatabases } from '@/components/literature/CampusDatabases'
 
 type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'usage' | 'data' | 'about'
 
@@ -641,6 +642,7 @@ export function SettingsPage(): React.JSX.Element {
                 <Field label="学校 VPN / WebVPN 入口" hint="青岛科技大学默认入口已预填。登录后从学校门户进入知网等数据库。">
                   <input className="input" value={vpnUrl} onChange={(event) => setVpnUrl(event.currentTarget.value)} />
                 </Field>
+                <CampusDatabases />
                 <div className="campus-protocol">
                   <h4>推荐工作流</h4>
                   <ol>

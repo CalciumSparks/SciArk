@@ -133,3 +133,57 @@ export const FREE_LIBRARIES: FreeLibrary[] = [
 
 export const DEFAULT_CAMPUS_URL =
   'https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fcfe438e2622711e6f1d9ab8d6502720771750/'
+
+export type CampusDatabaseCategory = 'foreign' | 'chinese' | 'trial'
+
+export interface CampusDatabase {
+  name: string
+  category: CampusDatabaseCategory
+  url: string
+  note?: string
+}
+
+/** School-subscribed channels shown in the campus console. Access still depends on the school licence. */
+export const CAMPUS_DATABASES: CampusDatabase[] = [
+  { name: 'Web of Science', category: 'foreign', url: 'https://www.webofscience.com/' },
+  { name: 'ScienceDirect', category: 'foreign', url: 'https://www.sciencedirect.com/' },
+  { name: 'SciFinder', category: 'foreign', url: 'https://scifinder.cas.org/' },
+  { name: 'WILEY', category: 'foreign', url: 'https://onlinelibrary.wiley.com/' },
+  { name: 'ACS', category: 'foreign', url: 'https://pubs.acs.org/' },
+  { name: 'RSC', category: 'foreign', url: 'https://pubs.rsc.org/' },
+  { name: 'IEEE Electronic Library (IEL)', category: 'foreign', url: 'https://ieeexplore.ieee.org/' },
+  { name: '国道博硕论文库 DDS', category: 'foreign', url: 'https://www.guodao.com/' },
+  { name: 'Metel 国道教学资源库', category: 'foreign', url: 'https://www.metel.cn/' },
+  {
+    name: '外文电子图书',
+    category: 'foreign',
+    url: DEFAULT_CAMPUS_URL,
+    note: '从学校数据库门户选择具体电子书平台。'
+  },
+  { name: '优秀传统文化视频库', category: 'chinese', url: DEFAULT_CAMPUS_URL, note: '从学校数据库门户进入。' },
+  { name: '研知科研支持数据库', category: 'chinese', url: DEFAULT_CAMPUS_URL, note: '从学校数据库门户进入。' },
+  { name: 'CNKI 中国知网', category: 'chinese', url: 'https://www.cnki.net/' },
+  { name: '国研网', category: 'chinese', url: 'https://www.drcnet.com.cn/' },
+  { name: '高校财经数据库', category: 'chinese', url: 'http://www.bjinfobank.com/' },
+  { name: '北大法宝', category: 'chinese', url: 'https://www.pkulaw.com/' },
+  { name: '维普期刊', category: 'chinese', url: 'https://www.cqvip.com/' },
+  { name: '万方数据', category: 'chinese', url: 'https://www.wanfangdata.com.cn/' },
+  { name: '超星图书', category: 'chinese', url: 'https://www.chaoxing.com/' },
+  { name: '方正图书', category: 'chinese', url: 'https://www.apabi.com/' },
+  { name: '知心心理资源平台', category: 'trial', url: DEFAULT_CAMPUS_URL, note: '试用资源，从学校数据库门户进入。' },
+  { name: '智博（外文学术·科研服务）平台', category: 'trial', url: DEFAULT_CAMPUS_URL, note: '试用资源，从学校数据库门户进入。' },
+  { name: '掌阅精选数字图书馆', category: 'trial', url: 'https://www.ireader.com/' },
+  { name: '京东读书专业版', category: 'trial', url: 'https://jdread.jd.com/' },
+  { name: '书香中国', category: 'trial', url: 'https://www.chineseall.cn/' },
+  { name: 'QQ阅读', category: 'trial', url: 'https://book.qq.com/' },
+  { name: '化学工业出版社电子图书馆', category: 'trial', url: 'https://www.cip.com.cn/' },
+  { name: '电子工业出版社（知阅）在线电子书', category: 'trial', url: 'https://www.phei.com.cn/' },
+  { name: '懒人听书线上资源', category: 'trial', url: 'https://www.lrts.me/' },
+  { name: '软件通', category: 'trial', url: DEFAULT_CAMPUS_URL, note: '试用资源，从学校数据库门户进入。' }
+]
+
+export const CAMPUS_CATEGORY_LABEL: Record<CampusDatabaseCategory, string> = {
+  foreign: '外文数据库',
+  chinese: '中文数据库',
+  trial: '试用数据库'
+}

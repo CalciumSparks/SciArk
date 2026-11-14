@@ -76,7 +76,7 @@ const IPC = {
   commitsList: 'commits:list', commitsCreate: 'commits:create', commitsExport: 'commits:export',
   commitsImport: 'commits:import', commitsLatest: 'commits:latest',
   lanStart: 'lan:start', lanStop: 'lan:stop', lanStatus: 'lan:status',
-  lanDiscover: 'lan:discover', lanPeers: 'lan:peers', lanStopDiscovery: 'lan:stop-discovery',
+  lanDiscover: 'lan:discover', lanPeers: 'lan:peers', lanStopDiscovery: 'lan:stop-discovery', lanTransferOwner: 'lan:transfer-owner',
   lanGroupCreate: 'lan:group-create', lanDeviceAssign: 'lan:device-assign', lanDeviceRemove: 'lan:device-remove',
   lanMessages: 'lan:messages', lanSend: 'lan:send', lanJoinRemote: 'lan:join-remote', lanLeaveRemote: 'lan:leave-remote',
   lanRemoteMessages: 'lan:remote-messages', lanRemoteSend: 'lan:remote-send', lanRemoteSync: 'lan:remote-sync',
@@ -208,9 +208,10 @@ const api: SciArkAPI = {
     latest: (projectId) => invoke<{ commit: ProjectCommit; snapshot: unknown } | null>(IPC.commitsLatest, projectId)
   },
   lan: {
-    start: (projectId) => invoke<LanSessionInfo>(IPC.lanStart, projectId),
+    start: (projectId, email) => invoke<LanSessionInfo>(IPC.lanStart, projectId, email),
     stop: () => invoke<void>(IPC.lanStop),
     status: () => invoke<LanSessionInfo>(IPC.lanStatus),
+    transferOwner: (projectId, email) => invoke<LanSessionInfo>(IPC.lanTransferOwner, projectId, email),
     discover: (projectId) => invoke<LanDiscoveredPeer[]>(IPC.lanDiscover, projectId),
     peers: () => invoke<LanDiscoveredPeer[]>(IPC.lanPeers),
     stopDiscovery: () => invoke<void>(IPC.lanStopDiscovery),
@@ -219,7 +220,8 @@ const api: SciArkAPI = {
     removeDevice: (projectId, deviceId) => invoke<void>(IPC.lanDeviceRemove, projectId, deviceId),
     messages: (projectId, since) => invoke<LanMessage[]>(IPC.lanMessages, projectId, since),
     sendMessage: (projectId, body) => invoke<LanMessage>(IPC.lanSend, projectId, body),
-    joinRemote: (host, port, password, label) => invoke<LanPeerState>(IPC.lanJoinRemote, host, port, password, label),
+    joinRemote: (host, port, password, label, email) =>
+      invoke<LanPeerState>(IPC.lanJoinRemote, host, port, password, label, email),
     leaveRemote: () => invoke<void>(IPC.lanLeaveRemote),
     remoteMessages: (host, port, since) => invoke<LanMessage[]>(IPC.lanRemoteMessages, host, port, since),
     remoteSend: (host, port, body) => invoke<void>(IPC.lanRemoteSend, host, port, body),
@@ -268,7 +270,7 @@ const api: SciArkAPI = {
     cancel: (projectId: string, id: string) => invoke<ComputeJob>(IPC.jobsCancel, projectId, id),
     retry: (projectId: string, id: string) => invoke<ComputeJob>(IPC.jobsRetry, projectId, id),
     reveal: (projectId: string, id: string) => invoke<void>(IPC.jobsReveal, projectId, id),
-    runtimes: () => invoke<RuntimeInfo[]>(IPC.jobsRuntimes),
+    runtimes: (force?: boolean) => invoke<RuntimeInfo[]>(IPC.jobsRuntimes, force),
     onEvent: (callback: (event: JobEvent) => void) => {
       const listener = (_: unknown, event: JobEvent): void => callback(event)
       ipcRenderer.on(IPC.jobsEvent, listener)

@@ -2,9 +2,10 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:chil
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { shell } from 'electron'
+import { electronApi } from './electronFacade'
 import type { SciArkDB } from './db'
 import type { ProjectStore } from './projectStore'
+import type { SettingsStore } from './settings'
 import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from '../shared/jobs'
 
 const MAX_STREAM_CHARS = 240_000
@@ -23,6 +24,7 @@ function commandVersion(command: string, args: string[]): string {
 export class JobService {
   private db: SciArkDB
   private projects: ProjectStore
+  private settings: SettingsStore
   private emit: (event: JobEvent) => void
   private queue: { projectId: string; jobId: string }[] = []
   private running = false
@@ -31,35 +33,78 @@ export class JobService {
   private reconciled = new Set<string>()
   private runtimeCache: RuntimeInfo[] | null = null
 
-  constructor(db: SciArkDB, projects: ProjectStore, emit: (event: JobEvent) => void) {
+  constructor(db: SciArkDB, projects: ProjectStore, settings: SettingsStore, emit: (event: JobEvent) => void) {
     this.db = db
     this.projects = projects
+    this.settings = settings
     this.emit = emit
   }
 
-  runtimes(): RuntimeInfo[] {
-    if (this.runtimeCache) return this.runtimeCache
+  runtimes(force = false): RuntimeInfo[] {
+    if (this.runtimeCache && !force) return this.runtimeCache
+    const configured = this.settings.getAll().compute
+    const python = this.resolvePython(configured.pythonPath)
+    const r = this.resolveR(configured.rPath)
+    this.runtimeCache = [python, r]
+    return this.runtimeCache
+  }
+
+  private resolvePython(configuredPath: string): RuntimeInfo {
+    const path = configuredPath.trim()
+    if (path) {
+      const version = commandVersion(path, ['--version'])
+      return {
+        kind: 'python',
+        available: Boolean(version),
+        command: path,
+        version,
+        manual: true,
+        hint: version
+          ? '使用手动指定的 Python；脚本在任务文件夹内运行。'
+          : '手动指定的 Python 无法执行。请检查路径（应指向 python.exe，而不是所在文件夹）。'
+      }
+    }
     const pythonVersion = commandVersion('python', ['--version'])
     const pyVersion = pythonVersion ? '' : commandVersion('py', ['-3', '--version'])
     const pythonCommand = pythonVersion ? 'python' : pyVersion ? 'py -3' : 'python'
-    const rVersion = commandVersion('Rscript', ['--version'])
-    this.runtimeCache = [
-      {
-        kind: 'python',
-        available: Boolean(pythonVersion || pyVersion),
-        command: pythonCommand,
-        version: pythonVersion || pyVersion,
-        hint: pythonVersion || pyVersion ? '可直接运行数据分析脚本，产物写入任务文件夹。' : '未检测到 Python。安装 Python 3.10+ 后重启应用。'
-      },
-      {
+    return {
+      kind: 'python',
+      available: Boolean(pythonVersion || pyVersion),
+      command: pythonCommand,
+      version: pythonVersion || pyVersion,
+      manual: false,
+      hint: pythonVersion || pyVersion
+        ? '可直接运行数据分析脚本，产物写入任务文件夹。'
+        : '未检测到 Python。安装 Python 3.10+，或在设置中手动指定解释器路径。'
+    }
+  }
+
+  private resolveR(configuredPath: string): RuntimeInfo {
+    const path = configuredPath.trim()
+    if (path) {
+      const version = commandVersion(path, ['--version'])
+      return {
         kind: 'r',
-        available: Boolean(rVersion),
-        command: 'Rscript',
-        version: rVersion,
-        hint: rVersion ? '可直接运行 R 脚本，适合生态学与统计建模。' : '未检测到 Rscript。安装 R 后把 bin 目录加入 PATH。'
+        available: Boolean(version),
+        command: path,
+        version,
+        manual: true,
+        hint: version
+          ? '使用手动指定的 Rscript；脚本在任务文件夹内运行。'
+          : '手动指定的 Rscript 无法执行。请检查路径（应指向 Rscript.exe）。'
       }
-    ]
-    return this.runtimeCache
+    }
+    const rVersion = commandVersion('Rscript', ['--version'])
+    return {
+      kind: 'r',
+      available: Boolean(rVersion),
+      command: 'Rscript',
+      version: rVersion,
+      manual: false,
+      hint: rVersion
+        ? '可直接运行 R 脚本，适合生态学与统计建模。'
+        : '未检测到 Rscript。安装 R 后把 bin 目录加入 PATH，或在设置中手动指定路径。'
+    }
   }
 
   /** Jobs left running by a crash/quit are marked interrupted the first time we see the project. */
@@ -127,6 +172,8 @@ export class JobService {
     const job = this.db.getJob(projectId, id)
     const folder = this.jobFolder(projectId, id)
     if (!job || !existsSync(folder)) throw new Error('任务文件夹不存在。')
+    const shell = electronApi()?.shell
+    if (!shell) throw new Error('网页端无法打开本地文件夹。')
     shell.showItemInFolder(join(folder, job.kind === 'r' ? 'script.R' : 'script.py'))
   }
 
@@ -160,8 +207,21 @@ export class JobService {
     writeFileSync(scriptPath, job.code, 'utf8')
 
     const runtime = this.runtimes().find((item) => item.kind === kind)
-    const command = kind === 'r' ? 'Rscript' : runtime?.command.startsWith('py -3') ? 'py' : 'python'
-    const args = kind === 'r' ? [scriptName] : runtime?.command.startsWith('py -3') ? ['-3', scriptName] : [scriptName]
+    const manual = runtime?.manual === true
+    const command = manual
+      ? runtime.command
+      : kind === 'r'
+        ? 'Rscript'
+        : runtime?.command.startsWith('py -3')
+          ? 'py'
+          : 'python'
+    const args = manual
+      ? [scriptName]
+      : kind === 'r'
+        ? [scriptName]
+        : runtime?.command.startsWith('py -3')
+          ? ['-3', scriptName]
+          : [scriptName]
     const running = {
       ...job,
       status: 'running' as const,

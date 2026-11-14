@@ -1527,3 +1527,115 @@
     animation: none;
   }
 }
+
+/* ---------- stylus / touch ink ---------- */
+
+.paper-reader-pen {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.paper-reader-pen__colors {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid color-mix(in srgb, var(--paper) 12%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper) 6%, transparent);
+}
+
+.paper-reader-pen__swatch {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--paper) 42%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.paper-reader-pen__swatch--amber { background: var(--gold); }
+.paper-reader-pen__swatch--teal { background: var(--pine-soft); }
+.paper-reader-pen__swatch--rose { background: var(--red); }
+.paper-reader-pen__swatch--slate { background: var(--sky); }
+.paper-reader-pen__swatch.is-active {
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 3.5px var(--paper);
+}
+
+.paper-reader-ink-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.paper-reader-page.is-pen-mode .paper-reader-text-layer {
+  pointer-events: none;
+  user-select: none;
+}
+.paper-reader-page.is-pen-mode .paper-reader-ink-layer {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.paper-reader-ink {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .94;
+}
+.paper-reader-ink.is-draft { opacity: .62; }
+.paper-reader-ink.is-active { filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--ink) 60%, transparent)); }
+.paper-reader-ink--amber { color: #b98216; }
+.paper-reader-ink--teal { color: #2f7a63; }
+.paper-reader-ink--rose { color: #c94f4a; }
+.paper-reader-ink--slate { color: #4d6f8c; }
+
+.paper-reader-ink-ask {
+  position: absolute;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+  box-shadow: 0 16px 44px -14px color-mix(in srgb, var(--ink) 52%, transparent);
+}
+.paper-reader-ink-ask p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.paper-reader-ink-ask .input {
+  min-height: 30px;
+  font-size: 12px;
+}
+.paper-reader-ink-ask__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+@media (orientation: landscape) and (pointer: coarse) and (min-width: 900px) {
+  .paper-reader { --pr-rail-w: 330px; }
+  .paper-reader-bar { min-height: 56px; gap: 12px; padding: 7px 12px 7px 16px; }
+  .paper-reader-page-wrap { padding: 16px 20px 40px; }
+  .paper-reader-pagefoot { padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
+
+@media (pointer: coarse) {
+  .paper-reader-tool.btn { min-width: 42px; min-height: 42px; }
+  .paper-reader-pen__swatch { width: 22px; height: 22px; }
+  .paper-reader-ink-ask button { min-height: 40px; }
+  .paper-reader-pagefoot__hint { display: none; }
+}

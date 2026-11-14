@@ -50,6 +50,8 @@ export function LanPage(): React.JSX.Element {
   const [port, setPort] = useState('47800')
   const [password, setPassword] = useState('')
   const [label, setLabel] = useState('')
+  const [email, setEmail] = useState(() => localStorage.getItem('sciark.lanEmail') || '')
+  const [hostEmail, setHostEmail] = useState(() => localStorage.getItem('sciark.lanEmail') || '')
   const [remoteMessages, setRemoteMessages] = useState<LanMessage[]>([])
   const [remoteBody, setRemoteBody] = useState('')
   const scroller = useRef<HTMLDivElement | null>(null)
@@ -99,9 +101,14 @@ export function LanPage(): React.JSX.Element {
       toast.error('先打开一个课题，再开启协作。')
       return
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(hostEmail.trim())) {
+      toast.error('请先填写负责人邮箱，用于区分账号与转让协作。')
+      return
+    }
     setBusy('start')
     try {
-      const info = await getAPI().lan.start(activeProject.id)
+      localStorage.setItem('sciark.lanEmail', hostEmail.trim().toLowerCase())
+      const info = await getAPI().lan.start(activeProject.id, hostEmail.trim())
       setSession(info)
       setGroups(info.groups)
       toast.success('协作已开启，动态密码只在主持人屏幕上显示。')
@@ -154,14 +161,33 @@ export function LanPage(): React.JSX.Element {
       toast.error('请输入主持人屏幕上的 6 位动态密码。')
       return
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      toast.error('请填写邮箱，用它区分账号与设备。')
+      return
+    }
     setBusy('join')
     try {
-      await getAPI().lan.joinRemote(targetHost, targetPort, targetPassword, label.trim() || '我的设备')
+      localStorage.setItem('sciark.lanEmail', email.trim().toLowerCase())
+      await getAPI().lan.joinRemote(targetHost, targetPort, targetPassword, label.trim() || '我的设备', email.trim())
       toast.success('已加入协作，可以收发消息和同步快照了。')
       setJoinTarget(null)
       setPassword('')
       await load()
       setTab('host')
+    } catch (error) {
+      toast.error(readableError(error))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const transferOwner = async (targetEmail: string): Promise<void> => {
+    if (!activeProject) return
+    setBusy('transfer')
+    try {
+      const info = await getAPI().lan.transferOwner(activeProject.id, targetEmail)
+      setSession(info)
+      toast.success(`协作负责人已转让给 ${targetEmail}。`)
     } catch (error) {
       toast.error(readableError(error))
     } finally {
@@ -299,7 +325,8 @@ export function LanPage(): React.JSX.Element {
                 </div>
                 <div className="lan-meta">
                   <div><span>设备</span><strong>{session.devices.length}</strong></div>
-                  <div><span>分组</span><strong>{session.groups.length}</strong></div>
+                  <div><span>成员</span><strong>{session.members.length}</strong></div>
+                  <div><span>负责人</span><strong className="mono">{session.ownerEmail ?? '—'}</strong></div>
                   <div><span>本机 ID</span><strong className="mono">{shortId(session.deviceId ?? '')}</strong></div>
                 </div>
                 <div className="lan-actions">
@@ -310,12 +337,49 @@ export function LanPage(): React.JSX.Element {
             ) : (
               <div className="lan-start">
                 <div className="lan-start__icon"><ShieldCheck size={26} /></div>
-                <p>开启后，这台电脑会广播一个只在本局域网可见的临时协作服务。动态密码每 30 秒变化，不需要账号或云服务。</p>
+                <p>开启后，这台电脑会广播一个只在本局域网可见的临时协作服务。动态密码每 30 秒变化；邮箱用于区分账号和转让负责人。</p>
+                <label className="lan-email">
+                  负责人邮箱
+                  <input
+                    value={hostEmail}
+                    placeholder="you@lab.edu.cn"
+                    inputMode="email"
+                    onChange={(event) => setHostEmail(event.target.value)}
+                  />
+                </label>
                 <Button variant="primary" icon={<PlugsConnected size={15} />} loading={busy === 'start'} onClick={() => void startHost()} disabled={!activeProject}>
                   开启局域网协作
                 </Button>
               </div>
             )}
+          </section>
+
+          <section className="lan-card">
+            <header><div><span className="eyebrow">MEMBERS / 账号与负责人</span><h2>同一课题的协作成员</h2></div></header>
+            <p className="lan-hint">同一邮箱的多台设备会合并为一个账号；负责人可以把协作转让给已加入的参与者。</p>
+            <div className="lan-member-list">
+              {session?.members?.length ? session.members.map((member) => (
+                <div key={member.email} className="lan-member">
+                  <div className="lan-member__body">
+                    <strong>{member.email}</strong>
+                    <span>
+                      {member.role === 'owner' ? '负责人' : '参与者'} · {member.devices} 台设备
+                      {member.online ? ' · 在线' : ' · 离线'}
+                    </span>
+                  </div>
+                  {session.running && member.role !== 'owner' ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={busy === 'transfer'}
+                      onClick={() => void transferOwner(member.email)}
+                    >
+                      转让负责人
+                    </Button>
+                  ) : null}
+                </div>
+              )) : <p className="lan-empty">还没有成员。对方用动态密码和邮箱加入后会出现在这里。</p>}
+            </div>
           </section>
 
           <section className="lan-card">
@@ -387,7 +451,10 @@ export function LanPage(): React.JSX.Element {
                   <span className={`status-dot ${device.online ? 'status-dot--live' : 'status-dot--warn'}`} />
                   <div className="lan-device__body">
                     <strong>{device.label}</strong>
-                    <span>{device.hostname} · {device.isHost ? '主持人' : '成员'} · <span className="mono">{shortId(device.id)}</span></span>
+                    <span>
+                      {device.email} · {device.role === 'owner' ? '负责人' : '参与者'} · {device.isHost ? '主持人' : '成员'} ·{' '}
+                      <span className="mono">{shortId(device.id)}</span>
+                    </span>
                   </div>
                   {device.groupId ? <span className="lan-tag">{groups.find((group) => group.id === device.groupId)?.name ?? '分组'}</span> : null}
                 </div>
@@ -417,8 +484,9 @@ export function LanPage(): React.JSX.Element {
               <label>主持人 IP<input value={host} placeholder="192.168.1.23" onChange={(event) => setHost(event.target.value)} /></label>
               <label>端口<input value={port} placeholder="47800" inputMode="numeric" onChange={(event) => setPort(event.target.value)} /></label>
               <label>你的称呼<input value={label} placeholder="例如：小王的笔记本" onChange={(event) => setLabel(event.target.value)} /></label>
+              <label>账号邮箱<input value={email} placeholder="you@lab.edu.cn" inputMode="email" onChange={(event) => setEmail(event.target.value)} /></label>
               <label className="lan-form__password">6 位动态密码<input value={password} placeholder="主持人屏幕上的数字" inputMode="numeric" maxLength={6} onChange={(event) => setPassword(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
-              <Button variant="primary" icon={<PlugsConnected size={14} />} loading={busy === 'join'} onClick={() => void join(host.trim(), Number(port) || 0, password)} disabled={!host.trim() || !password}>加入协作</Button>
+              <Button variant="primary" icon={<PlugsConnected size={14} />} loading={busy === 'join'} onClick={() => void join(host.trim(), Number(port) || 0, password)} disabled={!host.trim() || !password || !email.trim()}>加入协作</Button>
             </div>
             <p className="lan-hint">动态密码每 30 秒刷新，前后 30 秒内有效。加入后只能访问主持人共享的课题快照与协作消息。</p>
           </section>

@@ -1,7 +1,7 @@
 # SciArk 2.0 验收记录
 
-日期：2026-11-14（2.0.1 修订）  
-环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 11  
+日期：2026-11-14（2.0.2 修订）  
+环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12  
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
 > 本记录只列可复现的证据与限制，不把“页面能打开”写成“科学结论正确”。所有 AI 输出仍需研究者核对。
@@ -11,14 +11,14 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 26 个文件、241 项通过 |
+| 单元测试 | `pnpm test` | 28 个文件、257 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.5 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.0.1-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.0.2-win64-portable.zip` |
 
-测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）。
+测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
 ## 2. 持久研究工作台与深度研究
 
@@ -58,15 +58,16 @@
 
 ## 7. 跨平台与 Web 控制台
 
-- `node out/server/index.cjs --port 7799`，`/health` 返回 `{"ok":true,"version":"2.0.1","platform":"win32"}`。
+- `node out/server/index.cjs --port 7799`，`/health` 返回 `{"ok":true,"version":"2.0.2","platform":"win32"}`。
 - `app:bootstrap` 经 HTTP RPC 返回设置与 3 个项目。
 - Playwright Pixel 7：PWA manifest、service worker、移动端抽屉导航、工作台单列均正常。
 - 截图：`.research/shots/web-console.png`、`v2-63-web-mobile.png`、`v2-64-web-mobile-nav.png`。
 
 ## 8. 打包版与单实例
 
-- `release/win-unpacked/SciArk.exe` 启动成功，CDP 页面正常；`startup.log` 记录 `packaged=true`、`single instance lock=true`，`app.version()` 返回 `2.0.1`（Electron 45.2.3 / Node 24.22.2）。
-- 打包版 Pi 端到端：prompt「只回复两个字：可用」→ 回答「可用」，status idle。
+- `release/win-unpacked/SciArk.exe` 启动成功，CDP 页面正常；`startup.log` 记录 `packaged=true`、`single instance lock=true`，`app.version()` 返回 `2.0.2`（Electron 45.2.3 / Node 24.22.2）。
+- 2.0.2 打包版使用独立 `--user-data-dir` 复核：关闭窗口后进程保持 3 个、页面 target 消失；再次启动同 exe 恢复已有窗口，第二个进程 8 秒内以 exitCode 0 退出；`startup.log` 记录 `single instance lock=false`。
+- 打包版 Pi 在 2.0.1 已验证；2.0.2 隔离配置没有 API Key（`hasApiKey:false`），未伪造 Key，因此本轮未重跑代理端到端。代理代码路径本轮未改。
 - 托盘：关闭窗口后进程数保持 3、页面 target 消失；再次启动同 exe 恢复已有窗口（页面 target 重新出现），第二个进程以 exitCode 0 退出。
 - 单实例：先启动一个实例，再启动同 exe；第二个进程 5 秒内以 exitCode 0 退出，进程数保持 4，`startup.log` 记录 `single instance lock=false`。
 - 排查记录：若 shell 里残留 `ELECTRON_RUN_AS_NODE=1`，Electron 会以 Node 模式运行，启动参数被 Node 拒绝，表现为 exit 9 且没有 `startup.log`；启动安装包/绿色版前需清除该环境变量。
@@ -91,7 +92,19 @@
 - **平板 820×1180**：阅读边距与触控目标放大，左任务轨与中栏保持双栏，右栏自动隐藏；无横向溢出或控制台错误。截图 `research/shots/v2-93-android-tablet.png`。
 - **PWA**：manifest、service worker 与图标允许匿名获取，安装条件不再被 token 401 阻断。
 
-## 11. 未完成/已知限制
+## 11. 2.0.2 功能验收
+
+- **PDF 触控笔**：Playwright 在已绑定 PDF 上选择触控笔、拖画 10 个点；出现 `PEN NOTE · P.1`，识别到 78 字圈选内容，墨迹 polyline 落库，批注列表新增一条；截图 `.research/shots/v202-reader-ink.png`。
+- **SMILES**：`tests/smiles.test.ts` 7 项通过；阿司匹林 `CC(=O)Oc1ccccc1C(=O)O` 解析为 C9H8O4、180.16 g/mol、21 atoms / 21 bonds；三维为弹簧-斥力预览构型，界面注明非量子优化。截图 `.research/shots/v202-smiles.png`。
+- **量子表面**：`tests/quantumCube.test.ts` 6 项通过；合成水 HOMO cube（34×34×34、3 原子、1 dataset）载入后生成 11,392 个三角形，轨道正负相位与 ESP 色尺可见；截图 `.research/shots/v202-homo.png`。
+- **滚动修复**：分子页 `.molecule-inspector` 改为页面内滚动列，`.content-scroll` 实测可滚到底；计算台 `.jobs-detail` 为独立滚动区，终端固定高度，产物区不再被挤出。
+- **计算运行时路径**：设置新增 `compute.pythonPath` / `compute.rPath`；计算台可填写绝对路径并“保存并检测”，`RuntimeInfo.manual` 区分手动与自动探测。实测把 `pythonPath` 指向 bundled Python 3.12.14，`jobs.runtimes(true)` 返回 `manual:true`、`command` 为该绝对路径、版本 `Python 3.12.14`；检测后已恢复为空（继续使用自动探测）。
+- **协作邮箱/角色**：`lan.start(projectId,'alice@example.com')` 返回动态密码；用该密码 `POST /api/join`（`bob@example.com`、独立 MAC）成功；`status.members` 显示 alice owner、bob participant；调用 `lan.transferOwner(projectId,'bob@example.com')` 后 owner 变为 bob、alice 降为 participant，设备 email/role 同步；截图 `.research/shots/v202-lan-email.png`。仍未在真实双机发现与消息通道上验收。
+- **主题词检索**：`tests/searchStrategy.test.ts` 6 项通过；SearchView 默认追加 MeSH/LCSH/FAST 查询，可在筛选面板关闭；PubMed 源默认启用。
+- **校园数据库目录**：设置 → 校园通道列出 30 个数据库（外文/中文/试用），点击经 WebVPN 窗口打开。
+- **研究产物入稿**：计算任务与分子工作台均有「加入写作」；写作舱项目证据显示「研究产物」，点击「插入本节」后编辑器包含方法/参数/结果内容；截图 `.research/shots/v202-writing-assets.png`。
+
+## 12. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

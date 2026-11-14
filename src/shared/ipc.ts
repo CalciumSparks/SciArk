@@ -70,6 +70,7 @@ export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'litera
   campus?: Partial<AppSettings['campus']>
   ui?: Partial<AppSettings['ui']>
   usage?: Partial<AppSettings['usage']>
+  compute?: Partial<AppSettings['compute']>
 }
 
 export interface ProjectUpdate {
@@ -126,9 +127,10 @@ export interface StatsVerifyInput {
 }
 
 export interface LanAPI {
-  start(projectId: string): Promise<LanSessionInfo>
+  start(projectId: string, ownerEmail?: string): Promise<LanSessionInfo>
   stop(): Promise<void>
   status(): Promise<LanSessionInfo>
+  transferOwner(projectId: string, email: string): Promise<LanSessionInfo>
   discover(projectId?: string): Promise<LanDiscoveredPeer[]>
   peers(): Promise<LanDiscoveredPeer[]>
   stopDiscovery(): Promise<void>
@@ -137,7 +139,7 @@ export interface LanAPI {
   removeDevice(projectId: string, deviceId: string): Promise<void>
   messages(projectId: string, since?: string): Promise<LanMessage[]>
   sendMessage(projectId: string, body: string): Promise<LanMessage>
-  joinRemote(host: string, port: number, password: string, label: string): Promise<LanPeerState>
+  joinRemote(host: string, port: number, password: string, label: string, email?: string): Promise<LanPeerState>
   leaveRemote(): Promise<void>
   remoteMessages(host: string, port: number, since?: string): Promise<LanMessage[]>
   remoteSend(host: string, port: number, body: string): Promise<void>
@@ -299,7 +301,7 @@ export interface SciArkAPI {
     cancel(projectId: string, id: string): Promise<ComputeJob>
     retry(projectId: string, id: string): Promise<ComputeJob>
     reveal(projectId: string, id: string): Promise<void>
-    runtimes(): Promise<RuntimeInfo[]>
+    runtimes(force?: boolean): Promise<RuntimeInfo[]>
     onEvent(callback: (event: JobEvent) => void): () => void
   }
   usage: {
@@ -416,6 +418,7 @@ export const IPC = {
   lanDiscover: 'lan:discover',
   lanPeers: 'lan:peers',
   lanStopDiscovery: 'lan:stop-discovery',
+  lanTransferOwner: 'lan:transfer-owner',
   lanGroupCreate: 'lan:group-create',
   lanDeviceAssign: 'lan:device-assign',
   lanDeviceRemove: 'lan:device-remove',

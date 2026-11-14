@@ -32,6 +32,8 @@ export interface RuntimeInfo {
   command: string
   version: string
   hint: string
+  /** True when the command comes from the user-configured absolute path. */
+  manual?: boolean
 }
 
 export interface JobEvent {

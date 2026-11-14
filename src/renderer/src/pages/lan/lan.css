@@ -424,6 +424,57 @@
   padding: 9px;
 }
 
+.lan-email {
+  display: grid;
+  gap: 5px;
+  width: min(380px, 100%);
+  text-align: left;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.lan-email input {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.lan-member-list {
+  display: grid;
+  gap: 6px;
+}
+
+.lan-member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--paper-deep);
+}
+
+.lan-member__body {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.lan-member__body strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.lan-member__body span {
+  color: var(--ink-faint);
+  font-size: 10px;
+}
+
 @media (max-width: 1040px) {
   .lan-grid {
     grid-template-columns: minmax(0, 1fr);

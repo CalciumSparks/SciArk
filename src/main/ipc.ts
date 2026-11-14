@@ -885,7 +885,12 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     return snapshots.importEnvelope(db, parsed)
   })
 
-  handle(IPC.lanStart, (projectId) => lanService!.start(asProject(projectId)))
+  handle(IPC.lanStart, (projectId, email) =>
+    lanService!.start(asProject(projectId), email ? asString(email, 120) : '')
+  )
+  handle(IPC.lanTransferOwner, (projectId, email) =>
+    lanService!.transferOwner(asProject(projectId), asString(email, 120))
+  )
   handle(IPC.lanStop, () => lanService!.stop())
   handle(IPC.lanStatus, () => lanService!.status())
   handle(IPC.lanDiscover, (projectId) =>
@@ -902,8 +907,14 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   )
   handle(IPC.lanMessages, (projectId, since) => lanService!.messages(asProject(projectId), since ? asString(since, 40) : undefined))
   handle(IPC.lanSend, (projectId, body) => lanService!.addLocalMessage(asProject(projectId), asString(body, 4000)))
-  handle(IPC.lanJoinRemote, (host, port, password, label) =>
-    lanService!.joinRemote(asString(host, 200), Math.max(1, Math.min(65535, Number(port) || 0)), asString(password, 20), asString(label, 60))
+  handle(IPC.lanJoinRemote, (host, port, password, label, email) =>
+    lanService!.joinRemote(
+      asString(host, 200),
+      Math.max(1, Math.min(65535, Number(port) || 0)),
+      asString(password, 20),
+      asString(label, 60),
+      email ? asString(email, 120) : ''
+    )
   )
   handle(IPC.lanLeaveRemote, () => lanService!.clearPeer())
   handle(IPC.lanRemoteMessages, (host, port, since) =>
@@ -1028,7 +1039,7 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   handle(IPC.jobsCancel, (projectId, id) => jobs.cancel(asProject(projectId), asString(id, 80)))
   handle(IPC.jobsRetry, (projectId, id) => jobs.retry(asProject(projectId), asString(id, 80)))
   handle(IPC.jobsReveal, (projectId, id) => jobs.reveal(asProject(projectId), asString(id, 80)))
-  handle(IPC.jobsRuntimes, () => jobs.runtimes())
+  handle(IPC.jobsRuntimes, (force) => jobs.runtimes(force === true))
 
   handle(IPC.usageSummary, (projectId, days) => usage.summary(asProject(projectId), typeof days === 'number' ? days : 30))
   handle(IPC.usageRecords, (projectId, limit) =>

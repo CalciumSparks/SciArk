@@ -8,6 +8,7 @@ import type {
   LanDevice,
   LanGroup,
   LanJoinResult,
+  LanMember,
   LanMessage,
   LanPeerState,
   LanSessionInfo
@@ -24,6 +25,16 @@ interface LanStateFile {
   sessions: { token: string; deviceId: string; createdAt: string; lastSeen: string }[]
   messages: LanMessage[]
   hostDeviceId: string | null
+  /** 当前负责人邮箱；旧状态文件可缺省，按 host 设备推导。 */
+  ownerEmail?: string
+}
+
+export function normalizeLanEmail(raw: unknown): string {
+  return String(raw ?? '').trim().toLowerCase().slice(0, 120)
+}
+
+function validLanEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
 const WINDOW_MS = 30_000
@@ -152,6 +163,18 @@ export class LanService {
       try {
         const parsed = JSON.parse(await readFile(path, 'utf8')) as LanStateFile
         if (parsed.version === 1 && parsed.projectId === projectId) {
+          parsed.devices = (parsed.devices ?? []).map((device) => {
+            const isHost = Boolean(device.isHost || device.id === parsed.hostDeviceId)
+            return {
+              ...device,
+              email: normalizeLanEmail(device.email) || (isHost ? normalizeLanEmail(parsed.ownerEmail) || 'host@local' : 'unknown@local'),
+              role: device.role === 'owner' || isHost ? 'owner' : 'participant'
+            }
+          })
+          parsed.ownerEmail =
+            normalizeLanEmail(parsed.ownerEmail) ||
+            parsed.devices.find((device) => device.isHost)?.email ||
+            'host@local'
           this.state = parsed
           this.hostDeviceId = parsed.hostDeviceId
           return parsed
@@ -168,7 +191,8 @@ export class LanService {
       groups: [],
       sessions: [],
       messages: [],
-      hostDeviceId: deviceIdFor(identity.mac)
+      hostDeviceId: deviceIdFor(identity.mac),
+      ownerEmail: ''
     }
     this.state = state
     this.hostDeviceId = state.hostDeviceId
@@ -222,8 +246,38 @@ export class LanService {
 
   private publicDevices(state: LanStateFile): LanDevice[] {
     return state.devices
-      .map((device) => ({ ...device, online: this.isOnline(device.id) }))
+      .map((device) => ({
+        ...device,
+        email: normalizeLanEmail(device.email) || 'unknown@local',
+        role: (device.role === 'owner' ? 'owner' : 'participant') as LanDevice['role'],
+        online: this.isOnline(device.id)
+      }))
       .sort((a, b) => Number(b.isHost) - Number(a.isHost) || a.label.localeCompare(b.label))
+  }
+
+  private publicMembers(state: LanStateFile): LanMember[] {
+    const members = new Map<string, LanMember>()
+    for (const device of this.publicDevices(state)) {
+      const email = normalizeLanEmail(device.email) || 'unknown@local'
+      const current = members.get(email)
+      if (current) {
+        current.devices += 1
+        current.online = current.online || device.online
+        current.isHost = current.isHost || device.isHost
+        if (device.role === 'owner') current.role = 'owner'
+      } else {
+        members.set(email, {
+          email,
+          role: device.role === 'owner' ? 'owner' : 'participant',
+          devices: 1,
+          online: device.online,
+          isHost: device.isHost
+        })
+      }
+    }
+    return [...members.values()].sort(
+      (a, b) => Number(b.role === 'owner') - Number(a.role === 'owner') || a.email.localeCompare(b.email)
+    )
   }
 
   /** 启动 UDP 自动发现。主持人广播端口；未开协作时只监听不广播。 */
@@ -266,15 +320,22 @@ export class LanService {
     this.discovery = null
   }
 
-  async start(projectId: string): Promise<LanSessionInfo> {
+  async start(projectId: string, ownerEmail = ''): Promise<LanSessionInfo> {
     if (this.server && this.projectId === projectId) return this.status()
     await this.stop()
     const state = await this.loadState(projectId)
+    const requestedEmail = normalizeLanEmail(ownerEmail)
+    if (requestedEmail) {
+      if (!validLanEmail(requestedEmail)) throw new Error('负责人邮箱格式不正确。')
+      state.ownerEmail = requestedEmail
+    }
     const identity = localIdentity()
     const hostId = state.hostDeviceId ?? deviceIdFor(identity.mac)
     state.hostDeviceId = hostId
     const now = new Date().toISOString()
     const host = state.devices.find((device) => device.id === hostId)
+    const hostEmail = normalizeLanEmail(state.ownerEmail) || normalizeLanEmail(host?.email) || 'host@local'
+    state.ownerEmail = hostEmail
     if (host) {
       host.lastSeen = now
       host.hostname = identity.hostname
@@ -282,6 +343,8 @@ export class LanService {
       host.label = host.label || '主持人'
       host.isHost = true
       host.revokedAt = null
+      host.email = hostEmail
+      host.role = 'owner'
     } else {
       state.devices.push({
         id: hostId,
@@ -289,6 +352,8 @@ export class LanService {
         mac: identity.mac,
         hostname: identity.hostname,
         label: '主持人',
+        email: hostEmail,
+        role: 'owner',
         groupId: null,
         firstSeen: now,
         lastSeen: now,
@@ -364,6 +429,8 @@ export class LanService {
         dynamicPassword: null,
         expiresInMs: null,
         deviceId: this.hostDeviceId,
+        ownerEmail: this.state?.ownerEmail ?? null,
+        members: this.state ? this.publicMembers(this.state) : [],
         devices: [],
         groups: [],
         joined
@@ -377,6 +444,8 @@ export class LanService {
       dynamicPassword: this.dynamicPassword(),
       expiresInMs: this.expiresInMs(),
       deviceId: this.hostDeviceId,
+      ownerEmail: this.state.ownerEmail ?? null,
+      members: this.publicMembers(this.state),
       devices: this.publicDevices(this.state),
       groups: this.state.groups,
       joined
@@ -468,6 +537,11 @@ export class LanService {
         sendJson(response, 400, { error: '缺少设备 MAC 地址。' })
         return
       }
+      const email = normalizeLanEmail(body.email)
+      if (!validLanEmail(email)) {
+        sendJson(response, 400, { error: '请填写用于区分账号的邮箱地址。' })
+        return
+      }
       const identity = localIdentity()
       const isHost = mac === identity.mac || deviceIdFor(mac) === state.hostDeviceId
       const deviceId = isHost ? state.hostDeviceId! : deviceIdFor(mac)
@@ -480,6 +554,8 @@ export class LanService {
           mac,
           hostname: String(body.hostname ?? '').slice(0, 80) || '未命名设备',
           label: String(body.label ?? '').slice(0, 60) || String(body.hostname ?? '') || '新设备',
+          email,
+          role: isHost || normalizeLanEmail(state.ownerEmail) === email ? 'owner' : 'participant',
           groupId: null,
           firstSeen: now,
           lastSeen: now,
@@ -492,16 +568,20 @@ export class LanService {
         device.lastSeen = now
         device.hostname = String(body.hostname ?? device.hostname).slice(0, 80) || device.hostname
         device.label = String(body.label ?? device.label).slice(0, 60) || device.label
+        device.email = email
+        device.role = isHost || normalizeLanEmail(state.ownerEmail) === email ? 'owner' : 'participant'
         device.revokedAt = null
       }
       const token = randomBytes(24).toString('hex')
       state.sessions.push({ token, deviceId: device.id, createdAt: now, lastSeen: now })
       this.markOnline(device.id)
       await this.saveState()
+      const devices = this.publicDevices(state)
       const result: LanJoinResult = {
         token,
-        hostDevice: this.publicDevices(state).find((item) => item.id === state.hostDeviceId)!,
-        devices: this.publicDevices(state),
+        hostDevice: devices.find((item) => item.id === state.hostDeviceId)!,
+        member: this.publicMembers(state).find((item) => item.email === email)!,
+        devices,
         groups: state.groups,
         projectTitle: this.db.getProject(projectId)?.title ?? ''
       }
@@ -520,9 +600,38 @@ export class LanService {
     if (path === '/api/session' && request.method === 'GET') {
       sendJson(response, 200, {
         device,
+        ownerEmail: state.ownerEmail ?? null,
+        members: this.publicMembers(state),
         devices: this.publicDevices(state),
         groups: state.groups,
         projectTitle: this.db.getProject(projectId)?.title ?? ''
+      })
+      return
+    }
+
+    if (path === '/api/transfer-owner' && request.method === 'POST') {
+      if (device.role !== 'owner') {
+        sendJson(response, 403, { error: '只有当前负责人可以转让协作。' })
+        return
+      }
+      const body = await readBody(request)
+      const targetEmail = normalizeLanEmail(body.email)
+      const member = this.publicMembers(state).find((item) => item.email === targetEmail)
+      if (!member) {
+        sendJson(response, 400, { error: '这个邮箱还没有加入协作。' })
+        return
+      }
+      state.ownerEmail = targetEmail
+      state.devices = state.devices.map((item) => ({
+        ...item,
+        role: normalizeLanEmail(item.email) === targetEmail ? 'owner' : 'participant'
+      }))
+      await this.saveState()
+      sendJson(response, 200, {
+        ok: true,
+        ownerEmail: targetEmail,
+        members: this.publicMembers(state),
+        devices: this.publicDevices(state)
       })
       return
     }
@@ -591,6 +700,23 @@ export class LanService {
     return device
   }
 
+  async transferOwner(projectId: string, email: string): Promise<LanSessionInfo> {
+    if (!this.state || this.state.projectId !== projectId) {
+      throw new Error('请先开启局域网协作。')
+    }
+    const targetEmail = normalizeLanEmail(email)
+    if (!this.publicMembers(this.state).some((member) => member.email === targetEmail)) {
+      throw new Error('这个邮箱还没有加入协作。')
+    }
+    this.state.ownerEmail = targetEmail
+    this.state.devices = this.state.devices.map((device) => ({
+      ...device,
+      role: normalizeLanEmail(device.email) === targetEmail ? 'owner' : 'participant'
+    }))
+    await this.saveState()
+    return this.status()
+  }
+
   async addLocalMessage(projectId: string, body: string): Promise<LanMessage> {
     const state = await this.loadState(projectId)
     const message: LanMessage = {
@@ -654,11 +780,13 @@ export class LanService {
     }
   }
 
-  async joinRemote(host: string, port: number, password: string, label: string): Promise<LanPeerState> {
+  async joinRemote(host: string, port: number, password: string, label: string, email = ''): Promise<LanPeerState> {
     const identity = localIdentity()
+    const normalizedEmail = normalizeLanEmail(email)
+    if (!validLanEmail(normalizedEmail)) throw new Error('请填写用于区分账号的邮箱地址。')
     const result = await this.requestJson<LanJoinResult>(host, port, '/api/join', {
       method: 'POST',
-      body: JSON.stringify({ password, mac: identity.mac, hostname: identity.hostname, label })
+      body: JSON.stringify({ password, mac: identity.mac, hostname: identity.hostname, label, email: normalizedEmail })
     })
     const peer: LanPeerState = {
       host,

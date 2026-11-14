@@ -319,7 +319,7 @@ app.whenReady().then(() => {
       if (!win.isDestroyed()) win.webContents.send(channel, payload)
     }
   }
-  const jobs = new JobService(db, projectStore, (event) => broadcast(IPC.jobsEvent, event))
+  const jobs = new JobService(db, projectStore, settingsStore, (event) => broadcast(IPC.jobsEvent, event))
   piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event))
   const rag = new RagService(db, aiService)
   const runs = new RunService(db, projectStore, aiService, rag, (event) =>

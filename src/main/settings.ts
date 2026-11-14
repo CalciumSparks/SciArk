@@ -45,6 +45,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   },
   ui: { reduceMotion: false, density: 'comfortable', fontScale: 1, theme: 'voyage' },
   usage: { ...DEFAULT_USAGE_SETTINGS },
+  compute: { pythonPath: '', rPath: '' },
   lastBackupAt: null
 }
 
@@ -258,6 +259,10 @@ export class SettingsStore {
     this.settings.usage.outputPerM = Math.max(0, Number(this.settings.usage.outputPerM) || 0)
     this.settings.usage.cacheReadPerM = Math.max(0, Number(this.settings.usage.cacheReadPerM) || 0)
     this.settings.usage.budgetUsd = Math.max(0, Number(this.settings.usage.budgetUsd) || 0)
+    this.settings.compute = {
+      pythonPath: String(this.settings.compute?.pythonPath ?? '').trim().slice(0, 2000),
+      rPath: String(this.settings.compute?.rPath ?? '').trim().slice(0, 2000)
+    }
     this.persistSettings()
     if (ai?.apiKey || ai?.clearApiKey || literature?.semanticScholarApiKey || literature?.openAlexApiKey || literature?.clearSemanticScholarKey || literature?.clearOpenAlexKey) {
       this.persistSecrets()

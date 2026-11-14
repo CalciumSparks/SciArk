@@ -2,7 +2,7 @@ import type React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { ArrowsOutSimple, Atom, DownloadSimple, FileArrowUp, Flask, Plus, Trash } from '@phosphor-icons/react'
+import { ArrowsOutSimple, Atom, DownloadSimple, FileArrowUp, Flask, Notebook, Plus, Trash } from '@phosphor-icons/react'
 import {
   addAtom,
   applyInferredBonds,
@@ -25,8 +25,19 @@ import {
   type OrcaJobType,
   type QuantumJobSummary
 } from '@shared/molecule'
+import {
+  cubeStats,
+  espColor,
+  extractIsosurface,
+  orbitalColor,
+  parseCube,
+  type CubeGrid
+} from '@shared/quantumCube'
+import { parseSmiles } from '@shared/smiles'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/store/toast'
+import { useActiveProject } from '@/store/app'
+import { buildMoleculeAsset, saveWritingAsset } from '@/lib/writingAssets'
 import { readFileText } from '@/lib/files'
 import './molecule.css'
 
@@ -79,14 +90,26 @@ function downloadText(name: string, text: string): void {
   URL.revokeObjectURL(url)
 }
 
+interface SurfacePayload {
+  positions: Float32Array
+  colors: Float32Array
+  opacity: number
+}
+
+type RenderStyle = 'cpk' | 'cyan-carbon' | 'wireframe'
+
 function MoleculeCanvas({
   molecule,
   selected,
-  onSelect
+  onSelect,
+  surface,
+  renderStyle
 }: {
   molecule: Molecule
   selected: string | null
   onSelect: (id: string | null) => void
+  surface: SurfacePayload | null
+  renderStyle: RenderStyle
 }): React.JSX.Element {
   const host = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<{
@@ -196,15 +219,23 @@ function MoleculeCanvas({
     for (const atom of molecule.atoms) {
       const color = new THREE.Color(elementColor(atom.element))
       const active = atom.id === selectedRef.current
+      const carbon = atom.element.toUpperCase() === 'C'
+      const wireframe = renderStyle === 'wireframe'
+      const cyan = renderStyle === 'cyan-carbon' && carbon
+      const material = wireframe
+        ? new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.82 })
+        : new THREE.MeshPhysicalMaterial({
+            color: cyan ? new THREE.Color(0x0f4a4d) : color,
+            roughness: cyan ? 0.16 : 0.36,
+            metalness: cyan ? 0.62 : 0.12,
+            clearcoat: cyan ? 1 : 0.25,
+            clearcoatRoughness: cyan ? 0.08 : 0.4,
+            emissive: active ? new THREE.Color(0xffffff) : cyan ? new THREE.Color(0x042728) : new THREE.Color(0x000000),
+            emissiveIntensity: active ? 0.42 : cyan ? 0.24 : 0
+          })
       const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(0.24, elementCovalentRadius(atom.element) * 0.52), 28, 20),
-        new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.36,
-          metalness: 0.12,
-          emissive: active ? new THREE.Color(0xffffff) : new THREE.Color(0x000000),
-          emissiveIntensity: active ? 0.42 : 0
-        })
+        new THREE.SphereGeometry(Math.max(0.24, elementCovalentRadius(atom.element) * (cyan ? 0.56 : 0.52)), 32, 22),
+        material
       )
       sphere.position.set(atom.x, atom.y, atom.z)
       sphere.userData.atomId = atom.id
@@ -224,13 +255,38 @@ function MoleculeCanvas({
       for (const offset of offsets) {
         const cylinder = new THREE.Mesh(
           new THREE.CylinderGeometry(0.075, 0.075, length, 12, 1, true),
-          new THREE.MeshStandardMaterial({ color: 0x9fb6c9, roughness: 0.55, metalness: 0.3 })
+          renderStyle === 'wireframe'
+            ? new THREE.MeshBasicMaterial({ color: 0x9fb6c9, wireframe: true, transparent: true, opacity: 0.7 })
+            : renderStyle === 'cyan-carbon'
+              ? new THREE.MeshPhysicalMaterial({ color: 0x2a7577, roughness: 0.24, metalness: 0.55, clearcoat: 0.8 })
+              : new THREE.MeshStandardMaterial({ color: 0x9fb6c9, roughness: 0.55, metalness: 0.3 })
         )
         cylinder.position.copy(start).add(end).multiplyScalar(0.5)
         cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize())
         cylinder.translateX(offset)
         group.add(cylinder)
       }
+    }
+
+    if (surface && surface.positions.length) {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(surface.positions, 3))
+      geometry.setAttribute('color', new THREE.BufferAttribute(surface.colors, 3))
+      geometry.computeVertexNormals()
+      const material = new THREE.MeshPhysicalMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: surface.opacity,
+        roughness: 0.32,
+        metalness: 0.04,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+      const mesh = new THREE.Mesh(geometry, material)
+      mesh.renderOrder = 2
+      group.add(mesh)
     }
 
     const box = new THREE.Box3().setFromObject(group)
@@ -242,7 +298,7 @@ function MoleculeCanvas({
     state.camera.lookAt(0, 0, 0)
     state.controls.target.set(0, 0, 0)
     state.controls.update()
-  }, [molecule])
+  }, [molecule, renderStyle, surface])
 
   return (
     <div className="molecule-canvas-host" ref={host}>
@@ -252,6 +308,7 @@ function MoleculeCanvas({
 }
 
 export function MoleculePage(): React.JSX.Element {
+  const project = useActiveProject()
   const [molecule, setMolecule] = useState<Molecule>(() => parseXyz(PRESETS[0]!.xyz, '水 H₂O'))
   const [selected, setSelected] = useState<string | null>(null)
   const [element, setElement] = useState('C')
@@ -263,6 +320,15 @@ export function MoleculePage(): React.JSX.Element {
   const [result, setResult] = useState<QuantumJobSummary | null>(null)
   const [resultName, setResultName] = useState('')
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const cubeRef = useRef<HTMLInputElement | null>(null)
+  const [cube, setCube] = useState<CubeGrid | null>(null)
+  const [cubeName, setCubeName] = useState('')
+  const [cubeDataset, setCubeDataset] = useState(0)
+  const [surfaceKind, setSurfaceKind] = useState<'orbital' | 'density' | 'esp'>('orbital')
+  const [isoValue, setIsoValue] = useState(0.02)
+  const [renderStyle, setRenderStyle] = useState<RenderStyle>('cpk')
+  const [cubeError, setCubeError] = useState('')
+  const [smilesInput, setSmilesInput] = useState('')
 
   const formula = useMemo(() => estimateMolecularFormula(molecule), [molecule])
   const weight = useMemo(() => molecularWeight(molecule), [molecule])
@@ -279,6 +345,119 @@ export function MoleculePage(): React.JSX.Element {
       }),
     [basis, jobType, method, molecule, solvent]
   )
+
+  const cubeStat = useMemo(() => {
+    if (!cube) return null
+    try {
+      return cubeStats(cube, cubeDataset)
+    } catch {
+      return null
+    }
+  }, [cube, cubeDataset])
+
+  const surface = useMemo<SurfacePayload | null>(() => {
+    if (!cube) return null
+    try {
+      const iso = Math.max(0.0005, Math.abs(isoValue))
+      const positions: number[] = []
+      const colors: number[] = []
+      const append = (part: ReturnType<typeof extractIsosurface>, mode: 'sign' | 'esp' | 'density', sign = 1): void => {
+        if (!part.positions.length) return
+        positions.push(...Array.from(part.positions))
+        if (mode === 'sign') {
+          const color = orbitalColor(sign)
+          for (let index = 0; index < part.positions.length / 3; index += 1) colors.push(...color)
+        } else if (mode === 'esp') {
+          const values = part.surfaceValues ?? part.values
+          for (let index = 0; index < values.length; index += 1) colors.push(...espColor(values[index]!, part.min, part.max))
+        } else {
+          for (let index = 0; index < part.positions.length / 3; index += 1) colors.push(0.2, 0.78, 0.84)
+        }
+      }
+      if (surfaceKind === 'orbital') {
+        append(extractIsosurface(cube, cubeDataset, iso, { maxEdge: 46 }), 'sign', 1)
+        append(extractIsosurface(cube, cubeDataset, -iso, { maxEdge: 46 }), 'sign', -1)
+      } else if (surfaceKind === 'esp') {
+        append(extractIsosurface(cube, cubeDataset, iso, { maxEdge: 46, scalarDataset: cubeDataset }), 'esp')
+      } else {
+        append(extractIsosurface(cube, cubeDataset, iso, { maxEdge: 46 }), 'density')
+      }
+      if (!positions.length) return null
+      return { positions: new Float32Array(positions), colors: new Float32Array(colors), opacity: 0.56 }
+    } catch {
+      return null
+    }
+  }, [cube, cubeDataset, isoValue, surfaceKind])
+
+  const loadCube = async (file: File): Promise<void> => {
+    try {
+      const grid = parseCube(await readFileText(file), file.name)
+      setCube(grid)
+      setCubeName(file.name)
+      setCubeDataset(0)
+      setCubeError('')
+      toast.success(`已载入 cube：${grid.dims.join(' × ')} 网格，${grid.datasets.length} 组数据。`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '无法解析这个 cube 文件。'
+      setCubeError(message)
+      toast.error(message)
+    }
+  }
+
+  const applyCubeGeometry = (): void => {
+    if (!cube) return
+    setMolecule(
+      applyInferredBonds(
+        createMolecule({
+          name: cube.source.replace(/\.cube$/i, ''),
+          atoms: cube.atoms.map((atom) => ({ element: atom.element, x: atom.x, y: atom.y, z: atom.z }))
+        })
+      )
+    )
+    setSelected(null)
+    toast.success('已用 cube 中的几何替换当前分子，并推断成键。')
+  }
+
+  const downloadMultiwfnGuide = (): void => {
+    const guide = [
+      'SciArk · Multiwfn 接口说明',
+      `生成时间：${new Date().toLocaleString()}`,
+      `结构：${molecule.name}`,
+      `cube：${cubeName || '（尚未导入）'}`,
+      '',
+      '1. 先用本页生成 Gaussian/ORCA 输入并完成计算；',
+      '2. 在 Gaussian 输入中加入：',
+      '   output=wfn 或 output=cube（轨道/密度）；',
+      '   cube=(density) 生成密度，cube=(mo=HOMO) 生成轨道；',
+      '3. 打开 Multiwfn，载入 .fchk/.molden/.wfn 或 .cube；',
+      '4. 常用路径：',
+      '   - 主功能 5（布居分析）→ 观察电荷与键级；',
+      '   - 主功能 4（轨道）→ 选择 HOMO/LUMO/NTO；',
+      '   - 主功能 12（定量分子表面）→ 生成 ESP 映射表面；',
+      '5. 将 Multiwfn 导出的 cube 拖回本页，即可查看等值面与色尺。',
+      '',
+      '注意：本页只做可视化与格式转换，量子化学数值以计算软件输出为准。'
+    ].join('\n')
+    downloadText(`${molecule.name.replace(/\s+/g, '-')}-multiwfn-guide.txt`, guide)
+  }
+
+  const downloadNtoGuide = (): void => {
+    const guide = [
+      'SciArk · NTO / DFT 接口说明',
+      '',
+      'NTO（自然跃迁轨道）需要电子激发计算，例如 Gaussian TD-DFT：',
+      '#p B3LYP/6-31G(d) TD=(nstates=10) density=current',
+      '',
+      '计算完成后：',
+      '1. 用 GaussView 或 Multiwfn 打开 .fchk/.log；',
+      '2. 在 Multiwfn 中选择电子激发分析 → NTO；',
+      '3. 导出空穴/电子对应的 cube 文件；',
+      '4. 将 cube 导入本页，在“表面类型”选择轨道并调节 iso。',
+      '',
+      `当前方法：${method}/${basis}；任务：${jobType}。`
+    ].join('\n')
+    downloadText(`${molecule.name.replace(/\s+/g, '-')}-nto-guide.txt`, guide)
+  }
 
   const importFile = async (file: File): Promise<void> => {
     const text = await readFileText(file)
@@ -310,6 +489,47 @@ export function MoleculePage(): React.JSX.Element {
     toast.info('已按共价半径推断缺失的化学键。')
   }
 
+  const loadSmiles = (): void => {
+    const result = parseSmiles(smilesInput, smilesInput.trim() || 'SMILES')
+    if (result.error) {
+      toast.error(result.error)
+      return
+    }
+    setMolecule(result.molecule)
+    setSelected(null)
+    setCube(null)
+    setCubeName('')
+    setCubeError('')
+    toast.success(`已解析 ${result.molecule.name}：${result.atomCount} 个原子、${result.bondCount} 根键（坐标为预览构型）。`)
+  }
+
+  const addToWriting = async (): Promise<void> => {
+    if (!project) {
+      toast.error('请先打开一个研究课题。')
+      return
+    }
+    try {
+      const asset = buildMoleculeAsset({
+        molecule,
+        formula,
+        weight,
+        jobType,
+        method,
+        basis,
+        solvent,
+        inputText,
+        result,
+        cubeName: cubeName || undefined,
+        surfaceKind,
+        isoValue
+      })
+      await saveWritingAsset(project.id, asset)
+      toast.success('已加入写作舱的「研究产物」，可在写作页插入 Methods / Results。')
+    } catch (error) {
+      toast.error(`加入写作失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   return (
     <div className="page molecule-page">
       <header className="page-head molecule-head">
@@ -324,7 +544,7 @@ export function MoleculePage(): React.JSX.Element {
           <input
             ref={fileRef}
             type="file"
-            accept=".xyz,.pdb,.gjf,.com,.log,.out"
+            accept=".xyz,.pdb,.gjf,.com,.log,.out,.fchk,.molden"
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0]
@@ -338,8 +558,31 @@ export function MoleculePage(): React.JSX.Element {
           <Button icon={<ArrowsOutSimple size={15} />} onClick={infer}>
             推断成键
           </Button>
+          <Button icon={<Notebook size={15} />} variant="primary" onClick={() => void addToWriting()}>
+            加入写作
+          </Button>
         </div>
       </header>
+
+      <div className="molecule-smiles">
+        <div className="molecule-smiles__label">
+          <span className="eyebrow">SMILES / 结构式</span>
+          <span>支持分支、环闭合、芳香小写、方括号电荷与隐式氢；三维坐标为预览构型，需量化时请重新优化。</span>
+        </div>
+        <input
+          value={smilesInput}
+          placeholder="例如 CC(=O)Oc1ccccc1C(=O)O（阿司匹林）"
+          spellCheck={false}
+          onChange={(event) => setSmilesInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              loadSmiles()
+            }
+          }}
+        />
+        <Button size="sm" onClick={loadSmiles} disabled={!smilesInput.trim()}>解析 SMILES</Button>
+      </div>
 
       <div className="molecule-layout">
         <section className="molecule-stage">
@@ -366,7 +609,34 @@ export function MoleculePage(): React.JSX.Element {
               ))}
             </div>
           </div>
-          <MoleculeCanvas molecule={molecule} selected={selected} onSelect={setSelected} />
+          <div className="molecule-stage__styles">
+            <span className="mono">RENDER</span>
+            {([
+              ['cpk', 'CPK'],
+              ['cyan-carbon', '青碳高光'],
+              ['wireframe', '线框']
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={renderStyle === value ? 'is-active' : ''}
+                onClick={() => setRenderStyle(value)}
+              >
+                {label}
+              </button>
+            ))}
+            <span className="molecule-stage__legend">
+              <i className="is-positive" /> 正相位
+              <i className="is-negative" /> 负相位
+            </span>
+          </div>
+          <MoleculeCanvas
+            molecule={molecule}
+            selected={selected}
+            onSelect={setSelected}
+            surface={surface}
+            renderStyle={renderStyle}
+          />
         </section>
 
         <aside className="molecule-inspector">
@@ -477,6 +747,106 @@ export function MoleculePage(): React.JSX.Element {
                 ORCA .inp
               </button>
             </div>
+          </section>
+
+          <section className="molecule-card molecule-quantum">
+            <header><span>量子表面</span><span className="mono">{cubeName || 'HOMO / ESP'}</span></header>
+            <input
+              ref={cubeRef}
+              type="file"
+              accept=".cube,.cub"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) void loadCube(file)
+                event.target.value = ''
+              }}
+            />
+            <div className="molecule-export">
+              <button type="button" onClick={() => cubeRef.current?.click()}>
+                <FileArrowUp size={13} /> 导入 cube
+              </button>
+              {cube ? (
+                <button type="button" onClick={applyCubeGeometry}>
+                  <Atom size={13} /> 用 cube 几何
+                </button>
+              ) : null}
+            </div>
+            {cube ? (
+              <>
+                <div className="molecule-fields">
+                  <label>
+                    数据组
+                    <select value={cubeDataset} onChange={(event) => setCubeDataset(Number(event.target.value))}>
+                      {cube.datasets.map((dataset, index) => (
+                        <option key={dataset.label} value={index}>
+                          {dataset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    表面
+                    <select value={surfaceKind} onChange={(event) => setSurfaceKind(event.target.value as 'orbital' | 'density' | 'esp')}>
+                      <option value="orbital">轨道 / 自旋密度（±）</option>
+                      <option value="density">电子密度</option>
+                      <option value="esp">ESP 静电势着色</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="molecule-iso">
+                  <span>等值面 iso <b className="mono">{isoValue.toFixed(3)} a.u.</b></span>
+                  <input
+                    type="range"
+                    min={surfaceKind === 'esp' ? 0.002 : 0.004}
+                    max={surfaceKind === 'esp' ? 0.08 : 0.2}
+                    step={0.002}
+                    value={isoValue}
+                    onChange={(event) => setIsoValue(Number(event.target.value))}
+                  />
+                </label>
+                <div className={`molecule-colorbar is-${surfaceKind}`}>
+                  {surfaceKind === 'orbital' ? (
+                    <>
+                      <span>− 负相位</span>
+                      <i />
+                      <span>+ 正相位</span>
+                    </>
+                  ) : surfaceKind === 'esp' ? (
+                    <>
+                      <span>{cubeStat ? cubeStat.min.toFixed(3) : '—'}</span>
+                      <i />
+                      <span>{cubeStat ? cubeStat.max.toFixed(3) : '—'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>低密度</span>
+                      <i />
+                      <span>高密度</span>
+                    </>
+                  )}
+                </div>
+                <div className="molecule-quantum__meta mono">
+                  <span>grid {cube.dims.join('×')}</span>
+                  <span>{cube.datasets.length} data</span>
+                  <span>{surface ? `${surface.positions.length / 9} tri` : '无等值面'}</span>
+                  <span>单位 a.u.</span>
+                </div>
+                <div className="molecule-export">
+                  <button type="button" onClick={downloadMultiwfnGuide}>
+                    <DownloadSimple size={13} /> Multiwfn 说明
+                  </button>
+                  <button type="button" onClick={downloadNtoGuide}>
+                    <DownloadSimple size={13} /> NTO / DFT 说明
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="molecule-hint">
+                导入 Gaussian/ORCA 导出的 cube，查看 HOMO/LUMO、电子密度或 ESP 等值面；拖拽旋转，滚轮缩放。
+              </p>
+            )}
+            {cubeError ? <p className="molecule-error">{cubeError}</p> : null}
           </section>
 
           <section className="molecule-card">

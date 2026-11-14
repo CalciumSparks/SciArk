@@ -1,0 +1,63 @@
+import { ArrowSquareOut, GraduationCap } from '@phosphor-icons/react'
+import {
+  CAMPUS_CATEGORY_LABEL,
+  CAMPUS_DATABASES,
+  type CampusDatabaseCategory
+} from '@shared/sources'
+import { readableError } from '@/lib/api'
+import { toast } from '@/store/toast'
+import './campus-databases.css'
+
+const CATEGORIES: CampusDatabaseCategory[] = ['foreign', 'chinese', 'trial']
+
+export function CampusDatabases(): React.JSX.Element {
+  const open = (url: string, name: string): void => {
+    try {
+      void window.sciark.campus.open(url).catch((error: unknown) => {
+        toast.error(`${name} 打开失败：${readableError(error)}`)
+      })
+    } catch (error) {
+      toast.error(readableError(error))
+    }
+  }
+
+  return (
+    <section className="campus-databases" aria-label="校园数据库目录">
+      <div className="campus-databases__head">
+        <div>
+          <span className="eyebrow">LICENSED CHANNELS / 学校订阅</span>
+          <h4>从校园通道直达数据库</h4>
+          <p>先登录学校 WebVPN，再点开条目。能否下载全文取决于学校订阅与数据库许可，SciArk 不绕过访问控制。</p>
+        </div>
+        <GraduationCap size={22} weight="duotone" />
+      </div>
+      <div className="campus-databases__grid">
+        {CATEGORIES.map((category) => {
+          const items = CAMPUS_DATABASES.filter((item) => item.category === category)
+          return (
+            <div key={category} className={`campus-db-column is-${category}`}>
+              <div className="campus-db-column__title">
+                <span>DATABASE</span>
+                <b>{CAMPUS_CATEGORY_LABEL[category]}</b>
+                <em className="mono">{String(items.length).padStart(2, '0')}</em>
+              </div>
+              <ul>
+                {items.map((item) => (
+                  <li key={item.name}>
+                    <button type="button" onClick={() => open(item.url, item.name)} title={item.note || item.url}>
+                      <span>{item.name}</span>
+                      <ArrowSquareOut size={12} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </div>
+      <p className="campus-databases__foot">
+        未给独立入口的试用资源会打开学校 WebVPN 首页；请从学校数据库门户选择对应平台。
+      </p>
+    </section>
+  )
+}

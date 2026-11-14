@@ -9,6 +9,7 @@ import {
   HighlighterCircle,
   Minus,
   PaperPlaneRight,
+  PencilSimple,
   Plus,
   Quotes,
   SidebarSimple,
@@ -35,6 +36,8 @@ import type {
   AnnotationColor,
   AnnotationInput,
   AnnotationRect,
+  InkPoint,
+  InkStroke,
   PdfAnnotation,
   PaperAskRequest,
   PaperAskResult
@@ -185,6 +188,53 @@ function mergeSelectionRects(input: AnnotationRect[]): AnnotationRect[] {
   return merged
 }
 
+function pointInPage(event: React.PointerEvent<SVGSVGElement>): InkPoint | null {
+  const page = event.currentTarget.closest('.paper-reader-page')
+  if (!page) return null
+  const bounds = page.getBoundingClientRect()
+  if (!bounds.width || !bounds.height) return null
+  return {
+    x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)),
+    y: Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
+  }
+}
+
+function strokeBounds(stroke: InkStroke, pad = 0.012): AnnotationRect {
+  const xs = stroke.points.map((point) => point.x)
+  const ys = stroke.points.map((point) => point.y)
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return {
+    x: Math.max(0, x - pad),
+    y: Math.max(0, y - pad),
+    width: Math.min(1, Math.max(...xs) + pad) - Math.max(0, x - pad),
+    height: Math.min(1, Math.max(...ys) + pad) - Math.max(0, y - pad)
+  }
+}
+
+/** Text inside the drawn region, read from the rendered pdf.js text layer. */
+function regionText(page: Element | null, region: AnnotationRect): string {
+  const layer = page?.querySelector('.paper-reader-text-layer')
+  if (!layer || !page) return ''
+  const pageBounds = page.getBoundingClientRect()
+  const left = pageBounds.left + region.x * pageBounds.width
+  const top = pageBounds.top + region.y * pageBounds.height
+  const right = left + region.width * pageBounds.width
+  const bottom = top + region.height * pageBounds.height
+  const parts: string[] = []
+  for (const span of layer.querySelectorAll('span')) {
+    const bounds = span.getBoundingClientRect()
+    const width = Math.max(1, bounds.width)
+    const height = Math.max(1, bounds.height)
+    const overlapX = Math.max(0, Math.min(right, bounds.right) - Math.max(left, bounds.left))
+    const overlapY = Math.max(0, Math.min(bottom, bounds.bottom) - Math.max(top, bounds.top))
+    if ((overlapX * overlapY) / (width * height) < 0.28) continue
+    const value = (span.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (value) parts.push(value)
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 12_000)
+}
+
 interface PendingSelection {
   page: number
   quote: string
@@ -232,6 +282,16 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null)
   const [savingAnnotation, setSavingAnnotation] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [penMode, setPenMode] = useState(false)
+  const [penColor, setPenColor] = useState<AnnotationColor>('rose')
+  const [inkDraft, setInkDraft] = useState<InkStroke | null>(null)
+  const [inkRegion, setInkRegion] = useState<{
+    rect: AnnotationRect
+    text: string
+    stroke: InkStroke
+  } | null>(null)
+  const [inkAnnotationId, setInkAnnotationId] = useState<string | null>(null)
+  const [inkNote, setInkNote] = useState('')
 
   const [railTab, setRailTab] = useState<'annotations' | 'ask'>('annotations')
   const [railOpen, setRailOpen] = useState(
@@ -257,6 +317,12 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
     () => annotations.filter((annotation) => annotation.page === pageNumber),
     [annotations, pageNumber]
   )
+
+  useEffect(() => {
+    setInkDraft(null)
+    setInkRegion(null)
+    setPenMode(false)
+  }, [pageNumber])
 
   const annotationGroups = useMemo(() => {
     const groups = new Map<number, PdfAnnotation[]>()
@@ -728,10 +794,102 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
     }
   }
 
-  const askPaper = async (preset?: string): Promise<void> => {
+  const inkPointsRef = useRef<InkPoint[]>([])
+  const inkDrawingRef = useRef(false)
+
+  const saveInk = async (stroke: InkStroke): Promise<void> => {
+    const pageElement = pageRef.current
+    const rect = strokeBounds(stroke)
+    const selected = regionText(pageElement, rect)
+    setInkRegion({ rect, text: selected, stroke })
+    setInkAnnotationId(null)
+    setInkNote('')
+    try {
+      const saved = await getAPI().annotations.save(projectId, paper.id, {
+        page: pageNumber,
+        quote: selected || `第 ${pageNumber} 页手写圈注`,
+        color: penColor,
+        rects: [rect],
+        strokes: [stroke]
+      })
+      setInkAnnotationId(saved.id)
+      setAnnotations((current) =>
+        [...current.filter((item) => item.id !== saved.id), saved].sort(compareAnnotations)
+      )
+      setSelectedAnnotationId(saved.id)
+    } catch (error) {
+      setAnnotationsError(readableError(error))
+    }
+  }
+
+  const saveInkNote = async (): Promise<void> => {
+    if (!inkRegion || !inkAnnotationId || !inkNote.trim()) return
+    try {
+      const saved = await getAPI().annotations.save(projectId, paper.id, {
+        id: inkAnnotationId,
+        page: pageNumber,
+        quote: inkRegion.text || `第 ${pageNumber} 页手写圈注`,
+        note: inkNote.trim(),
+        color: penColor,
+        rects: [inkRegion.rect],
+        strokes: [inkRegion.stroke]
+      })
+      setAnnotations((current) =>
+        [...current.filter((item) => item.id !== saved.id), saved].sort(compareAnnotations)
+      )
+      setInkNote('')
+    } catch (error) {
+      setAnnotationsError(readableError(error))
+    }
+  }
+
+  const beginInk = (event: React.PointerEvent<SVGSVGElement>): void => {
+    if (!penMode || status !== 'ready') return
+    const point = pointInPage(event)
+    if (!point) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    inkDrawingRef.current = true
+    inkPointsRef.current = [point]
+    setInkRegion(null)
+    setInkDraft({ points: [point], width: 2.2 })
+  }
+
+  const moveInk = (event: React.PointerEvent<SVGSVGElement>): void => {
+    if (!inkDrawingRef.current) return
+    const point = pointInPage(event)
+    if (!point) return
+    const points = inkPointsRef.current
+    const last = points[points.length - 1]
+    if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.0012) return
+    const next = [...points, point].slice(-600)
+    inkPointsRef.current = next
+    setInkDraft({ points: next, width: 2.2 })
+  }
+
+  const endInk = (event: React.PointerEvent<SVGSVGElement>): void => {
+    if (!inkDrawingRef.current) return
+    inkDrawingRef.current = false
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      // pointer capture can already be gone after a cancel
+    }
+    const points = inkPointsRef.current
+    inkPointsRef.current = []
+    setInkDraft(null)
+    if (points.length < 2) return
+    void saveInk({ points, width: 2.2 })
+  }
+
+  const askPaper = async (preset?: string, contextText?: string): Promise<void> => {
     const text = (preset ?? question).trim()
     if (!text || asking) return
-    const request: PaperAskRequest = { question: text, page: pageNumber }
+    const request: PaperAskRequest = {
+      question: text,
+      page: pageNumber,
+      ...(contextText?.trim() ? { contextText: contextText.trim() } : {})
+    }
     setAsking(true)
     setAskError('')
     setQuestion(text)
@@ -746,6 +904,15 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
     } finally {
       setAsking(false)
     }
+  }
+
+  const askAboutInk = async (): Promise<void> => {
+    if (!inkRegion) return
+    const selected = inkRegion.text
+    setInkRegion(null)
+    setRailTab('ask')
+    setRailOpen(true)
+    await askPaper('请解释我圈出的这段内容，并说明它在论文论证中的作用。', selected)
   }
 
   const composerStyle = ((): React.CSSProperties | undefined => {
@@ -773,6 +940,17 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
       maxWidth: composerWidth,
       bottom: Math.max(8, pageSize.height - anchorBottom + 12)
     }
+  })()
+
+  const inkAskStyle = ((): React.CSSProperties | undefined => {
+    if (!inkRegion) return undefined
+    const width = Math.min(292, Math.max(220, pageSize.width - 16))
+    const left = clamp(inkRegion.rect.x * pageSize.width - 8, 8, Math.max(8, pageSize.width - width - 8))
+    const anchor = (inkRegion.rect.y + inkRegion.rect.height) * pageSize.height
+    if (anchor >= pageSize.height * 0.68) {
+      return { left, width, top: Math.max(8, inkRegion.rect.y * pageSize.height - 10), transform: 'translateY(-100%)' }
+    }
+    return { left, width, top: Math.min(pageSize.height - 140, anchor + 10) }
   })()
 
   return (
@@ -866,6 +1044,39 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
             </button>
           </div>
 
+          <div className={cx('paper-reader-pen', penMode && 'is-active')}>
+            <IconButton
+              label={penMode ? '退出触控笔圈画' : '触控笔圈画'}
+              className={cx('paper-reader-tool', penMode && 'is-active')}
+              aria-pressed={penMode}
+              disabled={status !== 'ready'}
+              onClick={() => {
+                setPenMode((value) => !value)
+                setInkRegion(null)
+                setInkDraft(null)
+              }}
+            >
+              <PencilSimple size={16} weight={penMode ? 'fill' : 'regular'} />
+            </IconButton>
+            {penMode ? (
+              <div className="paper-reader-pen__colors" role="group" aria-label="手写颜色">
+                {ANNOTATION_COLORS.map((color) => (
+                  <button
+                    key={color.value}
+                    type="button"
+                    className={cx(
+                      'paper-reader-pen__swatch',
+                      `paper-reader-pen__swatch--${color.value}`,
+                      penColor === color.value && 'is-active'
+                    )}
+                    aria-label={`手写颜色：${color.label}`}
+                    aria-pressed={penColor === color.value}
+                    onClick={() => setPenColor(color.value)}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
           <IconButton
             label={railOpen ? '收起侧栏' : '展开侧栏'}
             className={cx('paper-reader-tool', railOpen && 'is-active')}
@@ -942,7 +1153,7 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
             <div className="paper-reader-page-wrap">
               <div
                 ref={pageRef}
-                className="paper-reader-page"
+                className={cx('paper-reader-page', penMode && 'is-pen-mode')}
                 style={
                   {
                     width: pageSize.width,
@@ -956,7 +1167,46 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
                 <canvas ref={canvasRef} className="paper-reader-canvas" />
                 <div ref={textLayerRef} className="paper-reader-text-layer" />
 
-                {pageAnnotations.map((annotation) =>
+                <svg
+                  className="paper-reader-ink-layer"
+                  viewBox="0 0 1000 1000"
+                  preserveAspectRatio="none"
+                  aria-hidden={!penMode}
+                  onPointerDown={beginInk}
+                  onPointerMove={moveInk}
+                  onPointerUp={endInk}
+                  onPointerCancel={endInk}
+                >
+                  {pageAnnotations.flatMap((annotation) =>
+                    annotation.strokes.map((stroke, index) => (
+                      <polyline
+                        key={`${annotation.id}-ink-${index}`}
+                        className={cx(
+                          'paper-reader-ink',
+                          `paper-reader-ink--${annotation.color}`,
+                          selectedAnnotationId === annotation.id && 'is-active'
+                        )}
+                        points={stroke.points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')}
+                        strokeWidth={stroke.width ?? 2.2}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))
+                  )}
+                  {inkDraft ? (
+                    <polyline
+                      className={cx('paper-reader-ink', 'is-draft', `paper-reader-ink--${penColor}`)}
+                      points={inkDraft.points
+                        .map((point) => `${point.x * 1000},${point.y * 1000}`)
+                        .join(' ')}
+                      strokeWidth={inkDraft.width ?? 2.2}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ) : null}
+                </svg>
+
+                {pageAnnotations
+                  .filter((annotation) => annotation.strokes.length === 0)
+                  .map((annotation) =>
                   annotation.rects.map((rect, index) => (
                     <span
                       key={`${annotation.id}-${index}`}
@@ -1031,6 +1281,50 @@ export default function PaperReader({ projectId, paper, onClose }: PaperReaderPr
                     }}
                     onSave={() => void saveAnnotation()}
                   />
+                ) : null}
+
+                {inkRegion && inkAskStyle ? (
+                  <div
+                    className="paper-reader-ink-ask"
+                    style={inkAskStyle}
+                    onPointerDown={(event) => event.stopPropagation()}
+                  >
+                    <span className="paper-reader-eyebrow">PEN NOTE · P.{pageNumber}</span>
+                    <p>
+                      {inkRegion.text
+                        ? `识别到 ${inkRegion.text.length} 字圈选内容。墨迹已保存，可以就这块内容向 AI 提问。`
+                        : '墨迹已保存。这一圈没有识别到文字，可继续用文本选择批注。'}
+                    </p>
+                    <input
+                      className="input"
+                      value={inkNote}
+                      onChange={(event) => setInkNote(event.currentTarget.value)}
+                      placeholder="给这条手写圈注加一句备注（可选）"
+                      maxLength={400}
+                    />
+                    <div className="paper-reader-ink-ask__actions">
+                      {inkNote.trim() ? (
+                        <Button size="sm" variant="ghost" onClick={() => void saveInkNote()}>
+                          保存备注
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setInkRegion(null)}
+                      >
+                        关闭
+                      </Button>
+                      <Button
+                        size="sm"
+                        icon={<ChatCircleText size={13} />}
+                        disabled={!inkRegion.text || asking}
+                        onClick={() => void askAboutInk()}
+                      >
+                        就圈选提问
+                      </Button>
+                    </div>
+                  </div>
                 ) : null}
               </div>
 

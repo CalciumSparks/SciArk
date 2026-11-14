@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildLocalSearchStrategy } from '../src/shared/searchStrategy'
+import {
+  buildLocalSearchStrategy,
+  buildThesaurusQuery,
+  collectThesaurusTerms
+} from '../src/shared/searchStrategy'
+import type { SearchStrategy } from '../src/shared/validation'
 
 describe('local search strategy fallback', () => {
   it('extracts Chinese and English keywords from a mixed question', () => {
@@ -19,5 +24,48 @@ describe('local search strategy fallback', () => {
   it('quotes English terms with AND semantics', () => {
     const strategy = buildLocalSearchStrategy('sleep restriction inhibitory control')
     expect(strategy?.booleanQuery).toBe('"sleep" AND "restriction" AND "inhibitory" AND "control"')
+  })
+})
+
+describe('controlled vocabulary pass', () => {
+  const strategy: SearchStrategy = {
+    concepts: [
+      {
+        label: '睡眠限制',
+        terms: ['sleep restriction'],
+        mesh: ['Sleep Deprivation'],
+        lcsh: ['Sleep deprivation'],
+        fast: ['Sleep deprivation']
+      }
+    ],
+    booleanQuery: '"sleep restriction"',
+    chineseQuery: '睡眠限制',
+    inclusion: [],
+    exclusion: [],
+    sourceSuggestions: [],
+    warnings: []
+  }
+
+  it('collects MeSH, LCSH and FAST terms in order and deduplicates by scheme', () => {
+    expect(collectThesaurusTerms(strategy)).toEqual([
+      { scheme: 'MeSH', term: 'Sleep Deprivation' },
+      { scheme: 'LCSH', term: 'Sleep deprivation' },
+      { scheme: 'FAST', term: 'Sleep deprivation' }
+    ])
+    expect(collectThesaurusTerms(null)).toEqual([])
+  })
+
+  it('builds a MeSH-qualified thesaurus query that keeps the base query', () => {
+    const query = buildThesaurusQuery(strategy, '"sleep restriction"')
+    expect(query).toContain('"sleep restriction"')
+    expect(query).toContain('"Sleep Deprivation"[MeSH Terms]')
+    expect(query).toContain('"Sleep deprivation"')
+    expect(query?.startsWith('("sleep restriction") AND (')).toBe(true)
+  })
+
+  it('returns null without terms or base query', () => {
+    expect(buildThesaurusQuery(null, 'sleep')).toBeNull()
+    expect(buildThesaurusQuery(strategy, '   ')).toBeNull()
+    expect(buildThesaurusQuery({ ...strategy, concepts: [] }, 'sleep')).toBeNull()
   })
 })

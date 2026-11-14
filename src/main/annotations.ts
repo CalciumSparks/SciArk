@@ -100,6 +100,7 @@ export class AnnotationsService {
   async ask(projectId: string, paperId: string, request: PaperAskRequest): Promise<PaperAskResult> {
     const question = request.question.trim()
     if (!question) throw new Error('请输入问题。')
+    const selectedText = (request.contextText ?? '').replace(/\s+/g, ' ').trim().slice(0, 12_000)
     const paper = this.db.getPaper(projectId, paperId)
     if (!paper) throw new Error('文献不存在。')
     const text = await this.paperText(projectId, paperId)
@@ -130,7 +131,11 @@ export class AnnotationsService {
         },
         {
           role: 'user',
-          content: `论文：${paper.title}\n作者：${paper.authors.join(', ') || '未知'}\n\n问题：${question}\n\n以下按页码排序的论文原文（可能不连续）：${context}`
+          content: `论文：${paper.title}\n作者：${paper.authors.join(', ') || '未知'}\n\n问题：${question}${
+            selectedText
+              ? `\n\n读者圈选/选中的原文（优先依据；若与问题相关请围绕它回答，并在引用中标注所在页）：\n${selectedText}`
+              : ''
+          }\n\n以下按页码排序的论文原文（可能不连续）：${context}`
         }
       ],
       temperature: 0.2,

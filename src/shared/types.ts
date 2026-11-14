@@ -63,6 +63,13 @@ export interface UISettings {
   theme: ThemeId
 }
 
+export interface ComputeSettings {
+  /** Absolute path to a Python executable; empty means auto-detect from PATH. */
+  pythonPath: string
+  /** Absolute path to Rscript; empty means auto-detect from PATH. */
+  rPath: string
+}
+
 export interface AppSettings {
   version: number
   onboarded: boolean
@@ -72,6 +79,7 @@ export interface AppSettings {
   campus: CampusSettings
   ui: UISettings
   usage: UsageSettings
+  compute: ComputeSettings
   lastBackupAt: string | null
 }
 
@@ -342,18 +350,32 @@ export interface SnapshotImportResult {
   createdProject: boolean
 }
 
+export type LanRole = 'owner' | 'participant'
+
 export interface LanDevice {
   id: string
   projectId: string
   mac: string
   hostname: string
   label: string
+  /** 账号邮箱；旧版协作记录可能为空。 */
+  email: string
+  role: LanRole
   groupId: string | null
   firstSeen: string
   lastSeen: string
   revokedAt: string | null
   isHost: boolean
   online: boolean
+}
+
+/** 同一邮箱可有多台设备，成员列表按邮箱聚合。 */
+export interface LanMember {
+  email: string
+  role: LanRole
+  devices: number
+  online: boolean
+  isHost: boolean
 }
 
 export interface LanGroup {
@@ -393,6 +415,8 @@ export interface LanSessionInfo {
   dynamicPassword: string | null
   expiresInMs: number | null
   deviceId: string | null
+  ownerEmail: string | null
+  members: LanMember[]
   devices: LanDevice[]
   groups: LanGroup[]
   joined: LanPeerState | null
@@ -413,6 +437,7 @@ export interface LanDiscoveredPeer {
 export interface LanJoinResult {
   token: string
   hostDevice: LanDevice
+  member: LanMember
   devices: LanDevice[]
   groups: LanGroup[]
   projectTitle: string

@@ -11,6 +11,7 @@ import {
   Flask,
   FolderOpen,
   Image,
+  Notebook,
   Play,
   Stop,
   TerminalWindow,
@@ -24,6 +25,8 @@ import { Segmented } from '@/components/ui/Tabs'
 import { getAPI, readableError } from '@/lib/api'
 import { cx, formatDate } from '@/lib/format'
 import { useActiveProject } from '@/store/app'
+import { toast } from '@/store/toast'
+import { buildComputeAsset, saveWritingAsset } from '@/lib/writingAssets'
 import '@/styles/jobs.css'
 
 /* ------------------------------------------------------------------ */
@@ -180,7 +183,7 @@ const FILTERS: { id: JobFilter; label: string }[] = [
 ]
 
 type StreamTab = 'stdout' | 'stderr'
-type PendingAction = 'cancel' | 'retry' | 'reveal'
+type PendingAction = 'cancel' | 'retry' | 'reveal' | 'writing'
 
 const LOG_VIEW_LIMIT = 60_000
 /** 与主进程 MAX_STREAM_CHARS 对齐，避免长时间运行时渲染进程无限累积。 */
@@ -514,6 +517,10 @@ export default function JobsPage(): React.JSX.Element {
   const [runtimesLoading, setRuntimesLoading] = useState(true)
   const [runtimesError, setRuntimesError] = useState('')
   const [runtimesCheckedAt, setRuntimesCheckedAt] = useState<number | null>(null)
+  const [pythonPath, setPythonPath] = useState('')
+  const [rPath, setRPath] = useState('')
+  const [savingRuntime, setSavingRuntime] = useState(false)
+  const [runtimePathError, setRuntimePathError] = useState('')
 
   const [jobs, setJobs] = useState<ComputeJob[]>([])
   const [jobsLoading, setJobsLoading] = useState(true)
@@ -540,11 +547,11 @@ export default function JobsPage(): React.JSX.Element {
   const pendingDeltasRef = useRef<Map<string, { stdout: string; stderr: string }>>(new Map())
   const flushTimerRef = useRef<number | null>(null)
 
-  const loadRuntimes = useCallback(async (): Promise<void> => {
+  const loadRuntimes = useCallback(async (force = false): Promise<void> => {
     setRuntimesLoading(true)
     setRuntimesError('')
     try {
-      const next = await getAPI().jobs.runtimes()
+      const next = await getAPI().jobs.runtimes(force)
       setRuntimes(next)
       setRuntimesCheckedAt(Date.now())
     } catch (error) {
@@ -556,7 +563,27 @@ export default function JobsPage(): React.JSX.Element {
 
   useEffect(() => {
     void loadRuntimes()
+    getAPI()
+      .settings.get()
+      .then((settings) => {
+        setPythonPath(settings.compute?.pythonPath ?? '')
+        setRPath(settings.compute?.rPath ?? '')
+      })
+      .catch(() => undefined)
   }, [loadRuntimes])
+
+  const saveRuntimePaths = async (): Promise<void> => {
+    setSavingRuntime(true)
+    setRuntimePathError('')
+    try {
+      await getAPI().settings.save({ compute: { pythonPath: pythonPath.trim(), rPath: rPath.trim() } })
+      await loadRuntimes(true)
+    } catch (error) {
+      setRuntimePathError(readableError(error))
+    } finally {
+      setSavingRuntime(false)
+    }
+  }
 
   useEffect(() => {
     setJobs([])
@@ -881,6 +908,21 @@ export default function JobsPage(): React.JSX.Element {
     }
   }
 
+  const addJobToWriting = async (job: ComputeJob): Promise<void> => {
+    if (!projectId) return
+    setPendingAction({ id: job.id, action: 'writing' })
+    try {
+      const runtime = runtimes?.find((item) => item.kind === job.kind)
+      const runtimeLabel = runtime?.version ? `${runtime.command} · ${runtime.version}` : ''
+      await saveWritingAsset(projectId, buildComputeAsset(job, runtimeLabel))
+      toast.success('已加入写作舱的「研究产物」，可在写作页插入 Methods / Results。')
+    } catch (error) {
+      setNotice({ tone: 'error', text: `加入写作失败：${readableError(error)}` })
+    } finally {
+      setPendingAction(null)
+    }
+  }
+
   const refreshAll = (): void => {
     setReloadKey((key) => key + 1)
     void loadRuntimes()
@@ -964,7 +1006,7 @@ export default function JobsPage(): React.JSX.Element {
               size="sm"
               icon={<ArrowClockwise size={12} />}
               loading={runtimesLoading}
-              onClick={() => void loadRuntimes()}
+              onClick={() => void loadRuntimes(true)}
             >
               重新检测
             </Button>
@@ -996,6 +1038,38 @@ export default function JobsPage(): React.JSX.Element {
               />
             ))
           )}
+        </div>
+        <div className="jobs-runtime-manual">
+          <div className="jobs-runtime-manual__copy">
+            <span className="eyebrow">MANUAL RUNTIME / 手动指定</span>
+            <p>留空时从 PATH 自动检测。便携版 Python / R 可在这里直接填入解释器的绝对路径。</p>
+          </div>
+          <label className="jobs-runtime-manual__field">
+            <span>Python</span>
+            <input
+              className="mono"
+              value={pythonPath}
+              onChange={(event) => setPythonPath(event.target.value)}
+              placeholder="例如 C:\Python312\python.exe"
+              spellCheck={false}
+            />
+          </label>
+          <label className="jobs-runtime-manual__field">
+            <span>Rscript</span>
+            <input
+              className="mono"
+              value={rPath}
+              onChange={(event) => setRPath(event.target.value)}
+              placeholder="例如 C:\Program Files\R\R-4.4.1\bin\Rscript.exe"
+              spellCheck={false}
+            />
+          </label>
+          <div className="jobs-runtime-manual__actions">
+            <Button variant="primary" size="sm" loading={savingRuntime} onClick={() => void saveRuntimePaths()}>
+              保存并检测
+            </Button>
+            {runtimePathError ? <span className="jobs-runtime-manual__error">{runtimePathError}</span> : null}
+          </div>
         </div>
       </section>
 
@@ -1252,6 +1326,16 @@ export default function JobsPage(): React.JSX.Element {
                       重试任务
                     </Button>
                   ) : null}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Notebook size={13} />}
+                    loading={isPending(selectedJob.id, 'writing')}
+                    disabled={selectedJob.status !== 'succeeded' && selectedJob.status !== 'failed'}
+                    onClick={() => void addJobToWriting(selectedJob)}
+                  >
+                    加入写作
+                  </Button>
                   <Button
                     variant="ghost"
                     size="sm"

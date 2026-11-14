@@ -9,7 +9,9 @@ export const SearchStrategySchema = z.object({
       z.object({
         label: z.string().catch(''),
         terms: z.array(z.string()).catch([]),
-        mesh: z.array(z.string()).catch([])
+        mesh: z.array(z.string()).catch([]),
+        lcsh: z.array(z.string()).catch([]),
+        fast: z.array(z.string()).catch([])
       })
     )
     .catch([]),
@@ -325,7 +327,7 @@ function salvageConcepts(raw: string): SearchStrategy['concepts'] {
       .map((item) => decodeJsonString(item.slice(1, -1)).trim())
       .filter(Boolean)
     if (!terms.length) continue
-    concepts.push({ label: decodeJsonString(match[1]).trim(), terms, mesh: [] })
+    concepts.push({ label: decodeJsonString(match[1]).trim(), terms, mesh: [], lcsh: [], fast: [] })
   }
   return concepts
 }

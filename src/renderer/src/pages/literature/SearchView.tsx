@@ -29,7 +29,7 @@ import { buildSearchStrategyMessages } from '@shared/prompts'
 import { combineSearchResponses } from '@shared/searchMerge'
 import { extractQueryTerms } from '@shared/queryClean'
 import { parseSearchStrategy, type SearchStrategy } from '@shared/validation'
-import { buildLocalSearchStrategy } from '@shared/searchStrategy'
+import { buildLocalSearchStrategy, buildThesaurusQuery, collectThesaurusTerms } from '@shared/searchStrategy'
 import { useAppStore } from '@/store/app'
 import { getAPI, readableError, userFacingError } from '@/lib/api'
 import { runAI } from '@/lib/ai'
@@ -82,6 +82,7 @@ export function SearchView({
   const [yearFrom, setYearFrom] = useState('')
   const [yearTo, setYearTo] = useState('')
   const [openOnly, setOpenOnly] = useState(settings.literature.defaultOpenAccessOnly)
+  const [subjectFirst, setSubjectFirst] = useState(true)
   const [showFilters, setShowFilters] = useState(false)
   const [searching, setSearching] = useState(false)
   const [response, setResponse] = useState<SearchResponse | null>(null)
@@ -135,6 +136,13 @@ export function SearchView({
       .map((item) => item.trim())
       .filter(Boolean)
     const queries = [...primary, ...extraQueries].map((item) => item.trim()).filter((item) => item.length >= 2)
+    const thesaurusQueries = subjectFirst
+      ? queries
+          .filter((item) => /[A-Za-z]/.test(item))
+          .map((item) => buildThesaurusQuery(strategy, item))
+          .filter((item): item is string => typeof item === 'string' && item.length > 0 && !queries.includes(item))
+      : []
+    const effectiveQueries = [...queries, ...thesaurusQueries]
     if (!queries.length) {
       setError('检索式至少需要 2 个字符；可用 || 分隔中英文两条检索式一起搜索。')
       return
@@ -152,7 +160,7 @@ export function SearchView({
     setActiveKeywords([])
     try {
       const responses: SearchResponse[] = []
-      for (const item of queries) {
+      for (const item of effectiveQueries) {
         responses.push(
           await getAPI().papers.search(project.id, {
             query: item,
@@ -164,7 +172,7 @@ export function SearchView({
           })
         )
       }
-      const result = responses.length === 1 ? responses[0] : combineSearchResponses(responses, queries)
+      const result = responses.length === 1 ? responses[0] : combineSearchResponses(responses, effectiveQueries)
       setResponse(result)
       await onPapersChanged().catch(() => undefined)
       if (!result.results.length) {
@@ -399,6 +407,17 @@ export function SearchView({
                 <span>只返回标注为开放获取的记录</span>
               </label>
             </Field>
+            <Field label="主题词">
+              <label className="check" style={{ paddingTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={subjectFirst}
+                  onChange={(e) => setSubjectFirst(e.currentTarget.checked)}
+                  disabled={!strategy}
+                />
+                <span>优先用 MeSH / LCSH / FAST 追加一轮检索</span>
+              </label>
+            </Field>
             <div className="search-filter-note">
               <Globe size={14} />
               <span>免费源只保证题录可检索；开放获取状态来自来源标注，存在滞后。</span>
@@ -470,6 +489,8 @@ export function SearchView({
                       <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
                         {concept.terms.map((term) => <span key={term} className="tag">{term}</span>)}
                         {concept.mesh.map((term) => <span key={term} className="tag tag--sky">MeSH · {term}</span>)}
+                        {(concept.lcsh ?? []).map((term) => <span key={term} className="tag tag--sky">LCSH · {term}</span>)}
+                        {(concept.fast ?? []).map((term) => <span key={term} className="tag tag--sky">FAST · {term}</span>)}
                       </div>
                     </div>
                   ))}
