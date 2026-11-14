@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ArrowClockwise,
   ArrowUp,
@@ -6,6 +7,7 @@ import {
   CheckCircle,
   CircleNotch,
   Clock,
+  Command,
   Database,
   FileText,
   Flask,
@@ -17,6 +19,7 @@ import {
   Sparkle,
   Square,
   TerminalWindow,
+  UsersThree,
   Warning,
   Wrench
 } from '@phosphor-icons/react'
@@ -30,8 +33,10 @@ import type {
 import type { RunEvent, RunSummary } from '@shared/runs'
 import { applyRunFrame, type RunPart, type RunState } from '@shared/runProtocol'
 import type { ContextBreakdown, UsageRecord, UsageSummary } from '@shared/usage'
+import type { ClusterResult, ManuscriptResult, ResearchCapability } from '@shared/research'
+import { RESEARCH_CATEGORY_LABEL } from '@shared/research'
 import type { DashboardSummary } from '@shared/types'
-import { useActiveProject } from '@/store/app'
+import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
 import { Markdown } from '@/components/ui/Markdown'
@@ -183,6 +188,13 @@ export function WorkbenchPage(): React.JSX.Element {
   const [records, setRecords] = useState<UsageRecord[]>([])
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null)
   const [runtimes, setRuntimes] = useState<{ kind: 'python' | 'r'; available: boolean; version: string }[]>([])
+  const [capabilities, setCapabilities] = useState<ResearchCapability[]>([])
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false)
+  const [clusterBusy, setClusterBusy] = useState(false)
+  const [clusterResult, setClusterResult] = useState<ClusterResult | null>(null)
+  const [manuscriptBusy, setManuscriptBusy] = useState(false)
+  const [manuscriptResult, setManuscriptResult] = useState<ManuscriptResult | null>(null)
+  const setPage = useAppStore((state) => state.setPage)
   const selectionRef = useRef<Selection | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const atBottom = useRef(true)
@@ -497,6 +509,47 @@ export function WorkbenchPage(): React.JSX.Element {
     }
   }, [project, selection])
 
+  const openCapabilities = async (): Promise<void> => {
+    setCapabilitiesOpen(true)
+    if (!project || capabilities.length) return
+    try {
+      setCapabilities(await getAPI().research.capabilities(project.id))
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
+
+  const runCluster = async (): Promise<void> => {
+    if (!project || clusterBusy) return
+    const question = draft.trim() || `围绕「${project.title}」给出下一步研究判断。`
+    setClusterBusy(true)
+    setClusterResult(null)
+    try {
+      const result = await getAPI().research.cluster(project.id, question)
+      setClusterResult(result)
+      toast.success(`四个研究角色已完成，${result.roles.length} 份意见。`)
+    } catch (err) {
+      toast.error(readableError(err))
+    } finally {
+      setClusterBusy(false)
+    }
+  }
+
+  const runManuscript = async (): Promise<void> => {
+    if (!project || manuscriptBusy) return
+    setManuscriptBusy(true)
+    setManuscriptResult(null)
+    try {
+      const result = await getAPI().research.manuscript(project.id, undefined, draft.trim())
+      setManuscriptResult(result)
+      toast.success(`文稿已生成：${result.title}`)
+    } catch (err) {
+      toast.error(readableError(err))
+    } finally {
+      setManuscriptBusy(false)
+    }
+  }
+
   const visibleParts = run ? run.state.parts.filter((part) => part.text.trim().length > 0) : []
 
   if (!project) {
@@ -566,10 +619,24 @@ export function WorkbenchPage(): React.JSX.Element {
       <section className="wb-center">
         <header className="wb-center__head">
           <div className="wb-center__title">
-            <span className="wb-eyebrow">WORKBENCH / {selection?.kind === 'run' ? 'DEEP RESEARCH' : 'AGENT SESSION'}</span>
-            <h1>{activeTitle}</h1>
+            <span className="wb-eyebrow">
+              <span>RESEARCH WORKBENCH</span>
+              <span className="wb-kind">{selection?.kind === 'run' ? '深度研究' : '研究对话'}</span>
+            </span>
+            <h1 title={activeTitle}>{activeTitle}</h1>
           </div>
           <div className="wb-center__status">
+            <div className="wb-actions">
+              <button type="button" className="wb-action" onClick={() => void openCapabilities()}>
+                <Command size={13} /> 能力
+              </button>
+              <button type="button" className="wb-action" onClick={() => void runCluster()} disabled={clusterBusy}>
+                {clusterBusy ? <CircleNotch size={13} className="spin" /> : <UsersThree size={13} />} 集群
+              </button>
+              <button type="button" className="wb-action" onClick={() => void runManuscript()} disabled={manuscriptBusy}>
+                {manuscriptBusy ? <CircleNotch size={13} className="spin" /> : <FileText size={13} />} 一键成稿
+              </button>
+            </div>
             <span className={cx('wb-pill', `wb-pill--${statusTone(activeStatus)}`)}>
               {activeStatus === 'running' || activeStatus === 'queued' ? <CircleNotch size={11} className="spin" /> : <span className="wb-pill__dot" />}
               {RUN_LABEL[activeStatus] ?? AGENT_LABEL[activeStatus] ?? activeStatus}
@@ -601,6 +668,42 @@ export function WorkbenchPage(): React.JSX.Element {
                   </button>
                 ))}
               </div>
+            </div>
+          ) : null}
+
+          {clusterResult ? (
+            <div className="wb-cluster">
+              <div className="wb-cluster__head">
+                <UsersThree size={15} />
+                <span>多智能体集群</span>
+                <span className="wb-eyebrow">{clusterResult.roles.length} ROLES · {clusterResult.model}</span>
+              </div>
+              <div className="wb-cluster__question">{clusterResult.question}</div>
+              <div className="wb-run-answer"><Markdown>{clusterResult.synthesis}</Markdown></div>
+              <details className="wb-cluster__roles">
+                <summary>查看各角色意见</summary>
+                {clusterResult.roles.map((role) => (
+                  <div key={role.role} className="wb-cluster__role">
+                    <h4>{role.label}</h4>
+                    <Markdown>{role.content}</Markdown>
+                  </div>
+                ))}
+              </details>
+            </div>
+          ) : null}
+
+          {manuscriptResult ? (
+            <div className="wb-manuscript">
+              <div className="wb-manuscript__head">
+                <FileText size={15} />
+                <span>一键成稿完成</span>
+                <span className="wb-eyebrow">{manuscriptResult.chars.toLocaleString()} 字</span>
+              </div>
+              <h3>{manuscriptResult.title}</h3>
+              <p>{manuscriptResult.sections.map((section) => section.title).join(' · ')}</p>
+              <button type="button" className="wb-action" onClick={() => setPage('writing')}>
+                <FileText size={13} /> 打开写作舱
+              </button>
             </div>
           ) : null}
 
@@ -746,6 +849,40 @@ export function WorkbenchPage(): React.JSX.Element {
           </p>
         </section>
       </aside>
+
+      {capabilitiesOpen ? createPortal((
+        <div className="wb-capabilities" role="dialog" aria-modal="true" aria-label="科研能力 API">
+          <div className="wb-capabilities__sheet">
+            <header>
+              <div>
+                <span className="wb-eyebrow">RESEARCH CAPABILITY API</span>
+                <h2>Pi 可调用的科研能力</h2>
+              </div>
+              <button type="button" className="wb-action" onClick={() => setCapabilitiesOpen(false)}>关闭</button>
+            </header>
+            <p className="wb-muted">
+              直接用自然语言吩咐 Pi，例如“用 RAG 查一下首效证据，再启动深度研究”。Pi 会先列出能力，再通过 <code>sciark_call</code> 调用。
+            </p>
+            <div className="wb-capabilities__list">
+              {capabilities.map((item) => (
+                <div key={item.id} className="wb-capability">
+                  <div className="wb-capability__top">
+                    <span className="wb-capability__id">{item.id}</span>
+                    {item.dangerous ? <span className="wb-capability__warn">需确认</span> : null}
+                    <span className="wb-eyebrow">{RESEARCH_CATEGORY_LABEL[item.category]}</span>
+                  </div>
+                  <strong>{item.label}</strong>
+                  <p>{item.description}</p>
+                  {item.argumentsHint ? <code>{item.argumentsHint}</code> : null}
+                </div>
+              ))}
+              {!capabilities.length ? <p className="wb-muted">正在读取能力注册表…</p> : null}
+            </div>
+          </div>
+        </div>
+      ), document.body) : null}
     </div>
   )
 }
+
+

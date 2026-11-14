@@ -99,6 +99,30 @@ export const LITERATURE_SOURCES: SourceMeta[] = [
     homepage: 'https://www.semanticscholar.org/',
     coverage: '2 亿+ 论文',
     defaultEnabled: false
+  },
+  {
+    id: 'google-scholar',
+    name: 'Google Scholar',
+    shortName: 'Scholar',
+    description: '跨出版商与机构库的广泛检索；可能触发人机验证，结果需逐条核对。',
+    domain: '多学科',
+    access: 'metadata',
+    requiresKey: false,
+    homepage: 'https://scholar.google.com/',
+    coverage: '全球学术网页索引',
+    defaultEnabled: false
+  },
+  {
+    id: 'google-research',
+    name: 'Google Research',
+    shortName: 'GResearch',
+    description: 'Google Research 的论文集合；通过开放学术图谱索引检索其机构成果。',
+    domain: '计算机 / 交叉学科',
+    access: 'metadata',
+    requiresKey: false,
+    homepage: 'https://research.google/pubs/',
+    coverage: 'Google 研究论文',
+    defaultEnabled: false
   }
 ]
 
@@ -131,9 +155,6 @@ export const FREE_LIBRARIES: FreeLibrary[] = [
   { name: '中国知网 CNKI', url: 'https://www.cnki.net/', description: '检索与摘要免费；全文需学校或机构订阅，可通过校园 VPN 访问', kind: 'index', access: 'school' }
 ]
 
-export const DEFAULT_CAMPUS_URL =
-  'https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fcfe438e2622711e6f1d9ab8d6502720771750/'
-
 export type CampusDatabaseCategory = 'foreign' | 'chinese' | 'trial'
 
 export interface CampusDatabase {
@@ -157,11 +178,11 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '外文电子图书',
     category: 'foreign',
-    url: DEFAULT_CAMPUS_URL,
+    url: '',
     note: '从学校数据库门户选择具体电子书平台。'
   },
-  { name: '优秀传统文化视频库', category: 'chinese', url: DEFAULT_CAMPUS_URL, note: '从学校数据库门户进入。' },
-  { name: '研知科研支持数据库', category: 'chinese', url: DEFAULT_CAMPUS_URL, note: '从学校数据库门户进入。' },
+  { name: '优秀传统文化视频库', category: 'chinese', url: '', note: '从学校数据库门户进入。' },
+  { name: '研知科研支持数据库', category: 'chinese', url: '', note: '从学校数据库门户进入。' },
   { name: 'CNKI 中国知网', category: 'chinese', url: 'https://www.cnki.net/' },
   { name: '国研网', category: 'chinese', url: 'https://www.drcnet.com.cn/' },
   { name: '高校财经数据库', category: 'chinese', url: 'http://www.bjinfobank.com/' },
@@ -170,8 +191,8 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   { name: '万方数据', category: 'chinese', url: 'https://www.wanfangdata.com.cn/' },
   { name: '超星图书', category: 'chinese', url: 'https://www.chaoxing.com/' },
   { name: '方正图书', category: 'chinese', url: 'https://www.apabi.com/' },
-  { name: '知心心理资源平台', category: 'trial', url: DEFAULT_CAMPUS_URL, note: '试用资源，从学校数据库门户进入。' },
-  { name: '智博（外文学术·科研服务）平台', category: 'trial', url: DEFAULT_CAMPUS_URL, note: '试用资源，从学校数据库门户进入。' },
+  { name: '知心心理资源平台', category: 'trial', url: '', note: '试用资源，从学校数据库门户进入。' },
+  { name: '智博（外文学术·科研服务）平台', category: 'trial', url: '', note: '试用资源，从学校数据库门户进入。' },
   { name: '掌阅精选数字图书馆', category: 'trial', url: 'https://www.ireader.com/' },
   { name: '京东读书专业版', category: 'trial', url: 'https://jdread.jd.com/' },
   { name: '书香中国', category: 'trial', url: 'https://www.chineseall.cn/' },
@@ -179,7 +200,7 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   { name: '化学工业出版社电子图书馆', category: 'trial', url: 'https://www.cip.com.cn/' },
   { name: '电子工业出版社（知阅）在线电子书', category: 'trial', url: 'https://www.phei.com.cn/' },
   { name: '懒人听书线上资源', category: 'trial', url: 'https://www.lrts.me/' },
-  { name: '软件通', category: 'trial', url: DEFAULT_CAMPUS_URL, note: '试用资源，从学校数据库门户进入。' }
+  { name: '软件通', category: 'trial', url: '', note: '试用资源，从学校数据库门户进入。' }
 ]
 
 export const CAMPUS_CATEGORY_LABEL: Record<CampusDatabaseCategory, string> = {
@@ -187,3 +208,5 @@ export const CAMPUS_CATEGORY_LABEL: Record<CampusDatabaseCategory, string> = {
   chinese: '中文数据库',
   trial: '试用数据库'
 }
+
+

@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.0.2</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.1.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -124,7 +124,8 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 ### 02 · 文献雷达
 
-- 默认聚合 **Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ**，可选 Semantic Scholar。
+- 默认聚合 **Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ**，可选 Semantic Scholar、Google Scholar、Google Research。
+- Google Scholar 若要求人机验证，会明确提示而不是伪造结果；可先在校园通道完成验证再重试。Google Research 通过 OpenAlex 的 Google 机构过滤检索。
 - AI 文献侦察员把中文问题拆成概念块、双语同义词与布尔检索式。
 - 展示每个来源的响应状态、耗时与错误；单源失败不阻断全部结果。
 - 摘要预览、OA 标记、DOI/PDF 链接、批量收入库。
@@ -173,7 +174,8 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 - 柱状、折线、散点、箱线、直方、相关热图、饼图。
 - 字段映射、聚合方式、排序、配色、网格、图例实时可调。
 - AI 推荐必须基于真实数据列；图注提示样本量、聚合方式与限制。
-- 导出 1600px PNG（带标题、图注与项目标识）或聚合数据 CSV。
+- 内置 `scientific-figure-making` 出版级模板：语义色板、白底、去上/右边框、2.5px 轴线；模板一键套用。
+- 导出 2400px / 300dpi 白底 PNG（带标题、图注与项目标识）、SVG 矢量或聚合数据 CSV；Web 控制台直接下载。
 
 ![图表工坊](./docs/screenshots/charts.png)
 
@@ -370,7 +372,7 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 
 - **Windows / Linux**：同一套 Electron 主进程，electron-builder 提供 NSIS/portable 与 AppImage/deb 目标；主进程通过 `electronFacade` 在无 Electron 时降级。
 - **Android / 移动浏览器**：不打包原生 APK，而是通过响应式 Web 控制台 + PWA（manifest、service worker、主屏图标）接入；手机（≤600px）侧栏变抽屉、任务流横向滚动、输入框 16px 防聚焦缩放；平板（761–1100px）使用更舒展的阅读边距，触控操作不小于 44px，并处理刘海/底部手势安全区。
-- **后台托盘**：关闭窗口默认隐藏到托盘，研究运行不中断；托盘菜单可显示工作台、新建课题、打开数据目录或真正退出；单实例锁保证再次点击图标只恢复已有窗口。
+- **关闭行为与后台托盘**：2.1.0 起关闭窗口默认询问「最小化到托盘 / 退出 / 取消」；有计算任务、深度研究或研究代理在运行时给出警告。勾选「不再提醒」会记住这次选择，之后可在设置 → 桌面与关闭中改成始终托盘/始终退出。托盘菜单可显示工作台、新建课题、打开数据目录或真正退出；`instance.lock` 与单实例锁保证重复点击图标只恢复已有窗口。
 - **WSL / 无 GUI 服务器**：`node out/server/index.cjs --host 0.0.0.0 --port 7788` 启动 HTTP/Web 控制台，复用同一套 IPC 服务；支持 Bearer、Cookie 与一次性 token。
 - Web 端的限制会明确提示：本地文件对话框、文件夹定位、系统缩放不可用；PDF 以 base64 传输。
 
@@ -378,6 +380,30 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
   <img src="./docs/screenshots/v2/android-phone.png" width="24%" alt="Android 手机工作台">
   <img src="./docs/screenshots/v2/android-tablet.png" width="36%" alt="Android 平板工作台">
   <img src="./docs/screenshots/v2/mobile-nav.png" width="24%" alt="手机抽屉导航">
+</p>
+
+### 21 · 可指挥的能力、集群与一键成稿
+
+研究工作台不只回答问题，也可以执行研究动作。工作台顶部的命令入口与 Pi Agent 共用同一个能力注册表：项目概况、文献检索、RAG 问答、笔记、分析、图表、写作、计算任务、分子解析、协作状态、用量等 23 项能力都带参数说明；Pi 通过两个工具发现与调用，不必为每个模块写一次提示词。
+
+- **人在环上**：提交计算代码等危险能力标注「需确认」，Agent 必须先向研究者说明参数与影响。
+- **多智能体集群**：侦察员、方法学家、证据审读员、编辑四个角色并行工作，最后由主编合并；分歧与证据强度保留在结果里，不会被一段漂亮的综合掩盖。
+- **一键成稿**：从当前课题的文献、笔记、分析与图表生成 4–6 节大纲，再逐节写成文稿；某节输出被推理耗尽时会提高预算重试，仍失败则保留占位并继续，不会让整篇稿件丢失。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/workbench-capabilities.png" width="46%" alt="工作台能力目录">
+  <img src="./docs/screenshots/v2/cluster-result.png" width="46%" alt="多智能体集群结果">
+</p>
+
+### 22 · 出版级图表与论文模板
+
+图表工坊内置 `scientific-figure-making` 技能：白底、去上/右边框、2.5px 轴线、语义配色（蓝=提出方法、绿=改进、红=基线、灰=参考），并提供分组柱、趋势、热图、散点、箱线五套模板。导出支持 SVG 矢量与 2400px、300dpi 的 PNG；Web 控制台直接下载，桌面端走系统保存对话框。
+
+论文模板的结构规划会自动继承同一套图表规则，并在规划弹窗中展示色板与规范；模板中的图表槽位会提示样本量、误差线含义与检验方法，避免“先画图、后补图注”。
+
+<p align="center">
+  <img src="./docs/screenshots/v2/charts-publication.png" width="56%" alt="出版级图表模板与色板">
+  <img src="./docs/screenshots/v2/template-figure-rules.png" width="38%" alt="论文模板中的图表规范">
 </p>
 
 ## 多智能体与工作流编排
@@ -447,7 +473,7 @@ flowchart TB
   Services --> LAN[LAN HTTP + UDP 发现]
   Services --> Zotero[Zotero 只读 SQLite]
   Services --> Usage[UsageLedger<br/>token / 缓存 / 成本]
-  Services --> Sources[OpenAlex / Crossref / EPMC<br/>arXiv / PubMed / DOAJ / S2]
+  Services --> Sources[OpenAlex / Crossref / EPMC<br/>arXiv / PubMed / DOAJ / S2<br/>Google Scholar / Google Research]
 
   UI --> Stats[本地统计引擎]
   UI --> Charts[ECharts]
@@ -548,6 +574,7 @@ POST start
 - `src/shared/templatePlan.ts` 先用保守规则规划章节用途与图表映射，再（在有 API Key 时）调用规划 Agent，把模板 section keys、slot ids 与真实 chart/dataset ids 绑定；输出经白名单校验，解析失败自动回退规则规划。
 - `draft.templatePlan` 持久化到 SQLite；版本快照同时保存模板绑定与规划。
 - 逐节撰写时把当前章节目的、图表位和模板规则注入提示词；图表位通过“插入图表位”落为带图注/来源的占位块。
+- 2.1.0 起规则规划自动继承 `scientific-figure-making` 的图表规范（白底、无上/右边框、语义配色、矢量/300dpi、图注要素），模板规划弹窗直接展示色板与规则。
 - 不保留 Word/LaTeX 原始排版——只提取可编辑的论文结构。
 
 
@@ -601,7 +628,7 @@ skills/
 
 ### 默认免费来源
 
-Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic Scholar 可选。**免费检索 ≠ 免费全文**：只有来源标注为 OA 且链接可访问时，才能阅读全文。
+Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic Scholar、Google Scholar、Google Research 可选。**免费检索 ≠ 免费全文**：只有来源标注为 OA 且链接可访问时，才能阅读全文。Google Scholar 可能触发人机验证，SciArk 会显示对应提示；Google Research 通过 OpenAlex 机构过滤检索，不抓取验证页。
 
 参考：
 
@@ -613,18 +640,18 @@ Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic
 - Unpaywall：寻找论文合法免费版本。
 - OATD / NDLTD：学位论文。
 
-### 青岛科技大学校园 VPN 与知网
+### 校园 VPN 与知网
 
 SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗口：
 
 1. 在应用内点击「校园通道」。
-2. 使用自己的学校统一身份认证登录青岛科技大学 WebVPN。
+2. 使用自己的学校统一身份认证登录学校 WebVPN。
 3. 从学校数据库门户进入知网等已购资源。
 4. 正常检索并导出 RIS / EndNote。
 5. 回到 SciArk 导入题录。
 
-预置入口：
-`https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fcfe438e2622711e6f1d9ab8d6502720771750/`
+门户地址：
+SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动填写你所在学校的 WebVPN / 图书馆门户地址；留空时校园窗口会显示填写引导，不会自动打开第三方地址。界面上的经纬度来自运行时定位（IP 或设备定位），不是固定在代码里的城市坐标。
 
 学校账号不会被 SciArk 保存；能否访问全文取决于学校订阅与数据库许可。
 
@@ -636,9 +663,9 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.0.2-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.0.2-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.0.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.1.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.1.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.1.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -833,7 +860,16 @@ SciArk/
 
 ## 路线图
 
-2.0.2（当前）：
+2.1.0（当前）：
+
+- **可指挥的研究工作台**：工作台命令栏可直接用自然语言调度 23 项研究能力（项目、文献、RAG、笔记、分析、图表、写作、计算、分子、协作、运行、设置），Pi Agent 通过 `sciark_capabilities` / `sciark_call` 调用；危险操作在执行前要求确认。
+- **多智能体集群**：四个研究角色并行给出方法、证据与审读意见，再由主编综合；结果卡保留每个角色的原始意见。
+- **一键成稿**：从项目证据生成 4–6 节大纲，逐节写作并保存为写作舱文稿；单节输出预算不足时自动加倍重试，并保留已完成章节。
+- **scientific-figure-making 内置**：图表工坊新增出版级模板、语义色板、白底无边框规范、SVG 与 2400px/300dpi PNG 导出；论文模板规划自动继承同一套图表规则。
+- **关闭行为与单实例**：关闭窗口可询问「最小化到托盘 / 退出 / 取消」，有运行任务时警告，可勾选不再提醒并在设置中修改；`instance.lock` 与单实例锁共同阻止意外多开。
+- 28 个测试文件、257 项单测；Windows 打包与 Web 控制台双端验收。
+
+2.0.2：
 
 - **PDF 触控笔**：平板横屏与手写笔圈画；笔迹归一化持久化，圈选文字后就地提问。
 - **分子工作台补全**：SMILES 解析、青碳高光渲染、Gaussian/ORCA cube 等值面、轨道正负相位、ESP 色尺与单位、Multiwfn/NTO 中文指引；检查器改为页面内滚动。
@@ -1028,15 +1064,18 @@ SciArk/
 ## 许可与致谢
 
 - 项目代码：MIT License（见 [LICENSE](./LICENSE)）。
-- 开放文献数据来自 Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar；请遵守各自使用条款与速率限制。
+- 开放文献数据来自 Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research；请遵守各自使用条款与速率限制。
 - 界面设计方法参考 [Oil UI](https://github.com/oil-oil/oil-ui)（MIT）的方向探索、视觉层级与真实画面验收流程。
 - 特别致谢所有坚持开放获取、开放元数据与开放基础设施的研究者与维护者。
 
 ---
 
 <p align="center">
-  <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH · 36.07°N / 120.38°E</sub>
+  <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH</sub>
 </p>
+
+
+
 
 
 

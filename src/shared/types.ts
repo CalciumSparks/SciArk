@@ -8,6 +8,8 @@ export type LiteratureSourceId =
   | 'pubmed'
   | 'semanticscholar'
   | 'doaj'
+  | 'google-scholar'
+  | 'google-research'
 
 export type ProjectStage = 'question' | 'literature' | 'design' | 'data' | 'writing' | 'done'
 export type ReadingStatus = 'unread' | 'reading' | 'read' | 'archived'
@@ -48,6 +50,16 @@ export interface LiteratureSettings {
   maxResultsPerSource: number
 }
 
+export interface GeoLocation {
+  latitude: number
+  longitude: number
+  city: string
+  region: string
+  country: string
+  label: string
+  source: 'ip' | 'gps'
+}
+
 export interface CampusSettings {
   vpnUrl: string
   autoOpenOnLaunch: boolean
@@ -70,6 +82,13 @@ export interface ComputeSettings {
   rPath: string
 }
 
+export type DesktopCloseAction = 'ask' | 'tray' | 'quit'
+
+export interface DesktopSettings {
+  closeAction: DesktopCloseAction
+  skipClosePrompt: boolean
+}
+
 export interface AppSettings {
   version: number
   onboarded: boolean
@@ -80,6 +99,7 @@ export interface AppSettings {
   ui: UISettings
   usage: UsageSettings
   compute: ComputeSettings
+  desktop: DesktopSettings
   lastBackupAt: string | null
 }
 
@@ -532,7 +552,7 @@ export interface ChartSpec {
   yField: string
   groupField?: string
   aggregate: 'none' | 'mean' | 'median' | 'sum' | 'count'
-  palette: 'field' | 'ink' | 'signal' | 'mono'
+  palette: 'field' | 'ink' | 'signal' | 'mono' | 'publication'
   showGrid: boolean
   showLegend: boolean
   xLabel?: string
@@ -929,3 +949,6 @@ export interface DashboardSummary extends ProjectStats {
   paperGrowth: { label: string; value: number }[]
   stageCounts: Record<ProjectStage, number>
 }
+
+
+

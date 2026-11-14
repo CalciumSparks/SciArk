@@ -3,6 +3,7 @@ import type { AnnotationInput, PaperAskRequest, PaperAskResult, PaperText, PdfAn
 import type { AgentCreateInput, AgentEvent, AgentSessionDetail, AgentSessionInfo } from './agentKernel'
 import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from './jobs'
 import type { RagAskResult, RagSearchResult } from './ragApi'
+import type { ResearchCapability, ResearchInvokeResult, ClusterResult, ManuscriptResult } from './research'
 import type { RunFrame } from './runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
 import type { ZoteroCollection, ZoteroDetectResult } from './zotero'
@@ -25,6 +26,7 @@ import type {
   EvolutionSnapshot,
   ExperimentPlan,
   FileFilter,
+  GeoLocation,
   ImportRecord,
   KnowledgeHit,
   LanDevice,
@@ -55,7 +57,7 @@ import type {
   AnalysisRecord
 } from './types'
 
-export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'literature' | 'campus' | 'ui' | 'usage' | 'version'>> & {
+export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'literature' | 'campus' | 'ui' | 'usage' | 'desktop' | 'version'>> & {
   profile?: Partial<UserProfile>
   ai?: Partial<Omit<AppSettings['ai'], 'hasApiKey' | 'keyHint'>> & {
     apiKey?: string
@@ -71,6 +73,7 @@ export type SettingsPatch = Partial<Omit<AppSettings, 'profile' | 'ai' | 'litera
   ui?: Partial<AppSettings['ui']>
   usage?: Partial<AppSettings['usage']>
   compute?: Partial<AppSettings['compute']>
+  desktop?: Partial<AppSettings['desktop']>
 }
 
 export interface ProjectUpdate {
@@ -165,8 +168,10 @@ export interface SciArkAPI {
     clipboardWrite(text: string): Promise<void>
     clipboardRead(): Promise<string>
     setZoom(factor: number): Promise<void>
+    closeWindow(): Promise<void>
     chooseDirectory(): Promise<string | null>
     version(): Promise<{ app: string; electron: string; node: string; chrome: string }>
+    location(): Promise<GeoLocation | null>
     onMainMenu(callback: (action: string) => void): () => void
   }
   settings: {
@@ -337,6 +342,12 @@ export interface SciArkAPI {
     ack(projectId: string, runId: string, seq: number): Promise<RunSummary | null>
     onEvent(callback: (event: RunEvent) => void): () => void
   }
+  research: {
+    capabilities(projectId: string): Promise<ResearchCapability[]>
+    invoke(projectId: string, capability: string, args?: Record<string, unknown>): Promise<ResearchInvokeResult>
+    cluster(projectId: string, question: string): Promise<ClusterResult>
+    manuscript(projectId: string, title?: string, focus?: string): Promise<ManuscriptResult>
+  }
   campus: CampusAPI
 }
 
@@ -349,7 +360,9 @@ export const IPC = {
   appClipboardWrite: 'app:clipboard-write',
   appClipboardRead: 'app:clipboard-read',
   appSetZoom: 'app:set-zoom',
+  appCloseWindow: 'app:close-window',
   appVersion: 'app:version',
+  appLocation: 'app:location',
   appChooseDirectory: 'app:choose-directory',
   appMenuEvent: 'app:menu-event',
   settingsGet: 'settings:get',
@@ -480,6 +493,10 @@ export const IPC = {
   runsCancel: 'runs:cancel',
   runsAck: 'runs:ack',
   runsEvent: 'runs:event',
+  researchCapabilities: 'research:capabilities',
+  researchInvoke: 'research:invoke',
+  researchCluster: 'research:cluster',
+  researchManuscript: 'research:manuscript',
   campusOpen: 'campus:open',
   campusClose: 'campus:close',
   campusNavigate: 'campus:navigate',
@@ -487,3 +504,6 @@ export const IPC = {
   campusGetState: 'campus:get-state',
   campusState: 'campus:state'
 } as const
+
+
+

@@ -1,5 +1,6 @@
 import type * as Electron from 'electron'
 import { electronApi } from './electronFacade'
+import { approximateLocation } from './location'
 import { resolveDocumentsDir } from './paths'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
@@ -46,6 +47,9 @@ import type { JobService } from './jobs'
 import type { PiKernel } from './piAgent'
 import type { RagService } from './rag'
 import type { RunService } from './runs'
+import type { CapabilityRegistry } from './capabilities'
+import type { ClusterService } from './cluster'
+import type { ManuscriptService } from './manuscript'
 import { ZoteroService } from './zotero'
 import { papersToBibtex } from '../shared/zotero'
 import { searchKnowledge } from './knowledge'
@@ -65,6 +69,10 @@ export function shutdownLan(): void {
   }
 }
 
+export function currentLan(): LanService | null {
+  return lanService
+}
+
 export interface IpcContext {
   db: SciArkDB
   projects: ProjectStore
@@ -80,6 +88,9 @@ export interface IpcContext {
   rag: RagService
   zotero: ZoteroService
   runs: RunService
+  capabilities: CapabilityRegistry
+  cluster: ClusterService
+  manuscript: ManuscriptService
   getMainWindow: () => Electron.BrowserWindow | null
   preloadPath: string
   dataDir: string
@@ -198,7 +209,7 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronTransport()): void {
-  const { db, projects, settings, ai, literature, evolution, campus, usage, annotations, jobs, agent, rag, zotero, runs, getMainWindow } =
+  const { db, projects, settings, ai, literature, evolution, campus, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
     ctx
   const electron = electronApi()
   const dialog = electron?.dialog ?? ({
@@ -307,12 +318,18 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     return result.filePaths[0]
   })
 
+  handle(IPC.appLocation, () => approximateLocation())
+
   handle(IPC.appVersion, () => ({
     app: ctx.appVersion,
     electron: process.versions.electron,
     node: process.versions.node,
     chrome: process.versions.chrome
   }))
+
+  handle(IPC.appCloseWindow, () => {
+    ctx.getMainWindow()?.close()
+  })
 
   transport.removeHandler(IPC.appSetZoom)
   transport.handle(IPC.appSetZoom, (event, factor) => {
@@ -495,7 +512,9 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
       'arxiv',
       'pubmed',
       'semanticscholar',
-      'doaj'
+      'doaj',
+      'google-scholar',
+      'google-research'
     ])
     const sanitized: SearchRequest = {
       query,
@@ -1076,6 +1095,19 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     runs.ack(asProject(projectId), asString(runId), Number(seq) || 0)
   )
 
+  handle(IPC.researchCapabilities, (projectId) =>
+    capabilities.list().filter(() => Boolean(asProject(projectId)))
+  )
+  handle(IPC.researchInvoke, (projectId, capability, args) =>
+    capabilities.invoke(asProject(projectId), asString(capability), (args ?? {}) as Record<string, unknown>)
+  )
+  handle(IPC.researchCluster, (projectId, question) =>
+    cluster.run(asProject(projectId), asString(question))
+  )
+  handle(IPC.researchManuscript, (projectId, title, focus) =>
+    manuscript.run(asProject(projectId), asString(title), asString(focus))
+  )
+
   handle(IPC.zoteroDetect, () => zotero.detect())
   handle(IPC.zoteroCollections, () => zotero.collections())
   handle(IPC.zoteroImport, (projectId, collectionId) => {
@@ -1107,4 +1139,6 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     // The settings store creates on first update; nothing to do here.
   }
 }
+
+
 

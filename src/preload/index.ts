@@ -47,14 +47,16 @@ import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from '../shared/jobs
 import type { RagAskResult, RagSearchResult, RagStatus } from '../shared/ragApi'
 import type { RunFrame } from '../shared/runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from '../shared/runs'
+import type { ClusterResult, ManuscriptResult, ResearchCapability, ResearchInvokeResult } from '../shared/research'
 import type { ZoteroCollection, ZoteroDetectResult } from '../shared/zotero'
 import type { UsageRecord, UsageSummary } from '../shared/usage'
 // Sandboxed preloads cannot require local chunks, so channel names stay inline.
 const IPC = {
   appBootstrap: 'app:bootstrap', appOpenExternal: 'app:open-external', appOpenDataFolder: 'app:open-data-folder',
   appSaveAs: 'app:save-as', appOpenFile: 'app:open-file', appClipboardWrite: 'app:clipboard-write',
-  appClipboardRead: 'app:clipboard-read', appVersion: 'app:version', appMenuEvent: 'app:menu-event',
-  appSetZoom: 'app:set-zoom', appChooseDirectory: 'app:choose-directory',
+  appClipboardRead: 'app:clipboard-read', appVersion: 'app:version',
+  appLocation: 'app:location', appMenuEvent: 'app:menu-event',
+  appSetZoom: 'app:set-zoom', appCloseWindow: 'app:close-window', appChooseDirectory: 'app:choose-directory',
   settingsGet: 'settings:get', settingsSave: 'settings:save', settingsTestAI: 'settings:test-ai',
   settingsRevealAIKey: 'settings:reveal-ai-key', settingsListModels: 'settings:list-models',
   settingsCompleteOnboarding: 'settings:complete-onboarding', settingsResetOnboarding: 'settings:reset-onboarding',
@@ -98,6 +100,8 @@ const IPC = {
   zoteroBibtex: 'zotero:bibtex',
   runsList: 'runs:list', runsGet: 'runs:get', runsFrames: 'runs:frames', runsStart: 'runs:start',
   runsCancel: 'runs:cancel', runsAck: 'runs:ack', runsEvent: 'runs:event',
+  researchCapabilities: 'research:capabilities', researchInvoke: 'research:invoke',
+  researchCluster: 'research:cluster', researchManuscript: 'research:manuscript',
   campusNavigate: 'campus:navigate', campusOpenExternal: 'campus:open-external', campusGetState: 'campus:get-state',
   campusState: 'campus:state'
 } as const
@@ -115,8 +119,10 @@ const api: SciArkAPI = {
     clipboardWrite: (text) => invoke<void>(IPC.appClipboardWrite, text),
     clipboardRead: () => invoke<string>(IPC.appClipboardRead),
     setZoom: (factor: number) => invoke<void>(IPC.appSetZoom, factor),
+    closeWindow: () => invoke<void>(IPC.appCloseWindow),
     chooseDirectory: () => invoke<string | null>(IPC.appChooseDirectory),
     version: () => invoke<{ app: string; electron: string; node: string; chrome: string }>(IPC.appVersion),
+    location: () => invoke<import('../shared/types').GeoLocation | null>(IPC.appLocation),
     onMainMenu: (callback) => {
       const listener = (_: unknown, action: string): void => callback(action)
       ipcRenderer.on(IPC.appMenuEvent, listener)
@@ -324,6 +330,16 @@ const api: SciArkAPI = {
       return () => ipcRenderer.removeListener(IPC.runsEvent, listener)
     }
   },
+  research: {
+    capabilities: (projectId: string) =>
+      invoke<ResearchCapability[]>(IPC.researchCapabilities, projectId),
+    invoke: (projectId: string, capability: string, args: Record<string, unknown> = {}) =>
+      invoke<ResearchInvokeResult>(IPC.researchInvoke, projectId, capability, args),
+    cluster: (projectId: string, question: string) =>
+      invoke<ClusterResult>(IPC.researchCluster, projectId, question),
+    manuscript: (projectId: string, title?: string, focus?: string) =>
+      invoke<ManuscriptResult>(IPC.researchManuscript, projectId, title, focus)
+  },
   campus: {
     open: (targetUrl?: string) => invoke<void>(IPC.campusOpen, targetUrl),
     close: () => invoke<void>(IPC.campusClose),
@@ -379,5 +395,7 @@ export type {
 }
 
 contextBridge.exposeInMainWorld('sciark', api)
+
+
 
 

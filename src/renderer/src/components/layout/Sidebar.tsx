@@ -62,7 +62,10 @@ const STAGE_LABEL: Record<string, string> = {
   done: '完成'
 }
 
+import { formatCoordinates, formatPlace, useGeoLocation } from '@/lib/geo'
+
 export function Sidebar(): React.JSX.Element {
+  const geo = useGeoLocation()
   const page = useAppStore((s) => s.page)
   const projects = useAppStore((s) => s.projects)
   const activeId = useAppStore((s) => s.activeProjectId)
@@ -397,7 +400,7 @@ export function Sidebar(): React.JSX.Element {
           </span>
         </div>
       </div>
-      <div className="sidebar__coordinate">36.07°N / 120.38°E · QINGDAO</div>
+      <div className="sidebar__coordinate" title={formatPlace(geo)}>{formatCoordinates(geo)}</div>
     </aside>
   )
 }
@@ -506,3 +509,4 @@ export function AgentToken({ agentId }: { agentId: keyof typeof AGENT_BY_ID }): 
 export function openCampus(): void {
   void window.sciark.campus.open().catch((error) => toast.error(readableError(error)))
 }
+

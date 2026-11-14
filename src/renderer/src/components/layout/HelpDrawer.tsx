@@ -182,7 +182,7 @@ export function HelpDrawer(): React.JSX.Element | null {
           <section className="help-section" id="help-campus">
             <div className="eyebrow" style={{ marginBottom: 6 }}>04 / CAMPUS ACCESS</div>
             <h3>校园通道：使用自己的学校订阅</h3>
-            <p>SciArk 内置一个独立、隔离的校园浏览窗口。你用自己的账号登录青岛科技大学 VPN，再从门户进入知网等已购数据库。应用不保存你的学校账号，也不绕过访问控制。</p>
+            <p>SciArk 内置一个独立、隔离的校园浏览窗口。你用自己的账号登录所在学校的 WebVPN，再从门户进入已购数据库。应用不保存你的学校账号，也不绕过访问控制。</p>
             <ol className="help-steps">
               <li>点击“校园通道”，在登录页输入学校统一身份认证账号。</li>
               <li>登录成功后，从 VPN 门户进入中国知网（CNKI）或其他数据库。</li>
@@ -265,3 +265,4 @@ export function HelpDrawer(): React.JSX.Element | null {
     </>
   )
 }
+

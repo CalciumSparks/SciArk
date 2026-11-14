@@ -106,6 +106,133 @@ function rankRecord(record: Omit<RawSearchResult, 'rank' | 'source'>, idx: numbe
   return idx
 }
 
+async function getText(url: string, init?: RequestInit, timeout = SOURCE_TIMEOUT): Promise<string> {
+  const response = await fetch(url, {
+    ...init,
+    signal: AbortSignal.timeout(timeout),
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'Accept-Language': 'en-US,en;q=0.9,zh-CN;q=0.8',
+      'User-Agent': USER_AGENT,
+      ...(init?.headers ?? {})
+    }
+  })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.text()
+}
+
+function scholarHtmlToRecords(html: string, limit: number): RawSearchResult[] {
+  const blocks = html.split('<div class="gs_ri">').slice(1)
+  const records: RawSearchResult[] = []
+  for (const block of blocks.slice(0, limit)) {
+    const link = block.match(/<h3 class="gs_rt"[^>]*>([\s\S]*?)<\/h3>/i)?.[1] ?? ''
+    const href = link.match(/href="([^"]+)"/i)?.[1] ?? null
+    const title = stripTags(link.replace(/<span[^>]*>[\s\S]*?<\/span>/gi, ''))
+    if (!title) continue
+    const meta = stripTags(block.match(/<div class="gs_a">([\s\S]*?)<\/div>/i)?.[1] ?? '')
+    const snippet = stripTags(block.match(/<div class="gs_rs">([\s\S]*?)<\/div>/i)?.[1] ?? '')
+    const year = parseYear(meta)
+    const [authorPart = '', venuePart = ''] = meta.split(' - ')
+    const authors = authorPart
+      .split(',')
+      .map((name) => name.replace(/…/g, '').trim())
+      .filter((name) => name && !/^\d+$/.test(name))
+      .slice(0, 20)
+    records.push({
+      externalId: `scholar-${records.length + 1}`,
+      title,
+      authors,
+      year,
+      venue: venuePart.split(',')[0]?.trim() ?? '',
+      doi: null,
+      abstract: snippet,
+      url: href ? (href.startsWith('/') ? `https://scholar.google.com${href}` : href) : null,
+      pdfUrl: null,
+      source: 'google-scholar',
+      citationCount: null,
+      openAccess: false,
+      type: 'journal-article',
+      metadata: { scholarMeta: meta },
+      rank: rankRecord({ title } as Omit<RawSearchResult, 'rank' | 'source'>, records.length)
+    })
+  }
+  return records
+}
+
+async function searchGoogleScholar(ctx: ProviderContext): Promise<ProviderResult> {
+  const params = new URLSearchParams({
+    q: queryForSource('google-scholar', ctx.request.query),
+    hl: 'en',
+    num: String(Math.min(ctx.limit, 20)),
+    as_sdt: '0,5'
+  })
+  const html = await getText(`https://scholar.google.com/scholar?${params.toString()}`)
+  if (/Verifying\.\.\.|sgsync-verification|unusual traffic|captcha/i.test(html)) {
+    return {
+      records: [],
+      warning: 'Google Scholar 要求人机验证。请先在校园通道或系统浏览器打开 scholar.google.com 完成验证后重试；其余来源不受影响。'
+    }
+  }
+  return { records: scholarHtmlToRecords(html, ctx.limit) }
+}
+
+async function searchGoogleResearch(ctx: ProviderContext): Promise<ProviderResult> {
+  const params = new URLSearchParams({
+    search: queryForSource('google-research', ctx.request.query),
+    'per-page': String(Math.min(ctx.limit, 50)),
+    filter: 'institutions.id:I1291425158',
+    select:
+      'id,title,display_name,authorships,publication_year,primary_location,doi,abstract_inverted_index,cited_by_count,open_access,best_oa_location,type'
+  })
+  if (ctx.request.yearFrom) params.set('filter', `${params.get('filter')},from_publication_date:${ctx.request.yearFrom}-01-01`)
+  if (ctx.request.yearTo) params.set('filter', `${params.get('filter')},to_publication_date:${ctx.request.yearTo}-12-31`)
+  const data = await getJson<{
+    results?: {
+      id?: string
+      title?: string
+      display_name?: string
+      authorships?: { author?: { display_name?: string } }[]
+      publication_year?: number
+      primary_location?: { source?: { display_name?: string } }
+      doi?: string
+      abstract_inverted_index?: Record<string, number[]>
+      cited_by_count?: number
+      open_access?: { is_oa?: boolean; oa_url?: string }
+      best_oa_location?: { pdf_url?: string; landing_page_url?: string }
+      type?: string
+    }[]
+  }>(`https://api.openalex.org/works?${params.toString()}`)
+  return {
+    records: (data.results ?? []).map((item, idx) => {
+      const abstract = item.abstract_inverted_index
+        ? Object.entries(item.abstract_inverted_index)
+            .flatMap(([word, positions]) => positions.map((position) => [position, word] as const))
+            .sort((a, b) => a[0] - b[0])
+            .map(([, word]) => word)
+            .join(' ')
+            .slice(0, 6000)
+        : ''
+      return {
+        externalId: item.id?.split('/').pop(),
+        title: stripTags(item.title ?? item.display_name ?? ''),
+        authors: (item.authorships ?? []).map((a) => a.author?.display_name ?? '').filter(Boolean),
+        year: item.publication_year ?? null,
+        venue: item.primary_location?.source?.display_name ?? '',
+        doi: normalizeDoi(item.doi),
+        abstract,
+        url: item.best_oa_location?.landing_page_url ?? (item.id ? `https://openalex.org/${item.id.split('/').pop()}` : null),
+        pdfUrl: item.best_oa_location?.pdf_url ?? null,
+        source: 'google-research',
+        citationCount: item.cited_by_count ?? null,
+        openAccess: Boolean(item.open_access?.is_oa),
+        type: item.type,
+        metadata: { institution: 'Google (OpenAlex)', openAlexId: item.id },
+        rank: rankRecord({ title: '' } as Omit<RawSearchResult, 'rank' | 'source'>, idx)
+      }
+    })
+  }
+}
+
 function openAlexAbstract(inverted: unknown): string {
   if (!inverted || typeof inverted !== 'object') return ''
   const index = inverted as Record<string, number[]>
@@ -544,6 +671,8 @@ const PROVIDERS: Record<LiteratureSourceId, ProviderDefinition> = {
   pubmed: { id: 'pubmed', search: searchPubMed },
   openalex: { id: 'openalex', search: searchOpenAlex },
   doaj: { id: 'doaj', search: searchDoaj },
+  'google-scholar': { id: 'google-scholar', search: searchGoogleScholar },
+  'google-research': { id: 'google-research', search: searchGoogleResearch },
   semanticscholar: { id: 'semanticscholar', search: searchSemanticScholar }
 }
 
@@ -721,4 +850,5 @@ export class LiteratureService {
     }
   }
 }
+
 

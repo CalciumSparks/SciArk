@@ -25,6 +25,9 @@ import { JobService } from '../main/jobs'
 import { PiKernel } from '../main/piAgent'
 import { RagService } from '../main/rag'
 import { RunService } from '../main/runs'
+import { CapabilityRegistry } from '../main/capabilities'
+import { ClusterService } from '../main/cluster'
+import { ManuscriptService } from '../main/manuscript'
 import { ZoteroService } from '../main/zotero'
 import { resolveDocumentsDir, resolveProjectsDir, resolveUserDataDir } from '../main/paths'
 import { IPC } from '../shared/ipc'
@@ -85,8 +88,27 @@ const evolution = new EvolutionService(db, userData)
 const rag = new RagService(db, ai)
 const annotations = new AnnotationsService(db, projectStore, ai)
 const jobs = new JobService(db, projectStore, settings, (event) => broadcast(IPC.jobsEvent, event))
-const agent = new PiKernel(db, projectStore, settings, (event) => broadcast(IPC.agentEvent, event))
 const runs = new RunService(db, projectStore, ai, rag, (event) => broadcast(IPC.runsEvent, event))
+const cluster = new ClusterService(db, ai)
+const manuscript = new ManuscriptService(db, ai)
+const capabilities = new CapabilityRegistry({
+  db,
+  projects: projectStore,
+  settings,
+  ai,
+  literature,
+  rag,
+  usage: usageLedger,
+  jobs,
+  runs,
+  lan: () => null,
+  annotations
+})
+const agent = new PiKernel(db, projectStore, settings, (event) => broadcast(IPC.agentEvent, event), {
+  capabilities,
+  cluster,
+  manuscript
+})
 const zotero = new ZoteroService()
 
 const handlers = new Map<string, (event: unknown, ...params: unknown[]) => unknown>()
@@ -125,7 +147,10 @@ const context: IpcContext = {
   agent,
   runs,
   rag,
-  zotero
+  zotero,
+  capabilities,
+  cluster,
+  manuscript
 }
 registerIpc(context, transport)
 

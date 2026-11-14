@@ -11,6 +11,8 @@
 | OpenAlex | 题录、摘要倒排索引、OA 状态、主题 | 链接 | 无需 | 服务偶尔 503，客户端会单源降级 |
 | DOAJ | 开放获取期刊文章题录 | 部分 OA | 无需 | 经 DOAJ 收录筛选 |
 | Semantic Scholar | 题录、摘要、引用、开放 PDF | 部分 OA | 可选 | 共享速率限制严格，默认关闭 |
+| Google Scholar | 网页题录 | 取决于来源 | 无需 | 可能要求人机验证；验证时明确提示，不伪造结果 |
+| Google Research | Google 机构论文题录 | 链接 | 无需 | 通过 OpenAlex 机构过滤检索，不抓取验证页 |
 
 所有来源都直接由主进程访问，没有 SciArk 代理服务器。
 
@@ -34,7 +36,7 @@
 - ScienceDirect、Wiley Online Library、SpringerLink、JSTOR、EBSCO。
 - ProQuest Dissertations & Theses Global (PQDT)。
 
-SciArk 的作用是：
+SciArk 不预置任何学校地址。在「设置 → 校园通道」手动填写你所在学校的 WebVPN / 图书馆门户地址后：
 
 1. 打开隔离的校园浏览窗口。
 2. 让你登录自己的学校账号。

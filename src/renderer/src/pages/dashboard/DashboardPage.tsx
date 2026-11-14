@@ -16,6 +16,7 @@ import type { DashboardSummary, Project, ProjectStage } from '@shared/types'
 import { effectiveStage, enabledRoute, stageEnabled, stageEnglish, stageTitle } from '@shared/researchRoute'
 import { useActiveProject, useAppStore } from '@/store/app'
 import { getAPI, readableError } from '@/lib/api'
+import { formatCoordinates, useGeoLocation } from '@/lib/geo'
 import { toast } from '@/store/toast'
 import { PageHead } from '@/components/layout/Sidebar'
 import { Button } from '@/components/ui/Button'
@@ -275,6 +276,7 @@ function buildTasks(summary: DashboardSummary, project: Project): TaskItem[] {
 }
 
 export function DashboardPage(): React.JSX.Element {
+  const geo = useGeoLocation()
   const project = useActiveProject()
   const setPage = useAppStore((s) => s.setPage)
   const hasKey = useAppStore((s) => Boolean(s.settings?.ai.hasApiKey))
@@ -402,7 +404,7 @@ export function DashboardPage(): React.JSX.Element {
           </div>
           <div className="row" style={{ gap: 18 }}>
             <span className="voyage-board__day mono">DAY {String(daysSince(project.createdAt)).padStart(3, '0')}</span>
-            <span className="voyage-board__coords mono">36.07°N / 120.38°E</span>
+            <span className="voyage-board__coords mono">{formatCoordinates(geo)}</span>
             <Compass size={42} />
           </div>
         </div>
@@ -638,7 +640,7 @@ export function DashboardPage(): React.JSX.Element {
       <div className="dash-footnote">
         <span>SCIARK / RESEARCH CHART</span>
         <span>项目创建于 {formatDate(project.createdAt)} · 数据保存在本机</span>
-        <span>36.07°N 120.38°E</span>
+        <span>{formatCoordinates(geo)}</span>
       </div>
 
       <ProjectEditModal
@@ -655,3 +657,4 @@ export function DashboardPage(): React.JSX.Element {
     </div>
   )
 }
+

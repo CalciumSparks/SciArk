@@ -1,12 +1,14 @@
 import type { ChartSpec, ChartType, DataRow, Dataset, DatasetColumn } from '@shared/types'
 import { aggregateRows, boxStats, histogram, topValues, toCsv } from '@shared/data'
 import { correlation, toNumeric } from '@shared/statistics'
+import { FIGURE_DEFAULT_COLORS, FIGURE_PALETTE, FIGURE_STYLE } from '@shared/figureSkill'
 
 const PALETTES: Record<ChartSpec['palette'], string[]> = {
   field: ['#244D40', '#C84B31', '#B08D57', '#6C8FA3', '#88B5A5', '#879E56', '#8A6F8E'],
   ink: ['#17201C', '#4C5952', '#7C877F', '#A7AFA8', '#C5CBC5', '#D9DED8'],
   signal: ['#D9ED72', '#A6BC35', '#5F7A3A', '#244D40', '#B7C96A', '#E9F5AD'],
-  mono: ['#244D40', '#2E5F50', '#397161', '#4B8774', '#649B89', '#8BB5A6']
+  mono: ['#244D40', '#2E5F50', '#397161', '#4B8774', '#649B89', '#8BB5A6'],
+  publication: FIGURE_DEFAULT_COLORS
 }
 
 const CHART_FONT = '"Microsoft YaHei UI", "Noto Sans SC", sans-serif'
@@ -30,6 +32,42 @@ function applySort<T extends { label: string; value: number }>(items: T[], sort:
 }
 
 function baseOption(spec: ChartSpec): Record<string, unknown> {
+  if (spec.palette === 'publication') {
+    return {
+      backgroundColor: FIGURE_STYLE.background,
+      animationDuration: 300,
+      textStyle: { fontFamily: FIGURE_STYLE.fontFamily.join(', '), color: '#222222' },
+      color: FIGURE_DEFAULT_COLORS,
+      grid: { left: 64, right: 30, top: spec.showLegend ? 48 : 30, bottom: 62, containLabel: false },
+      legend: spec.showLegend
+        ? { top: 10, left: 0, itemWidth: 12, itemHeight: 8, icon: 'rect', textStyle: { fontSize: 11, color: '#333333' } }
+        : undefined,
+      tooltip: {
+        trigger: 'item',
+        backgroundColor: '#FFFFFF',
+        borderColor: '#BBBBBB',
+        borderWidth: 1,
+        textStyle: { color: '#222222', fontSize: 11 },
+        padding: [7, 10]
+      },
+      xAxis: {
+        axisLine: { lineStyle: { color: '#333333', width: FIGURE_STYLE.axisLinewidth } },
+        axisTick: { show: false },
+        axisLabel: { color: '#333333', fontSize: 11, hideOverlap: true, width: 110, overflow: 'truncate' },
+        splitLine: { show: false },
+        nameTextStyle: { fontSize: 11, color: '#222222' },
+        nameGap: 30
+      },
+      yAxis: {
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: '#333333', fontSize: 11 },
+        splitLine: spec.showGrid ? { lineStyle: { color: '#E5E5E5', width: 1 } } : { show: false },
+        nameTextStyle: { fontSize: 11, color: '#222222' },
+        nameGap: 42
+      }
+    }
+  }
   return {
     backgroundColor: '#F8F5EC',
     animationDuration: 420,
@@ -450,3 +488,4 @@ export function dependencyHint(dataset: Dataset): string {
 }
 
 export { toCsv }
+

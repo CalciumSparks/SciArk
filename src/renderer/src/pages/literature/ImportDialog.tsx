@@ -270,7 +270,7 @@ export function ImportDialog({
       {tab === 'campus' ? (
         <div className="import-section">
           <div className="campus-steps">
-            <div className="campus-step"><span>01</span><div><b>登录学校 VPN</b><p>在独立校园浏览窗口中输入青岛科技大学统一身份认证。SciArk 不读取、不保存你的学校账号。</p></div></div>
+            <div className="campus-step"><span>01</span><div><b>登录学校 VPN</b><p>在独立校园浏览窗口中输入你所在学校的统一身份认证。SciArk 不读取、不保存你的学校账号。</p></div></div>
             <div className="campus-step"><span>02</span><div><b>进入知网并检索</b><p>从学校数据库门户进入中国知网等已购资源，按平常方式检索文献。</p></div></div>
             <div className="campus-step"><span>03</span><div><b>导出题录</b><p>勾选文献 → 导出/参考文献 → 选择 RIS 或 EndNote → 下载题录文件。</p></div></div>
             <div className="campus-step"><span>04</span><div><b>回到 SciArk 导入</b><p>切换到“从文件读取”或粘贴题录。全文 PDF 请按学校规定合法下载与使用。</p></div></div>
@@ -324,3 +324,4 @@ export function ImportDialog({
     </Modal>
   )
 }
+

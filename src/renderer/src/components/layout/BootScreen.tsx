@@ -1,6 +1,8 @@
 import { LogoMark } from '@/components/brand/Logo'
+import { formatCoordinates, useGeoLocation } from '@/lib/geo'
 
 export function BootScreen(): React.JSX.Element {
+  const geo = useGeoLocation()
   return (
     <div className="boot-screen">
       <div className="boot-screen__grid" aria-hidden />
@@ -23,7 +25,8 @@ export function BootScreen(): React.JSX.Element {
           <span className="boot-dots"><i /><i /><i /></span>
         </div>
       </div>
-      <div className="boot-coords mono">36.07°N / 120.38°E · LOCAL WORKBENCH</div>
+      <div className="boot-coords mono">{formatCoordinates(geo)} · LOCAL WORKBENCH</div>
     </div>
   )
 }
+

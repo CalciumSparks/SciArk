@@ -16,6 +16,8 @@ export type UsageFeature =
   | 'paper-ask'
   | 'rag'
   | 'deep-research'
+  | 'cluster'
+  | 'manuscript'
   | 'agent'
   | 'chat'
   | 'other'
@@ -29,6 +31,8 @@ export const USAGE_FEATURES: UsageFeature[] = [
   'paper-ask',
   'rag',
   'deep-research',
+  'cluster',
+  'manuscript',
   'agent',
   'chat',
   'other'

@@ -1,4 +1,5 @@
 import { useAppStore } from '@/store/app'
+import { formatCoordinates, useGeoLocation } from '@/lib/geo'
 import { daysSince } from '@/lib/format'
 import { LogoMark } from '@/components/brand/Logo'
 
@@ -6,6 +7,7 @@ export function TitleBar(): React.JSX.Element {
   const project = useAppStore((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null)
   const hasKey = useAppStore((s) => Boolean(s.settings?.ai.hasApiKey))
   const day = project ? daysSince(project.createdAt) : null
+  const geo = useGeoLocation()
 
   return (
     <header className="titlebar">
@@ -27,7 +29,7 @@ export function TitleBar(): React.JSX.Element {
         ) : (
           <span>建立你的第一张研究航图</span>
         )}
-        <span style={{ marginLeft: 'auto', letterSpacing: '.08em' }}>36.07°N / 120.38°E</span>
+        <span style={{ marginLeft: 'auto', letterSpacing: '.08em' }}>{formatCoordinates(geo)}</span>
       </div>
       <div className="titlebar__right">
         <span>{hasKey ? 'AI ENGINE READY' : 'AI NOT CONNECTED'}</span>
@@ -37,3 +39,4 @@ export function TitleBar(): React.JSX.Element {
     </header>
   )
 }
+

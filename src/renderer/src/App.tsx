@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { useAppStore } from '@/store/app'
+import { formatCoordinates, formatPlace, useGeoLocation } from '@/lib/geo'
 import { ToastHost } from '@/components/ui/ToastHost'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { TitleBar } from '@/components/layout/TitleBar'
@@ -213,6 +214,7 @@ function NoProjectGate({
   onCreate: () => void
   onDemo: () => void
 }): React.JSX.Element {
+  const geo = useGeoLocation()
   return (
     <div className="app-shell">
       <TitleBar />
@@ -245,10 +247,11 @@ function NoProjectGate({
             </div>
           </div>
         ) : null}
-        <div className="no-project__coords mono">36.07°N · 120.38°E · QINGDAO</div>
+        <div className="no-project__coords mono" title={formatPlace(geo)}>{formatCoordinates(geo)}</div>
       </div>
       <NewProjectModal />
       <ToastHost />
     </div>
   )
 }
+

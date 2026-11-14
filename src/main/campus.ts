@@ -17,9 +17,26 @@ function isHttpUrl(value: string): boolean {
 }
 
 function normalizeTarget(value: string): string {
-  if (!isHttpUrl(value)) return 'https://wvpn.qust.edu.cn/'
+  if (!isHttpUrl(value)) return ''
   return value
 }
+
+const EMPTY_PORTAL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />
+<style>
+  html,body{height:100%;margin:0;background:#f6f4ef;color:#20251f;font-family:"Microsoft YaHei UI","Noto Sans SC",system-ui,sans-serif;display:grid;place-items:center}
+  .card{max-width:520px;padding:40px 44px;border:1px solid #d8d2c4;border-radius:12px;background:#fffdf8;box-shadow:0 18px 40px rgba(32,37,31,.08)}
+  .eyebrow{font:10px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.18em;color:#8a8374}
+  h1{font-size:24px;margin:14px 0 10px;font-weight:600}
+  p{font-size:14px;line-height:1.75;color:#5d5a50;margin:0 0 10px}
+  ol{font-size:13px;line-height:1.9;color:#5d5a50;padding-left:20px;margin:0}
+  code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;background:#eee9dc;padding:2px 6px;border-radius:4px}
+</style></head><body><div class="card">
+  <div class="eyebrow">CAMPUS PORTAL / 校园门户</div>
+  <h1>先填写你所在学校的校园门户</h1>
+  <p>SciArk 不再预置任何学校地址。请在「设置 → 校园通道」填写 WebVPN 或图书馆门户地址，再打开这个窗口登录。</p>
+  <ol><li>打开设置，填写校园门户地址</li><li>回到校园通道，重新点击「校园门户」</li><li>登录后从学校数据库列表进入已购资源</li></ol>
+  <p style="margin-top:16px">校园门户示例：<code>https://webvpn.example.edu.cn/</code></p>
+</div></body></html>`
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
@@ -39,7 +56,7 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
   html, body { margin: 0; height: 100%; background: #14201b; color: #f2efe6; font-family: "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif; overflow: hidden; }
   .bar { height: ${TOOLBAR_HEIGHT}px; display: grid; grid-template-columns: 195px 1fr auto; grid-template-rows: 44px 32px; border-bottom: 1px solid rgba(242,239,230,.16); -webkit-app-region: drag; }
   .brand { display: flex; align-items: center; gap: 10px; padding: 0 14px; grid-row: 1 / 3; border-right: 1px solid rgba(242,239,230,.12); }
-  .mark { width: 30px; height: 30px; border: 1px solid rgba(217,237,114,.75); border-radius: 50%; display: grid; place-items: center; color: #d9ed72; font-family: "Instrument Serif", Georgia, serif; font-size: 15px; }
+  .mark { width: 30px; height: 30px; border: 1px solid rgba(217,237,114,.75); border-radius: 50%; display: grid; place-items: center; color: #d9ed72; font-family: "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif; font-size: 15px; }
   .brand strong { display: block; font-size: 12px; font-weight: 600; letter-spacing: .08em; }
   .brand small { display: block; color: #9fae9f; font-size: 10px; margin-top: 2px; letter-spacing: .06em; }
   .nav { display: flex; align-items: center; gap: 4px; padding: 6px 12px 2px; -webkit-app-region: no-drag; }
@@ -68,14 +85,14 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
   <div class="bar">
     <div class="brand">
       <div class="mark">SA</div>
-      <div><strong>校园通道</strong><small>QUST · WebVPN</small></div>
+      <div><strong>校园通道</strong><small>CAMPUS · WEBVPN</small></div>
     </div>
     <div class="nav">
       <button id="back" title="后退（Alt+←）">← 后退</button>
       <button id="forward" title="前进（Alt+→）">前进 →</button>
       <button id="reload" title="刷新（Ctrl+R）">刷新</button>
       <div class="sep"></div>
-      <button id="home" class="primary" title="返回学校 VPN 入口">校园门户</button>
+      <button id="home" class="primary" title="打开校园门户">校园门户</button>
       <button id="cnki" title="尝试打开中国知网">知网</button>
       <div class="right-actions">
         <button id="external" title="在系统浏览器打开当前页">↗ 外部浏览器</button>
@@ -87,7 +104,7 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
       <span id="title" class="title"></span>
     </div>
     <div class="guide">
-      <span><b>登录</b> VPN</span><span class="sep"></span>
+      <span><b>登录</b> 校园门户</span><span class="sep"></span>
       <span>进入知网检索</span><span class="sep"></span>
       <span>导出 RIS</span><span class="sep"></span>
       <span><b>回 SciArk 导入</b></span>
@@ -137,8 +154,7 @@ export class CampusBrowser {
     this.settings = settings
     this.preloadPath = preloadPath
     this.parent = parent
-    this.homeUrl = normalizeTarget(settings.getAll().campus.vpnUrl)
-  }
+    this.homeUrl = normalizeTarget(settings.getAll().campus.vpnUrl)  }
 
   getState(): CampusState | null {
     return this.state
@@ -150,7 +166,12 @@ export class CampusBrowser {
       if (targetUrl && isHttpUrl(targetUrl)) this.view?.webContents.loadURL(targetUrl)
       return
     }
-    this.homeUrl = normalizeTarget(targetUrl || this.settings.getAll().campus.vpnUrl)
+    const requested = targetUrl && isHttpUrl(targetUrl) ? targetUrl : this.settings.getAll().campus.vpnUrl
+    this.homeUrl = normalizeTarget(requested)
+    const emptyPortal = !this.homeUrl
+    const startUrl = emptyPortal
+      ? `data:text/html;charset=UTF-8,${encodeURIComponent(EMPTY_PORTAL_HTML)}`
+      : this.homeUrl
     const win = new BrowserWindow({
       width: 1280,
       height: 820,
@@ -200,8 +221,8 @@ export class CampusBrowser {
     const updateState = (patch: Partial<CampusState> = {}): void => {
       const previous = this.state
       this.state = {
-        url: wc.getURL() || this.homeUrl,
-        title: wc.getTitle() || '校园通道',
+        url: emptyPortal ? '' : wc.getURL() || this.homeUrl,
+        title: wc.getTitle() || (emptyPortal ? '请先在设置中填写校园门户地址' : '校园通道'),
         canGoBack: wc.navigationHistory.canGoBack(),
         canGoForward: wc.navigationHistory.canGoForward(),
         loading: wc.isLoading(),
@@ -232,8 +253,12 @@ export class CampusBrowser {
       if (!isHttpUrl(url) && !url.startsWith('about:')) event.preventDefault()
     })
     view.setBackgroundColor('#ffffff')
-    updateState({ loading: true, url: this.homeUrl, title: '正在连接学校 VPN' })
-    void wc.loadURL(this.homeUrl).catch((error: Error) => {
+    updateState({
+      loading: true,
+      url: emptyPortal ? '' : this.homeUrl,
+      title: emptyPortal ? '请先在设置中填写校园门户地址' : '正在连接校园门户'
+    })
+    void wc.loadURL(startUrl).catch((error: Error) => {
       updateState({ loading: false, error: `无法打开校园通道：${error.message}` })
     })
 
@@ -261,7 +286,10 @@ export class CampusBrowser {
     if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
     else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward()
     else if (action === 'reload') wc.reload()
-    else if (action === 'home') void wc.loadURL(this.homeUrl)
+    else if (action === 'home') {
+      if (this.homeUrl) void wc.loadURL(this.homeUrl)
+      else void wc.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(EMPTY_PORTAL_HTML)}`)
+    }
     else if (action === 'cnki') void wc.loadURL('https://www.cnki.net/')
     else if (action === 'wanfang') void wc.loadURL('https://www.wanfangdata.com.cn/')
   }
@@ -287,4 +315,5 @@ export class CampusBrowser {
 }
 
 export { TOOLBAR_HEIGHT }
+
 

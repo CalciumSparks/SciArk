@@ -12,6 +12,7 @@ import type {
   TemplatePlanSection,
   TemplateSlot
 } from './types'
+import { FIGURE_RULES } from './figureSkill'
 import { detectTemplateSlots } from './templates'
 import { extractJson } from './validation'
 
@@ -107,7 +108,8 @@ function fallbackRules(): string[] {
     '每一节只承担一个主要功能；图表位置随对应论证出现，而不是集中堆在文末。',
     '图表只能映射到项目已有数据与图表；没有数据时保留“待补图表位”，不要编造结果。',
     '所有数字、引文、样本量与不确定性必须来自项目材料；缺失处标记【待补充】。',
-    '学术正文避免“随着……发展”“值得注意的是”“综上所述”等公式化铺垫；写具体主语和事实。'
+    '学术正文避免“随着……发展”“值得注意的是”“综上所述”等公式化铺垫；写具体主语和事实。',
+    ...FIGURE_RULES
   ]
 }
 
@@ -401,3 +403,4 @@ export function enforceTemplateSectionOutput(
   }
   return { text: output, addedSlots, droppedForeignSections }
 }
+

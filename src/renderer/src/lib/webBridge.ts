@@ -116,6 +116,7 @@ function namespace(name: string): Record<string, unknown> {
 }
 
 export function installWebBridge(): void {
+  ;(window as unknown as { __sciarkWeb?: boolean }).__sciarkWeb = true
   if (window.sciark) return
   window.sciark = new Proxy({} as SciArkAPI, {
     get(_target, property) {
@@ -124,3 +125,4 @@ export function installWebBridge(): void {
     }
   })
 }
+

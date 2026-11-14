@@ -3,6 +3,7 @@ import type { PaperTemplatePlan } from '@shared/types'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cx } from '@/lib/format'
+import { FIGURE_DEFAULT_COLORS, FIGURE_RULES } from '@shared/figureSkill'
 
 interface TemplatePlanModalProps {
   open: boolean
@@ -95,6 +96,19 @@ export function TemplatePlanModal({ open, onOpenChange, plan, onInsertSlots }: T
         ) : null}
 
         <div className="template-plan__section">
+          <div className="template-section-label"><span>图表规范 · scientific-figure-making</span><span className="mono">300 dpi</span></div>
+          <div className="template-plan-figure-skill">
+            <div className="template-plan-figure-skill__palette">
+              {FIGURE_DEFAULT_COLORS.map((color) => <span key={color} style={{ background: color }} title={color} />)}
+            </div>
+            <ul>
+              {FIGURE_RULES.slice(0, 3).map((rule) => <li key={rule}>{rule}</li>)}
+            </ul>
+            <p>图表工坊已内置同款模板与 SVG / 300dpi 导出；论文模板的图表位会自动继承这些规则。</p>
+          </div>
+        </div>
+
+        <div className="template-plan__section">
           <div className="template-section-label"><span>写作规则</span><span className="mono">{plan.writingRules.length}</span></div>
           <ul className="template-plan-rules">
             {plan.writingRules.map((rule) => <li key={rule}>{rule}</li>)}
@@ -109,3 +123,4 @@ export function TemplatePlanModal({ open, onOpenChange, plan, onInsertSlots }: T
     </Modal>
   )
 }
+

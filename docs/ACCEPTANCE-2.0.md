@@ -1,6 +1,6 @@
-# SciArk 2.0 验收记录
+# SciArk 2.x 验收记录
 
-日期：2026-11-14（2.0.2 修订）  
+日期：2026-11-14（2.1.0 修订）  
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12  
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -16,7 +16,7 @@
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.5 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.0.2-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.1.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -104,7 +104,21 @@
 - **校园数据库目录**：设置 → 校园通道列出 30 个数据库（外文/中文/试用），点击经 WebVPN 窗口打开。
 - **研究产物入稿**：计算任务与分子工作台均有「加入写作」；写作舱项目证据显示「研究产物」，点击「插入本节」后编辑器包含方法/参数/结果内容；截图 `.research/shots/v202-writing-assets.png`。
 
-## 12. 未完成/已知限制
+## 12. 2.1.0 能力、集群、成稿与出版级图表
+
+- **能力 API**：`research.capabilities` 返回 23 项能力；`research.invoke` 实测 `molecule.smiles`（CCO→C2H6O/46.069/9 atoms/8 bonds）与 `figure.guide`。
+- **多智能体集群**：`research.cluster` 四角色并行生成，主编综合；实测 4 个角色均返回，UI 结果卡保留综合结论与角色意见。
+- **一键成稿**：`research.manuscript` 生成 6 节、12,293 字文稿并保存到写作舱；单节输出预算不足时自动从 8192 提高到 16384 重试，失败写占位而不丢整篇。
+- **图表规范**：`scientific-figure-making` 复制到 `resources/skills/`；图表工坊 5 个模板、6 色出版色板、出版级样式；SVG 导出 `<svg width="1200" height="720">`；Web 端 PNG 实测 2400×1776、白底、约 208KB。
+- **论文模板**：模板规划弹窗显示图表规范卡（3 条预览、总计 10 条规则）；规则规划自动继承 `FIGURE_RULES`。
+- **关闭与多开**：关闭询问支持托盘/退出/取消、运行任务警告与「不再提醒」；设置中可调整；`instance.lock` + 单实例锁。2.1.0 修复了 `creatingMainWindow` 未复位导致第二次启动无法恢复窗口的问题；`app.closeWindow` 实测触发原生关闭询问，默认按钮「最小化到托盘」可正常隐藏主窗口。
+- **不预置学校**：校园门户默认值为空，设置页由用户填写；空地址时校园窗口显示引导页，不再打开任何学校地址。旧设置的 `vpnUrl/institution` 通过 settings version 2 迁移清空。
+- **运行时定位**：界面经纬度来自 `app.location`（IP 定位，6 小时缓存）；无定位时显示 `LOCAL · POSITION UNAVAILABLE`，不再写死城市坐标。
+- **Google 来源**：Google Scholar / Google Research 已加入来源选择；Scholar 遇到人机验证返回明确 warning，Research 通过 OpenAlex 的 Google 机构过滤检索，不抓取验证页。
+- **工作台头部**：改为「RESEARCH WORKBENCH + 研究对话/深度研究 pill」的纵向标题区与独立动作行，窄中栏不再把标题压成 `p...`。
+- 质量门：typecheck 通过，`pnpm test` 28 文件 257 项通过；`pnpm build:web`/`build:server` 通过。
+
+## 13. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -112,3 +126,5 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
+
+

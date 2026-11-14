@@ -13,7 +13,10 @@ const CATEGORIES: CampusDatabaseCategory[] = ['foreign', 'chinese', 'trial']
 export function CampusDatabases(): React.JSX.Element {
   const open = (url: string, name: string): void => {
     try {
-      void window.sciark.campus.open(url).catch((error: unknown) => {
+      if (!url.trim()) {
+        toast.info(`${name} 没有独立入口。请先在「设置 → 校园通道」填写学校门户，再从门户进入。`)
+      }
+      void window.sciark.campus.open(url.trim()).catch((error: unknown) => {
         toast.error(`${name} 打开失败：${readableError(error)}`)
       })
     } catch (error) {
@@ -56,7 +59,7 @@ export function CampusDatabases(): React.JSX.Element {
         })}
       </div>
       <p className="campus-databases__foot">
-        未给独立入口的试用资源会打开学校 WebVPN 首页；请从学校数据库门户选择对应平台。
+        未给独立入口的资源会先提示你填写学校门户，再请从门户进入；SciArk 不预置任何学校地址。
       </p>
     </section>
   )

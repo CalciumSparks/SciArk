@@ -18,6 +18,8 @@ extraResources:
     to: icon.ico
   - from: build/icon.png
     to: icon.png
+  - from: resources/skills
+    to: skills
 asar: true
 compression: normal
 win:

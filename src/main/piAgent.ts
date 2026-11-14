@@ -28,6 +28,11 @@ interface Runtime {
   unsubscribe: () => void
 }
 
+import type { CapabilityRegistry } from './capabilities'
+import type { ClusterRoleResult, ManuscriptSectionResult, ResearchCapability } from '../shared/research'
+import type { ClusterService } from './cluster'
+import type { ManuscriptService } from './manuscript'
+
 type PiModule = typeof import('@earendil-works/pi-coding-agent')
 
 function defineTool(definition: any): ToolDefinition {
@@ -92,17 +97,28 @@ export class PiKernel {
   private statuses = new Map<string, AgentStatus>()
   private reconciledProjects = new Set<string>()
   private piModule: Promise<PiModule> | null = null
+  private capabilities: CapabilityRegistry | null = null
+  private cluster: ClusterService | null = null
+  private manuscript: ManuscriptService | null = null
 
   constructor(
     db: SciArkDB,
     projects: ProjectStore,
     settings: SettingsStore,
-    emit: (event: AgentEvent) => void
+    emit: (event: AgentEvent) => void,
+    extras: {
+      capabilities?: CapabilityRegistry | null
+      cluster?: ClusterService | null
+      manuscript?: ManuscriptService | null
+    } = {}
   ) {
     this.db = db
     this.projects = projects
     this.settings = settings
     this.emit = emit
+    this.capabilities = extras.capabilities ?? null
+    this.cluster = extras.cluster ?? null
+    this.manuscript = extras.manuscript ?? null
   }
 
   list(projectId: string): AgentSessionInfo[] {
@@ -552,7 +568,122 @@ export class PiKernel {
       }
     })
 
-    return [projectBrief, searchPapers, listNotes] as unknown as ToolDefinition[]
+    const listCapabilities = defineTool({
+      name: 'sciark_capabilities',
+      label: '列出研究能力 API',
+      description:
+        '列出 SciArk 当前可调用的科研能力 API（研究航程、文献、RAG、笔记、分析、图表、写作、计算、运行、协作、设置）。需要操作系统功能前先调用它确认能力 id。',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      async execute() {
+        if (!this.capabilities) {
+          return { content: [{ type: 'text' as const, text: '能力注册表尚未接入。' }], details: {} }
+        }
+        const list = this.capabilities.list()
+        const text = list
+          .map((item: ResearchCapability) => `- ${item.id}（${item.label}）${item.dangerous ? ' [需用户确认]' : ''}：${item.description}${item.argumentsHint ? ` 参数例：${item.argumentsHint}` : ''}`)
+          .join('\n')
+        return {
+          content: [{ type: 'text' as const, text: `可用科研能力（${list.length}）：\n${text}` }],
+          details: { count: list.length }
+        }
+      }
+    })
+
+    const callCapability = defineTool({
+      name: 'sciark_call',
+      label: '调用科研能力 API',
+      description:
+        '调用一个 SciArk 科研能力 API。参数 capability 必须是 sciark_capabilities 返回的 id；args 是 JSON 对象。危险能力（如 jobs.create）必须先向用户确认再调用。返回 JSON 结果。',
+      parameters: {
+        type: 'object',
+        properties: {
+          capability: { type: 'string', description: '能力 id，例如 rag.search' },
+          args: { type: 'object', description: '能力参数对象', additionalProperties: true }
+        },
+        required: ['capability'],
+        additionalProperties: false
+      },
+      async execute(_id: string, params: { capability?: string; args?: Record<string, unknown> }) {
+        if (!this.capabilities) {
+          return { content: [{ type: 'text' as const, text: '能力注册表尚未接入。' }], details: {} }
+        }
+        const capability = (params.capability ?? '').trim()
+        if (!capability) throw new Error('缺少 capability。')
+        const result = await this.capabilities.invoke(projectId, capability, params.args ?? {})
+        const serialized = JSON.stringify(result.data, null, 2)
+        const clipped = serialized.length > 18_000 ? `${serialized.slice(0, 18_000)}\n…（结果已截断）` : serialized
+        return {
+          content: [{ type: 'text' as const, text: `${result.summary}\n\n${clipped}` }],
+          details: { capability, summary: result.summary }
+        }
+      }
+    })
+
+    const runCluster = defineTool({
+      name: 'sciark_cluster',
+      label: '启动多智能体集群',
+      description:
+        '围绕一个问题并行调用文献侦察、方法审读、证据核对、综合主编四个研究角色，返回分角色意见与综合判断。适合需要多角度审查的复杂问题。',
+      parameters: {
+        type: 'object',
+        properties: {
+          question: { type: 'string', description: '要集群研究的问题；留空则围绕课题给出总判断' }
+        },
+        additionalProperties: false
+      },
+      async execute(_id: string, params: { question?: string }) {
+        if (!this.cluster) {
+          return { content: [{ type: 'text' as const, text: '多智能体集群尚未接入。' }], details: {} }
+        }
+        const result = await this.cluster.run(projectId, params.question ?? '')
+        const text = [
+          `# 集群结论\n${result.synthesis}`,
+          ...result.roles.map((role: ClusterRoleResult) => `\n## ${role.label}\n${role.content}`)
+        ].join('\n')
+        return {
+          content: [{ type: 'text' as const, text: text.slice(0, 24_000) }],
+          details: { model: result.model, roles: result.roles.length }
+        }
+      }
+    })
+
+    const oneClickManuscript = defineTool({
+      name: 'sciark_manuscript',
+      label: '一键成稿',
+      description:
+        '基于当前课题的文献、笔记、分析、图表和已有文稿，生成大纲并逐节起草一份新文稿，保存到写作舱。适合用户明确要求“一键成稿/写初稿”时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '文稿标题；留空用课题名' },
+          focus: { type: 'string', description: '写作重点或目标期刊/读者' }
+        },
+        additionalProperties: false
+      },
+      async execute(_id: string, params: { title?: string; focus?: string }) {
+        if (!this.manuscript) {
+          return { content: [{ type: 'text' as const, text: '一键成稿服务尚未接入。' }], details: {} }
+        }
+        const result = await this.manuscript.run(projectId, params.title, params.focus)
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `已生成文稿「${result.title}」，共 ${result.sections.length} 节、约 ${result.chars} 字。\n章节：${result.sections.map((section: ManuscriptSectionResult) => section.title).join('、')}\n文稿 id：${result.draftId}`
+            }
+          ],
+          details: { draftId: result.draftId, chars: result.chars }
+        }
+      }
+    })
+
+    const tools = [projectBrief, searchPapers, listNotes]
+    if (this.capabilities) tools.push(listCapabilities, callCapability)
+    if (this.cluster) tools.push(runCluster)
+    if (this.manuscript) tools.push(oneClickManuscript)
+    return tools as unknown as ToolDefinition[]
   }
 }
+
+
 

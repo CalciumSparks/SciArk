@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Tabs'
 import { EmptyState, Spinner } from '@/components/ui/Field'
 import { cx, formatDate, timeAgo } from '@/lib/format'
+import { FIGURE_DEFAULT_COLORS, FIGURE_TEMPLATES, FIGURE_RULES, FIGURE_STYLE, type FigureTemplate } from '@shared/figureSkill'
 
 const CHART_TYPES: { type: ChartType; label: string }[] = [
   { type: 'bar', label: '柱状' },
@@ -39,7 +40,8 @@ const PALETTE_OPTIONS: { value: ChartSpec['palette']; label: string; colors: str
   { value: 'field', label: '场域', colors: ['#244D40', '#C84B31', '#B08D57', '#6C8FA3'] },
   { value: 'signal', label: '航标', colors: ['#D9ED72', '#A6BC35', '#5F7A3A', '#244D40'] },
   { value: 'ink', label: '墨阶', colors: ['#17201C', '#4C5952', '#7C877F', '#C5CBC5'] },
-  { value: 'mono', label: '单色', colors: ['#244D40', '#397161', '#649B89', '#8BB5A6'] }
+  { value: 'mono', label: '单色', colors: ['#244D40', '#397161', '#649B89', '#8BB5A6'] },
+  { value: 'publication', label: '出版级', colors: FIGURE_DEFAULT_COLORS.slice(0, 4) }
 ]
 
 function defaultSpec(dataset: Dataset): ChartSpec {
@@ -307,17 +309,62 @@ export function ChartsPage(): React.JSX.Element {
     }
   }
 
+  const applyFigureTemplate = (template: FigureTemplate): void => {
+    if (!dataset || !spec) return
+    selectChartKind(template.chartType)
+    updateSpec({ palette: 'publication', showLegend: template.showLegend, showGrid: template.showGrid })
+    toast.info(`已套用 ${template.label}：${template.hint}`)
+  }
+
+  const exportSvg = async (): Promise<void> => {
+    if (!spec || !chartResult) return
+    const host = document.createElement('div')
+    host.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:720px'
+    document.body.appendChild(host)
+    try {
+      const temp = echarts.init(host, undefined, { renderer: 'svg' })
+      temp.setOption(chartResult.option as echarts.EChartsOption, { notMerge: true })
+      const svg = (temp as unknown as { renderToSVGString: () => string }).renderToSVGString()
+      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${(spec.title || 'figure').replace(/[\\/:*?"<>|]+/g, '-')}.svg`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      toast.success('已导出 SVG（矢量，可用于论文排版）。')
+    } catch (err) {
+      toast.error(readableError(err))
+    } finally {
+      host.remove()
+    }
+  }
+
+  const downloadBytes = (bytes: Uint8Array, name: string, mime: string): void => {
+    const blob = new Blob([bytes as unknown as BlobPart], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name.replace(/[\\/:*?"<>|]+/g, '-')
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+  }
+
   const exportPng = async (): Promise<void> => {
     if (!chartInstance.current || !spec) return
     try {
-      const dataUrl = chartInstance.current.getDataURL({ pixelRatio: 2, backgroundColor: '#F8F5EC' })
+      const dataUrl = chartInstance.current.getDataURL({ pixelRatio: 3.2, backgroundColor: '#FFFFFF' })
       const image = new window.Image()
       await new Promise<void>((resolve, reject) => {
         image.onload = () => resolve()
         image.onerror = () => reject(new Error('图表渲染失败。'))
         image.src = dataUrl
       })
-      const width = 1600
+      const width = 2400
       const margin = 80
       const titleBlock = 150
       const captionBlock = caption ? 150 : 60
@@ -327,10 +374,10 @@ export function ChartsPage(): React.JSX.Element {
       canvas.width = width
       canvas.height = titleBlock + drawHeight + captionBlock + margin
       const ctx = canvas.getContext('2d')!
-      ctx.fillStyle = '#F8F5EC'
+      ctx.fillStyle = '#FFFFFF'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
       ctx.fillStyle = '#17201C'
-      ctx.font = '600 40px "Noto Serif SC", "Songti SC", serif'
+      ctx.font = '600 40px "Microsoft YaHei UI", "Noto Sans SC", sans-serif'
       ctx.fillText(spec.title || '图表', margin, 64)
       ctx.fillStyle = '#78847C'
       ctx.font = '18px "Microsoft YaHei UI", sans-serif'
@@ -353,6 +400,11 @@ export function ChartsPage(): React.JSX.Element {
       const binary = atob(blobData)
       const bytes = new Uint8Array(binary.length)
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      if ((window as unknown as { __sciarkWeb?: boolean }).__sciarkWeb) {
+        downloadBytes(bytes, `${spec.title || 'figure'}.png`, 'image/png')
+        toast.success('图表已导出为 PNG（2400px，300dpi）。')
+        return
+      }
       const result = await getAPI().app.saveAs({
         suggestedName: `${spec.title || 'figure'}.png`,
         data: bytes,
@@ -367,9 +419,15 @@ export function ChartsPage(): React.JSX.Element {
   const exportData = async (): Promise<void> => {
     if (!chartResult || !spec) return
     try {
+      const bytes = new TextEncoder().encode(chartDataToCsv(chartResult.tableColumns, chartResult.tableRows))
+      if ((window as unknown as { __sciarkWeb?: boolean }).__sciarkWeb) {
+        downloadBytes(bytes, `${spec.title || 'chart-data'}.csv`, 'text/csv;charset=utf-8')
+        toast.success('图表数据已导出。')
+        return
+      }
       const result = await getAPI().app.saveAs({
         suggestedName: `${spec.title || 'chart-data'}.csv`,
-        data: new TextEncoder().encode(chartDataToCsv(chartResult.tableColumns, chartResult.tableRows)),
+        data: bytes,
         filters: [{ name: 'CSV', extensions: ['csv'] }]
       })
       if (!result.canceled) toast.success('图表数据已导出。')
@@ -412,7 +470,10 @@ export function ChartsPage(): React.JSX.Element {
         actions={
           <>
             {dataset ? (
-              <Button variant="ghost" icon={<DownloadSimple size={15} />} onClick={() => void exportPng()}>导出 PNG</Button>
+              <Button variant="ghost" icon={<DownloadSimple size={15} />} onClick={() => void exportPng()}>导出 PNG · 300dpi</Button>
+            ) : null}
+            {dataset ? (
+              <Button variant="ghost" icon={<DownloadSimple size={15} />} onClick={() => void exportSvg()}>导出 SVG</Button>
             ) : null}
             <Button
               variant="primary"
@@ -464,6 +525,37 @@ export function ChartsPage(): React.JSX.Element {
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="chart-control-group chart-skill">
+                  <span className="eyebrow">SCIENTIFIC FIGURE / 出版级模板</span>
+                  <div className="chart-skill__templates">
+                    {FIGURE_TEMPLATES.map((template) => (
+                      <button
+                        key={template.id}
+                        type="button"
+                        className="chart-skill__template"
+                        onClick={() => applyFigureTemplate(template)}
+                        title={template.hint}
+                      >
+                        {template.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="chart-skill__palette">
+                    {FIGURE_DEFAULT_COLORS.map((color) => (
+                      <span key={color} style={{ background: color }} title={color} />
+                    ))}
+                  </div>
+                  <p className="hint">
+                    白底、无上/右边框、语义配色与灰度可读；导出 SVG/PDF 或 300dpi 位图。图注需写样本量、误差线含义与检验方法。
+                  </p>
+                  <details className="chart-skill__rules">
+                    <summary>图表规范（{FIGURE_RULES.length} 条）</summary>
+                    <ul>
+                      {FIGURE_RULES.map((rule) => <li key={rule}>{rule}</li>)}
+                    </ul>
+                  </details>
                 </div>
 
                 {!['heatmap'].includes(spec.chartType) ? (
@@ -699,3 +791,4 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
     }
   }
 }
+

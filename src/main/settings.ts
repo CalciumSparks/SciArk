@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { resolveUserDataDir } from './paths'
 import { electronApi } from './electronFacade'
 import type { AppSettings, ThemeId, UserProfile } from '../shared/types'
-import { DEFAULT_CAMPUS_URL } from '../shared/sources'
 import { rememberModel } from '../shared/aiProvider'
 import { DEFAULT_USAGE_SETTINGS } from '../shared/usage'
 import type { SettingsPatch } from '../shared/ipc'
@@ -16,9 +15,9 @@ interface SecretBundle {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
-  version: 1,
+  version: 2,
   onboarded: false,
-  profile: { name: '', role: '研究生', field: '', institution: '青岛科技大学' },
+  profile: { name: '', role: '研究生', field: '', institution: '' },
   ai: {
     provider: 'deepseek',
     baseUrl: 'https://api.deepseek.com',
@@ -39,13 +38,14 @@ const DEFAULT_SETTINGS: AppSettings = {
     hasOpenAlexKey: false
   },
   campus: {
-    vpnUrl: DEFAULT_CAMPUS_URL,
+    vpnUrl: '',
     autoOpenOnLaunch: false,
-    note: '登录青岛科技大学 VPN 后，可在知网等已购数据库检索并导出题录；SciArk 不绕过任何访问控制。'
+    note: '在设置中填写你所在学校的 WebVPN / 校园门户地址；登录后可从学校门户进入已购数据库。SciArk 不绕过任何访问控制。'
   },
   ui: { reduceMotion: false, density: 'comfortable', fontScale: 1, theme: 'voyage' },
   usage: { ...DEFAULT_USAGE_SETTINGS },
   compute: { pythonPath: '', rPath: '' },
+  desktop: { closeAction: 'ask', skipClosePrompt: false },
   lastBackupAt: null
 }
 
@@ -94,6 +94,15 @@ export class SettingsStore {
     this.settings = this.loadSettings()
     this.secrets = this.loadSecrets()
     this.refreshSecretsState()
+    if (this.settings.version < 2) {
+      this.settings.campus.vpnUrl = ''
+      this.settings.profile.institution = ''
+      this.settings.campus.note =
+        '在设置中填写你所在学校的 WebVPN / 校园门户地址；登录后可从学校门户进入已购数据库。SciArk 不绕过任何访问控制。'
+      this.settings.version = 2
+      this.persistSettings()
+    }
+
     if (!this.settings.ai.sessionId) {
       this.settings.ai.sessionId = randomUUID()
       this.persistSettings()
@@ -162,7 +171,9 @@ export class SettingsStore {
       if (!existsSync(this.settingsPath)) return structuredClone(DEFAULT_SETTINGS)
       const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as DeepPartial<AppSettings>
       const settings = merge(structuredClone(DEFAULT_SETTINGS), raw)
+      if (typeof raw.version !== 'number') settings.version = 1
       if (!THEMES.includes(settings.ui.theme)) settings.ui.theme = 'voyage'
+      if (!['ask', 'tray', 'quit'].includes(settings.desktop?.closeAction)) settings.desktop = { ...settings.desktop, closeAction: 'ask' }
       return settings
     } catch {
       return structuredClone(DEFAULT_SETTINGS)
@@ -255,6 +266,8 @@ export class SettingsStore {
     )
     this.settings.ui.fontScale = Math.min(1.2, Math.max(0.9, Number(this.settings.ui.fontScale) || 1))
     if (!THEMES.includes(this.settings.ui.theme)) this.settings.ui.theme = 'voyage'
+    if (!['ask', 'tray', 'quit'].includes(this.settings.desktop?.closeAction)) this.settings.desktop = { ...this.settings.desktop, closeAction: 'ask' }
+    this.settings.desktop.skipClosePrompt = Boolean(this.settings.desktop.skipClosePrompt)
     this.settings.usage.inputPerM = Math.max(0, Number(this.settings.usage.inputPerM) || 0)
     this.settings.usage.outputPerM = Math.max(0, Number(this.settings.usage.outputPerM) || 0)
     this.settings.usage.cacheReadPerM = Math.max(0, Number(this.settings.usage.cacheReadPerM) || 0)
@@ -297,4 +310,8 @@ export class SettingsStore {
     return { settings: this.settingsPath, secrets: this.secretsPath }
   }
 }
+
+
+
+
 

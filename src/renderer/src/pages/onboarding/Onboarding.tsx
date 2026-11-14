@@ -44,7 +44,7 @@ export function Onboarding(): React.JSX.Element {
     name: settings.profile.name || '',
     role: settings.profile.role || '研究生',
     field: settings.profile.field || '',
-    institution: settings.profile.institution || '青岛科技大学'
+    institution: settings.profile.institution || ''
   })
   const [provider, setProvider] = useState<AIProviderSettings['provider']>(settings.ai.provider)
   const [baseUrl, setBaseUrl] = useState(settings.ai.baseUrl)
@@ -333,6 +333,7 @@ export function Onboarding(): React.JSX.Element {
                     <input
                       className="input"
                       value={profile.institution}
+                      placeholder="例如：某大学 · 某实验室"
                       onChange={(event) => setProfile({ ...profile, institution: event.currentTarget.value })}
                     />
                   </Field>
@@ -516,7 +517,7 @@ export function Onboarding(): React.JSX.Element {
                   <div className="campus-callout__mark"><GraduationCap size={22} /></div>
                   <div style={{ flex: 1 }}>
                     <b>需要知网、万方等学校订阅资源？</b>
-                    <p>在独立浏览窗口登录青岛科技大学 VPN，检索后导出 RIS，回到文献雷达导入。</p>
+                    <p>在独立浏览窗口登录你所在学校的 WebVPN / 校园门户，检索后导出 RIS，回到文献雷达导入。</p>
                   </div>
                   <Button size="sm" onClick={openCampus}>打开校园通道</Button>
                 </div>
@@ -730,4 +731,5 @@ export function Onboarding(): React.JSX.Element {
     </div>
   )
 }
+
 

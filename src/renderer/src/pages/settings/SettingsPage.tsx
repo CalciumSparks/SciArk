@@ -12,6 +12,7 @@ import {
   Key,
   LockKey,
   MagnifyingGlass,
+  Monitor,
   Palette,
   Plug,
   Sparkle,
@@ -23,6 +24,7 @@ import type { AppSettings, AIProviderId, LiteratureSourceId } from '@shared/type
 import { LITERATURE_SOURCES } from '@shared/sources'
 import { AI_PROVIDERS, isOpenCodeEndpoint, providerPreset, type AIModelInfo } from '@shared/aiProvider'
 import { useAppStore } from '@/store/app'
+import { formatCoordinates, useGeoLocation } from '@/lib/geo'
 import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
 import { PageHead } from '@/components/layout/Sidebar'
@@ -37,19 +39,21 @@ import { UsagePanel } from '@/components/settings/UsagePanel'
 import ThemeGallery from '@/components/settings/ThemeGallery'
 import { CampusDatabases } from '@/components/literature/CampusDatabases'
 
-type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'usage' | 'data' | 'about'
+type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'desktop' | 'usage' | 'data' | 'about'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
   { id: 'ai', label: 'AI 引擎', icon: <Sparkle size={14} /> },
   { id: 'sources', label: '文献来源', icon: <BookOpen size={14} /> },
   { id: 'campus', label: '校园通道', icon: <LockKey size={14} /> },
   { id: 'appearance', label: '外观与动效', icon: <Palette size={14} /> },
+  { id: 'desktop', label: '桌面与关闭', icon: <Monitor size={14} /> },
   { id: 'usage', label: '用量与预算', icon: <Coins size={14} /> },
   { id: 'data', label: '数据与隐私', icon: <Database size={14} /> },
   { id: 'about', label: '引导与关于', icon: <GearSix size={14} /> }
 ]
 
 export function SettingsPage(): React.JSX.Element {
+  const geo = useGeoLocation()
   const settings = useAppStore((s) => s.settings)!
   const setSettings = useAppStore((s) => s.setSettings)
   const bootstrap = useAppStore((s) => s.bootstrap)
@@ -314,6 +318,14 @@ export function SettingsPage(): React.JSX.Element {
     }
   }
 
+  const updateDesktop = async (patch: Partial<AppSettings['desktop']>): Promise<void> => {
+    try {
+      const next = await getAPI().settings.save({ desktop: patch })
+      setSettings(next)
+    } catch (err) {
+      toast.error(readableError(err))
+    }
+  }
   const resetOnboarding = async (): Promise<void> => {
     try {
       const next = await getAPI().settings.resetOnboarding()
@@ -639,8 +651,13 @@ export function SettingsPage(): React.JSX.Element {
                 <Button icon={<LockKey size={14} />} onClick={openCampus}>打开校园通道</Button>
               </div>
               <div className="settings-form">
-                <Field label="学校 VPN / WebVPN 入口" hint="青岛科技大学默认入口已预填。登录后从学校门户进入知网等数据库。">
-                  <input className="input" value={vpnUrl} onChange={(event) => setVpnUrl(event.currentTarget.value)} />
+                <Field label="学校 VPN / WebVPN 入口" hint="填写你所在学校的 WebVPN 或图书馆门户地址；SciArk 不预置任何学校地址。">
+                  <input
+                    className="input"
+                    value={vpnUrl}
+                    placeholder="https://webvpn.your-university.edu.cn/"
+                    onChange={(event) => setVpnUrl(event.currentTarget.value)}
+                  />
                 </Field>
                 <CampusDatabases />
                 <div className="campus-protocol">
@@ -655,6 +672,59 @@ export function SettingsPage(): React.JSX.Element {
                 <div className="settings-actions">
                   <span className="hint">会话与 Cookie 保存在独立的 Electron 分区中。</span>
                   <Button variant="primary" loading={campusBusy} onClick={() => void saveCampus()}>保存校园设置</Button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {section === 'desktop' ? (
+            <section className="settings-panel">
+              <div className="settings-panel__head">
+                <div>
+                  <div className="eyebrow">DESKTOP / 桌面</div>
+                  <h2>关闭窗口时，交给后台还是退出。</h2>
+                  <p>有任务运行时，SciArk 会先提醒你。默认询问一次，之后可在本页调整。</p>
+                </div>
+              </div>
+              <div className="settings-form">
+                <Field label="关闭主窗口时" hint="“最小化到托盘”会让计算、深度研究和写作任务继续在后台运行。">
+                  <Segmented
+                    value={settings.desktop.closeAction}
+                    options={[
+                      { value: 'ask', label: '每次询问' },
+                      { value: 'tray', label: '最小化到托盘' },
+                      { value: 'quit', label: '直接退出' }
+                    ]}
+                    onChange={(value) =>
+                      void updateDesktop({
+                        closeAction: value as AppSettings['desktop']['closeAction'],
+                        ...(value === 'ask' ? { skipClosePrompt: false } : {})
+                      })
+                    }
+                  />
+                </Field>
+                <Field label="运行任务时提醒" hint="任务包括计算队列、深度研究运行和正在执行的代理会话。关闭前会弹出警告并列出数量。">
+                  <Switch
+                    checked={!settings.desktop.skipClosePrompt}
+                    onChange={(checked) => void updateDesktop({ skipClosePrompt: !checked })}
+                    label="关闭前询问"
+                  />
+                </Field>
+                <div className="appearance-note">
+                  <Monitor size={16} />
+                  <div>
+                    <b>托盘仍在工作</b>
+                    <p>最小化后可从系统托盘重新打开工作台。选择“直接退出”时，未完成的任务会被标记为中断，但已产生的输出会保留。</p>
+                  </div>
+                </div>
+                <div className="settings-actions">
+                  <Button
+                    variant="ghost"
+                    icon={<ArrowsClockwise size={14} />}
+                    onClick={() => void updateDesktop({ closeAction: 'ask', skipClosePrompt: false })}
+                  >
+                    恢复每次询问
+                  </Button>
                 </div>
               </div>
             </section>
@@ -763,7 +833,7 @@ export function SettingsPage(): React.JSX.Element {
               <div className="about-foot">
                 <LogoMark size={30} />
                 <p>智研方舟 SciArk · 从问题到成稿的本地优先科研工作台。</p>
-                <span className="mono">36.07°N / 120.38°E</span>
+                <span className="mono">{formatCoordinates(geo)}</span>
               </div>
             </section>
           ) : null}
@@ -787,3 +857,7 @@ export function SettingsPage(): React.JSX.Element {
     </div>
   )
 }
+
+
+
+

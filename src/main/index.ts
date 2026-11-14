@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage, dialog, shell, session } from 'electron'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { AIService } from './ai'
 import { ProjectStore } from './projectStore'
 import { SettingsStore } from './settings'
@@ -14,8 +14,12 @@ import { JobService } from './jobs'
 import { PiKernel } from './piAgent'
 import { RagService } from './rag'
 import { RunService } from './runs'
+import { CapabilityRegistry } from './capabilities'
+import { ClusterService } from './cluster'
+import { ManuscriptService } from './manuscript'
 import { ZoteroService } from './zotero'
-import { registerIpc } from './ipc'
+import { currentLan, registerIpc } from './ipc'
+import type { SciArkDB } from './db'
 import { IPC } from '../shared/ipc'
 
 app.setName('SciArk')
@@ -54,6 +58,7 @@ const rootDir = dirname(fileURLToPath(import.meta.url))
 const preloadPath = join(rootDir, '../preload/index.cjs')
 const campusPreloadPath = join(rootDir, '../preload/campus.cjs')
 let mainWindow: Electron.BrowserWindow | null = null
+let appDb: SciArkDB | null = null
 let projectStore: ProjectStore | null = null
 let settingsStore: SettingsStore | null = null
 let aiService: AIService | null = null
@@ -61,8 +66,53 @@ let campus: CampusBrowser | null = null
 let piKernel: PiKernel | null = null
 let tray: Electron.Tray | null = null
 let quitting = false
+let instanceLockPath: string | null = null
+let creatingMainWindow = false
 let trayHintShown = false
 
+function acquireInstanceFileLock(): boolean {
+  try {
+    const dir = app.getPath('userData')
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'instance.lock')
+    const write = (): void => {
+      const fd = openSync(path, 'wx')
+      writeFileSync(fd, String(process.pid), 'utf8')
+      closeSync(fd)
+      instanceLockPath = path
+    }
+    try {
+      write()
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return true
+      try {
+        const pid = Number(readFileSync(path, 'utf8').trim())
+        if (Number.isFinite(pid) && pid > 0 && pid !== process.pid) {
+          process.kill(pid, 0)
+          writeStartupLog(`instance lock held by pid=${pid}; exiting duplicate`)
+          return false
+        }
+      } catch {
+        // stale lock: remove and retry
+      }
+      try {
+        unlinkSync(path)
+      } catch {
+        // ignore
+      }
+      try {
+        write()
+        return true
+      } catch {
+        return false
+      }
+    }
+  } catch (error) {
+    writeStartupLog(`instance file lock error: ${(error as Error).message}`)
+    return true
+  }
+}
 function sendMenuAction(action: string): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appMenuEvent, action)
 }
@@ -198,7 +248,102 @@ function createTray(): void {
   }
 }
 
+let closePromptOpen = false
+
+function runningTaskLines(): string[] {
+  try {
+    const project = projectStore?.currentProject()
+    if (!project || !appDb) return []
+    const lines: string[] = []
+    const jobs = appDb.listJobs(project.id).filter((job) => job.status === 'queued' || job.status === 'running')
+    if (jobs.length) lines.push(`计算任务 ${jobs.length} 个（${jobs.slice(0, 2).map((job) => job.title).join('、')}${jobs.length > 2 ? '…' : ''}）`)
+    const runs = appDb.listRuns(project.id).filter((run) => run.status === 'queued' || run.status === 'running')
+    if (runs.length) lines.push(`深度研究运行 ${runs.length} 个`)
+    const sessions = appDb.listAgentSessions(project.id).filter((session) => session.status === 'running')
+    if (sessions.length) lines.push(`研究代理会话 ${sessions.length} 个`)
+    return lines
+  } catch {
+    return []
+  }
+}
+
+function hideToTray(win: Electron.BrowserWindow): void {
+  if (!tray || win.isDestroyed()) return
+  win.hide()
+  if (process.platform === 'win32' && !trayHintShown) {
+    trayHintShown = true
+    tray.displayBalloon({
+      title: 'SciArk 仍在后台运行',
+      content: '窗口已收进托盘；右键托盘图标可以退出。',
+      iconType: 'info'
+    })
+  }
+}
+
+async function promptWindowClose(win: Electron.BrowserWindow): Promise<void> {
+  if (closePromptOpen) return
+  closePromptOpen = true
+  try {
+    const current = settingsStore?.getAll()
+    const action = current?.desktop.closeAction ?? 'ask'
+    const tasks = runningTaskLines()
+    const detail = tasks.length
+      ? `仍有任务在运行：\n\n${tasks.map((line) => `· ${line}`).join('\n')}\n\n最小化到托盘会继续在后台执行；直接退出会中断这些任务（已生成的内容会保留）。`
+      : '最小化到托盘后 SciArk 仍在后台运行，可随时从托盘恢复；直接退出会结束所有本地服务。'
+    const result = await dialog.showMessageBox(win, {
+      type: tasks.length ? 'warning' : 'question',
+      title: tasks.length ? '还有任务在运行' : '关闭 SciArk',
+      message: tasks.length ? '现在还有任务没有结束。' : '关闭窗口后要做什么？',
+      detail,
+      buttons: ['最小化到托盘', '退出 SciArk', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      checkboxLabel: '不再提醒，并记住这次选择',
+      checkboxChecked: false,
+      noLink: true
+    })
+    if (result.response === 2) return
+    if (result.checkboxChecked && settingsStore) {
+      settingsStore.update({
+        desktop: { closeAction: result.response === 0 ? 'tray' : 'quit', skipClosePrompt: true }
+      })
+    }
+    if (result.response === 0) {
+      hideToTray(win)
+    } else {
+      quitting = true
+      app.quit()
+    }
+  } finally {
+    closePromptOpen = false
+  }
+}
+
+function requestWindowClose(win: Electron.BrowserWindow): void {
+  const current = settingsStore?.getAll()
+  if (!current) return
+  const tasks = runningTaskLines()
+  const action = current.desktop.closeAction
+  writeStartupLog(`window close requested; action=${action}; skip=${current.desktop.skipClosePrompt}; tasks=${tasks.length}`)
+  if (action === 'ask' || (!current.desktop.skipClosePrompt && tasks.length > 0)) {
+    void promptWindowClose(win)
+    return
+  }
+  if (action === 'tray' && tray) {
+    hideToTray(win)
+    return
+  }
+  quitting = true
+  app.quit()
+}
 function createMainWindow(): Electron.BrowserWindow {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show()
+    mainWindow.focus()
+    return mainWindow
+  }
+  if (creatingMainWindow) throw new Error('主窗口正在创建，请稍候。')
+  creatingMainWindow = true
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -256,17 +401,14 @@ function createMainWindow(): Electron.BrowserWindow {
 
   win.once('ready-to-show', () => win.show())
   win.on('close', (event) => {
-    if (quitting || !tray) return
-    event.preventDefault()
-    win.hide()
-    if (process.platform === 'win32' && tray && !trayHintShown) {
-      trayHintShown = true
-      tray.displayBalloon({
-        title: 'SciArk 仍在后台运行',
-        content: '窗口已收进托盘；右键托盘图标可以退出。',
-        iconType: 'info'
-      })
+    if (quitting) return
+    if (!tray) {
+      quitting = true
+      app.quit()
+      return
     }
+    event.preventDefault()
+    requestWindowClose(win)
   })
   win.on('closed', () => {
     mainWindow = null
@@ -288,11 +430,16 @@ function createMainWindow(): Electron.BrowserWindow {
   } else {
     void win.loadURL(pathToFileURL(join(rootDir, '../renderer/index.html')).toString())
   }
+  creatingMainWindow = false
   return win
 }
 
 app.whenReady().then(() => {
   writeStartupLog('app ready')
+  if (!acquireInstanceFileLock()) {
+    app.exit(0)
+    return
+  }
   const userData = app.getPath('userData')
   let db
   try {
@@ -301,6 +448,7 @@ app.whenReady().then(() => {
       projectsDir: process.env.SCIARK_PROJECTS_DIR?.trim() || join(app.getPath('documents'), 'SciArk Projects')
     })
     db = projectStore.db
+    appDb = db
     writeStartupLog('project store ready (per-project folders)')
   } catch (error) {
     writeStartupLog(`database error: ${(error as Error).stack ?? (error as Error).message}`)
@@ -320,11 +468,30 @@ app.whenReady().then(() => {
     }
   }
   const jobs = new JobService(db, projectStore, settingsStore, (event) => broadcast(IPC.jobsEvent, event))
-  piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event))
   const rag = new RagService(db, aiService)
   const runs = new RunService(db, projectStore, aiService, rag, (event) =>
     broadcast(IPC.runsEvent, event)
   )
+  const cluster = new ClusterService(db, aiService)
+  const manuscript = new ManuscriptService(db, aiService)
+  const capabilities = new CapabilityRegistry({
+    db,
+    projects: projectStore,
+    settings: settingsStore,
+    ai: aiService,
+    literature,
+    rag,
+    usage: usageLedger,
+    jobs,
+    runs,
+    lan: currentLan,
+    annotations
+  })
+  piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event), {
+    capabilities,
+    cluster,
+    manuscript
+  })
   const zotero = new ZoteroService()
   buildMenu()
   mainWindow = createMainWindow()
@@ -346,6 +513,9 @@ app.whenReady().then(() => {
     rag,
     runs,
     zotero,
+    capabilities,
+    cluster,
+    manuscript,
     getMainWindow: () => mainWindow,
     preloadPath,
     dataDir: app.getPath('userData'),
@@ -363,7 +533,8 @@ app.whenReady().then(() => {
   app.quit()
 })
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
+  writeStartupLog('second-instance: ' + argv.join(' '))
   showMainWindow()
 })
 
@@ -376,6 +547,7 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   tray?.destroy()
+  if (instanceLockPath) { try { unlinkSync(instanceLockPath) } catch { /* ignore */ } instanceLockPath = null }
   tray = null
 })
 
@@ -387,4 +559,10 @@ app.on('before-quit', () => {
   campus?.close()
   projectStore?.close()
 })
+
+
+
+
+
+
 
