@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.5.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.6.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -325,19 +325,20 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章
 
 ### 16 · 分子与计算化学工作台
 
+- **四步工作台**：「结构 → 任务 → 方法 → 输出」；左侧步骤与结构来源、中间大画布、右侧参数/结果，右栏可收起，窄屏自动堆叠。
 - Three.js 三维球棍模型，OrbitControls 旋转/缩放；点击原子选中，可增删原子、修改元素与坐标、推断成键。
-- 内置水、甲烷、苯预设；支持 XYZ（多帧）与 PDB（含 CONECT 键级）导入/导出。
+- 结构库内置咖啡因、阿司匹林、苯、乙醇、乙酸、环己烷、萘等常用分子；支持 XYZ（多帧）、PDB（含 CONECT 键级）与 V2000 MOL/SDF 导入导出。
 - **Gaussian 输入**：任务类型（opt/freq/opt freq/ts）、方法、基组、溶剂、电荷/多重度、附加关键词；并行用官方 `%nprocshared=`。
 - **ORCA 输入**：`!` 简单输入行 + `%pal`/`%maxcore` + `* xyz` 坐标块。
 - **结果解析**：识别正常/错误终止、SCF 能量、HOMO/LUMO/gap（统一 eV）、偶极（Debye）、频率（cm⁻¹）、末帧几何；解析失败时保留原始文本并说明原因。
 - **SMILES**：内置解析器支持有机小分子常用子集（芳香、分支、环、电荷、同位素、显式 H）；生成的是弹簧-斥力预览构型，界面会明确标注“非量子优化几何”。
 - **量子表面**：导入 Gaussian/ORCA `.cube`（支持多 dataset），用 marching tetrahedra 生成轨道/密度/ESP 等值面；轨道按正负相位着色，ESP 用负红—零白—正蓝的色尺，并显示网格、三角形数与单位（a.u.）。
-- **青碳高光 / CPK / 线框**三种渲染模式；碳原子使用物理材质的深青高光，便于在报告中得到更接近 Ester Studio 的视觉表达。
+- **CPK / 青碳高光 / 柔和透明 / 线框**四种渲染模式；可导出白底或透明背景的 2400px PNG，便于直接放入论文与汇报。碳原子使用物理材质的深青高光，视觉上更接近 Ester Studio。
 - **Multiwfn / NTO**：可下载中文操作说明，指导用 Multiwfn 生成 HOMO/LUMO/ESP cube，以及用 TD-DFT 生成 NTO 并回导；SciArk 不自称内置量子化学引擎。
 - 右侧检查器改为页面内滚动列，分子页/计算台不会再出现“框住但滚不动”。
 - 这是“建模与输入/结果准备”工作台，不是量子化学计算引擎；真正的计算仍在你自己的 Gaussian/ORCA 与算力上执行。
 
-![分子工作台](./docs/screenshots/v2/molecule.png)
+![分子工作台](./docs/screenshots/v2/molecule-workbench.png)
 
 ![HOMO 轨道等值面](./docs/screenshots/v2/orbital-surface.png)
 
@@ -704,9 +705,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.5.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.5.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.5.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.6.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.6.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.6.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -902,7 +903,14 @@ SciArk/
 
 ## 路线图
 
-2.5.0（当前）：
+2.6.0（当前）：
+
+- **Ester 式分子工作台**：分子页改为「结构 → 任务 → 方法 → 输出」四步工作台，左侧步骤与结构来源、中间大画布、右侧参数/结果可收起；顶部渲染控制，移动端自动堆叠。
+- **结构与出图**：常用结构库、V2000 MOL 导入导出、四种渲染预设（CPK / 青碳高光 / 柔和透明 / 线框）、白底/透明 2400px PNG，Gaussian/ORCA 输入补充电荷、自旋、核数与内存。
+- **审阅备选方案**：`设置 → 写作舱` 的备选数量真正生效；AI 按同一段落返回多份修订，审阅卡可切换方案再接受/拒绝，切换后 BEFORE/AFTER diff 同步更新。
+- 34 个测试文件、285 项单测；Windows 打包与 Web 控制台双端验收。
+
+2.5.0：
 
 - **Papilot 式三栏审阅工作室**：左侧待决定改动/批注/章节，中间 A4 纸面与页内 change bar，右侧对话/批注/历史；顶部进度、接受全部、拒绝全部、撤销与保存到文稿；接受只写工作副本，保存时才落盘并建快照。
 - **常用批注圆盘与技能库**：选中文字后 5 条常用批注带数字快捷键，`1–5` 直接生成修订、`0/Esc` 取消；审阅侧栏可搜索并调用全局/本论文技能；批注与技能均可编辑、排序、启停。

@@ -93,6 +93,13 @@ const MOLECULE_LIBRARY: { label: string; formula: string; smiles: string }[] = [
 
 const ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'Si', 'P', 'S', 'Cl', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Br', 'I']
 
+const WORKBENCH_STEPS = [
+  { id: 'structure', label: '结构', hint: '来源与编辑' },
+  { id: 'task', label: '任务', hint: 'Gaussian / ORCA' },
+  { id: 'method', label: '方法', hint: '级别与表面' },
+  { id: 'output', label: '输出', hint: '结果与出图' }
+] as const
+
 function downloadText(name: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const anchor = document.createElement('a')
@@ -393,6 +400,8 @@ export function MoleculePage(): React.JSX.Element {
   const [surfaceKind, setSurfaceKind] = useState<'orbital' | 'density' | 'esp'>('orbital')
   const [isoValue, setIsoValue] = useState(0.02)
   const [renderStyle, setRenderStyle] = useState<RenderStyle>('cyan-carbon')
+  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [activeStep, setActiveStep] = useState<(typeof WORKBENCH_STEPS)[number]['id']>('structure')
   const [cubeError, setCubeError] = useState('')
   const [smilesInput, setSmilesInput] = useState('')
   const [charge, setCharge] = useState('0')
@@ -657,6 +666,19 @@ export function MoleculePage(): React.JSX.Element {
     }
   }
 
+  const goStep = (step: (typeof WORKBENCH_STEPS)[number]['id']): void => {
+    setActiveStep(step)
+    // React 会因 activeStep 重渲染；等提交后再滚动，避免 smooth 动画被取消。
+    requestAnimationFrame(() => {
+      const target = document.getElementById(`mol-step-${step}`)
+      const scroller = document.querySelector<HTMLElement>('.content-scroll')
+      if (!target || !scroller) return
+      const top =
+        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16
+      scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+    })
+  }
+
   return (
     <div className="page molecule-page">
       <header className="page-head molecule-head">
@@ -691,37 +713,97 @@ export function MoleculePage(): React.JSX.Element {
         </div>
       </header>
 
-      <div className="molecule-smiles">
-        <div className="molecule-smiles__label">
-          <span className="eyebrow">SMILES / 结构式</span>
-          <span>支持分支、环闭合、芳香小写、方括号电荷与隐式氢；三维坐标为预览构型，需量化时请重新优化。</span>
-        </div>
-        <input
-          value={smilesInput}
-          placeholder="例如 CC(=O)Oc1ccccc1C(=O)O（阿司匹林）"
-          spellCheck={false}
-          onChange={(event) => setSmilesInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              loadSmiles()
-            }
-          }}
-        />
-        <Button size="sm" onClick={loadSmiles} disabled={!smilesInput.trim()}>解析 SMILES</Button>
-      </div>
+      <div className={`molecule-workbench${inspectorOpen ? '' : ' is-collapsed'}`}>
+        <nav className="molecule-modebar" aria-label="分子工作台步骤">
+          {WORKBENCH_STEPS.map((step, index) => (
+            <button
+              key={step.id}
+              type="button"
+              className={activeStep === step.id ? 'is-active' : ''}
+              onClick={() => goStep(step.id)}
+              title={step.label}
+            >
+              <span className="mono">{String(index + 1).padStart(2, '0')}</span>
+              <small>{step.label}</small>
+            </button>
+          ))}
+        </nav>
 
-      <div className="molecule-library">
-        <span className="eyebrow">STRUCTURE LIBRARY</span>
-        {MOLECULE_LIBRARY.map((entry) => (
-          <button key={entry.label} type="button" onClick={() => loadLibrary(entry)} title={entry.smiles}>
-            {entry.label}
-            <small>{entry.formula}</small>
-          </button>
-        ))}
-      </div>
+        <aside className="molecule-rail">
+          <div className="molecule-rail__head">
+            <span className="eyebrow">MOLECULE</span>
+            <strong>结构 → 任务 → 方法 → 输出</strong>
+            <small>先在左侧确定结构，再在右侧完成任务与方法设置；结果日志和出图留在同一张工作台。</small>
+          </div>
 
-      <div className="molecule-layout">
+          <div className="molecule-steps">
+            {WORKBENCH_STEPS.map((step, index) => (
+              <button
+                key={step.id}
+                type="button"
+                className={activeStep === step.id ? 'is-active' : ''}
+                onClick={() => goStep(step.id)}
+              >
+                <span className="molecule-steps__index mono">{String(index + 1).padStart(2, '0')}</span>
+                <span className="molecule-steps__copy">
+                  <strong>{step.label}</strong>
+                  <small>{step.hint}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="molecule-rail__block">
+            <div className="molecule-rail__label">结构来源 <span>SMILES</span></div>
+            <div className="molecule-smiles molecule-smiles--rail">
+              <input
+                value={smilesInput}
+                placeholder="CC(=O)Oc1ccccc1C(=O)O"
+                spellCheck={false}
+                onChange={(event) => setSmilesInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    loadSmiles()
+                  }
+                }}
+              />
+              <Button size="sm" onClick={loadSmiles} disabled={!smilesInput.trim()}>解析</Button>
+            </div>
+            <p className="molecule-rail__hint">分支、环闭合、芳香小写、方括号电荷；三维坐标为预览构型。</p>
+          </div>
+
+          <div className="molecule-rail__block">
+            <div className="molecule-rail__label">结构库 <span>{MOLECULE_LIBRARY.length}</span></div>
+            <div className="molecule-library molecule-library--rail">
+              {MOLECULE_LIBRARY.map((entry) => (
+                <button key={entry.label} type="button" onClick={() => loadLibrary(entry)} title={entry.smiles}>
+                  <span>{entry.label}</span>
+                  <small>{entry.formula}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="molecule-rail__facts">
+            <div>
+              <span>当前结构</span>
+              <strong>{molecule.name}</strong>
+              <small>{formula} · {molecule.atoms.length} atoms · {molecule.bonds.length} bonds</small>
+            </div>
+            <div>
+              <span>计算任务</span>
+              <strong>{jobType}</strong>
+              <small>{method} / {basis}{solvent ? ` · ${solvent}` : ''}</small>
+            </div>
+            <div>
+              <span>结果</span>
+              <strong>{result ? resultName : '等待日志'}</strong>
+              <small>{result ? '已解析，可在右侧查看轨道与几何' : '导入 .log / .out 后自动填入'}</small>
+            </div>
+          </div>
+        </aside>
+
         <section className="molecule-stage">
           <div className="molecule-stage__bar">
             <div className="molecule-stage__identity">
@@ -744,6 +826,9 @@ export function MoleculePage(): React.JSX.Element {
                   {preset.label}
                 </button>
               ))}
+              <button type="button" className="molecule-panel-toggle" onClick={() => setInspectorOpen((open) => !open)}>
+                {inspectorOpen ? '收起右栏' : '展开右栏'}
+              </button>
             </div>
           </div>
           <div className="molecule-stage__styles">
@@ -787,7 +872,7 @@ export function MoleculePage(): React.JSX.Element {
         </section>
 
         <aside className="molecule-inspector">
-          <section className="molecule-card">
+          <section className="molecule-card" id="mol-step-structure">
             <header><span>结构编辑</span><span className="mono">{selected ? selected.slice(0, 8) : '未选中'}</span></header>
             <div className="molecule-add">
               <label>
@@ -841,7 +926,7 @@ export function MoleculePage(): React.JSX.Element {
             </div>
           </section>
 
-          <section className="molecule-card">
+          <section className="molecule-card" id="mol-step-task">
             <header><span>生成计算输入</span><span className="mono">Gaussian</span></header>
             <div className="molecule-fields">
               <label>
@@ -916,7 +1001,7 @@ export function MoleculePage(): React.JSX.Element {
             </div>
           </section>
 
-          <section className="molecule-card molecule-quantum">
+          <section className="molecule-card molecule-quantum" id="mol-step-method">
             <header><span>量子表面</span><span className="mono">{cubeName || 'HOMO / ESP'}</span></header>
             <input
               ref={cubeRef}
@@ -1016,7 +1101,7 @@ export function MoleculePage(): React.JSX.Element {
             {cubeError ? <p className="molecule-error">{cubeError}</p> : null}
           </section>
 
-          <section className="molecule-card">
+          <section className="molecule-card" id="mol-step-output">
             <header><span>结果后处理</span><span className="mono">{resultName || 'Gaussian / ORCA 日志'}</span></header>
             {result ? (
               <div className="molecule-result">

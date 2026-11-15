@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-14（2.5.0 修订）
+日期：2026-11-15（2.6.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -16,7 +16,7 @@
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.5.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.6.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -160,7 +160,19 @@
 - **打包版验证**：`app.version()` 返回 `2.5.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；打开现有课题写作舱「审阅」，默认落在「文稿」，3 个段落正常显示；打包版 `settings.get().studio` 返回 5 条批注、8 条技能。
 - 质量门：`pnpm run typecheck` 通过；`pnpm test` 34 文件 285 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
 
-## 17. 未完成/已知限制
+## 17. 2.6.0 Ester 式分子工作台与审阅备选方案
+
+- **四步工作台**：分子页为「结构 → 任务 → 方法 → 输出」；左图标栏与步骤栏、中央画布、右参数/结果栏；左栏步骤可滚动定位，右栏可收起/展开。
+- **结构来源**：结构库 7 个常用分子；SMILES 解析；XYZ/PDB/MOL/SDF 导入；V2000 MOL 导出。
+- **出图**：CPK / 青碳高光 / 柔和透明 / 线框四种渲染；白底/透明 2400px PNG；水分子画布与图例正常。
+- **量化输入**：Gaussian/ORCA 电荷、自旋多重度、核数、内存字段写入输入文件。
+- **审阅备选方案**：`studio.review.alternatives=2` 时 AI 返回两份修订；审阅卡可切换「方案 1 / 方案 2」，切换后 BEFORE/AFTER diff 同步更新，接受/拒绝仍只作用于当前方案。
+- 截图：`docs/screenshots/v2/molecule-workbench.png`、`.research/shots/v251-review-variants.png`。
+- **打包**：`SciArk-2.6.0-x64.exe` 151,519,070B、`SciArk-2.6.0-portable.exe` 134,531,808B、`SciArk-2.6.0-win64-portable.zip` 201,596,081B；SHA256 分别 `3398381ec447b96f36844ae171ee491c85e462434f368f75120faecb81147be8`、`122c7b684a5ca2639fbd09ef27aa8b3ca2a67bf46ba446be4da0d6d812302b11`、`693671408782f1031f5aa550efc1a41bdcf860bff05a825524de7f7d462466a2`。
+- **打包版验证**：`app.version()=2.6.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；分子工作台为 4 步、结构库 7 项、栅格 `48px 205px 426px 300px`；截图 `.research/shots/v260-packaged-molecule.png`。
+- 质量门：`pnpm run typecheck` 通过；`pnpm test` 34 文件 285 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
+
+## 18. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
