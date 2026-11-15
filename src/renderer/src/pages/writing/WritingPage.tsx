@@ -154,21 +154,40 @@ function createDraft(projectId: string, title: string, papers: Paper[]): Draft {
   }
 }
 
-function draftMarkdown(draft: Draft, projectTitle: string): string {
+function referenceEntryCount(content: string): number {
+  return content.split('\n').filter((line) => /^\[\d+\]\s+\S/.test(line.trim())).length
+}
+
+/** The references section is derived from the current project library. Keep it
+ * in lockstep with `[Pn]` ids before any export; a stale 79-entry list against
+ * 91 papers turns `[P13]` into the wrong bibliography item. */
+function synchronizeReferences(sections: DraftSection[], papers: Paper[]): DraftSection[] {
+  const reference = formatCitationList(papers)
+  if (!reference) return sections
+  return sections.map((section) =>
+    section.key === 'references'
+      ? { ...section, content: reference, wordCount: wordCount(reference) }
+      : section
+  )
+}
+
+function draftMarkdown(draft: Draft, projectTitle: string, papers?: Paper[]): string {
+  const sections = papers ? synchronizeReferences(draft.sections, papers) : draft.sections
   return `# ${projectTitle}
 
-${draft.sections
+${sections
     .filter((section) => section.content.trim())
     .map((section) => `## ${section.title}\n\n${section.content.trim()}`)
     .join('\n\n')}
 `
 }
 
-function stripInlineMarkdown(text: string): string {
+function stripInlineMarkdown(text: string, paperCount?: number): string {
   return citationsToReferenceNumbers(
     text
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[*_`>#]/g, '')
+      .replace(/[*_`>#]/g, ''),
+    paperCount
   )
 }
 
@@ -216,13 +235,14 @@ export function WritingPage(): React.JSX.Element {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const draftRef = useRef<Draft | null>(null)
   const dirtyRef = useRef(false)
+  const latexSyncRef = useRef(true)
   const learnedRef = useRef(false)
 
   const activeSection = draft?.sections[sectionIndex] ?? null
   const activeLatexTemplate = useMemo(() => latexTemplateById(draft?.templateId), [draft?.templateId])
   const latexSource = useMemo(
-    () => (draft ? draft.latexSource ?? defaultLatexSource(draft, activeLatexTemplate.id) : ''),
-    [draft, activeLatexTemplate.id]
+    () => (draft ? draft.latexSource ?? defaultLatexSource(draft, activeLatexTemplate.id, papers.length) : ''),
+    [draft, activeLatexTemplate.id, papers.length]
   )
   const writingAssets = useMemo(
     () => notes.filter((note) => note.tags.includes('writing-asset')),
@@ -344,7 +364,7 @@ export function WritingPage(): React.JSX.Element {
     setCreating(true)
     try {
       const base = createDraft(project.id, project.title, papers)
-      const next: Draft = { ...base, latexSource: defaultLatexSource(base) }
+      const next: Draft = { ...base, latexSource: defaultLatexSource(base, undefined, papers.length) }
       const saved = await getAPI().drafts.save(project.id, next)
       setDraft(saved)
       draftRef.current = saved
@@ -364,6 +384,9 @@ export function WritingPage(): React.JSX.Element {
 
   const saveDraft = async (value: Draft, silent = false): Promise<void> => {
     if (!project) return
+    if (latexSyncRef.current) {
+      value = { ...value, latexSource: defaultLatexSource(value, activeLatexTemplate.id, papers.length) }
+    }
     if (saveTimer.current) {
       clearTimeout(saveTimer.current)
       saveTimer.current = null
@@ -375,8 +398,8 @@ export function WritingPage(): React.JSX.Element {
       const latest = draftRef.current
       if (latest && JSON.stringify({ title: latest.title, sections: latest.sections, latexSource: latest.latexSource ?? '' }) === savedSignature) {
         dirtyRef.current = false
-        draftRef.current = { ...latest, updatedAt: saved.updatedAt }
-        setDraft((current) => (current && current.id === saved.id ? { ...current, updatedAt: saved.updatedAt } : current))
+        draftRef.current = saved
+        setDraft((current) => (current && current.id === saved.id ? saved : current))
         setSaveState('saved')
       } else {
         setSaveState('dirty')
@@ -400,7 +423,10 @@ export function WritingPage(): React.JSX.Element {
     }, 900)
   }
 
-  const markDirty = (next: Draft): void => {
+  const markDirty = (next: Draft, syncLatex = true): void => {
+    // Do the LaTeX mirror rebuild when the debounced save lands, not on every
+    // keystroke. Section edits opt in; LaTeX-tab edits opt out explicitly.
+    latexSyncRef.current = syncLatex
     scheduleSave(next)
   }
 
@@ -420,12 +446,12 @@ export function WritingPage(): React.JSX.Element {
 
   const updateLatex = (source: string): void => {
     if (!draft) return
-    markDirty({ ...draft, latexSource: source })
+    markDirty({ ...draft, latexSource: source }, false)
   }
 
   const regenerateLatex = (): void => {
     if (!draft) return
-    markDirty({ ...draft, latexSource: defaultLatexSource(draft, activeLatexTemplate.id) })
+    markDirty({ ...draft, latexSource: defaultLatexSource(draft, activeLatexTemplate.id, papers.length) })
     toast.success(`已按「${activeLatexTemplate.name}」模板从章节重新生成 LaTeX。`)
   }
 
@@ -436,7 +462,7 @@ export function WritingPage(): React.JSX.Element {
       toast.error('没有识别到 \\section{…}；请保留章节命令后再同步。')
       return
     }
-    markDirty({ ...draft, sections, latexSource })
+    markDirty({ ...draft, sections, latexSource }, false)
     setSectionIndex(0)
     toast.success(`已从 LaTeX 同步 ${sections.length} 个章节；可切回「编辑」逐节检查。`)
   }
@@ -520,7 +546,7 @@ export function WritingPage(): React.JSX.Element {
     }
     let handle: AIStreamHandle
     if (mode === 'review') {
-      const fullText = draftMarkdown(draft, project.title)
+      const fullText = draftMarkdown(draft, project.title, papers)
       handle = startAI({
         messages: buildReviewerMessages({ text: fullText, question: project.question }),
         agentId: 'reviewer',
@@ -824,7 +850,7 @@ export function WritingPage(): React.JSX.Element {
         }
 
     try {
-      const nextWithLatex: Draft = { ...next, latexSource: defaultLatexSource(next, template.id) }
+      const nextWithLatex: Draft = { ...next, latexSource: defaultLatexSource(next, template.id, papers.length) }
       const saved = await getAPI().drafts.save(project.id, nextWithLatex)
       setDraft(saved)
       draftRef.current = saved
@@ -926,7 +952,10 @@ export function WritingPage(): React.JSX.Element {
     if (!draft) return
     if (dirtyRef.current) await saveDraft(draft, true)
     try {
-      const content = citationsToReferenceNumbers(draftMarkdown(draft, documentTitle || project.title))
+      const content = citationsToReferenceNumbers(
+        draftMarkdown(draft, documentTitle || project.title, papers),
+        papers.length
+      )
       const result = await getAPI().app.saveAs({
         suggestedName: `${documentTitle || project.title}.md`,
         data: new TextEncoder().encode(content),
@@ -941,7 +970,11 @@ export function WritingPage(): React.JSX.Element {
   const exportLatex = async (): Promise<void> => {
     if (!draft) return
     if (dirtyRef.current) await saveDraft(draft, true)
-    const source = draft.latexSource?.trim() ? draft.latexSource : defaultLatexSource(draft, activeLatexTemplate.id)
+    // Always rebuild from the current sections and reference list. A saved
+    // `latexSource` can be an old mirror after AI edits, and exporting it would
+    // resurrect stale abstracts or wrong bibliography numbers.
+    const prepared = { ...draft, sections: synchronizeReferences(draft.sections, papers) }
+    const source = defaultLatexSource(prepared, activeLatexTemplate.id, papers.length)
     const fileName = `${documentTitle || project.title}.tex`.replace(/[\\/:*?"<>|]+/g, '-')
     try {
       if ((window as unknown as { __sciarkWeb?: boolean }).__sciarkWeb) {
@@ -969,7 +1002,11 @@ export function WritingPage(): React.JSX.Element {
     if (!draft) return
     if (dirtyRef.current) await saveDraft(draft, true)
     try {
-      const result = await getAPI().interop.exportPapilot(draft)
+      const prepared = { ...draft, sections: synchronizeReferences(draft.sections, papers) }
+      const result = await getAPI().interop.exportPapilot({
+        ...prepared,
+        latexSource: defaultLatexSource(prepared, activeLatexTemplate.id, papers.length)
+      })
       if (!result) return
       toast.success(`已导出 Papilot 项目：${result.folder}（${result.sectionCount} 节）。在 Papilot 中选择「Open Folder」打开即可。`)
       if (result.warnings.length) toast.info(result.warnings[0]!)
@@ -1016,7 +1053,7 @@ export function WritingPage(): React.JSX.Element {
           spacing: { after: 420 }
         })
       )
-      for (const section of draft.sections) {
+      for (const section of synchronizeReferences(draft.sections, papers)) {
         if (!section.content.trim()) continue
         children.push(
           new Paragraph({
@@ -1027,7 +1064,7 @@ export function WritingPage(): React.JSX.Element {
         )
         const lines = section.content.split(/\n+/).filter(Boolean)
         for (const line of lines) {
-          const clean = stripInlineMarkdown(line.trim())
+          const clean = stripInlineMarkdown(line.trim(), papers.length)
           if (!clean) continue
           const isList = /^[-*]\s+/.test(line)
           children.push(
@@ -1065,7 +1102,10 @@ export function WritingPage(): React.JSX.Element {
   }
 
   const totalWords = draft ? draft.sections.reduce((sum, section) => sum + wordCount(section.content), 0) : 0
-  const referenceWords = draft?.sections.find((section) => section.key === 'references')?.wordCount ?? 0
+  const referenceSection = draft?.sections.find((section) => section.key === 'references')
+  const referenceWords = referenceSection?.wordCount ?? 0
+  const referenceEntries = referenceSection ? referenceEntryCount(referenceSection.content) : 0
+  const referencesStale = Boolean(draft && papers.length > 0 && referenceEntries !== papers.length)
   const bodyWords = Math.max(0, totalWords - referenceWords)
 
   if (loading) {
@@ -1214,6 +1254,11 @@ export function WritingPage(): React.JSX.Element {
             ))}
           </div>
           <div className="draft-outline__foot">
+            {referencesStale && (
+              <button type="button" className="outline-action outline-action--warn" onClick={insertReferences}>
+                <Warning size={13} /> 参考文献 {referenceEntries}/{papers.length} · 点击同步
+              </button>
+            )}
             <button type="button" className="outline-action" onClick={insertReferences}>
               <FileText size={13} /> 插入参考文献
             </button>

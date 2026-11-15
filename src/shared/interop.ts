@@ -320,14 +320,50 @@ export function draftToPapilotLatex(draft: Draft): string {
   return `${header}${source}`
 }
 
+function latexFragmentToMarkdown(text: string): string {
+  return text
+    .replace(/\\textbf\s*\{([^{}]*)\}/g, '**$1**')
+    .replace(/\\textit\s*\{([^{}]*)\}/g, '*$1*')
+    .replace(/\\emph\s*\{([^{}]*)\}/g, '*$1*')
+    .replace(/\\underline\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\noindent\b/g, '')
+    .replace(/\\label\s*\{[^{}]*\}/g, '')
+    .replace(/\\%|\\_|\\&|\\#/g, (escape) => escape[1] ?? '')
+    .replace(/\\cite\s*\{([^{}]+)\}/g, '[$1]')
+    .replace(/~+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function papilotSectionKey(title: string, index: number): string {
+  const normalized = title.toLowerCase().replace(/^\d+[.、]\s*/, '').trim()
+  if (/^(abstract|摘要)$/.test(normalized)) return 'abstract'
+  if (/^(introduction|引言|绪论)$/.test(normalized)) return 'introduction'
+  if (/^(results|结果|结果与分析)$/.test(normalized)) return 'results'
+  if (/^(discussion|讨论)$/.test(normalized)) return 'discussion'
+  if (/^(methods|method|方法|研究方法)$/.test(normalized)) return 'methods'
+  if (/^(references|bibliography|参考文献)$/.test(normalized)) return 'references'
+  return `latex-${index + 1}`
+}
+
 export function parsePapilotLatex(latexSource: string): { title: string; sections: DraftSection[]; warnings: string[] } {
   const warnings: string[] = []
   const titleMatch = /\\title\s*\{([^{}]*)\}/.exec(latexSource)
   const title = titleMatch?.[1]?.trim() || 'Papilot 文稿'
-  let sections = latexToSections(latexSource)
+  let sections = latexToSections(latexSource).map((section, index) => {
+    const content = latexFragmentToMarkdown(
+      section.content.replace(/\\end\{document\}[\s\S]*$/, '').trim()
+    )
+    return {
+      ...section,
+      key: papilotSectionKey(section.title, index),
+      content,
+      wordCount: content.replace(/\s+/g, '').length
+    }
+  })
   const abstractMatch = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(latexSource)
   if (abstractMatch && !sections.some((section) => /^(abstract|摘要)$/i.test(section.title.trim()))) {
-    const content = abstractMatch[1]!.trim()
+    const content = latexFragmentToMarkdown(abstractMatch[1]!.trim())
     sections = [{
       key: 'abstract',
       title: '摘要',

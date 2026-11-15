@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.8 修订）
+日期：2026-11-16（2.8.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 36 个文件、307 项通过 |
+| 单元测试 | `pnpm test` | 37 个文件、312 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.8-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.8.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -279,7 +279,20 @@
 - 打包版 smoke：`app.version()=2.7.8`，29 项能力，4 项 `interop.*`，`papers.list` 首条 `source='campus-cnki'`。
 - 截图：`docs/screenshots/v2/fullflow-ai-agent.png`。
 
-## 27. 未完成/已知限制
+## 27. 2.8.0 AI 课题全流程实测、引用体系与 Papilot 导入修复
+
+- 课题：`1c26efae-f3f7-4e35-a2f5-c052e986f762`「现代人工智能是“效率外挂”还是“思维代偿”？」，AI 综述，stage writing；用真实测试账号完成校园 WebVPN → CNKI 检索与当前页接管（5 条，`source='campus-cnki'`）。
+- 全流程：91 篇文献；生成 Introduction/Results/Discussion/Methods；三栏审阅工作室接受并保存 1 段 Methods 修订；Papilot 项目导出 → 修改 `main.tex` → 导入验证。
+- 引用修复：`citationsToReferenceNumbers(text, paperCount)` 只映射 1..paperCount；`latexDocument`/`defaultLatexSource` 透传论文数；WritingPage 导出前重建 References，参考文献数量不一致显示同步徽标；`paperLibraryIndex` 改为 `[P#]` 并禁止 AI 自行编号。
+- Papilot 导入修复：`parsePapilotLatex` 将 `\textbf/\textit/\noindent/\cite/\end{document}` 转为 Markdown、映射稳定章节键；`importPapilot(folder?)` 支持显式路径，真实导入 `main.tex` 得到 6 个稳定键、测试标记与 `**加粗**`，无原始 `\textbf`。
+- 内容污染：Methods 曾混入 `sine.png` 技术冒烟测试段，已删除；提示词增加“技术自检、安装/连通性验证、示例任务与演示数据不是研究证据，禁止写入论文正文”。
+- 导出验证：Markdown 33,544B、91 条 References；DOCX 26,042B/91 条；LaTeX 22,433 字符，`[P#]` 0、破损 `textbackslash` 0、“计算实验” 0、编号说明 0。
+- Agent 终检（内容层）：正文仅 15 个唯一引用编号、91 条 References 中 76 条未被引用；Results 无自有数据，Abstract 的“课堂调查/纳入标准”缺少实际执行证据；核心结论未处理库内反向证据。以上如实记录，代码未伪造数据。
+- 质量门：typecheck 通过；37 文件 312 项测试通过；build/build:web/build:server 通过。
+- 清理：测试账号、密码、Cookie、WebVPN token、临时脚本与导出目录未提交；`campus.vpnUrl=''`、`campus.searchUrls={}`。
+- 打包：`SciArk-2.8.0-x64.exe` 151,552,091B SHA256 `3BDD96945D81A809CBB3DF5D50C79687B9D82CB1890456541961BD33B4B02E5E`；`SciArk-2.8.0-portable.exe` 134,544,517B SHA256 `E0D719A06226583D8EAE9AD3FC9C77065A95D5F7C7A007CEBC41137667FB4E53`；`SciArk-2.8.0-win64-portable.zip` 201,638,737B SHA256 `2ECECAA4C41F693997AAA6BAF39B1A96DDE878FEC0FC0CB7F34CE15311E440F3`。
+
+## 28. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

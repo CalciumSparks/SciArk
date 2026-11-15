@@ -79,7 +79,12 @@ export function stripAbstractCitations(text: string): string {
 /**
  * The manuscript uses [Pn] internally, while the references section is ordered
  * [1]..[n]. Export paths must translate, never drop, the in-text citations.
+ * Pass `paperCount` to leave dangling references visible instead of silently
+ * converting them to an out-of-range bibliography number.
  */
-export function citationsToReferenceNumbers(text: string): string {
-  return text.replace(/\[P(\d{1,3})\]/g, '[$1]')
+export function citationsToReferenceNumbers(text: string, paperCount = Number.POSITIVE_INFINITY): string {
+  return text.replace(/\[P(\d{1,3})\]/g, (match, digits: string) => {
+    const index = Number(digits)
+    return index >= 1 && index <= paperCount ? `[${digits}]` : match
+  })
 }

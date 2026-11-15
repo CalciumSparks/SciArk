@@ -1,3 +1,4 @@
+import { citationsToReferenceNumbers } from './citations'
 import type { Draft, DraftSection, PaperTemplate, PaperTemplateSection } from './types'
 
 /**
@@ -470,6 +471,7 @@ export function latexDocument(
     author?: string
     sections: DraftSection[]
     abstract?: string
+    paperCount?: number
   }
 ): string {
   const abstractSection = input.sections.find((section) =>
@@ -480,7 +482,9 @@ export function latexDocument(
     .filter((section) => section !== abstractSection && section.title.trim())
     .map((section) => {
       const title = section.title.replace(/^\d+[.、]\s*/, '').trim() || 'Section'
-      const content = markdownToLatex(section.content).trim()
+      const content = markdownToLatex(
+        citationsToReferenceNumbers(section.content, input.paperCount ?? 0)
+      ).trim()
       return `\\section{${escapeLatex(title)}}\n${content || '% TODO: write this section'}\n`
     })
     .join('\n')
@@ -496,7 +500,7 @@ ${packages}
 \\date{\\today}
 \\begin{document}
 \\maketitle
-${abstract ? `\\begin{abstract}\n${markdownToLatex(abstract)}\n\\end{abstract}\n` : ''}
+${abstract ? `\\begin{abstract}\n${markdownToLatex(citationsToReferenceNumbers(abstract, input.paperCount ?? 0))}\n\\end{abstract}\n` : ''}
 ${body}
 \\bibliographystyle{${template.bibStyle}}
 \\bibliography{references}
@@ -504,11 +508,12 @@ ${body}
 `
 }
 
-export function defaultLatexSource(draft: Draft, templateId?: string): string {
+export function defaultLatexSource(draft: Draft, templateId?: string, paperCount = 0): string {
   const template = latexTemplateById(templateId ?? draft.templateId)
   return latexDocument(template, {
     title: draft.title,
-    sections: draft.sections
+    sections: draft.sections,
+    paperCount
   })
 }
 

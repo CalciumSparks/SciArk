@@ -45,4 +45,8 @@ describe('section citation normalization', () => {
   it('translates internal evidence ids to reference numbers for export', () => {
     expect(citationsToReferenceNumbers('硬碳 [P16][P20] 与硬碳 [P1]。')).toBe('硬碳 [16][20] 与硬碳 [1]。')
   })
+
+  it('leaves citations outside the current library visible during export', () => {
+    expect(citationsToReferenceNumbers('有效 [P2]，越界 [P9]。', 5)).toBe('有效 [2]，越界 [P9]。')
+  })
 })

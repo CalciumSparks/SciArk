@@ -357,7 +357,7 @@ export interface SciArkAPI {
   interop: {
     importEster(): Promise<EsterImportResult | null>
     exportPapilot(draft: Draft): Promise<PapilotExportResult | null>
-    importPapilot(): Promise<PapilotImportResult | null>
+    importPapilot(folder?: string): Promise<PapilotImportResult | null>
   }
 }
 

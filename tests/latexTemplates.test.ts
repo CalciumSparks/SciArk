@@ -57,6 +57,26 @@ describe('latexTemplates', () => {
     expect(source).toContain('Hard carbon anodes')
   })
 
+  it('translates internal citation ids when a paper count is supplied', () => {
+    const cited = {
+      ...draft,
+      sections: [
+        ...draft.sections,
+        {
+          key: 'results',
+          title: 'Results',
+          content: 'Hard carbon delivers 320 mAh g−1 [P2].',
+          wordCount: 30
+        }
+      ]
+    }
+    const withCount = defaultLatexSource(cited, 'nature', 5)
+    expect(withCount).toContain('320 mAh g')
+    expect(withCount).toContain('[2]')
+    expect(withCount).not.toContain('[P2]')
+    expect(defaultLatexSource(cited, 'nature')).toContain('[P2]')
+  })
+
   it('extracts sections back from LaTeX', () => {
     const sections = latexToSections('\\section{Introduction}\nText A\n\\section{Methods}\nText B')
     expect(sections.map((item) => item.title)).toEqual(['Introduction', 'Methods'])

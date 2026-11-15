@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.8</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.8.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -743,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.8-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.8-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.8-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.8.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.8.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.8.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +945,19 @@ SciArk/
 
 ## 路线图
 
-2.7.8（当前）：
+2.8.0（当前）：
+
+- **AI 课题全流程实测**：用测试账号在真实校园 WebVPN 检索「人工智能 思维 依赖」，CNKI 返回 5,844 条，当前页提取 5 条收入课题（86→91 篇）；随后生成 Introduction/Results/Discussion/Methods，打开审阅工作室完成一段 Methods 修订并接受，导出 Papilot 项目，再从 Papilot `main.tex` 导入验证。最终稿 6 节、参考文献 91 条。
+- **引用体系修复**：`citationsToReferenceNumbers()` 现在按当前文献库数量映射 `[P#]`，越界引用保留原样；写作舱在导出、审阅、Papilot、DOCX 前同步重建 References，并显示「参考文献 x/y · 点击同步」过期提示。LaTeX 导出改为始终从当前结构化章节重建，修复旧镜像导致的错误引用与破损转义。
+- **AI 引用标注修复**：`paperLibraryIndex` 从无序列表 `1.` 改为 `[P1]` 前缀，并在提示词中明确“只能使用列表实际标注的 [P#]，不得自行重编号，不得写编号说明/编号映射”，避免 AI 生成第二套编号。
+- **Papilot 导入修复**：`parsePapilotLatex()` 现在把 `\textbf`/`\textit`/`\noindent`/`\cite` 等转换为 Markdown，按标题映射 `abstract/introduction/results/discussion/methods/references` 稳定键，并剥离 `\end{document}` 残留；`importPapilot(folder?)` 支持传入路径，自动化验收不再依赖原生目录对话框。
+- **研究证据边界**：提示词新增“技术自检、环境冒烟测试、安装/连通性验证、示例任务与演示数据不是研究证据，禁止写入论文正文”；Methods 中误入的 `sine.png` 冒烟测试段已删除。
+- **验收证据**：Markdown 导出 33,544B、91 条参考文献；DOCX 26,042B/91 条；LaTeX 22,433 字符且无 `[P#]`、无破损 `textbackslash`、无“计算实验”污染；Papilot 真实导入返回 6 个稳定键并包含测试标记。截图 `docs/screenshots/v2/fullflow-ai-agent.png`。
+- **Agent 终检（测试结论，不代替作者判断）**：正文只引用了 15 个唯一文献编号，References 91 条中 76 条未被引用；Results 仍无自有数据，Abstract 的“课堂调查/纳入标准”缺少实际执行证据；核心结论尚未处理库内反向证据。以上是内容层问题，已记录，未用代码伪造结果。
+- **验证**：typecheck 通过；37 文件 312 项测试通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.8.0-x64.exe`（151,552,091B，SHA256 `3BDD96945D81A809CBB3DF5D50C79687B9D82CB1890456541961BD33B4B02E5E`）、`SciArk-2.8.0-portable.exe`（134,544,517B，SHA256 `E0D719A06226583D8EAE9AD3FC9C77065A95D5F7C7A007CEBC41137667FB4E53`）、`SciArk-2.8.0-win64-portable.zip`（201,638,737B，SHA256 `2ECECAA4C41F693997AAA6BAF39B1A96DDE878FEC0FC0CB7F34CE15311E440F3`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.7.8（已交付）：
 
 - **真实课题全流程验收**：用测试账号在真实校园 WebVPN 中检索「人工智能 思维 依赖」，知网返回 5,844 条；校园窗口当前页经 `campus.search` 提取 5 条并收入 AI 课题，文献 86→91。研究航图、文献雷达、跳过的方案/数据、图表工坊、写作舱、知识库与 Pi 研究代理均按航线走通。
 - **Pi 工具链修复**：`createAgentSession` 的显式 `tools` allowlist 现在包含全部 `customTools`，`sciark_search_papers`、`sciark_capabilities`、`sciark_call` 不再丢失；能力/集群/成稿工具改为闭包捕获服务实例，修复 `this` 绑定导致的「能力注册表尚未接入」。

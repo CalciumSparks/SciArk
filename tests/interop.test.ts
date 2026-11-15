@@ -94,6 +94,31 @@ describe('Papilot bridge', () => {
     expect(parsed.sections.length).toBeGreaterThanOrEqual(1)
   })
 
+  it('maps Papilot sections to stable keys and converts inline LaTeX to Markdown', () => {
+    const source = [
+      '\\documentclass{article}',
+      '\\title{Test paper}',
+      '\\begin{document}',
+      '\\begin{abstract}',
+      '\\textbf{摘要：}本文测试导入。',
+      '\\end{abstract}',
+      '\\section{Results}',
+      '\\noindent \\textbf{主要结果}',
+      '效应量为 0.42。',
+      '\\section{References}',
+      '\\begin{thebibliography}{1}',
+      '\\bibitem{1} Ref.',
+      '\\end{thebibliography}',
+      '\\end{document}'
+    ].join('\n')
+    const parsed = parsePapilotLatex(source)
+    expect(parsed.sections.map((section) => section.key)).toEqual(['abstract', 'results', 'references'])
+    expect(parsed.sections[0]!.content).toContain('**摘要：**')
+    expect(parsed.sections[1]!.content).toContain('**主要结果**')
+    expect(parsed.sections[1]!.content).not.toContain('\\textbf')
+    expect(parsed.sections[2]!.content).not.toContain('\\end{document}')
+  })
+
   it('preserves an existing complete LaTeX source', () => {
     const existing = { ...draft, latexSource: '\\documentclass{article}\\begin{document}\\section{A}Hello\\end{document}' }
     expect(draftToPapilotLatex(existing)).toBe(existing.latexSource)

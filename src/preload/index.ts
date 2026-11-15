@@ -364,7 +364,7 @@ const api: SciArkAPI = {
   interop: {
     importEster: () => invoke<EsterImportResult | null>(IPC.interopImportEster),
     exportPapilot: (draft: Draft) => invoke<PapilotExportResult | null>(IPC.interopExportPapilot, draft),
-    importPapilot: () => invoke<PapilotImportResult | null>(IPC.interopImportPapilot)
+    importPapilot: (folder?: string) => invoke<PapilotImportResult | null>(IPC.interopImportPapilot, folder)
   }
 }
 

@@ -1171,7 +1171,11 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     return exportPapilotProject(draft, result.filePaths[0])
   })
 
-  handle(IPC.interopImportPapilot, async () => {
+  handle(IPC.interopImportPapilot, async (folder?: unknown) => {
+    if (typeof folder === 'string' && folder.trim()) {
+      if (!existsSync(folder.trim())) throw new Error('Papilot 项目文件夹不存在。')
+      return readPapilotProject(folder.trim())
+    }
     const win = getMainWindow()
     const options: Electron.OpenDialogOptions = {
       title: '选择 Papilot 项目文件夹',
