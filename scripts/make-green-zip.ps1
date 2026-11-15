@@ -23,7 +23,7 @@ Copy-Item -Path (Join-Path $unpacked '*') -Destination $stage -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt') -Force
 
 $guide = @(
-'智研方舟 SciArk 2.7.1（绿色版 / portable）',
+"智研方舟 SciArk $version（绿色版 / portable）",
 '====================================',
 '',
 '1. 将整个文件夹解压到任意可写目录（不建议放在 Program Files）。',

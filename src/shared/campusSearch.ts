@@ -11,11 +11,11 @@ for (const [index, database] of CAMPUS_DATABASES.entries()) {
   CAMPUS_SEARCH_LABELS[`campus-db-${index + 1}`] = database.name
 }
 
-export function campusSearchLabel(source: CampusSearchSource): string {
+export function campusSearchLabel(source: CampusSearchSource | string): string {
   return CAMPUS_SEARCH_LABELS[source] ?? String(source)
 }
 
-export function buildCampusSearchUrl(source: CampusSearchSource, query: string, limit = 10): string {
+export function buildCampusSearchUrl(source: CampusSearchSource | string, query: string, limit = 10): string {
   const q = query.trim().slice(0, 300)
   if (source === 'cnki') {
     return `https://kns.cnki.net/kns8s/defaultresult/index?kw=${encodeURIComponent(q)}&korder=SU`
@@ -25,6 +25,11 @@ export function buildCampusSearchUrl(source: CampusSearchSource, query: string, 
   }
   if (source === 'scholar') {
     return `https://scholar.google.com/scholar?hl=zh-CN&num=${Math.min(20, Math.max(5, limit))}&q=${encodeURIComponent(q)}`
+  }
+  const match = /^campus-db-(\d+)$/.exec(String(source))
+  if (match) {
+    const database = CAMPUS_DATABASES[Number(match[1]) - 1]
+    if (database?.searchUrl) return database.searchUrl.replace('{q}', encodeURIComponent(q))
   }
   return ''
 }

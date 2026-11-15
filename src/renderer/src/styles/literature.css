@@ -697,12 +697,22 @@
 }
 .source-picker--campus {
   margin-top: 8px;
-  max-height: 132px;
+  max-height: 210px;
   overflow-y: auto;
   padding-right: 4px;
 }
 .source-picker--campus .source-toggle {
   font-size: 10px;
+}
+.source-campus-note {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.source-campus-note code {
+  font-family: var(--font-mono);
+  color: var(--ink-soft);
 }
 
 /* ── Smart search handoff ─────────────────────────────────────── */

@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.1</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.2</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -456,7 +456,7 @@ SciArk 不把 Ester 或 Papilot 的代码打包进来，而是通过稳定的文
 `/query` 是一个完整的研究动作：
 
 1. AI 把原始问题改写成英文布尔检索式与中文检索式；
-2. 自动选择可用渠道：默认接入 7 个免费源，并显式加入 Google Scholar 与 Google Research；只有在设置里填了校园入口且校园会话已登录时，才把 30 个校园订阅库与 3 个自动检索通道（共 33 个校园来源）全部加入；没有公开检索入口的电子书/音视频库会给出“从校园门户手动进入”的说明，而不是伪造结果；
+2. 自动选择可用渠道：默认接入 7 个免费源，并显式加入 Google Scholar 与 Google Research；若校园入口已配置且校园会话已登录，再加入你在来源面板中启用的校园来源。33 个校园来源（30 个订阅库 + CNKI / 万方 / Google Scholar）与免费源平级，在同一个折叠组里单独启停；只有已启用的来源进入本轮检索。没有公开检索入口的电子书/音视频库会给出“从校园门户手动进入”的说明，而不是伪造结果；
 3. 逐渠道检索、跨源去重，再由 AI 按相关度排序，保留分数与理由；
 4. 检索完成后自动跳到「研究航程 02 · 文献雷达」，等待研究者勾选；收入文献库后才回到工作台，以本轮总结结束。
 
@@ -689,7 +689,7 @@ skills/
 
 ### 默认免费来源
 
-Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic Scholar、Google Scholar、Google Research 与校园 CNKI / 万方 / Scholar 可选。**免费检索 ≠ 免费全文**：只有来源标注为 OA 且链接可访问时，才能阅读全文。Google Scholar 可能触发人机验证，SciArk 会显示对应提示；Google Research 通过 OpenAlex 机构过滤检索，不抓取验证页。
+Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ 默认开启；Semantic Scholar、Google Scholar、Google Research 与 **33 个校园来源**可选。校园来源包含 30 个学校订阅库（ScienceDirect、WoS、SciFinder、IEEE、ACS、RSC、WILEY、CNKI、万方、维普等）与 CNKI / 万方 / Google Scholar 三个检索通道，全部在「校园订阅来源 · 33 个」中单独启停，只有已启用的来源进入检索。**免费检索 ≠ 免费全文**：只有来源标注为 OA 且链接可访问时，才能阅读全文。Google Scholar 可能触发人机验证，SciArk 会显示对应提示；Google Research 通过 OpenAlex 机构过滤检索，不抓取验证页。
 
 参考：
 
@@ -731,9 +731,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.1-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.1-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.2-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.2-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -848,7 +848,7 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：35 个测试文件、293 项单测，覆盖：
+- `pnpm test`：35 个测试文件、295 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -933,7 +933,16 @@ SciArk/
 
 ## 路线图
 
-2.7.1（当前）：
+2.7.2（当前）：
+
+- **33 个校园来源平级化**：30 个校园订阅库与知网、万方、Google Scholar 现在都在「校园订阅来源 · 33 个」同一组里单独启停；不再有“3 个自动检索 / 30 个只能手点”的分层。
+- **独立进入检索与 API**：每个 `campus-db-N` 都可作为 `papers.search` 的 `sources`、`literature.campusSearch` 的 `source`，并进入 `/query` 的可用渠道；只有用户启用的校园来源才参与智能检索。
+- **公开检索入口**：ScienceDirect、WILEY、ACS、RSC、IEEE、CNKI、维普、万方 8 个库有公开检索 URL，可通过校园会话的隐藏浏览器尝试提取；其余库返回“从校园门户手动进入”的明确 warning。
+- **质量门**：`tests/campusSources.test.ts` 覆盖 33 个来源、42 个 source id 唯一性与 URL 路由；35 个测试文件、295 项单测通过。
+
+![33 个校园来源平级启停](./docs/screenshots/v2/campus-sources-33.png)
+
+2.7.1：
 
 - **Ester 项目导入**：只读读取 `.es` 清单与资产，导入结构到四步分子工作台；不导入轨迹/任务/计算结果，不复制 Ester 源码。
 - **Papilot 文件桥**：写作舱导出可被 Papilot「Open Folder」打开的 LaTeX 项目；从 Papilot 的 `main.tex`/`source_dir` 导回文稿，导入前建快照。

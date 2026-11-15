@@ -24,9 +24,8 @@ import type {
   SearchResultPaper,
   SearchSourceReport
 } from '@shared/types'
-import { CAMPUS_DATABASES, LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
+import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { buildSearchStrategyMessages } from '@shared/prompts'
-import { CampusDatabases } from '@/components/literature/CampusDatabases'
 import { SmartSearchPanel } from '@/components/literature/SmartSearchPanel'
 import { combineSearchResponses } from '@shared/searchMerge'
 import { extractQueryTerms } from '@shared/queryClean'
@@ -333,7 +332,7 @@ export function SearchView({
             <span className="eyebrow">LITERATURE RADAR / 文献雷达</span>
           </div>
           <div className="search-console__sources-count">
-            {sources.length} 个来源 · 开放获取优先
+            已启用 {sources.length} / {LITERATURE_SOURCES.length} 个来源 · 开放获取优先
           </div>
         </div>
         <form
@@ -386,7 +385,7 @@ export function SearchView({
           </div>
           <details className="source-campus-picker">
             <summary>
-              <GraduationCap size={13} /> 校园来源 · {LITERATURE_SOURCES.filter((source) => source.campus).length} 个
+              <GraduationCap size={13} /> 校园订阅来源 · {LITERATURE_SOURCES.filter((source) => source.campus).length} 个
             </summary>
             <div className="source-picker source-picker--campus" aria-label="校园文献来源">
               {LITERATURE_SOURCES.filter((source) => source.campus).map((source) => (
@@ -404,12 +403,10 @@ export function SearchView({
                 </button>
               ))}
             </div>
-          </details>
-          <details className="source-campus-dbs">
-            <summary>
-              <GraduationCap size={13} /> 校园数据库目录 · {CAMPUS_DATABASES.length} 个订阅入口
-            </summary>
-            <CampusDatabases />
+            <p className="source-campus-note">
+              30 个学校订阅库与知网 / 万方 / Google Scholar 都是独立来源：可分别启闭，都会进入检索报告，也可通过
+              AI Agent 的 <code>literature.search</code> / <code>literature.campusSearch</code> 调用。
+            </p>
           </details>
           <div className="search-console__tool-actions">
             <button type="button" className="tool-btn" onClick={() => setShowFilters((v) => !v)}>

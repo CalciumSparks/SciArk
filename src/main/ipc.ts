@@ -10,6 +10,7 @@ import type {
   AIRequest,
   AnalysisRecord,
   AppBootstrap,
+  CampusSearchSource,
   ChartArtifact,
   ExperimentPlan,
   FileFilter,
@@ -26,6 +27,7 @@ import type {
   UserProfile,
   WorkflowRun
 } from '../shared/types'
+import { SOURCE_BY_ID } from '../shared/sources'
 import { parseImportText } from '../shared/importers'
 import { decodeTextBytes } from '../shared/encoding'
 import { normalizeResearchType, normalizeSkippedStages } from '../shared/researchRoute'
@@ -508,20 +510,9 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     if (!req || typeof req.query !== 'string') throw new Error('检索式为空。')
     const query = req.query.trim().slice(0, 600)
     if (query.length < 2) throw new Error('检索式至少需要 2 个字符。')
-    const allowedSources = new Set([
-      'openalex',
-      'crossref',
-      'europepmc',
-      'arxiv',
-      'pubmed',
-      'semanticscholar',
-      'doaj',
-      'google-scholar',
-      'google-research',
-      'campus-cnki',
-      'campus-wanfang',
-      'campus-scholar'
-    ])
+    // Every catalogued source is a first-class source, including the 30 school
+    // subscriptions and the three campus session channels.
+    const allowedSources = new Set(Object.keys(SOURCE_BY_ID))
     const sanitized: SearchRequest = {
       query,
       sources: Array.isArray(req.sources) ? req.sources.filter((s) => allowedSources.has(s)) : [],
@@ -1146,13 +1137,15 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     if (!request || typeof request !== 'object') throw new Error('校园检索参数无效。')
     const input = request as { query?: unknown; source?: unknown; limit?: unknown }
     const query = typeof input.query === 'string' ? input.query.trim() : ''
-    const sources = ['cnki', 'wanfang', 'scholar'] as const
     if (!query) throw new Error('请输入检索词。')
-    if (!sources.includes(input.source as never)) throw new Error('不支持的校园数据库。')
+    const source = typeof input.source === 'string' && input.source.trim() ? input.source.trim() : 'cnki'
+    if (!SOURCE_BY_ID[source as keyof typeof SOURCE_BY_ID]?.campus) {
+      throw new Error('不支持的校园数据库。')
+    }
     const limit = typeof input.limit === 'number' ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 10
     return campusSearch.search({
       query,
-      source: input.source as (typeof sources)[number],
+      source: source as CampusSearchSource,
       limit
     })
   })

@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.1 修订）
+日期：2026-11-15（2.7.2 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 35 个文件、293 项通过 |
+| 单元测试 | `pnpm test` | 35 个文件、295 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.1-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.2-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -192,7 +192,20 @@
 - **Ester 启动**：`interop.esterOpen` 在 Downloads 的便携包中按版本倒序选择，实测启动了 `Ester-Studio-v2.1.1 ...\Ester-Studio.exe` 并传入 `.es` 路径；最小测试 `.es` 被 Ester 自己的格式校验判为“项目工作区格式不受支持”，说明启动链路有效、项目内容仍由 Ester 校验。真实用户项目应在 Ester 中创建后再由 SciArk 打开。
 - **仍未验收**：`interop.papilotTask` 的真实任务提交（Papilot 当前运行时未连接 Agent）；真实有效 `.es` 项目的打开后状态。
 
-## 20. 未完成/已知限制
+## 20. 2.7.2 校园来源平级化
+
+- 用户要求（m15743）：30 个校园订阅库与校园 CNKI / 万方 / Scholar 平级，均可单独启闭，均可进入 AI Agent API 与文献查找流程。
+- 来源模型：`LITERATURE_SOURCES` 共 42 项 = 9 个非校园源 + 33 个校园源；`CAMPUS_LITERATURE_SOURCES` 为 30 项。每个校园源都有独立 id，默认关闭（校园 CNKI 为已有设置保留）。
+- 界面：文献雷达的「校园订阅来源 · 33 个」是一个折叠组，33 个 toggle 全部可独立启停；不再分“3 个可自动检索”和“30 个只能手点”两层。说明文案明确“都会进入检索报告，也可通过 AI Agent 的 `literature.search` / `literature.campusSearch` 调用”。
+- 检索入口：`buildCampusSearchUrl('campus-db-N', q)` 从 `CAMPUS_DATABASES[N-1].searchUrl` 生成 URL；ScienceDirect、WILEY、ACS、RSC、IEEE、CNKI、维普、万方 8 个库已填公开检索 URL；无 URL 的库返回明确 warning，不伪造题录。
+- Agent API：`papers.search` 的 sources 白名单改为全部 `SOURCE_BY_ID`；`campus.search` 接受 `cnki|wanfang|scholar|campus-db-1…30`；`literature.campusSearch` 对 `campus-db-N` 透传；`literature.smartSearch` 只在校园会话有效时加入“用户已启用”的校园来源。
+- 验证：展开组显示 33 个 toggle；单独开启 ScienceDirect 后 `settings.literature.enabledSources` 持久化为 `campus-db-2`，再关闭恢复；`literature.campusSearch({source:'campus-db-2'})` 与 `papers.search({sources:['campus-db-2']})` 均返回只针对该源的“校园门户未配置”warning，未回退免费源。截图 `.research/shots/v272-campus-sources-open.png`。
+- 截图：`.research/shots/v272-campus-sources-open.png`，归档为 `docs/screenshots/v2/campus-sources-33.png`。
+- **打包**：`SciArk-2.7.2-x64.exe` 151,542,749B SHA256 `3E3BE403BDBE1158DDCCEBA11FD01B0E811173A6A4CA024840A7EEF32BDFB955`；`SciArk-2.7.2-portable.exe` 134,521,046B SHA256 `1B3879F6BAEA65CEA813C8ED08E7DC2BA7E1E7A1396867198D36EEF8FD32479C`；`SciArk-2.7.2-win64-portable.zip` 201,628,121B SHA256 `2D07E8AFC902F769224080575754FE38F1E30F2AD3CBB8393626BCBCA7F79C7A`。
+- **打包版验证**：`app.version()=2.7.2`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；文献雷达显示「校园订阅来源 · 33 个」、33 个 toggle、「已启用 1 / 42 个来源」；`literature.campusSearch({source:'campus-db-2'})` 与 `papers.search({sources:['campus-db-2']})` 均返回只针对该源的校园门户 warning。
+- 测试：`tests/campusSources.test.ts` 5 项（33 个 campus 来源、42 个唯一 id、URL 路由、无 URL 空串）；全量 35 文件 295 项通过。
+
+## 21. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

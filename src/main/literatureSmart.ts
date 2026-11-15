@@ -68,10 +68,14 @@ export class LiteratureSmartService {
     if (this.campusSearch && this.settings.getAll().campus.vpnUrl.trim()) {
       try {
         if (await this.campusSearch.hasSession()) {
-          // Every subscribed campus database is a source. The three public
-          // search endpoints run in the hidden browser; the remaining channels
-          // return an explicit "open the campus portal" warning.
-          sources.push(...LITERATURE_SOURCES.filter((source) => source.campus).map((source) => source.id))
+          // Campus sources are opt-in one by one in the source picker, just
+          // like free sources. Only enabled channels join a smart search.
+          const enabled = new Set(this.settings.getAll().literature.enabledSources)
+          sources.push(
+            ...LITERATURE_SOURCES.filter((source) => source.campus && enabled.has(source.id)).map(
+              (source) => source.id
+            )
+          )
         }
       } catch {
         // session inspection is best-effort

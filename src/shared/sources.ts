@@ -197,18 +197,20 @@ export interface CampusDatabase {
   name: string
   category: CampusDatabaseCategory
   url: string
+  /** Public search URL template; `{q}` is replaced with the encoded query. */
+  searchUrl?: string
   note?: string
 }
 
 /** School-subscribed channels shown in the campus console. Access still depends on the school licence. */
 export const CAMPUS_DATABASES: CampusDatabase[] = [
   { name: 'Web of Science', category: 'foreign', url: 'https://www.webofscience.com/' },
-  { name: 'ScienceDirect', category: 'foreign', url: 'https://www.sciencedirect.com/' },
+  { name: 'ScienceDirect', category: 'foreign', url: 'https://www.sciencedirect.com/', searchUrl: 'https://www.sciencedirect.com/search?qs={q}' },
   { name: 'SciFinder', category: 'foreign', url: 'https://scifinder.cas.org/' },
-  { name: 'WILEY', category: 'foreign', url: 'https://onlinelibrary.wiley.com/' },
-  { name: 'ACS', category: 'foreign', url: 'https://pubs.acs.org/' },
-  { name: 'RSC', category: 'foreign', url: 'https://pubs.rsc.org/' },
-  { name: 'IEEE Electronic Library (IEL)', category: 'foreign', url: 'https://ieeexplore.ieee.org/' },
+  { name: 'WILEY', category: 'foreign', url: 'https://onlinelibrary.wiley.com/', searchUrl: 'https://onlinelibrary.wiley.com/action/doSearch?AllField={q}' },
+  { name: 'ACS', category: 'foreign', url: 'https://pubs.acs.org/', searchUrl: 'https://pubs.acs.org/action/doSearch?AllField={q}' },
+  { name: 'RSC', category: 'foreign', url: 'https://pubs.rsc.org/', searchUrl: 'https://pubs.rsc.org/en/results?searchtext={q}' },
+  { name: 'IEEE Electronic Library (IEL)', category: 'foreign', url: 'https://ieeexplore.ieee.org/', searchUrl: 'https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}' },
   { name: '国道博硕论文库 DDS', category: 'foreign', url: 'https://www.guodao.com/' },
   { name: 'Metel 国道教学资源库', category: 'foreign', url: 'https://www.metel.cn/' },
   {
@@ -219,12 +221,12 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   },
   { name: '优秀传统文化视频库', category: 'chinese', url: '', note: '从学校数据库门户进入。' },
   { name: '研知科研支持数据库', category: 'chinese', url: '', note: '从学校数据库门户进入。' },
-  { name: 'CNKI 中国知网', category: 'chinese', url: 'https://www.cnki.net/' },
+  { name: 'CNKI 中国知网', category: 'chinese', url: 'https://www.cnki.net/', searchUrl: 'https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU' },
   { name: '国研网', category: 'chinese', url: 'https://www.drcnet.com.cn/' },
   { name: '高校财经数据库', category: 'chinese', url: 'http://www.bjinfobank.com/' },
   { name: '北大法宝', category: 'chinese', url: 'https://www.pkulaw.com/' },
-  { name: '维普期刊', category: 'chinese', url: 'https://www.cqvip.com/' },
-  { name: '万方数据', category: 'chinese', url: 'https://www.wanfangdata.com.cn/' },
+  { name: '维普期刊', category: 'chinese', url: 'https://www.cqvip.com/', searchUrl: 'https://qikan.cqvip.com/Qikan/Search/Index?key={q}' },
+  { name: '万方数据', category: 'chinese', url: 'https://www.wanfangdata.com.cn/', searchUrl: 'https://s.wanfangdata.com.cn/paper?q={q}' },
   { name: '超星图书', category: 'chinese', url: 'https://www.chaoxing.com/' },
   { name: '方正图书', category: 'chinese', url: 'https://www.apabi.com/' },
   { name: '知心心理资源平台', category: 'trial', url: '', note: '试用资源，从学校数据库门户进入。' },
