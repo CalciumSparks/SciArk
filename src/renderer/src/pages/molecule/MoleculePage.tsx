@@ -12,6 +12,7 @@ import {
   estimateMolecularFormula,
   generateGaussianInput,
   generateOrcaInput,
+  inferBonds,
   molecularWeight,
   parseGaussianLog,
   parseMol,
@@ -36,7 +37,9 @@ import {
   type CubeGrid
 } from '@shared/quantumCube'
 import { parseSmiles } from '@shared/smiles'
+import type { EsterImportResult, EsterImportedStructure } from '@shared/interop'
 import { Button } from '@/components/ui/Button'
+import { getAPI, readableError } from '@/lib/api'
 import { toast } from '@/store/toast'
 import { useActiveProject } from '@/store/app'
 import { buildMoleculeAsset, saveWritingAsset } from '@/lib/writingAssets'
@@ -408,6 +411,8 @@ export function MoleculePage(): React.JSX.Element {
   const [multiplicity, setMultiplicity] = useState('1')
   const [nproc, setNproc] = useState('4')
   const [memory, setMemory] = useState('8GB')
+  const [esterImport, setEsterImport] = useState<EsterImportResult | null>(null)
+  const [esterBusy, setEsterBusy] = useState(false)
   const canvasApiRef = useRef<CanvasExportApi | null>(null)
 
   const formula = useMemo(() => estimateMolecularFormula(molecule), [molecule])
@@ -588,6 +593,39 @@ export function MoleculePage(): React.JSX.Element {
     setCubeError('')
     setSmilesInput(entry.smiles)
     toast.success(`已载入结构库：${entry.label}（${entry.formula}，预览构型）。`)
+  }
+
+  const loadEsterStructure = (structure: EsterImportedStructure): void => {
+    const next = structure.molecule.bonds.length ? structure.molecule : { ...structure.molecule, bonds: inferBonds(structure.molecule) }
+    setMolecule(next)
+    setSelected(null)
+    setResult(null)
+    setCube(null)
+    setCubeName('')
+    setCubeError('')
+    setEsterImport(null)
+    toast.success(`已从 Ester 导入「${next.name}」（${next.atoms.length} atoms）。`)
+  }
+
+  const importEster = async (): Promise<void> => {
+    setEsterBusy(true)
+    try {
+      const result = await getAPI().interop.importEster()
+      if (!result) return
+      if (!result.structures.length) {
+        toast.error(result.warnings[0] ?? '没有从 Ester 项目中找到分子结构。')
+        return
+      }
+      if (result.structures.length === 1) {
+        loadEsterStructure(result.structures[0]!)
+        return
+      }
+      setEsterImport(result)
+    } catch (error) {
+      toast.error(`导入 Ester 失败：${readableError(error)}`)
+    } finally {
+      setEsterBusy(false)
+    }
   }
 
   const exportPng = (background: 'transparent' | 'white'): void => {
@@ -783,6 +821,14 @@ export function MoleculePage(): React.JSX.Element {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="molecule-rail__block">
+            <div className="molecule-rail__label">互操作 <span>Ester Studio</span></div>
+            <Button size="sm" variant="ghost" icon={<FileArrowUp size={13} />} loading={esterBusy} onClick={() => void importEster()}>
+              导入 Ester 项目
+            </Button>
+            <p className="molecule-rail__hint">只读读取 .es 项目中的结构文档、XYZ/MOL 资产；不会修改 Ester 项目或执行其计算。</p>
           </div>
 
           <div className="molecule-rail__facts">
@@ -1145,6 +1191,36 @@ export function MoleculePage(): React.JSX.Element {
           </section>
         </aside>
       </div>
+      {esterImport ? (
+        <div className="molecule-interop-backdrop" role="presentation" onMouseDown={() => setEsterImport(null)}>
+          <div className="molecule-interop" role="dialog" aria-modal="true" aria-label="选择 Ester 结构" onMouseDown={(event) => event.stopPropagation()}>
+            <header>
+              <div>
+                <span className="eyebrow">ESTER IMPORT</span>
+                <strong>{esterImport.projectName || 'Ester 项目'}</strong>
+                <small>{esterImport.structures.length} 个结构 · {esterImport.assetCount} 个资产{esterImport.appVersion ? ` · v${esterImport.appVersion}` : ''}</small>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => setEsterImport(null)}>关闭</Button>
+            </header>
+            <div className="molecule-interop__list">
+              {esterImport.structures.map((structure) => (
+                <button key={`${structure.source}-${structure.name}`} type="button" onClick={() => loadEsterStructure(structure)}>
+                  <span>
+                    <strong>{structure.name}</strong>
+                    <small>{structure.molecule.atoms.length} atoms · {structure.molecule.bonds.length} bonds · {structure.format.toUpperCase()}</small>
+                  </span>
+                  <small className="mono">{structure.source}</small>
+                </button>
+              ))}
+            </div>
+            {esterImport.warnings.length ? (
+              <div className="molecule-interop__warnings">
+                {esterImport.warnings.slice(0, 5).map((warning) => <p key={warning}>{warning}</p>)}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import type { AgentCreateInput, AgentEvent, AgentSessionDetail, AgentSessionInfo
 import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from './jobs'
 import type { RagAskResult, RagSearchResult } from './ragApi'
 import type { ResearchCapability, ResearchInvokeResult, ClusterResult, ManuscriptResult } from './research'
+import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from './interop'
 import type { RunFrame } from './runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
 import type { ZoteroCollection, ZoteroDetectResult } from './zotero'
@@ -353,6 +354,11 @@ export interface SciArkAPI {
     manuscript(projectId: string, title?: string, focus?: string): Promise<ManuscriptResult>
   }
   campus: CampusAPI
+  interop: {
+    importEster(): Promise<EsterImportResult | null>
+    exportPapilot(draft: Draft): Promise<PapilotExportResult | null>
+    importPapilot(): Promise<PapilotImportResult | null>
+  }
 }
 
 export const IPC = {
@@ -509,7 +515,10 @@ export const IPC = {
   campusSearch: 'campus:search',
   campusExportRis: 'campus:export-ris',
   campusBackToImport: 'campus:back-to-import',
-  campusState: 'campus:state'
+  campusState: 'campus:state',
+  interopImportEster: 'interop:import-ester',
+  interopExportPapilot: 'interop:export-papilot',
+  interopImportPapilot: 'interop:import-papilot'
 } as const
 
 

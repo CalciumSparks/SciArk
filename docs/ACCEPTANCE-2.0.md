@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.6.0 修订）
+日期：2026-11-15（2.7.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 34 个文件、285 项通过 |
+| 单元测试 | `pnpm test` | 35 个文件、293 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.6.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -172,7 +172,19 @@
 - **打包版验证**：`app.version()=2.6.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；分子工作台为 4 步、结构库 7 项、栅格 `48px 205px 426px 300px`；截图 `.research/shots/v260-packaged-molecule.png`。
 - 质量门：`pnpm run typecheck` 通过；`pnpm test` 34 文件 285 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
 
-## 18. 未完成/已知限制
+## 18. 2.7.0 Ester 导入与 Papilot 协作
+
+- **Ester 导入**：`.es` 清单校验 `sciyue-project/v1`，只读解析 `assets` 与 registry JSON；结构从 `atoms/bonds`、`molfile` 或 MOL/XYZ 资产提取；最多 40 个，按元素+坐标去重；缺失资产/非法 JSON 给出警告而不中断。已用真实 `.es` 文件验证读取；不修改 Ester 项目。
+- **Papilot 导出**：写作舱生成 `paper/main.tex`、`paper/references.bib`、`README-SCIARK.md`、`sciark-export.json`；`main.tex` 默认包含完整 `\documentclass`，可被 Papilot「Open Folder」识别。
+- **Papilot 导入**：优先读取 `.git/papilot/settings.json` 的 `main`/`source_dir`；否则扫描 `main.tex` 或含 `\documentclass` 的 `.tex`。导入前建立快照，保留标题与章节结构。
+- **AI Agent 直接操作**：四项能力 `interop.esterOpen`、`interop.papilotOpen`、`interop.papilotTask`（dangerous）、`interop.papilotState` 与四条斜杠命令；Electron 中 `research.capabilities` 已确认暴露。Papilot 未安装/依赖缺失时返回可执行的中文错误，不会静默失败。
+- **已验证**：`tests/interop.test.ts` 8 项；`pnpm run typecheck` 通过；`pnpm test` 35 个文件、293 项通过。
+- **模拟 Papilot 验收**：用本地 mock HTTP 服务验证 `/api/health`、`/api/state`、`/api/projects/open`、`/api/tasks` 的请求体与返回；`interop.papilotState`/`papilotOpen`/`papilotTask` 均返回预期摘要；Papilot 依赖缺失时会快速返回「进程已退出…请先安装依赖」，不再等 30 秒。
+- **打包**：`SciArk-2.7.0-x64.exe` 151,532,438B、`SciArk-2.7.0-portable.exe` 134,506,553B、`SciArk-2.7.0-win64-portable.zip` 201,614,175B；SHA256 分别 `c33beb78093eae21ca0f7b557b8ea9f07f6772c8e30b7f2c8ec2b61e80472363`、`761a627ab41401d3a4641462106abd29bbc13d0498e2c08d768d98eb6fc54bba`、`50e8c47fb326cc0609d19fe5b9fa5c329c1aab1d246dc78d1dbcb96f9ef50c80`。
+- **打包版验证**：`app.version()=2.7.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；四项 `interop.*` 能力存在；写作舱顶部 Papilot 菜单显示导出/导入两项；截图 `docs/screenshots/v2/papilot-export.png`。
+- **已知限制**：本机 Papilot 仓库缺少 `tsx` 等依赖，未完成真实 Papilot 实例的启动/任务端到端验收；Ester 未安装，`ESTER_EXE` 调用路径未实测。两项均需用户本机安装对应应用后验证。
+
+## 19. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

@@ -52,6 +52,7 @@ import type { RunDetail, RunEvent, RunStartInput, RunSummary } from '../shared/r
 import type { ClusterResult, ManuscriptResult, ResearchCapability, ResearchInvokeResult } from '../shared/research'
 import type { ZoteroCollection, ZoteroDetectResult } from '../shared/zotero'
 import type { UsageRecord, UsageSummary } from '../shared/usage'
+import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from '../shared/interop'
 // Sandboxed preloads cannot require local chunks, so channel names stay inline.
 const IPC = {
   appBootstrap: 'app:bootstrap', appOpenExternal: 'app:open-external', appOpenDataFolder: 'app:open-data-folder',
@@ -106,7 +107,10 @@ const IPC = {
   researchCluster: 'research:cluster', researchManuscript: 'research:manuscript',
   campusNavigate: 'campus:navigate', campusOpenExternal: 'campus:open-external', campusGetState: 'campus:get-state',
   campusSearch: 'campus:search',
-  campusState: 'campus:state'
+  campusState: 'campus:state',
+  interopImportEster: 'interop:import-ester',
+  interopExportPapilot: 'interop:export-papilot',
+  interopImportPapilot: 'interop:import-papilot'
 } as const
 import type { AddPapersResult, ChartInput, DatasetInput, KnowledgeSearchResult, PaperUpdate, ProjectUpdate, SciArkAPI, SettingsPatch } from '../shared/ipc'
 
@@ -356,6 +360,11 @@ const api: SciArkAPI = {
       ipcRenderer.on(IPC.campusState, listener)
       return () => ipcRenderer.removeListener(IPC.campusState, listener)
     }
+  },
+  interop: {
+    importEster: () => invoke<EsterImportResult | null>(IPC.interopImportEster),
+    exportPapilot: (draft: Draft) => invoke<PapilotExportResult | null>(IPC.interopExportPapilot, draft),
+    importPapilot: () => invoke<PapilotImportResult | null>(IPC.interopImportPapilot)
   }
 }
 

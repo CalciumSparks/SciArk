@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.6.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -342,6 +342,30 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章
 
 ![HOMO 轨道等值面](./docs/screenshots/v2/orbital-surface.png)
 
+#### 与 Ester / Papilot 协作
+
+SciArk 不把 Ester 或 Papilot 的代码打包进来，而是通过稳定的文件格式和本地 API 与它们协作；两个项目仍各自独立安装、独立升级。
+
+**导入 Ester 项目**
+
+- 分子页左栏「互操作 · Ester Studio」可选择一个 `.es` 项目文件。SciArk 只读解析 Ester 的项目清单与资产：从 `models/`、`sources/` 的 JSON / MOL / XYZ 资产中提取结构，不修改原项目、不触碰 `.sy-writer.lock`。
+- 导入结果会列出结构名称、原子数、键数与来源；单个结构直接载入画布，多个结构弹窗选择。Ester 的轨迹、任务与计算结果不在导入范围内——这些仍由 Ester 持有。
+- Ester 采用自定义的“免费源码公开许可”，不是 OSI 开源许可；SciArk 不复制其源码，只读取用户自己生成的项目文件。
+
+**与 Papilot 交换 LaTeX 项目**
+
+- 写作舱头部「Papilot」菜单可把当前文稿导出为普通 LaTeX 文件夹：`paper/main.tex`、`paper/references.bib`、`README-SCIARK.md` 与 `sciark-export.json`。在 Papilot 中选「Open Folder」指向该文件夹即可继续 PDF-first 审阅。
+- 「从 Papilot 导入 main.tex…」会读取 Papilot 项目：优先使用 `.git/papilot/settings.json` 的 `main`/`source_dir`，否则扫描 `main.tex` 或含 `\documentclass` 的 `.tex`。导入前会创建快照，并保留 Papilot 的章节结构。
+- AI Agent 与斜杠命令可以直接操作外部程序（需本机已安装）：
+  - `interop.esterOpen` / `/ester-open`：用 Ester 打开 `.es` 项目；
+  - `interop.papilotOpen` / `/papilot-open`：启动 Papilot 并打开 LaTeX 文件夹；
+  - `interop.papilotTask` / `/papilot-task`：在 Papilot 中提交写作/修订任务（危险操作，会修改外部项目）；
+  - `interop.papilotState` / `/papilot-state`：读取 Papilot 状态。
+- 环境变量（均可选）：`PAPILOT_URL`（默认 `http://127.0.0.1:7274`）、`PAPILOT_ROOT`（Papilot 仓库路径）、`PAPILOT_COMMAND`（自定义启动命令）、`PAPILOT_NODE`（默认 `node`）、`ESTER_EXE`/`ESTER_PATH`（Ester 可执行文件）。未配置时会尝试系统文件关联。
+- 边界：SciArk 不代替 Papilot 的 TeX 编译与 PDF diff，也不内置 Codex/Claude 等 Agent；Papilot 任务由 Papilot 自己的 Agent 执行。外部任务会读写用户指定的文件夹，执行前请确认路径与权限。
+
+![写作舱的 Papilot 导出/导入菜单](./docs/screenshots/v2/papilot-export.png)
+
 ### 17 · 局域网协作 2.0
 
 - **自动发现**：UDP 47899 广播（`sciark-lan-v1`），TTL 6.5 秒、2 秒广播一次；只显示同一局域网内、正在协作的主机，过滤自己。
@@ -425,7 +449,7 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章
 
 ### 23 · 斜杠命令与智能文献检索
 
-研究工作台的输入框支持 `/` 命令面板，27 个斜杠命令覆盖全部 25 项能力，以及集群、深度研究和一键成稿。每个命令都走“调用能力 → 结构化结果 → 结束本轮”，不需要记 JSON 参数；`/note`、`/section`、`/run-code` 等仍可直接写 JSON。
+研究工作台的输入框支持 `/` 命令面板，31 个斜杠命令覆盖全部 29 项能力，以及集群、深度研究和一键成稿。每个命令都走“调用能力 → 结构化结果 → 结束本轮”，不需要记 JSON 参数；`/note`、`/section`、`/run-code` 等仍可直接写 JSON。
 
 `/query` 是一个完整的研究动作：
 
@@ -705,9 +729,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.6.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.6.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.6.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -822,11 +846,12 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：34 个测试文件、285 项单测，覆盖：
+- `pnpm test`：35 个测试文件、293 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
   - 列类型推断、数据清洗、CSV 转义；
+  - Ester `.es` 清单/资产解析、Papilot LaTeX 导出与回读、斜杠命令覆盖；
   - 图表聚合、直方图与相关热图构建；
   - humanizer-zh 模板腔检测、数字/引文保真守卫与 JSON 容错；
   - 章节引文归一化（[n] → [P#]）、摘要去编号引用、导出时 [P#] → [n]；
@@ -865,6 +890,7 @@ node scripts/mock-ai-server.mjs
 - **未接入本地 OCR**：PDF 文本层可解析并进入检索；扫描版 PDF 没有文本层，会明确提示，尚未接入 OCR。
 - **跨平台是“同一套代码 + 分目标构建”**：Windows 已验证打包与运行；Linux 已配置 AppImage/deb 目标但未在本机产出安装包；Android 不是原生 APK，而是浏览器/PWA。
 - **分子工作台不是量子化学引擎**：只做建模、输入生成与结果文本解析，不执行 Gaussian/ORCA 计算；复杂波函数分析、激发态、周期性体系未覆盖。
+- **Ester / Papilot 协作依赖外部应用**：SciArk 不打包、不代替它们；导入 Ester 只覆盖结构，Papilot 任务的执行与 PDF 审阅在 Papilot 内完成。未安装或依赖缺失时会明确报错。
 - **Zotero 是只读连接**：不写回 Zotero，不同步附件文件；只导入题录，PDF 仍需单独绑定。
 - **运行协议是单机/单服务实现**：runs 与 run_frames 存在项目 SQLite 中，没有云端多副本、跨设备接管或服务端队列；同一课题不建议多端同时写。
 - **局域网已验证单机双端**：自动发现、动态密码、消息与快照代码已落地；真实双机/多设备并发仍需在目标局域网验收。动态密码与会话令牌走明文 HTTP，只在可信局域网使用。
@@ -898,12 +924,21 @@ SciArk/
 - `src/main/piAgent.ts`：Pi 研究代理与只读科研工具。
 - `src/server/index.ts` + `src/renderer/src/lib/webBridge.ts`：Web 控制台与浏览器桥。
 - `src/shared/molecule.ts` + `src/renderer/src/pages/molecule/`：分子建模与计算化学输入/结果。
+- `src/shared/interop.ts` + `src/main/interop.ts`：Ester `.es` 只读导入、Papilot LaTeX 导出/导入。
+- `src/main/externalApps.ts`：Papilot 本地 API 与 Ester 可执行文件的启动/操作封装。
 - `docs/diagrams/sciark-2.0-architecture.html`：2.0 架构图（Archify 生成）。
 - `docs/CLAWSGO-REA.md`：ClawsGo 静态复核证据与迁移边界。
 
 ## 路线图
 
-2.6.0（当前）：
+2.7.0（当前）：
+
+- **Ester 项目导入**：只读读取 `.es` 清单与资产，导入结构到四步分子工作台；不导入轨迹/任务/计算结果，不复制 Ester 源码。
+- **Papilot 文件桥**：写作舱导出可被 Papilot「Open Folder」打开的 LaTeX 项目；从 Papilot 的 `main.tex`/`source_dir` 导回文稿，导入前建快照。
+- **AI Agent 直接操作**：`interop.esterOpen`、`interop.papilotOpen`、`interop.papilotTask`、`interop.papilotState` 四项能力与 `/ester-open`、`/papilot-open`、`/papilot-task`、`/papilot-state` 四条斜杠命令；支持 `PAPILOT_ROOT`/`PAPILOT_URL`/`PAPILOT_COMMAND`/`ESTER_EXE` 配置。
+- 35 个测试文件、293 项单测；Windows 与 Web 控制台验收。
+
+2.6.0：
 
 - **Ester 式分子工作台**：分子页改为「结构 → 任务 → 方法 → 输出」四步工作台，左侧步骤与结构来源、中间大画布、右侧参数/结果可收起；顶部渲染控制，移动端自动堆叠。
 - **结构与出图**：常用结构库、V2000 MOL 导入导出、四种渲染预设（CPK / 青碳高光 / 柔和透明 / 线框）、白底/透明 2400px PNG，Gaussian/ORCA 输入补充电荷、自旋、核数与内存。

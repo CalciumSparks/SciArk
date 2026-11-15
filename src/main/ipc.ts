@@ -29,6 +29,7 @@ import type {
 import { parseImportText } from '../shared/importers'
 import { decodeTextBytes } from '../shared/encoding'
 import { normalizeResearchType, normalizeSkippedStages } from '../shared/researchRoute'
+import { exportPapilotProject, readEsterProject, readPapilotProject } from './interop'
 import { AGENT_BY_ID } from '../shared/agents'
 import type { SciArkDB } from './db'
 import type { ProjectStore } from './projectStore'
@@ -1154,6 +1155,43 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
       source: input.source as (typeof sources)[number],
       limit
     })
+  })
+
+  handle(IPC.interopImportEster, async () => {
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '导入 Ester Studio 项目',
+      properties: ['openFile'],
+      filters: [{ name: 'Ester Studio 项目（.es）', extensions: ['es'] }]
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    return readEsterProject(result.filePaths[0])
+  })
+
+  handle(IPC.interopExportPapilot, async (value) => {
+    const draft = value as import('../shared/types').Draft
+    if (!draft || typeof draft !== 'object' || !Array.isArray(draft.sections)) throw new Error('文稿数据无效。')
+    if (JSON.stringify(draft).length > 8_000_000) throw new Error('文稿超过 8 MB，暂不支持导出到 Papilot。')
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择 Papilot 项目保存位置',
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    return exportPapilotProject(draft, result.filePaths[0])
+  })
+
+  handle(IPC.interopImportPapilot, async () => {
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择 Papilot 项目文件夹',
+      properties: ['openDirectory']
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths[0]) return null
+    return readPapilotProject(result.filePaths[0])
   })
 
   // Validate that sensitive top-level files still exist; useful for diagnostics.

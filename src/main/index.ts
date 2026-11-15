@@ -10,6 +10,7 @@ import { LiteratureSmartService } from './literatureSmart'
 import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
 import { CampusSearchService } from './campusSearch'
+import { ExternalAppsService } from './externalApps'
 import { UsageLedger } from './usage'
 import { AnnotationsService } from './annotations'
 import { JobService } from './jobs'
@@ -463,6 +464,7 @@ app.whenReady().then(() => {
   const usageLedger = new UsageLedger(db, settingsStore)
   aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
   campusSearch = new CampusSearchService(settingsStore, aiService)
+  const externalApps = new ExternalAppsService()
   const literature = new LiteratureService(settingsStore, campusSearch)
   const literatureSmart = new LiteratureSmartService(settingsStore, literature, aiService, campusSearch)
   const evolution = new EvolutionService(db, userData)
@@ -492,7 +494,8 @@ app.whenReady().then(() => {
     runs,
     lan: currentLan,
     annotations,
-    campusSearch
+    campusSearch,
+    external: externalApps
   })
   piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event), {
     capabilities,

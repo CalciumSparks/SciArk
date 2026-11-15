@@ -823,9 +823,62 @@
   color: var(--white);
 }
 
+.molecule-interop-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(17 24 39 / 32%);
+  backdrop-filter: blur(3px);
+}
+.molecule-interop {
+  width: min(720px, 100%);
+  max-height: min(76vh, 720px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 28px 80px rgb(15 23 42 / 22%);
+}
+.molecule-interop header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.molecule-interop header > div { display: grid; gap: 4px; }
+.molecule-interop header strong { font-size: 16px; }
+.molecule-interop header small { color: var(--muted-light); font-size: 10px; }
+.molecule-interop__list { display: grid; gap: 6px; margin-top: 12px; }
+.molecule-interop__list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  text-align: left;
+  cursor: pointer;
+}
+.molecule-interop__list button:hover { border-color: var(--pine); }
+.molecule-interop__list button > span { display: grid; gap: 3px; min-width: 0; }
+.molecule-interop__list button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.molecule-interop__list button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-light); font-size: 9px; }
+.molecule-interop__warnings { margin-top: 12px; padding: 10px 12px; border: 1px solid #e8c7a4; border-radius: 10px; background: #fff8ec; }
+.molecule-interop__warnings p { margin: 0 0 4px; color: #7a4b12; font-size: 10px; line-height: 1.55; }
+
 @media (max-width: 720px) {
   .molecule-library { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .molecule-library button { flex: 0 0 auto; }
   .molecule-stage__exports { flex-direction: column; align-items: stretch; }
   .molecule-stage__exports span { flex: none; }
+  .molecule-interop-backdrop { padding: 10px; }
+  .molecule-interop { padding: 14px; }
 }

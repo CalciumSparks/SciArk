@@ -3,6 +3,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   ArrowClockwise,
   ArrowRight,
+  ArrowsLeftRight,
   Check,
   ClipboardText,
   ClockCounterClockwise,
@@ -964,6 +965,41 @@ export function WritingPage(): React.JSX.Element {
     }
   }
 
+  const exportPapilot = async (): Promise<void> => {
+    if (!draft) return
+    if (dirtyRef.current) await saveDraft(draft, true)
+    try {
+      const result = await getAPI().interop.exportPapilot(draft)
+      if (!result) return
+      toast.success(`已导出 Papilot 项目：${result.folder}（${result.sectionCount} 节）。在 Papilot 中选择「Open Folder」打开即可。`)
+      if (result.warnings.length) toast.info(result.warnings[0]!)
+    } catch (err) {
+      toast.error(`导出 Papilot 失败：${readableError(err)}`)
+    }
+  }
+
+  const importPapilot = async (): Promise<void> => {
+    if (!draft) return
+    if (!window.confirm('从 Papilot 导入会用其 main.tex 覆盖当前文稿的章节与 LaTeX 源；导入前会自动保存一个版本快照。继续？')) return
+    try {
+      const result = await getAPI().interop.importPapilot()
+      if (!result) return
+      await getAPI().drafts.snapshot(project.id, draft.id, 'Papilot 导入前 · ' + new Date().toLocaleString('zh-CN'))
+      markDirty({
+        ...draft,
+        title: result.title || draft.title,
+        sections: result.sections,
+        latexSource: result.latexSource,
+        updatedAt: new Date().toISOString()
+      })
+      setView('latex')
+      toast.success(`已从 Papilot 导入 ${result.sections.length} 节：${result.mainFile}`)
+      if (result.warnings.length) toast.info(result.warnings.join('；'))
+    } catch (err) {
+      toast.error(`从 Papilot 导入失败：${readableError(err)}`)
+    }
+  }
+
   const exportDocx = async (): Promise<void> => {
     if (!draft) return
     if (dirtyRef.current) await saveDraft(draft, true)
@@ -1090,6 +1126,25 @@ export function WritingPage(): React.JSX.Element {
         actions={
           <>
             <Button variant="ghost" icon={<FileArrowUp size={15} />} onClick={() => setTemplateOpen(true)}>模板</Button>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <Button variant="ghost" icon={<ArrowsLeftRight size={15} />}>Papilot</Button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content className="dropdown" sideOffset={6} align="end">
+                  <DropdownMenu.Item className="dropdown__item" onSelect={() => void exportPapilot()}>
+                    <FileArrowUp size={14} /> 导出为 Papilot 项目…
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item className="dropdown__item" onSelect={() => void importPapilot()}>
+                    <ArrowRight size={14} /> 从 Papilot 导入 main.tex…
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Separator className="dropdown__sep" />
+                  <DropdownMenu.Item className="dropdown__item" disabled>
+                    <span>在 Papilot 中审阅后，可随时导回；导入前自动创建快照。</span>
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
             <Button variant="ghost" icon={<ClockCounterClockwise size={15} />} onClick={() => void openSnapshots()}>版本</Button>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>

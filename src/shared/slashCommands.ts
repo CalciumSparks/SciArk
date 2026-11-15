@@ -41,6 +41,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { slash: 'lan', label: '协作网络状态', category: 'collaboration', description: '设备、成员、负责人与动态密码。', argsHint: '无', capability: 'lan.status', workflow: 'invoke', argMode: 'none' },
   { slash: 'smiles', label: '解析 SMILES', category: 'molecule', description: '解析结构并返回分子式/分子量/原子键数。', argsHint: 'CCO', capability: 'molecule.smiles', workflow: 'invoke', argMode: 'query', argKey: 'smiles' },
   { slash: 'settings', label: '设置摘要', category: 'settings', description: '模型、主题、来源等非敏感设置。', argsHint: '无', capability: 'settings.summary', workflow: 'invoke', argMode: 'none' },
+  { slash: 'ester-open', label: '在 Ester 中打开项目', category: 'collaboration', description: '用 Ester-Studio 打开 .es 项目；可用 ESTER_EXE 指定可执行文件。', argsHint: 'D:/papers/demo/demo.es', capability: 'interop.esterOpen', workflow: 'invoke', argMode: 'query', argKey: 'path' },
+  { slash: 'papilot-open', label: '在 Papilot 中打开', category: 'collaboration', description: '启动本地 Papilot 并打开一个 LaTeX 项目文件夹。', argsHint: 'D:/papers/papilot-demo', capability: 'interop.papilotOpen', workflow: 'invoke', argMode: 'query', argKey: 'folder' },
+  { slash: 'papilot-task', label: '向 Papilot 提交任务', category: 'collaboration', description: '在 Papilot 中打开项目并提交写作任务，参数用 JSON。会修改外部项目。', argsHint: '{"folder":"D:/papers/papilot-demo","prompt":"把摘要改得更具体"}', capability: 'interop.papilotTask', workflow: 'invoke', argMode: 'json' },
+  { slash: 'papilot-state', label: 'Papilot 状态', category: 'collaboration', description: '启动并读取 Papilot 的项目与任务状态。', argsHint: '无', capability: 'interop.papilotState', workflow: 'invoke', argMode: 'none' },
   { slash: 'cluster', label: '多智能体集群', category: 'analysis', description: '四个角色并行论证并综合。', argsHint: '研究问题', capability: 'cluster', workflow: 'cluster', argMode: 'query' }
 ]
 

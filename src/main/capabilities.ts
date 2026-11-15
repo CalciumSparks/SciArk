@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AIService } from './ai'
 import type { AnnotationsService } from './annotations'
 import type { CampusSearchService } from './campusSearch'
+import type { ExternalAppsService } from './externalApps'
 import type { SciArkDB } from './db'
 import type { JobService } from './jobs'
 import type { LanService } from './lan'
@@ -35,6 +36,7 @@ interface CapabilityDeps {
   lan: () => LanService | null
   annotations: AnnotationsService
   campusSearch?: CampusSearchService | null
+  external?: ExternalAppsService | null
 }
 
 const SPECS: ResearchCapability[] = [
@@ -62,7 +64,11 @@ const SPECS: ResearchCapability[] = [
   { id: 'pdf.annotations', label: '读取 PDF 批注', category: 'literature', description: '按文献 id 读取批注，可传 paperId。', argumentsHint: '{"paperId":"..."}' },
   { id: 'molecule.smiles', label: '解析 SMILES', category: 'molecule', description: '把 SMILES 解析为分子并返回分子式、分子量、原子/键数。', argumentsHint: '{"smiles":"CCO"}' },
   { id: 'settings.summary', label: '设置摘要', category: 'settings', description: '读取模型、主题、文献源等非敏感设置。', argumentsHint: '{}' },
-  { id: 'figure.guide', label: '出版级图表规范', category: 'analysis', description: '返回 scientific-figure-making 的调色板、模板、导出规格与规范。', argumentsHint: '{}' }
+  { id: 'figure.guide', label: '出版级图表规范', category: 'analysis', description: '返回 scientific-figure-making 的调色板、模板、导出规格与规范。', argumentsHint: '{}' },
+  { id: 'interop.esterOpen', label: '在 Ester 中打开项目', category: 'collaboration', description: '用 Ester-Studio 打开一个 .es 项目；未配置 ESTER_EXE 时回退到系统关联。', argumentsHint: '{"path":"D:/papers/demo/demo.es"}' },
+  { id: 'interop.papilotOpen', label: '在 Papilot 中打开文稿', category: 'collaboration', description: '启动本地 Papilot（如未运行）并在其中打开一个 LaTeX 文件夹。', argumentsHint: '{"folder":"D:/papers/papilot-demo"}' },
+  { id: 'interop.papilotTask', label: '向 Papilot 提交任务', category: 'collaboration', description: '在 Papilot 中打开文稿并提交一条写作/修订任务，由 Papilot 的 Codex Agent 执行。会修改外部项目。', argumentsHint: '{"folder":"D:/papers/papilot-demo","prompt":"把摘要改得更具体"}', dangerous: true },
+  { id: 'interop.papilotState', label: '读取 Papilot 状态', category: 'collaboration', description: '启动并读取 Papilot 的本地状态、项目与任务。', argumentsHint: '{}' }
 ]
 
 export class CapabilityRegistry {
@@ -375,6 +381,51 @@ export class CapabilityRegistry {
             guide: FIGURE_GUIDE_PATH
           }
         }
+      case 'interop.esterOpen': {
+        const path = text('path')
+        if (!deps.external) throw new Error('当前运行方式不支持启动外部应用。')
+        const result = await deps.external.openEster(path)
+        return {
+          capability: capabilityId,
+          summary: result.message,
+          data: result
+        }
+      }
+      case 'interop.papilotOpen': {
+        const folder = text('folder')
+        if (!deps.external) throw new Error('当前运行方式不支持启动外部应用。')
+        if (!folder) throw new Error('请提供 folder（Papilot 项目文件夹）。')
+        const result = await deps.external.openProject(folder)
+        return {
+          capability: capabilityId,
+          summary: result.project
+            ? `已在 Papilot 中打开「${result.project.name}」。`
+            : '已在 Papilot 中打开文件夹。',
+          data: result
+        }
+      }
+      case 'interop.papilotTask': {
+        const folder = text('folder')
+        const prompt = text('prompt')
+        if (!deps.external) throw new Error('当前运行方式不支持启动外部应用。')
+        if (!folder) throw new Error('请提供 folder（Papilot 项目文件夹）。')
+        if (!prompt) throw new Error('请提供 prompt。')
+        const result = await deps.external.createTask(folder, prompt, text('title') || undefined)
+        return {
+          capability: capabilityId,
+          summary: `已在 Papilot 提交任务 ${result.taskId}，由 Papilot Agent 执行。`,
+          data: result
+        }
+      }
+      case 'interop.papilotState': {
+        if (!deps.external) throw new Error('当前运行方式不支持读取外部应用状态。')
+        const state = await deps.external.state()
+        return {
+          capability: capabilityId,
+          summary: '已读取 Papilot 状态。',
+          data: state
+        }
+      }
       case 'settings.summary': {
         const settings = deps.settings.getAll()
         return {
