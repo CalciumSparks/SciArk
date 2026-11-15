@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.2 修订）
+日期：2026-11-15（2.7.3 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 35 个文件、295 项通过 |
+| 单元测试 | `pnpm test` | 35 个文件、296 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.2-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.3-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -205,7 +205,18 @@
 - **打包版验证**：`app.version()=2.7.2`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；文献雷达显示「校园订阅来源 · 33 个」、33 个 toggle、「已启用 1 / 42 个来源」；`literature.campusSearch({source:'campus-db-2'})` 与 `papers.search({sources:['campus-db-2']})` 均返回只针对该源的校园门户 warning。
 - 测试：`tests/campusSources.test.ts` 5 项（33 个 campus 来源、42 个唯一 id、URL 路由、无 URL 空串）；全量 35 文件 295 项通过。
 
-## 21. 未完成/已知限制
+## 21. 2.7.3 校园测试账号验收与短名兼容
+
+- 按用户提供的测试账号完成真实登录链路；账号、密码、Cookie 不写入源码、README、测试或安装包。
+- 手动链路：校园通道打开学校门户 → CAS 登录 → 数智青科应用中心 →「图书馆资源(WVPN)」→ 再次 CAS 登录 → WebVPN 图书馆数字资源 → CNKI → 搜索 `hard carbon anode`，页面显示 620 条结果，机构名“青岛科技大学”正常显示。截图 `.research/shots/cnki-webvpn.png`。
+- 修复：`campus.search({source:'cnki'})` 原报 `不支持的校园数据库。`，因为校验只认 `SOURCE_BY_ID` 的完整 id；新增 `normalizeCampusSearchSource()`，同时接受短名 `cnki|wanfang|scholar`、完整 id `campus-cnki|...` 与 `campus-db-1…30`，IPC、能力层与 `CampusSearchService.execute()` 统一使用。
+- 验证：归一化后不再报“不支持”；`campus.search` 与 `literature.campusSearch` 均进入检索流程。隐藏浏览器直连 `https://kns.cnki.net/...` 返回标题“安全验证”、0 条与 warning「校园会话未登录或要求验证…」，2,832ms；说明 WebVPN 会话不能直接用于公网直连检索，必须从校园通道打开数据库页面。
+- 限制：当前隐藏检索不接管已打开的 WebVPN 数据库页面；要自动复用 WebVPN 会话，需要后续实现“读取当前校园页 DOM”或 WebVPN 检索 URL 配置。未把测试账号写入仓库。
+- 测试：`tests/campusSearch.test.ts` 增加别名、越界、URL、标签断言；`campusSearch`/`campusSources`/`slashCommands` 共 16 项通过；全量 35 文件 296 项通过。
+- **打包**：`SciArk-2.7.3-x64.exe` 151,542,982B SHA256 `2A8B75C1DB94C0870A55638B458475813B769A7648CD2758AB58EC6B3EBF611D`；`SciArk-2.7.3-portable.exe` 134,533,471B SHA256 `35B1D76A5D470ADD923EB985737F60041F367C45F68583078B40D3962B01B51A`；`SciArk-2.7.3-win64-portable.zip` 201,628,400B SHA256 `3DC49635323891D6BAF6DF8868F50589299C8E83FB526471FDB226D308F84711`。
+- **打包版验证**：`app.version()` 返回 `2.7.3`（Electron 45.2.3 / Node 24.22.2 / Chrome 156.0.8078.80）；29 项能力含 `literature.campusSearch`；空门户下 `campus.search({source:'cnki'})` 不再报“不支持的校园数据库”，返回“尚未配置校园门户”的明确 warning。
+
+## 22. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

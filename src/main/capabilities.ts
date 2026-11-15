@@ -13,8 +13,9 @@ import type { RagService } from './rag'
 import type { RunService } from './runs'
 import type { SettingsStore } from './settings'
 import type { UsageLedger } from './usage'
-import type { CampusSearchSource, Note } from '../shared/types'
+import type { Note } from '../shared/types'
 import { SOURCE_BY_ID } from '../shared/sources'
+import { normalizeCampusSearchSource } from '../shared/campusSearch'
 import { parseSmiles } from '../shared/smiles'
 import { estimateMolecularFormula, molecularWeight } from '../shared/molecule'
 import { FIGURE_DEFAULT_COLORS, FIGURE_RULES, FIGURE_STYLE, FIGURE_TEMPLATES, FIGURE_GUIDE_PATH } from '../shared/figureSkill'
@@ -193,13 +194,13 @@ export class CapabilityRegistry {
         if (!deps.campusSearch) throw new Error('校园隐藏检索仅在桌面版可用。')
         const query = text('query')
         if (!query) throw new Error('请提供 query。')
-        const sourceValue = text('source') || 'cnki'
-        if (!SOURCE_BY_ID[sourceValue as keyof typeof SOURCE_BY_ID]?.campus) {
+        const source = normalizeCampusSearchSource(text('source') || 'cnki')
+        if (!source) {
           throw new Error('不支持的校园来源。请使用 cnki、wanfang、scholar 或 campus-db-1…campus-db-30。')
         }
         const response = await deps.campusSearch.search({
           query,
-          source: sourceValue as CampusSearchSource,
+          source,
           limit: limit(10, 20)
         })
         return {

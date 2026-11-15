@@ -10,7 +10,6 @@ import type {
   AIRequest,
   AnalysisRecord,
   AppBootstrap,
-  CampusSearchSource,
   ChartArtifact,
   ExperimentPlan,
   FileFilter,
@@ -28,6 +27,7 @@ import type {
   WorkflowRun
 } from '../shared/types'
 import { SOURCE_BY_ID } from '../shared/sources'
+import { normalizeCampusSearchSource } from '../shared/campusSearch'
 import { parseImportText } from '../shared/importers'
 import { decodeTextBytes } from '../shared/encoding'
 import { normalizeResearchType, normalizeSkippedStages } from '../shared/researchRoute'
@@ -1138,16 +1138,11 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     const input = request as { query?: unknown; source?: unknown; limit?: unknown }
     const query = typeof input.query === 'string' ? input.query.trim() : ''
     if (!query) throw new Error('请输入检索词。')
-    const source = typeof input.source === 'string' && input.source.trim() ? input.source.trim() : 'cnki'
-    if (!SOURCE_BY_ID[source as keyof typeof SOURCE_BY_ID]?.campus) {
-      throw new Error('不支持的校园数据库。')
-    }
+    const sourceValue = typeof input.source === 'string' && input.source.trim() ? input.source.trim() : 'cnki'
+    const source = normalizeCampusSearchSource(sourceValue)
+    if (!source) throw new Error('不支持的校园数据库。')
     const limit = typeof input.limit === 'number' ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 10
-    return campusSearch.search({
-      query,
-      source: source as CampusSearchSource,
-      limit
-    })
+    return campusSearch.search({ query, source, limit })
   })
 
   handle(IPC.interopImportEster, async () => {

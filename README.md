@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.2</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.3</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -731,9 +731,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.2-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.2-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.3-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.3-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.3-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -848,7 +848,7 @@ node scripts/mock-ai-server.mjs
 ## 验证与质量
 
 - `pnpm typecheck`：主进程、preload、服务端、渲染进程严格 TypeScript 检查。
-- `pnpm test`：35 个测试文件、295 项单测，覆盖：
+- `pnpm test`：35 个测试文件、296 项单测，覆盖：
   - t/F 分布 p 值、Welch t、ANOVA、相关、OLS 回归；
   - 样本量近似与检验力；
   - RIS / BibTeX / EndNote / DOI 解析、知网网络首发年份推断与 GB18030 题录解码；
@@ -933,7 +933,15 @@ SciArk/
 
 ## 路线图
 
-2.7.2（当前）：
+2.7.3（当前）：
+
+- **校园检索短名兼容**：`campus.search` / `literature.campusSearch` 现在同时接受 `cnki`、`wanfang`、`scholar`、`campus-cnki` 等完整来源 id 与 `campus-db-1…30`；修复短名被误判为“不支持的校园数据库”的问题。新增别名、越界与 URL 路由测试。
+- **真实账号验收记录**：按用户测试账号完成 CAS → 数智青科 → 图书馆资源(WVPN) → 知网的手动登录与检索（620 条结果）；未把账号、密码或 Cookie 写入源码、README、测试或安装包。
+- **WebVPN 边界**：隐藏检索使用数据库公开检索 URL，可能被知网的“安全验证”拦截；此时返回明确 warning，不伪造结果。需要从校园通道手动打开数据库并检索。
+- **打包**：`SciArk-2.7.3-x64.exe`（151,542,982B）、`SciArk-2.7.3-portable.exe`（134,533,471B）、`SciArk-2.7.3-win64-portable.zip`（201,628,400B）；SHA256 见 `release/SHA256SUMS.txt`。
+- 35 个测试文件、296 项单测通过；Windows 打包与 Web 控制台双端验收。
+
+2.7.2：
 
 - **33 个校园来源平级化**：30 个校园订阅库与知网、万方、Google Scholar 现在都在「校园订阅来源 · 33 个」同一组里单独启停；不再有“3 个自动检索 / 30 个只能手点”的分层。
 - **独立进入检索与 API**：每个 `campus-db-N` 都可作为 `papers.search` 的 `sources`、`literature.campusSearch` 的 `source`，并进入 `/query` 的可用渠道；只有用户启用的校园来源才参与智能检索。

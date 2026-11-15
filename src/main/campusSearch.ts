@@ -9,7 +9,12 @@ import type {
   RawSearchResult
 } from '../shared/types'
 import { extractJson } from '../shared/validation'
-import { buildCampusSearchUrl, campusSearchLabel, looksLikeCampusLoginPage } from '../shared/campusSearch'
+import {
+  buildCampusSearchUrl,
+  campusSearchLabel,
+  looksLikeCampusLoginPage,
+  normalizeCampusSearchSource
+} from '../shared/campusSearch'
 
 const PARTITION = 'persist:sciark-campus'
 const PAGE_TIMEOUT = 26_000
@@ -191,11 +196,11 @@ export class CampusSearchService {
 
   private async execute(request: CampusSearchRequest): Promise<CampusSearchResponse> {
     const started = Date.now()
-    const source = request.source
+    const source = normalizeCampusSearchSource(request.source)
     const query = (request.query ?? '').trim()
     if (!query) throw new Error('请提供校园检索关键词。')
+    if (!source) throw new Error('不支持的校园检索来源。')
     const isGenericDatabase = source.startsWith('campus-db-')
-    if (!SOURCE_TO_LITERATURE[source] && !isGenericDatabase) throw new Error('不支持的校园检索来源。')
     const limit = Math.max(1, Math.min(20, request.limit ?? 10))
     const url = buildCampusSearchUrl(source, query, limit)
     const portal = this.settings.getAll().campus.vpnUrl.trim()

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildCampusSearchUrl, CAMPUS_SEARCH_LABELS, looksLikeCampusLoginPage } from '../src/shared/campusSearch'
+import {
+  buildCampusSearchUrl,
+  CAMPUS_SEARCH_LABELS,
+  looksLikeCampusLoginPage,
+  normalizeCampusSearchSource
+} from '../src/shared/campusSearch'
 
 describe('campus search helpers', () => {
   it('builds CNKI subject search URLs', () => {
@@ -25,5 +30,19 @@ describe('campus search helpers', () => {
   it('exposes Chinese source labels', () => {
     expect(CAMPUS_SEARCH_LABELS.cnki).toBe('中国知网')
     expect(CAMPUS_SEARCH_LABELS.wanfang).toBe('万方')
+  })
+
+  it('normalizes short, literature-id and campus-db source names', () => {
+    expect(normalizeCampusSearchSource('cnki')).toBe('cnki')
+    expect(normalizeCampusSearchSource('campus-cnki')).toBe('cnki')
+    expect(normalizeCampusSearchSource('campus-wanfang')).toBe('wanfang')
+    expect(normalizeCampusSearchSource('campus-scholar')).toBe('scholar')
+    expect(normalizeCampusSearchSource('campus-db-2')).toBe('campus-db-2')
+    expect(normalizeCampusSearchSource('campus-db-30')).toBe('campus-db-30')
+    expect(normalizeCampusSearchSource('campus-db-31')).toBeNull()
+    expect(normalizeCampusSearchSource('campus-db-0')).toBeNull()
+    expect(normalizeCampusSearchSource('nope')).toBeNull()
+    expect(buildCampusSearchUrl('campus-cnki', 'hard carbon')).toContain('kns.cnki.net')
+    expect(CAMPUS_SEARCH_LABELS[normalizeCampusSearchSource('campus-cnki')!]).toBe('中国知网')
   })
 })
