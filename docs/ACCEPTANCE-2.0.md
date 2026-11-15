@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.6 修订）
+日期：2026-11-15（2.7.7 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 36 个文件、304 项通过 |
+| 单元测试 | `pnpm test` | 36 个文件、307 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.6-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.7-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -250,7 +250,19 @@
 - 打包：`SciArk-2.7.6-x64.exe` 151,549,243B SHA256 `D3A6AAE2FF98F867D282220824D675BF28CD5867F56F7B50850EE8B2E76BEB2E`；`SciArk-2.7.6-portable.exe` 134,514,505B SHA256 `DF1BBB28BD1F96AC5E30BBD35D74A044F2D26355077384ED12EB62E261AD9EBD`；`SciArk-2.7.6-win64-portable.zip` 201,634,991B SHA256 `0503325AD9440CCFB6115807D8B0A10B8E66C6E639AA12D7DE0741DB0E2AC5AA`。
 - 打包版验证：`app.version()=2.7.6`（Electron 45.2.3 / Node 24.22.2 / Chrome 156.0.8078.80），29 项能力；`campus.vpnUrl=''`、`campus.searchUrls` 0 项。
 
-## 25. 未完成/已知限制
+## 25. 2.7.7 30 个平台内置检索地址与可用性检查
+
+- 需求（m18258）：“现有的都配上内置检索地址，完成后检查全部平台的可用性”。
+- 地址：`CAMPUS_DATABASES` 30/30 都有 http(s) `searchUrl`；17 个含 `{q}` 可直接构造查询，13 个为平台检索入口。`campusSearchEntryUrl()` 供校园数据库目录打开入口页；查询型条目优先打开平台主页，不把空 `?q=` 当成结果页。
+- 分类：入口型平台在文献雷达/设置页保持「手动进入」，不因有首页地址而误标「自动检索」；有 `{q}` 内置地址或用户模板的才是「自动检索」。
+- 修复：`buildCampusSearchUrl` 原只替换第一个 `{q}`，多占位符模板会残留；已改为全局替换 `{q}` 与 `{limit}`。`tests/campusSearch.test.ts` 新增全局替换与入口页测试。
+- 验证：typecheck 通过；36 文件 307 项通过；`tests/campusSearch.test.ts` 12 项、`tests/campusPlatforms.test.ts` 4 项。
+- 可用性（无登录直连）：14 个页面可达、5 个跳登录/安全验证、8 个被 403/418/Cloudflare/本地地址拦截、3 个空页或反爬。逐项见 [30 个平台检索地址检查](./CAMPUS-PLATFORMS-2.7.7.md)。
+- 边界：直连结果不等于校园 WebVPN 登录态；2.7.5 真实登录态为 25 可用/2 需登录/3 拦截。本轮未保留账号、密码、Cookie 或 token，不把 2.7.5 结果冒充成 2.7.7 登录态结果。
+- 截图：`docs/screenshots/v2/campus-search-urls.png`、`campus-search-templates-2.7.7.png`。
+- 打包：`SciArk-2.7.7-x64.exe` 151,549,631B SHA256 `94310AFCC4BEA6E7BD05CA0EC7632201FBBC5554740D217092983B358666FDD4`；`SciArk-2.7.7-portable.exe` 134,519,381B SHA256 `50CC9BB81A0B202687DAB384BB7975691DF2EF43F3815E6055C6C3D2DDAD8BE1`；`SciArk-2.7.7-win64-portable.zip` 201,634,951B SHA256 `066DFA1F1CC97FAD6AF7274211DC8809ECB88ED27D7E775AC08D10198CC3C9A7`。
+
+## 26. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.6</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.7</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -743,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.6-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.6-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.6-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.7-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.7-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.7-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +945,18 @@ SciArk/
 
 ## 路线图
 
-2.7.6（当前）：
+2.7.7（当前）：
+
+- **30 个平台全部内置检索地址**：`CAMPUS_DATABASES` 的 30 项都新增 `searchUrl`；其中 17 个含 `{q}` 可直接构造查询，13 个为平台内置检索页/入口。没有稳定查询入口的平台标为「手动进入」，不伪造自动检索。
+- **入口页与查询页分开**：新增 `campusSearchEntryUrl()`；校园数据库目录点开条目时优先进入平台检索页（入口型直接打开 `searchUrl`，查询型打开平台主页），不再把 `?q=` 空查询当成结果页。
+- **自动 / 手动标记**：33 个校园来源继续逐项显示「自动检索」/「手动进入」；未配置 `{q}` 模板的入口型平台保持手动，避免把入口误标为可自动查询。
+- **全局替换修复**：`buildCampusSearchUrl` 原来只替换第一个 `{q}`；含多个占位符的模板（如研知）会残留 `{q}`，已改为全局替换并同时替换 `{limit}`。
+- **可用性检查**：对 30 个检索地址做无登录直连探测：14 个页面可达、5 个跳登录/安全验证、8 个被 403/418/Cloudflare/本地地址拦截、3 个空页或反爬。该结果只反映公网直连；此前真实 WebVPN 会话实测为 25 可用/2 需登录/3 拦截。逐项表见 [30 个平台检索地址检查](./docs/CAMPUS-PLATFORMS-2.7.7.md)。
+- **验证**：typecheck 通过；36 文件 307 项测试通过；`tests/campusSearch.test.ts` 12 项覆盖 17 个查询模板、30 个入口、别名匹配与全局替换。
+- **截图**：`docs/screenshots/v2/campus-search-urls.png`、`campus-search-templates-2.7.7.png`。
+- **打包**：`SciArk-2.7.7-x64.exe`（151,549,631B，SHA256 `94310AFCC4BEA6E7BD05CA0EC7632201FBBC5554740D217092983B358666FDD4`）、`SciArk-2.7.7-portable.exe`（134,519,381B，SHA256 `50CC9BB81A0B202687DAB384BB7975691DF2EF43F3815E6055C6C3D2DDAD8BE1`）、`SciArk-2.7.7-win64-portable.zip`（201,634,951B，SHA256 `066DFA1F1CC97FAD6AF7274211DC8809ECB88ED27D7E775AC08D10198CC3C9A7`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.7.6（已交付）：
 
 - **30 个平台的当前页识别**：为全部 30 个 `CAMPUS_DATABASES` 补充 `pagePatterns`（标题/URL 关键词）。校园窗口打开任一数据库后，`campusPageSource()` 返回对应的 `campus-db-N`；请求短名 `cnki` / `wanfang` / `campus-cnki` 时通过 `campusPageMatches()` 与 `campus-db-13` / `campus-db-18` 等价匹配。此前只识别知网、万方、Google Scholar 三类。
 - **模板覆盖所有平台**：设置 → 校园通道保留知网/万方/Scholar 三个主模板，新增可折叠的「其他校园平台检索模板 · 28 个」；任意 `campus-db-N` 都可保存 `{q}` 模板，`campus-db-13` 可回退使用 `cnki` 模板。超星汇雅新增内置检索地址，内置自动检索来源增至 9 个。保存时逐项校验 http(s) 与 `{q}`。
@@ -1248,9 +1259,3 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH</sub>
 </p>
-
-
-
-
-
-

@@ -27,4 +27,11 @@ describe('campus database catalogue', () => {
       expect(item.url).toMatch(/^https?:\/\//)
     }
   })
+
+  it('every platform has a built-in search address', () => {
+    for (const item of CAMPUS_DATABASES) {
+      expect(item.searchUrl, item.name).toMatch(/^https?:\/\//)
+    }
+    expect(CAMPUS_DATABASES.filter((item) => item.searchUrl?.includes('{q}'))).toHaveLength(17)
+  })
 })

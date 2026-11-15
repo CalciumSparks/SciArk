@@ -60,7 +60,8 @@ export function campusSearchTemplate(
   templates: Record<string, string> = {}
 ): string {
   const normalized = normalizeCampusSearchSource(source)
-  return normalized ? templateForSource(normalized, templates) ?? '' : ''
+  const template = normalized ? templateForSource(normalized, templates) ?? '' : ''
+  return /\{q\}/i.test(template) ? template : ''
 }
 
 export function normalizeCampusSearchUrls(input: unknown): Record<string, string> {
@@ -85,7 +86,7 @@ export function buildCampusSearchUrl(
   const normalized = (normalizeCampusSearchSource(source) ?? source) as CampusSearchSource
   const q = query.trim().slice(0, 300)
   const template = templateForSource(normalized, templates)
-  if (template) {
+  if (template && /\{q\}/i.test(template)) {
     return template
       .replace(/\{q\}/gi, encodeURIComponent(q))
       .replace(/\{limit\}/gi, String(Math.min(20, Math.max(5, limit))))
@@ -102,7 +103,11 @@ export function buildCampusSearchUrl(
   const match = /^campus-db-(\d+)$/.exec(String(normalized))
   if (match) {
     const database = CAMPUS_DATABASES[Number(match[1]) - 1]
-    if (database?.searchUrl) return database.searchUrl.replace('{q}', encodeURIComponent(q))
+    if (database?.searchUrl && /\{q\}/i.test(database.searchUrl)) {
+      return database.searchUrl
+        .replace(/\{q\}/gi, encodeURIComponent(q))
+        .replace(/\{limit\}/gi, String(Math.min(20, Math.max(5, limit))))
+    }
   }
   return ''
 }
@@ -121,6 +126,22 @@ export function campusPageSource(url: string, title: string): CampusSearchSource
     }
   }
   return null
+}
+
+/** The platform's built-in search page, without a query placeholder. */
+export function campusSearchEntryUrl(source: CampusSearchSource | string): string {
+  const normalized = normalizeCampusSearchSource(source)
+  if (!normalized) return ''
+  if (normalized === 'cnki') return 'https://kns.cnki.net/kns8s/defaultresult/index'
+  if (normalized === 'wanfang') return 'https://s.wanfangdata.com.cn/paper'
+  if (normalized === 'scholar') return 'https://scholar.google.com/'
+  const match = /^campus-db-(\d+)$/.exec(String(normalized))
+  if (!match) return ''
+  const database = CAMPUS_DATABASES[Number(match[1]) - 1]
+  if (!database) return ''
+  return (database.searchUrl || database.url)
+    .replace(/\{q\}/gi, '')
+    .replace(/\{limit\}/gi, '10')
 }
 
 /** Treat the short CNKI/Wanfang aliases and their campus-db ids as the same page. */

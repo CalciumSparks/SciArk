@@ -4,6 +4,7 @@ import {
   campusPageMatches,
   campusPageSource,
   campusSearchAccess,
+  campusSearchEntryUrl,
   campusSearchTemplate,
   campusSearchTemplateMissingQuery,
   CAMPUS_SEARCH_LABELS,
@@ -96,11 +97,30 @@ describe('campus search helpers', () => {
     expect(campusPageMatches('campus-db-2', 'campus-db-13')).toBe(false)
   })
 
+  it('replaces every query placeholder and exposes entry pages', () => {
+    const url = buildCampusSearchUrl('campus-db-12', 'hard carbon', 10, {
+      'campus-db-12': 'https://example.com/search?k={q}&n={limit}&back={q}'
+    })
+    expect(url).not.toContain('{q}')
+    expect(url).not.toContain('{limit}')
+    expect(url).toContain(encodeURIComponent('hard carbon'))
+    expect(campusSearchEntryUrl('campus-db-12')).toContain('yanzhi.kingbooks.com.cn')
+    expect(campusSearchEntryUrl('campus-db-13')).toContain('cnki.net')
+    expect(campusSearchEntryUrl('campus-db-1')).toContain('webofscience')
+  })
+
   it('classifies built-in and custom templates as automatic', () => {
     expect(campusSearchAccess('campus-db-2')).toBe('auto')
     expect(campusSearchAccess('campus-db-1')).toBe('manual')
     expect(campusSearchAccess('campus-db-1', { 'campus-db-1': 'https://example.com/?q={q}' })).toBe('auto')
     expect(campusSearchAccess('cnki')).toBe('auto')
     expect(campusSearchTemplate('campus-db-13', { cnki: 'https://example.com/?q={q}' })).toContain('{q}')
+  })
+
+  it('has 17 query templates and 13 manual search entries across the 30 platforms', () => {
+    const auto = CAMPUS_DATABASES.filter((_, index) => campusSearchAccess(`campus-db-${index + 1}`) === 'auto')
+    expect(auto).toHaveLength(17)
+    expect(campusSearchAccess('campus-db-1')).toBe('manual')
+    expect(campusSearchAccess('campus-db-8')).toBe('auto')
   })
 })

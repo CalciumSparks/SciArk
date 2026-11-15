@@ -5,6 +5,7 @@ import {
   type CampusDatabaseCategory
 } from '@shared/sources'
 import { readableError } from '@/lib/api'
+import { campusSearchEntryUrl } from '@shared/campusSearch'
 import { toast } from '@/store/toast'
 import './campus-databases.css'
 
@@ -45,14 +46,21 @@ export function CampusDatabases(): React.JSX.Element {
                 <em className="mono">{String(items.length).padStart(2, '0')}</em>
               </div>
               <ul>
-                {items.map((item) => (
-                  <li key={item.name}>
-                    <button type="button" onClick={() => open(item.url, item.name)} title={item.note || item.url}>
-                      <span>{item.name}</span>
-                      <ArrowSquareOut size={12} />
-                    </button>
-                  </li>
-                ))}
+                {items.map((item) => {
+                  const index = CAMPUS_DATABASES.indexOf(item)
+                  const entry =
+                    item.searchUrl && !/\{q\}/i.test(item.searchUrl)
+                      ? campusSearchEntryUrl(`campus-db-${index + 1}`) || item.searchUrl
+                      : item.url
+                  return (
+                    <li key={item.name}>
+                      <button type="button" onClick={() => open(entry, item.name)} title={item.note || entry}>
+                        <span>{item.name}</span>
+                        <ArrowSquareOut size={12} />
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )
