@@ -126,7 +126,8 @@ export class CapabilityRegistry {
             authors: paper.authors,
             year: paper.year,
             venue: paper.venue,
-            doi: paper.doi
+            doi: paper.doi,
+            source: paper.source
           }))
         }
       case 'papers.search': {
@@ -147,7 +148,11 @@ export class CapabilityRegistry {
           data: papers.map((paper) => ({
             id: paper.id,
             title: paper.title,
+            authors: paper.authors,
             year: paper.year,
+            venue: paper.venue,
+            doi: paper.doi,
+            source: paper.source,
             abstract: paper.abstract.slice(0, 500)
           }))
         }

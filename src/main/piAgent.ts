@@ -360,7 +360,7 @@ export class PiKernel {
       resourceLoader: loader,
       sessionManager,
       settingsManager: pi.SettingsManager.inMemory({ cacheWarming: 'off' }),
-      tools: ['read', 'grep', 'find', 'ls'],
+      tools: ['read', 'grep', 'find', 'ls', ...customTools.map((tool) => tool.name)],
       customTools
     })
     if (modelFallbackMessage) {
@@ -482,6 +482,9 @@ export class PiKernel {
 
   private buildTools(projectId: string): ToolDefinition[] {
     const db = this.db
+    const capabilities = this.capabilities
+    const cluster = this.cluster
+    const manuscript = this.manuscript
     const projectBrief = defineTool({
       name: 'sciark_project',
       label: '读取课题概况',
@@ -544,7 +547,7 @@ export class PiKernel {
         const text = papers
           .map((paper, index) => {
             const id = index + 1
-            return `[P${id}] ${paper.title} (${paper.year || '年份未知'}) ${paper.venue || ''}\n摘要：${(paper.abstract || '无摘要').slice(0, 700)}`
+            return `[P${id}] ${paper.title} (${paper.year || '年份未知'}) ${paper.venue || ''}\n来源：${paper.source}${paper.doi ? ` · DOI ${paper.doi}` : ''}\n摘要：${(paper.abstract || '无摘要').slice(0, 700)}`
           })
           .join('\n\n')
         return { content: [{ type: 'text' as const, text }], details: {} }
@@ -575,10 +578,10 @@ export class PiKernel {
         '列出 SciArk 当前可调用的科研能力 API（研究航程、文献、RAG、笔记、分析、图表、写作、计算、运行、协作、设置）。需要操作系统功能前先调用它确认能力 id。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       async execute() {
-        if (!this.capabilities) {
+        if (!capabilities) {
           return { content: [{ type: 'text' as const, text: '能力注册表尚未接入。' }], details: {} }
         }
-        const list = this.capabilities.list()
+        const list = capabilities.list()
         const text = list
           .map((item: ResearchCapability) => `- ${item.id}（${item.label}）${item.dangerous ? ' [需用户确认]' : ''}：${item.description}${item.argumentsHint ? ` 参数例：${item.argumentsHint}` : ''}`)
           .join('\n')
@@ -604,12 +607,12 @@ export class PiKernel {
         additionalProperties: false
       },
       async execute(_id: string, params: { capability?: string; args?: Record<string, unknown> }) {
-        if (!this.capabilities) {
+        if (!capabilities) {
           return { content: [{ type: 'text' as const, text: '能力注册表尚未接入。' }], details: {} }
         }
         const capability = (params.capability ?? '').trim()
         if (!capability) throw new Error('缺少 capability。')
-        const result = await this.capabilities.invoke(projectId, capability, params.args ?? {})
+        const result = await capabilities.invoke(projectId, capability, params.args ?? {})
         const serialized = JSON.stringify(result.data, null, 2)
         const clipped = serialized.length > 18_000 ? `${serialized.slice(0, 18_000)}\n…（结果已截断）` : serialized
         return {
@@ -632,10 +635,10 @@ export class PiKernel {
         additionalProperties: false
       },
       async execute(_id: string, params: { question?: string }) {
-        if (!this.cluster) {
+        if (!cluster) {
           return { content: [{ type: 'text' as const, text: '多智能体集群尚未接入。' }], details: {} }
         }
-        const result = await this.cluster.run(projectId, params.question ?? '')
+        const result = await cluster.run(projectId, params.question ?? '')
         const text = [
           `# 集群结论\n${result.synthesis}`,
           ...result.roles.map((role: ClusterRoleResult) => `\n## ${role.label}\n${role.content}`)
@@ -661,10 +664,10 @@ export class PiKernel {
         additionalProperties: false
       },
       async execute(_id: string, params: { title?: string; focus?: string }) {
-        if (!this.manuscript) {
+        if (!manuscript) {
           return { content: [{ type: 'text' as const, text: '一键成稿服务尚未接入。' }], details: {} }
         }
-        const result = await this.manuscript.run(projectId, params.title, params.focus)
+        const result = await manuscript.run(projectId, params.title, params.focus)
         return {
           content: [
             {
@@ -678,9 +681,9 @@ export class PiKernel {
     })
 
     const tools = [projectBrief, searchPapers, listNotes]
-    if (this.capabilities) tools.push(listCapabilities, callCapability)
-    if (this.cluster) tools.push(runCluster)
-    if (this.manuscript) tools.push(oneClickManuscript)
+    if (capabilities) tools.push(listCapabilities, callCapability)
+    if (cluster) tools.push(runCluster)
+    if (manuscript) tools.push(oneClickManuscript)
     return tools as unknown as ToolDefinition[]
   }
 }

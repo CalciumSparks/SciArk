@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.7</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.8</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -743,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.7-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.7-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.7-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.8-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.8-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.8-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +945,16 @@ SciArk/
 
 ## 路线图
 
-2.7.7（当前）：
+2.7.8（当前）：
+
+- **真实课题全流程验收**：用测试账号在真实校园 WebVPN 中检索「人工智能 思维 依赖」，知网返回 5,844 条；校园窗口当前页经 `campus.search` 提取 5 条并收入 AI 课题，文献 86→91。研究航图、文献雷达、跳过的方案/数据、图表工坊、写作舱、知识库与 Pi 研究代理均按航线走通。
+- **Pi 工具链修复**：`createAgentSession` 的显式 `tools` allowlist 现在包含全部 `customTools`，`sciark_search_papers`、`sciark_capabilities`、`sciark_call` 不再丢失；能力/集群/成稿工具改为闭包捕获服务实例，修复 `this` 绑定导致的「能力注册表尚未接入」。
+- **来源可追溯**：`papers.list`/`papers.search` 能力返回 `source`、`doi` 等元数据；`sciark_search_papers` 输出「来源：campus-cnki」与 DOI，AI 代理可区分校园知网与 OpenAlex。
+- **验收证据**：截图 `docs/screenshots/v2/fullflow-ai-agent.png`；完整测试记录见 `docs/ACCEPTANCE-2.0.md` 第 25 节。
+- **验证**：typecheck 通过；36 文件 307 项测试通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.7.8-x64.exe`（151,549,793B，SHA256 `ACCBC36370A797CE484F41780B715FF4BB664584101393BF44A2987D43FF0AB0`）、`SciArk-2.7.8-portable.exe`（134,535,744B，SHA256 `02922024C5ECA7723B80E06CAFB8892B57C1BC8EAD676351D3E5B2DF7F75AC26`）、`SciArk-2.7.8-win64-portable.zip`（201,635,630B，SHA256 `E4CDCA33B83F37F0577A7058D11063A8F495170D2577CF8C28F66C11670EAF1F`）；`release/SHA256SUMS.txt` 已刷新。打包版 smoke：`app.version()=2.7.8`、29 项能力、`papers.list` 返回 `source='campus-cnki'`。
+
+2.7.7（已交付）：
 
 - **30 个平台全部内置检索地址**：`CAMPUS_DATABASES` 的 30 项都新增 `searchUrl`；其中 17 个含 `{q}` 可直接构造查询，13 个为平台内置检索页/入口。没有稳定查询入口的平台标为「手动进入」，不伪造自动检索。
 - **入口页与查询页分开**：新增 `campusSearchEntryUrl()`；校园数据库目录点开条目时优先进入平台检索页（入口型直接打开 `searchUrl`，查询型打开平台主页），不再把 `?q=` 空查询当成结果页。

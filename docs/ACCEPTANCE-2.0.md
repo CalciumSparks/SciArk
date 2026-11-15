@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.7 修订）
+日期：2026-11-15（2.7.8 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -16,7 +16,7 @@
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.7-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.8-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -262,7 +262,24 @@
 - 截图：`docs/screenshots/v2/campus-search-urls.png`、`campus-search-templates-2.7.7.png`。
 - 打包：`SciArk-2.7.7-x64.exe` 151,549,631B SHA256 `94310AFCC4BEA6E7BD05CA0EC7632201FBBC5554740D217092983B358666FDD4`；`SciArk-2.7.7-portable.exe` 134,519,381B SHA256 `50CC9BB81A0B202687DAB384BB7975691DF2EF43F3815E6055C6C3D2DDAD8BE1`；`SciArk-2.7.7-win64-portable.zip` 201,634,951B SHA256 `066DFA1F1CC97FAD6AF7274211DC8809ECB88ED27D7E775AC08D10198CC3C9A7`。
 
-## 26. 未完成/已知限制
+## 26. 2.7.8 AI 课题全流程与 Pi 工具链修复
+
+- 课题：`1c26efae-f3f7-4e35-a2f5-c052e986f762`「现代人工智能是“效率外挂”还是“思维代偿”？」，AI/综述，stage writing，设计方案与数据工作台按航线跳过。
+- 真实校园链路：测试账号 CAS 登录 → 门户 → 图书馆资源(WVPN) → 二次 CAS → WebVPN 图书馆 → CNKI；检索「人工智能 思维 依赖」返回 5,844 条，当前页 20 行。
+- 校园自动接管：`campus.search` 从当前校园窗口提取 5 条，`extractedBy='dom'`、7ms；收入项目后文献 86→91，全部 `source='campus-cnki'`。
+- 全流程页面：研究工作台、研究航图（91 篇/634 字/航线跳过 03、04）、文献雷达（91 篇/2 条综述）、方案设计与数据工作台跳过态、图表工坊空态、写作舱（6 节/634 字/参考文献 11,581 字/LaTeX Nature 模板/Papilot 菜单）、知识库（91 篇/2 笔记/9 类索引说明）均正常。
+- Pi 工具链修复：
+  - `createAgentSession` 的显式 `tools` 列表加入全部 `customTools`，`sciark_search_papers`/`sciark_capabilities`/`sciark_call` 可用。
+  - 能力/集群/成稿工具在 `buildTools` 顶部闭包捕获服务实例，修复 SDK 调用时 `this` 非 PiKernel 导致的「能力注册表尚未接入」。
+  - `papers.list`/`papers.search` 能力返回 `source`、`doi`；`sciark_search_papers` 输出「来源」与 DOI。
+- 验收对话：`sciark_capabilities` 返回 29 项；`sciark_call papers.list` 返回 5 篇 `source='campus-cnki'` 并生成三条证据缺口；解释不再把 OpenAlex 题录误当本轮校园检索结果。
+- 清理：测试账号、密码、Cookie、WebVPN token、登录脚本与临时截图均未进入仓库或安装包；`campus.vpnUrl=''`、`campus.searchUrls={}`，`sciark-campus` 分区已删除。
+- 质量门：typecheck 通过；36 文件 307 项测试通过；build/build:web/build:server 通过。
+- 打包：`SciArk-2.7.8-x64.exe` 151,549,793B SHA256 `ACCBC36370A797CE484F41780B715FF4BB664584101393BF44A2987D43FF0AB0`；`SciArk-2.7.8-portable.exe` 134,535,744B SHA256 `02922024C5ECA7723B80E06CAFB8892B57C1BC8EAD676351D3E5B2DF7F75AC26`；`SciArk-2.7.8-win64-portable.zip` 201,635,630B SHA256 `E4CDCA33B83F37F0577A7058D11063A8F495170D2577CF8C28F66C11670EAF1F`。
+- 打包版 smoke：`app.version()=2.7.8`，29 项能力，4 项 `interop.*`，`papers.list` 首条 `source='campus-cnki'`。
+- 截图：`docs/screenshots/v2/fullflow-ai-agent.png`。
+
+## 27. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
