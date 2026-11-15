@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { CAMPUS_DATABASES } from '../src/shared/sources'
+
+describe('campus database catalogue', () => {
+  it('lists all 30 school-subscribed platforms once', () => {
+    expect(CAMPUS_DATABASES).toHaveLength(30)
+    expect(new Set(CAMPUS_DATABASES.map((item) => item.name)).size).toBe(30)
+  })
+
+  it('uses the library portal entry points verified in the 2.7.5 walkthrough', () => {
+    const byName = new Map(CAMPUS_DATABASES.map((item) => [item.name, item.url]))
+    expect(byName.get('Web of Science')).toBe('http://webofscience.clarivate.cn/')
+    expect(byName.get('SciFinder')).toBe('https://scifinder-n.cas.org/')
+    expect(byName.get('国道博硕论文库 DDS')).toBe('http://www.oadds.cn/')
+    expect(byName.get('外文电子图书')).toBe('http://211.87.158.73/')
+    expect(byName.get('优秀传统文化视频库')).toBe('https://www.hnhzjcm.com/huazhijie_pc/#/')
+    expect(byName.get('研知科研支持数据库')).toBe('https://yanzhi.kingbooks.com.cn/index.py')
+    expect(byName.get('万方数据')).toBe('http://211.87.158.7/')
+    expect(byName.get('超星图书')).toBe('http://www.sslibrary.com/')
+    expect(byName.get('方正图书')).toBe('http://211.87.158.70/Usp')
+    expect(byName.get('化学工业出版社电子图书馆')).toBe('https://www.cipread.cn/#/index')
+    expect(byName.get('懒人听书线上资源')).toBe('https://library2.lrts.me/lrts/home?org=qusttsg')
+  })
+
+  it('every platform has an http(s) entry point', () => {
+    for (const item of CAMPUS_DATABASES) {
+      expect(item.url).toMatch(/^https?:\/\//)
+    }
+  })
+})

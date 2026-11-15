@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.4</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.5</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -743,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.4-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.4-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.4-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.5-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.5-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.5-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +945,15 @@ SciArk/
 
 ## 路线图
 
-2.7.4（当前）：
+2.7.5（当前）：
+
+- **30 个校园文献平台实测**：用学校测试账号完成统一身份认证与图书馆 WebVPN 登录后，逐一打开「数字资源」中的 30 个订阅/试用平台。结果：25 个页面可用，SciFinder 与方正图书需要处理登录会话，RSC、IEEE 与外文电子图书被安全策略或连接失败拦截；逐项证据与说明见 [30 个平台实测记录](./docs/CAMPUS-PLATFORMS-2.7.5.md)。
+- **目录入口校正**：按图书馆实际页面修正 Web of Science、SciFinder、DDS、外文电子图书、优秀传统文化视频库、研知、万方镜像、超星汇雅、方正 Apabi 以及 10 个试用平台的 URL；30 个平台不再有空地址占位。
+- **边界保持**：RSC/IEEE 的自动化拦截、外文电子图书的校园地址失败、SciFinder 多会话与方正机构登录均明确记录，不把“被拦截”伪装成“可用”。
+- **测试**：新增 30 个平台目录与入口一致性测试，36 文件 302 项通过。
+- **打包**：`SciArk-2.7.5-x64.exe`、`SciArk-2.7.5-portable.exe`、`SciArk-2.7.5-win64-portable.zip`；SHA256 见 `release/SHA256SUMS.txt`。
+
+2.7.4（已交付）：
 
 - **当前校园页 DOM 接管**：校园窗口已打开 WebVPN 版知网并检索后，`campus.search` / `literature.campusSearch` 优先读取该窗口的 `WebContentsView` DOM，返回 `extractedBy='dom'`，不再依赖隐藏窗口直连。当前页不是目标数据库时，才尝试模板/隐藏检索。
 - **WebVPN 检索模板**：设置 → 校园通道新增知网/万方/Google Scholar 三个 URL 模板，用 `{q}`（可选 `{limit}`）占位；模板会在校园窗口中加载并读取 DOM。模板可能含会话 token，仅保存本机。

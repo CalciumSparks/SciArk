@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.4 修订）
+日期：2026-11-15（2.7.5 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 35 个文件、299 项通过 |
+| 单元测试 | `pnpm test` | 36 个文件、302 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.4-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.5-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -228,7 +228,17 @@
 - 清理：验收后清空 `campus.vpnUrl`、`searchUrls`、`sciark-campus` Cookie，并删除临时登录脚本与含凭据的上下文转储；仓库与安装包不含测试账号。
 - 截图：`docs/screenshots/v2/campus-search-templates.png`（模板设置，空模板占位；不含学校地址、token 或账号）。
 - 打包：`SciArk-2.7.4-x64.exe` 151,545,232B SHA256 `DA13651087F3767E70F54FCD10830C3E85616915BDEB5D35D3A509039524E1D9`；`SciArk-2.7.4-portable.exe` 134,541,995B SHA256 `305F0E806D3FFA582DCBDB801ACCDF6DE0F13B765AC4D9162FE49CB6392D6713`；`SciArk-2.7.4-win64-portable.zip` 201,629,245B SHA256 `1326EFDA94C7F3959E8A665E8FED196F713C3C575A7DAAEE03C64F608524CF88`。
-## 23. 未完成/已知限制
+## 23. 2.7.5 校园 30 个文献平台实测与目录校正
+
+- 需求（m17380）：“图中所有列举的文献平台都进行测试”。
+- 测试方式：使用学校测试账号完成统一身份认证与图书馆 WebVPN 登录，在校园窗口逐一打开「数字资源」中的 30 个外文/中文/试用平台；后 4 个试用平台以直接 HTTP 200 补充验证。过程不记录账号、密码、Cookie 或 token。
+- 结果：25 个可用，2 个需登录（SciFinder 多会话、方正 Apabi 机构登录），3 个被拦截（RSC Cloudflare、IEEE Error 418、外文电子图书 WebVPN `CONNECTION_FAILED`）。
+- 目录修正：按图书馆实际页面更新 30 个 `CAMPUS_DATABASES` 入口，包括 Web of Science `webofscience.clarivate.cn`、SciFinder `scifinder-n.cas.org`、DDS `oadds.cn`、万方镜像、超星汇雅、方正 Apabi 与 10 个试用平台；所有条目均有真实 http(s) 地址。
+- 详情与逐项证据：[校园 30 个文献平台实测记录](./CAMPUS-PLATFORMS-2.7.5.md)。
+- 质量门：`pnpm run typecheck` 通过；36 个测试文件、302 项通过。
+- 打包：`SciArk-2.7.5-x64.exe` 151,546,181B SHA256 `E1AE29F9127D435F73C1910BBE2B1F3C54C60E7A7630131E85753D2336128C76`；`SciArk-2.7.5-portable.exe` 134,543,643B SHA256 `DD40D1119D9A887FAA1F38AD3E68D963D613DF53AC2E63C943072F8148B8D812`；`SciArk-2.7.5-win64-portable.zip` 201,630,699B SHA256 `87643615CD908A4E9DB4E937ECDB2CF1F35F250B9B100FADF4B195CCF6C45121`。
+
+## 24. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
