@@ -34,9 +34,33 @@ export function campusSearchLabel(source: CampusSearchSource | string): string {
   return CAMPUS_SEARCH_LABELS[normalized ?? String(source)] ?? String(source)
 }
 
-export function buildCampusSearchUrl(source: CampusSearchSource | string, query: string, limit = 10): string {
+export function normalizeCampusSearchUrls(input: unknown): Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
+  const result: Record<string, string> = {}
+  for (const [rawKey, rawValue] of Object.entries(input as Record<string, unknown>)) {
+    const key = normalizeCampusSearchSource(rawKey)
+    if (!key || typeof rawValue !== 'string') continue
+    const value = rawValue.trim().slice(0, 3000)
+    if (!/^https?:\/\//i.test(value)) continue
+    result[key] = value
+  }
+  return result
+}
+
+export function buildCampusSearchUrl(
+  source: CampusSearchSource | string,
+  query: string,
+  limit = 10,
+  templates: Record<string, string> = {}
+): string {
   const normalized = normalizeCampusSearchSource(source) ?? source
   const q = query.trim().slice(0, 300)
+  const template = templates[normalized]?.trim()
+  if (template) {
+    return template
+      .replace(/\{q\}/gi, encodeURIComponent(q))
+      .replace(/\{limit\}/gi, String(Math.min(20, Math.max(5, limit))))
+  }
   if (normalized === 'cnki') {
     return `https://kns.cnki.net/kns8s/defaultresult/index?kw=${encodeURIComponent(q)}&korder=SU`
   }
@@ -52,6 +76,22 @@ export function buildCampusSearchUrl(source: CampusSearchSource | string, query:
     if (database?.searchUrl) return database.searchUrl.replace('{q}', encodeURIComponent(q))
   }
   return ''
+}
+
+/**
+ * Match the currently open campus window to a searchable source. WebVPN URLs
+ * often hide the target host, so the page title is part of the signal.
+ */
+export function campusPageSource(url: string, title: string): CampusSearchSource | null {
+  const text = `${url} ${title}`.toLowerCase()
+  if (/cnki\.net|kns\.cnki|中国知网|知网/.test(`${url} ${title}`)) return 'cnki'
+  if (/wanfangdata|万方/.test(`${url} ${title}`)) return 'wanfang'
+  if (/scholar\.google|google\s*scholar/.test(text)) return 'scholar'
+  return null
+}
+
+export function campusSearchTemplateMissingQuery(template: string): boolean {
+  return Boolean(template.trim()) && !/\{q\}/i.test(template)
 }
 
 export function looksLikeCampusLoginPage(url: string, body: string): boolean {

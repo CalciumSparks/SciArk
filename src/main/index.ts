@@ -508,6 +508,7 @@ app.whenReady().then(() => {
   createTray()
   writeStartupLog('main window created')
   campus = new CampusBrowser(settingsStore, campusPreloadPath, mainWindow)
+  campusSearch.setCampusBrowser(campus)
   registerIpc({
     db,
     projects: projectStore,

@@ -79,6 +79,7 @@ export function SettingsPage(): React.JSX.Element {
   const [maxResults, setMaxResults] = useState(String(settings.literature.maxResultsPerSource))
   const [s2Key, setS2Key] = useState('')
   const [vpnUrl, setVpnUrl] = useState(settings.campus.vpnUrl)
+  const [searchUrls, setSearchUrls] = useState<Record<string, string>>(settings.campus.searchUrls ?? {})
   const [aiBusy, setAiBusy] = useState(false)
   const [sourceBusy, setSourceBusy] = useState(false)
   const [campusBusy, setCampusBusy] = useState(false)
@@ -107,6 +108,7 @@ export function SettingsPage(): React.JSX.Element {
     setOpenOnly(settings.literature.defaultOpenAccessOnly)
     setMaxResults(String(settings.literature.maxResultsPerSource))
     setVpnUrl(settings.campus.vpnUrl)
+    setSearchUrls(settings.campus.searchUrls ?? {})
   }, [settings])
 
   useEffect(() => () => {
@@ -302,9 +304,17 @@ export function SettingsPage(): React.JSX.Element {
     setCampusBusy(true)
     try {
       if (vpnUrl && !/^https?:\/\//i.test(vpnUrl)) throw new Error('VPN 地址必须以 http:// 或 https:// 开头。')
-      const next = await getAPI().settings.save({ campus: { vpnUrl: vpnUrl.trim() } })
+      const cleaned: Record<string, string> = {}
+      for (const key of ['cnki', 'wanfang', 'scholar']) {
+        const value = (searchUrls[key] ?? '').trim()
+        if (!value) continue
+        if (!/^https?:\/\//i.test(value)) throw new Error(`${key === 'cnki' ? '知网' : key === 'wanfang' ? '万方' : 'Google Scholar'}检索模板必须以 http:// 或 https:// 开头。`)
+        if (!/\{q\}/i.test(value)) throw new Error(`${key === 'cnki' ? '知网' : key === 'wanfang' ? '万方' : 'Google Scholar'}检索模板需要包含 {q} 作为检索词占位符。`)
+        cleaned[key] = value.slice(0, 3000)
+      }
+      const next = await getAPI().settings.save({ campus: { vpnUrl: vpnUrl.trim(), searchUrls: cleaned } })
       setSettings(next)
-      toast.success('校园通道地址已保存。')
+      toast.success('校园通道与检索模板已保存。')
     } catch (err) {
       toast.error(readableError(err))
     } finally {
@@ -662,6 +672,44 @@ export function SettingsPage(): React.JSX.Element {
                     onChange={(event) => setVpnUrl(event.currentTarget.value)}
                   />
                 </Field>
+                <div className="campus-search-templates">
+                  <div className="campus-search-templates__head">
+                    <h4>校园检索 URL 模板</h4>
+                    <p>
+                      可选。先在校园窗口中打开 WebVPN 版数据库并检索一次，复制地址栏，把检索词替换成 <code>{'{q}'}</code>。
+                      已打开的校园结果页会被优先读取，不需要模板。
+                    </p>
+                  </div>
+                  {[
+                    { key: 'cnki', label: '中国知网' },
+                    { key: 'wanfang', label: '万方数据' },
+                    { key: 'scholar', label: 'Google Scholar' }
+                  ].map((item) => (
+                    <Field
+                      key={item.key}
+                      label={`${item.label}检索模板`}
+                      hint={item.key === 'scholar' ? '校园网内可用的 Scholar 检索地址，可含 {q} 与 {limit}。' : '粘贴 WebVPN 版检索结果页 URL，用 {q} 代替检索词。'}
+                    >
+                      <input
+                        className="input"
+                        value={searchUrls[item.key] ?? ''}
+                        placeholder={
+                          item.key === 'cnki'
+                            ? 'https://wvpn.your-university.edu.cn/https/.../kns8s/defaultresult/index?kw={q}'
+                            : item.key === 'wanfang'
+                              ? 'https://wvpn.your-university.edu.cn/https/.../paper?q={q}'
+                              : 'https://scholar.google.com/scholar?q={q}'
+                        }
+                        onChange={(event) =>
+                          setSearchUrls((current) => ({ ...current, [item.key]: event.currentTarget.value }))
+                        }
+                      />
+                    </Field>
+                  ))}
+                  <p className="hint">
+                    直连被验证码拦截时，模板会指向校园 WebVPN 内的检索页；没有模板的数据库仍可从校园窗口手动打开查询。
+                  </p>
+                </div>
                 <CampusDatabases />
                 <div className="campus-protocol">
                   <h4>推荐工作流</h4>

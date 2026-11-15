@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.3 修订）
+日期：2026-11-15（2.7.4 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 35 个文件、296 项通过 |
+| 单元测试 | `pnpm test` | 35 个文件、299 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.3-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.4-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -216,7 +216,19 @@
 - **打包**：`SciArk-2.7.3-x64.exe` 151,542,982B SHA256 `2A8B75C1DB94C0870A55638B458475813B769A7648CD2758AB58EC6B3EBF611D`；`SciArk-2.7.3-portable.exe` 134,533,471B SHA256 `35B1D76A5D470ADD923EB985737F60041F367C45F68583078B40D3962B01B51A`；`SciArk-2.7.3-win64-portable.zip` 201,628,400B SHA256 `3DC49635323891D6BAF6DF8868F50589299C8E83FB526471FDB226D308F84711`。
 - **打包版验证**：`app.version()` 返回 `2.7.3`（Electron 45.2.3 / Node 24.22.2 / Chrome 156.0.8078.80）；29 项能力含 `literature.campusSearch`；空门户下 `campus.search({source:'cnki'})` 不再报“不支持的校园数据库”，返回“尚未配置校园门户”的明确 warning。
 
-## 22. 未完成/已知限制
+## 22. 2.7.4 校园登录后当前页 DOM 接管
+
+- 用户需求（m16516）：真正实现“校园登录后 AI Agent 自动接管检索”，读取当前校园窗口 DOM，并增加 WebVPN 检索 URL 配置。
+- 实现：`CampusSearchService` 在隐藏直连之前先调用 `fromCurrentPage()`；`CampusBrowser` 新增 `currentPage()`、`executeInPage()`、`loadForSearch()`。当前页标题/地址匹配知网、万方、Google Scholar 时，直接复用用户已登录的 `WebContentsView` 提取题录，返回 `extractedBy='dom'` 与 `metadata.pageOrigin='current'`。
+- 当前页不匹配时，若用户配置了对应来源的 WebVPN 检索模板，`loadForSearch()` 会在校园窗口中加载模板再读取 DOM；模板必须包含 `{q}`（可选 `{limit}`），保存时校验 http(s)。模板可能含会话 token，只保存在本机设置。
+- 误判修复：结果页页脚常出现“安全验证”字样，`pageScript()` 不再只要正文命中就判登录页，改为 `items.length < 2 && challenged`；`fromCurrentPage()` 只使用页面实际结果判断。
+- 真实验收（不记录账号/密码/Cookie）：测试账号登录学校门户 → 数智青科「图书馆资源(WVPN)」→ WebVPN 图书馆 → 知网 → 搜索 `hard carbon anode`，页面显示 620 条；`literature.campusSearch({source:'cnki',limit:5})` 返回 5 条，`extractedBy='dom'`、`pageOrigin='current'`，首条 *Optimally Carbonized Mangrove Wood-Derived Hard Carbon with a Soft Carbon Coating for High-Performance Sodium-Ion Battery Anodes*。
+- 模板实测：用知网实际结果页 URL 生成 `{q}` 模板并在校园窗口加载，URL 可打开“检索-中国知网”；但 WebVPN 深链 token 过期或会话不匹配时会返回登录/验证 warning，不伪造结果。当前页路径优先，模板是回退。
+- 质量门：`pnpm run typecheck` 通过；35 个测试文件、299 项通过；`build`、`build:web`、`build:server` 通过。
+- 清理：验收后清空 `campus.vpnUrl`、`searchUrls`、`sciark-campus` Cookie，并删除临时登录脚本与含凭据的上下文转储；仓库与安装包不含测试账号。
+- 截图：`docs/screenshots/v2/campus-search-templates.png`（模板设置，空模板占位；不含学校地址、token 或账号）。
+- 打包：`SciArk-2.7.4-x64.exe` 151,545,232B SHA256 `DA13651087F3767E70F54FCD10830C3E85616915BDEB5D35D3A509039524E1D9`；`SciArk-2.7.4-portable.exe` 134,541,995B SHA256 `305F0E806D3FFA582DCBDB801ACCDF6DE0F13B765AC4D9162FE49CB6392D6713`；`SciArk-2.7.4-win64-portable.zip` 201,629,245B SHA256 `1326EFDA94C7F3959E8A665E8FED196F713C3C575A7DAAEE03C64F608524CF88`。
+## 23. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -224,6 +236,7 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
+
 
 
 

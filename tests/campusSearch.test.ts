@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildCampusSearchUrl,
+  campusPageSource,
+  campusSearchTemplateMissingQuery,
   CAMPUS_SEARCH_LABELS,
   looksLikeCampusLoginPage,
-  normalizeCampusSearchSource
+  normalizeCampusSearchSource,
+  normalizeCampusSearchUrls
 } from '../src/shared/campusSearch'
 
 describe('campus search helpers', () => {
@@ -44,5 +47,36 @@ describe('campus search helpers', () => {
     expect(normalizeCampusSearchSource('nope')).toBeNull()
     expect(buildCampusSearchUrl('campus-cnki', 'hard carbon')).toContain('kns.cnki.net')
     expect(CAMPUS_SEARCH_LABELS[normalizeCampusSearchSource('campus-cnki')!]).toBe('中国知网')
+  })
+
+  it('normalizes per-source URL templates and rejects unsafe values', () => {
+    const urls = normalizeCampusSearchUrls({
+      cnki: '  https://wvpn.example.edu/https/token/kns8s/defaultresult/index?kw={q}  ',
+      'campus-wanfang': 'https://wvpn.example.edu/wanfang?q={q}',
+      'campus-db-2': 'javascript:alert(1)',
+      nope: 'https://example.com/?q={q}'
+    })
+    expect(urls.cnki).toContain('{q}')
+    expect(urls.cnki).not.toContain('https://wvpn.example.edu/other')
+    expect(urls['campus-db-2']).toBeUndefined()
+    expect(urls.nope).toBeUndefined()
+  })
+
+  it('builds a query from a configured template and detects missing placeholders', () => {
+    const url = buildCampusSearchUrl('cnki', 'hard carbon', 12, {
+      cnki: 'https://wvpn.example.edu/https/token/kns8s/defaultresult/index?kw={q}&n={limit}'
+    })
+    expect(url).toContain(encodeURIComponent('hard carbon'))
+    expect(url).toContain('n=12')
+    expect(campusSearchTemplateMissingQuery('https://example.com/search?q={Q}')).toBe(false)
+    expect(campusSearchTemplateMissingQuery('https://example.com/search')).toBe(true)
+    expect(campusSearchTemplateMissingQuery('')).toBe(false)
+  })
+
+  it('matches the currently open WebVPN database page by URL or title', () => {
+    expect(campusPageSource('https://wvpn.example.edu/https/token/', '检索-中国知网')).toBe('cnki')
+    expect(campusPageSource('https://wvpn.example.edu/https/token/', '万方数据知识服务平台')).toBe('wanfang')
+    expect(campusPageSource('https://scholar.google.com/scholar?q=x', 'Google Scholar')).toBe('scholar')
+    expect(campusPageSource('https://wvpn.example.edu/https/token/', '图书馆数字资源')).toBeNull()
   })
 })

@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.3</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.4</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -713,6 +713,18 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 校园来源也可以直接在文献雷达里勾选：登录校园通道后，后台隐藏浏览器复用同一会话检索，DOM 可解析时直接提取题录，页面结构不熟时由 AI 从可见正文提取；遇到登录页、验证码或空结果会明确提示，不伪造记录。
 
+**当前校园页优先（2.7.4）**
+
+如果校园窗口已经打开 WebVPN 版数据库并完成检索，`campus.search` / `literature.campusSearch` 会先读取当前校园窗口的 DOM；标题或地址匹配知网、万方、Google Scholar 时直接提取题录，并返回 `extractedBy: 'dom'`。这条路径使用用户自己登录的 WebVPN 会话，能避开隐藏窗口直连数据库时出现的“安全验证”。当前页不是目标数据库或没有结果时，才回退到隐藏检索或下方模板。
+
+**WebVPN 检索 URL 模板**
+
+设置 → 校园通道新增知网、万方、Google Scholar 三个可选模板。把 WebVPN 版检索结果页地址粘贴进去，用 `{q}` 代替检索词（可选 `{limit}`）；保存时会校验 http(s) 与 `{q}`。模板作为当前页不匹配时的回退：SciArk 会在校园窗口中加载模板、读取可见 DOM，再提取题录。
+
+模板可能包含学校 WebVPN 的会话 token，只保存在本机设置中，不写入源码、README、测试或安装包；token 过期后重新从浏览器地址栏复制。没有模板的数据库仍可从校园窗口手动打开检索。
+
+![校园检索 URL 模板](./docs/screenshots/v2/campus-search-templates.png)
+
 门户地址：
 SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动填写你所在学校的 WebVPN / 图书馆门户地址；留空时校园窗口会显示填写引导，不会自动打开第三方地址。界面上的经纬度来自运行时定位（IP 或设备定位），不是固定在代码里的城市坐标。
 
@@ -731,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.3-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.3-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.3-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.4-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.4-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.4-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -933,7 +945,17 @@ SciArk/
 
 ## 路线图
 
-2.7.3（当前）：
+2.7.4（当前）：
+
+- **当前校园页 DOM 接管**：校园窗口已打开 WebVPN 版知网并检索后，`campus.search` / `literature.campusSearch` 优先读取该窗口的 `WebContentsView` DOM，返回 `extractedBy='dom'`，不再依赖隐藏窗口直连。当前页不是目标数据库时，才尝试模板/隐藏检索。
+- **WebVPN 检索模板**：设置 → 校园通道新增知网/万方/Google Scholar 三个 URL 模板，用 `{q}`（可选 `{limit}`）占位；模板会在校园窗口中加载并读取 DOM。模板可能含会话 token，仅保存本机。
+- **验证**：测试账号登录学校门户 → 图书馆 WebVPN → 知网检索 `hard carbon anode`（620 条）；`literature.campusSearch` 从当前页提取 5 条，`extractedBy='dom'`，首条为 *Optimally Carbonized Mangrove Wood-Derived Hard Carbon…*。账号、密码、Cookie 未写入仓库。
+- **修复**：结果页页脚的“安全验证”文案不再被误判为登录页；仅当结果条目少于 2 条时才按验证页处理。
+- **边界**：模板自动提取依赖校园窗口中的有效 WebVPN 会话；会话过期时返回登录 warning，不伪造结果。
+- **质量门**：35 个测试文件、299 项单测通过；Windows 安装包与 Web 控制台继续双端构建。
+- **打包**：`SciArk-2.7.4-x64.exe`（151,545,232B）、`SciArk-2.7.4-portable.exe`（134,541,995B）、`SciArk-2.7.4-win64-portable.zip`（201,629,245B）；SHA256 分别 `da13651087f3767e70f54fcd10830c3e85616915bdeb5d35d3a509039524e1d9`、`305f0e806d3ffa582dcbdb801accdf6de0f13b765ac4d9162fe49cb6392d6713`、`1326efda94c7f3959e8a665e8fed196f713c3c575a7daaee03c64f608524cf88`。
+
+2.7.3（已交付）：
 
 - **校园检索短名兼容**：`campus.search` / `literature.campusSearch` 现在同时接受 `cnki`、`wanfang`、`scholar`、`campus-cnki` 等完整来源 id 与 `campus-db-1…30`；修复短名被误判为“不支持的校园数据库”的问题。新增别名、越界与 URL 路由测试。
 - **真实账号验收记录**：按用户测试账号完成 CAS → 数智青科 → 图书馆资源(WVPN) → 知网的手动登录与检索（620 条结果）；未把账号、密码或 Cookie 写入源码、README、测试或安装包。
@@ -1209,6 +1231,8 @@ SciArk/
 <p align="center">
   <sub>SCIARK · LOCAL-FIRST RESEARCH WORKBENCH</sub>
 </p>
+
+
 
 
 

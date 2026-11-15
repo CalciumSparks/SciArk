@@ -68,6 +68,8 @@ export interface CampusSettings {
   vpnUrl: string
   autoOpenOnLaunch: boolean
   note: string
+  /** Per-source search URL templates. `{q}` is replaced with the encoded query. */
+  searchUrls: Record<string, string>
 }
 
 export type ThemeId = 'voyage' | 'observatory' | 'herbarium' | 'celadon'

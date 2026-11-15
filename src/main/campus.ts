@@ -187,6 +187,63 @@ export class CampusBrowser {
     return this.state
   }
 
+  currentPage(): { url: string; title: string; loading: boolean } | null {
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return null
+    return {
+      url: wc.getURL(),
+      title: wc.getTitle(),
+      loading: wc.isLoading()
+    }
+  }
+
+  async executeInPage<T>(script: string): Promise<T | null> {
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return null
+    try {
+      return (await wc.executeJavaScript(script, true)) as T
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Load a search URL in the campus window without stealing focus when the
+   * window is already open. The visible WebVPN session is what makes deep
+   * links to subscribed databases work, so search templates must run here
+   * rather than in an unauthenticated hidden window.
+   */
+  async loadForSearch(url: string): Promise<boolean> {
+    if (!isHttpUrl(url)) return false
+    if (!this.win || this.win.isDestroyed()) {
+      this.open(url)
+    } else {
+      const wc = this.view?.webContents
+      if (!wc || wc.isDestroyed()) return false
+      try {
+        await wc.loadURL(url)
+      } catch {
+        return false
+      }
+      return true
+    }
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return false
+    if (!wc.isLoading()) return true
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 12_000)
+      const done = (): void => {
+        clearTimeout(timer)
+        wc.removeListener('did-finish-load', done)
+        wc.removeListener('did-fail-load', done)
+        resolve()
+      }
+      wc.once('did-finish-load', done)
+      wc.once('did-fail-load', done)
+    })
+    return true
+  }
+
   open(targetUrl?: string): void {
     if (this.win && !this.win.isDestroyed()) {
       this.win.focus()
@@ -386,5 +443,6 @@ export class CampusBrowser {
 }
 
 export { TOOLBAR_HEIGHT }
+
 
 

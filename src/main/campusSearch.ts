@@ -1,5 +1,6 @@
 import { BrowserWindow, session } from 'electron'
 import type { AIService } from './ai'
+import type { CampusBrowser } from './campus'
 import type { SettingsStore } from './settings'
 import type {
   CampusSearchRequest,
@@ -11,6 +12,7 @@ import type {
 import { extractJson } from '../shared/validation'
 import {
   buildCampusSearchUrl,
+  campusPageSource,
   campusSearchLabel,
   looksLikeCampusLoginPage,
   normalizeCampusSearchSource
@@ -151,8 +153,10 @@ function pageScript(): string {
 
     const body = document.body ? document.body.innerText : '';
     const url = location.href;
-    const login = /login|passport|signin|sso|authserver/i.test(url) ||
-      /(请输入验证码|人机验证|安全验证|滑块验证|访问过于频繁|verify you are human|captcha)/i.test(body);
+    const challenged = /(请输入验证码|人机验证|安全验证|滑块验证|访问过于频繁|verify you are human|captcha)/i.test(body);
+    // Result pages often contain a footer or help link mentioning 安全验证.
+    // Only treat it as an actual challenge when there is no result list.
+    const login = /login|passport|signin|sso|authserver/i.test(url) || (items.length < 2 && challenged);
     return { url, title: document.title, needsLogin: login, items: items.slice(0, 40), bodyText: body.slice(0, 60000) };
   })()`
 }
@@ -164,11 +168,20 @@ function sleep(ms: number): Promise<void> {
 export class CampusSearchService {
   private chain: Promise<unknown> = Promise.resolve()
   private activeWindow: BrowserWindow | null = null
+  private browser: CampusBrowser | null = null
 
   constructor(
     private readonly settings: SettingsStore,
     private readonly ai: AIService
   ) {}
+
+  /**
+   * The visible campus window is created after the search service, so main
+   * injects it once available. It is only read; no navigation is triggered.
+   */
+  setCampusBrowser(browser: CampusBrowser | null): void {
+    this.browser = browser
+  }
 
   search(request: CampusSearchRequest): Promise<CampusSearchResponse> {
     const run = this.chain.then(
@@ -200,10 +213,17 @@ export class CampusSearchService {
     const query = (request.query ?? '').trim()
     if (!query) throw new Error('请提供校园检索关键词。')
     if (!source) throw new Error('不支持的校园检索来源。')
-    const isGenericDatabase = source.startsWith('campus-db-')
     const limit = Math.max(1, Math.min(20, request.limit ?? 10))
-    const url = buildCampusSearchUrl(source, query, limit)
-    const portal = this.settings.getAll().campus.vpnUrl.trim()
+    const campusSettings = this.settings.getAll().campus
+    const templates = campusSettings.searchUrls ?? {}
+    const portal = campusSettings.vpnUrl.trim()
+
+    // Prefer the page the user already opened and authenticated inside the
+    // campus window. Static direct URLs cannot carry the WebVPN URL prefix.
+    const url = buildCampusSearchUrl(source, query, limit, templates)
+    const template = templates[source]?.trim() ?? ''
+    const current = await this.fromCurrentPage(source, query, limit, started, template ? url : '')
+    if (current) return current
     if (!portal) {
       return {
         source,
@@ -242,6 +262,75 @@ export class CampusSearchService {
       }
     }
 
+    return this.finalize(source, query, scraped, limit, started, 'hidden')
+  }
+
+  private async fromCurrentPage(
+    source: CampusSearchSource,
+    query: string,
+    limit: number,
+    started: number,
+    templateUrl = ''
+  ): Promise<CampusSearchResponse | null> {
+    const browser = this.browser
+    if (!browser) return null
+    const read = async (): Promise<ScrapeResult | null> => {
+      const raw = await browser.executeInPage<ScrapeResult>(pageScript())
+      if (!raw?.url) return null
+      return {
+        url: clean(raw.url) || '',
+        title: clean(raw.title),
+        needsLogin: Boolean(raw.needsLogin),
+        items: Array.isArray(raw.items) ? raw.items : [],
+        bodyText: clean(raw.bodyText, MAX_PAGE_TEXT)
+      }
+    }
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const page = browser.currentPage()
+      if (!page || !page.url || /^(data|devtools|chrome|about):/i.test(page.url)) return null
+      if (!page.loading) break
+      await sleep(500)
+    }
+    let scraped = await read()
+    let origin: 'current' | 'template' = 'current'
+    if (!scraped || campusPageSource(scraped.url, scraped.title) !== source) {
+      if (!templateUrl) return null
+      const loaded = await browser.loadForSearch(templateUrl)
+      if (!loaded) return null
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const page = browser.currentPage()
+        if (page && !page.loading) break
+        await sleep(500)
+      }
+      await sleep(1_000)
+      scraped = await read()
+      // CNKI and Wanfang render results after the document load event. Wait
+      // briefly instead of treating the initial empty shell as a challenge.
+      for (let attempt = 0; attempt < 10 && scraped && scraped.items.length < 2; attempt++) {
+        await sleep(700)
+        scraped = await read()
+      }
+      origin = 'template'
+    }
+    if (!scraped || campusPageSource(scraped.url, scraped.title) !== source) return null
+    const response = await this.finalize(source, query, scraped, limit, started, origin)
+    if (!response.records.length) return scraped.needsLogin ? response : null
+    return {
+      ...response,
+      warning:
+        origin === 'template'
+          ? `已从校园窗口的检索模板提取 ${response.records.length} 条；如果这不是本次查询的结果，请检查模板中的 {q} 位置。`
+          : `已从当前校园窗口提取 ${response.records.length} 条；如果这不是本次查询的结果，请先在校园窗口重新检索。`
+    }
+  }
+  private async finalize(
+    source: CampusSearchSource,
+    query: string,
+    scraped: ScrapeResult,
+    limit: number,
+    started: number,
+    origin: 'current' | 'template' | 'hidden'
+  ): Promise<CampusSearchResponse> {
     if (scraped.needsLogin) {
       return {
         source,
@@ -299,7 +388,8 @@ export class CampusSearchService {
         campus: true,
         campusSource: source,
         pageUrl: scraped.url,
-        extractedBy
+        extractedBy,
+        pageOrigin: origin
       },
       rank: index
     }))
@@ -448,6 +538,8 @@ export class CampusSearchService {
     return records
   }
 }
+
+
 
 
 
