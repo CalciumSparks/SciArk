@@ -25,6 +25,7 @@ import type {
   SearchSourceReport
 } from '@shared/types'
 import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
+import { campusSearchAccess } from '@shared/campusSearch'
 import { buildSearchStrategyMessages } from '@shared/prompts'
 import { SmartSearchPanel } from '@/components/literature/SmartSearchPanel'
 import { combineSearchResponses } from '@shared/searchMerge'
@@ -121,6 +122,9 @@ export function SearchView({
     Boolean(result.alreadyAdded) ||
     (result.doi ? addedKeys.has(result.doi.toLowerCase()) : false) ||
     addedKeys.has(result.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
+
+  const campusAccess = (id: LiteratureSourceId): 'auto' | 'manual' =>
+    campusSearchAccess(id, settings.campus.searchUrls)
 
   const toggleSource = (id: LiteratureSourceId): void => {
     const next = sources.includes(id) ? sources.filter((source) => source !== id) : [...sources, id]
@@ -388,24 +392,38 @@ export function SearchView({
               <GraduationCap size={13} /> 校园订阅来源 · {LITERATURE_SOURCES.filter((source) => source.campus).length} 个
             </summary>
             <div className="source-picker source-picker--campus" aria-label="校园文献来源">
-              {LITERATURE_SOURCES.filter((source) => source.campus).map((source) => (
-                <button
-                  type="button"
-                  key={source.id}
-                  className={cx('source-toggle', sources.includes(source.id) && 'is-on')}
-                  onClick={() => toggleSource(source.id)}
-                  title={source.description}
-                >
-                  <span className="source-toggle__check">
-                    {sources.includes(source.id) ? <Check size={9} /> : null}
-                  </span>
-                  {source.shortName}
-                </button>
-              ))}
+              {LITERATURE_SOURCES.filter((source) => source.campus).map((source) => {
+                const access = campusAccess(source.id)
+                return (
+                  <button
+                    type="button"
+                    key={source.id}
+                    className={cx('source-toggle', sources.includes(source.id) && 'is-on')}
+                    onClick={() => toggleSource(source.id)}
+                    title={source.description}
+                  >
+                    <span className="source-toggle__check">
+                      {sources.includes(source.id) ? <Check size={9} /> : null}
+                    </span>
+                    {source.shortName}
+                    <span
+                      className={cx('source-access', `source-access--${access}`)}
+                      title={
+                        access === 'auto'
+                          ? '内置检索地址或已配置检索模板，可由 AI Agent 自动检索'
+                          : '没有稳定的 GET 检索入口；需先在校园窗口打开该库'
+                      }
+                    >
+                      {access === 'auto' ? '自动检索' : '手动进入'}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
             <p className="source-campus-note">
-              30 个学校订阅库与知网 / 万方 / Google Scholar 都是独立来源：可分别启闭，都会进入检索报告，也可通过
-              AI Agent 的 <code>literature.search</code> / <code>literature.campusSearch</code> 调用。
+              30 个学校订阅库与知网 / 万方 / Google Scholar 都是独立来源，可分别启闭。<br />
+              <b>自动检索</b>：有内置入口或已配置模板，AI Agent 可直接查询；
+              <b>手动进入</b>：先打开校园窗口中的该库页面，再调用当前页接管。
             </p>
           </details>
           <div className="search-console__tool-actions">

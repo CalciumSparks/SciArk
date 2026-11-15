@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.7.5</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.7.6</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -743,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.7.5-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.7.5-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.7.5-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.7.6-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.7.6-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.7.6-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +945,16 @@ SciArk/
 
 ## 路线图
 
-2.7.5（当前）：
+2.7.6（当前）：
+
+- **30 个平台的当前页识别**：为全部 30 个 `CAMPUS_DATABASES` 补充 `pagePatterns`（标题/URL 关键词）。校园窗口打开任一数据库后，`campusPageSource()` 返回对应的 `campus-db-N`；请求短名 `cnki` / `wanfang` / `campus-cnki` 时通过 `campusPageMatches()` 与 `campus-db-13` / `campus-db-18` 等价匹配。此前只识别知网、万方、Google Scholar 三类。
+- **模板覆盖所有平台**：设置 → 校园通道保留知网/万方/Scholar 三个主模板，新增可折叠的「其他校园平台检索模板 · 28 个」；任意 `campus-db-N` 都可保存 `{q}` 模板，`campus-db-13` 可回退使用 `cnki` 模板。超星汇雅新增内置检索地址，内置自动检索来源增至 9 个。保存时逐项校验 http(s) 与 `{q}`。
+- **自动 / 手动标记**：文献雷达的 33 个校园来源逐项显示「自动检索」或「手动进入」；设置有内置地址或已配置模板时标自动，否则标手动。设置页同样显示状态，并说明自动=可直接交给 Agent、手动=先在校园窗口打开该库页面再接管。
+- **验证**：`pnpm run typecheck` 通过；36 文件 304 项测试通过；`tests/campusSearch.test.ts` 10 项覆盖 30 平台识别、别名、自动/手动分类与模板回退。UI 实测保存 WOS 自定义模板后徽标变为「自动检索」，再清空恢复「手动进入」。
+- **截图**：`docs/screenshots/v2/campus-source-badges.png`、`campus-template-access.png`。
+- **打包**：`SciArk-2.7.6-x64.exe`（151,549,243B，SHA256 `D3A6AAE2FF98F867D282220824D675BF28CD5867F56F7B50850EE8B2E76BEB2E`）、`SciArk-2.7.6-portable.exe`（134,514,505B，SHA256 `DF1BBB28BD1F96AC5E30BBD35D74A044F2D26355077384ED12EB62E261AD9EBD`）、`SciArk-2.7.6-win64-portable.zip`（201,634,991B，SHA256 `0503325AD9440CCFB6115807D8B0A10B8E66C6E639AA12D7DE0741DB0E2AC5AA`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.7.5（已交付）：
 
 - **30 个校园文献平台实测**：用学校测试账号完成统一身份认证与图书馆 WebVPN 登录后，逐一打开「数字资源」中的 30 个订阅/试用平台。结果：25 个页面可用，SciFinder 与方正图书需要处理登录会话，RSC、IEEE 与外文电子图书被安全策略或连接失败拦截；逐项证据与说明见 [30 个平台实测记录](./docs/CAMPUS-PLATFORMS-2.7.5.md)。
 - **目录入口校正**：按图书馆实际页面修正 Web of Science、SciFinder、DDS、外文电子图书、优秀传统文化视频库、研知、万方镜像、超星汇雅、方正 Apabi 以及 10 个试用平台的 URL；30 个平台不再有空地址占位。

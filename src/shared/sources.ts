@@ -199,46 +199,161 @@ export interface CampusDatabase {
   url: string
   /** Public search URL template; `{q}` is replaced with the encoded query. */
   searchUrl?: string
+  /**
+   * Lower-case phrases used to recognise a database page that is already open
+   * in the campus window. WebVPN URLs hide the target host, so titles matter.
+   */
+  pagePatterns?: string[]
   note?: string
 }
 
 /** School-subscribed channels shown in the campus console. Access still depends on the school licence. */
 export const CAMPUS_DATABASES: CampusDatabase[] = [
-  { name: 'Web of Science', category: 'foreign', url: 'http://webofscience.clarivate.cn/' },
-  { name: 'ScienceDirect', category: 'foreign', url: 'https://www.sciencedirect.com/', searchUrl: 'https://www.sciencedirect.com/search?qs={q}' },
-  { name: 'SciFinder', category: 'foreign', url: 'https://scifinder-n.cas.org/' },
-  { name: 'WILEY', category: 'foreign', url: 'https://onlinelibrary.wiley.com/', searchUrl: 'https://onlinelibrary.wiley.com/action/doSearch?AllField={q}' },
-  { name: 'ACS', category: 'foreign', url: 'https://pubs.acs.org/', searchUrl: 'https://pubs.acs.org/action/doSearch?AllField={q}' },
-  { name: 'RSC', category: 'foreign', url: 'https://pubs.rsc.org/', searchUrl: 'https://pubs.rsc.org/en/results?searchtext={q}', note: '自动化访问可能触发 Cloudflare 安全验证，请在校园窗口中人工完成验证。' },
-  { name: 'IEEE Electronic Library (IEL)', category: 'foreign', url: 'https://ieeexplore.ieee.org/', searchUrl: 'https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}', note: '自动化连续访问可能触发 IEEE 限流，请人工打开校园窗口。' },
-  { name: '国道博硕论文库 DDS', category: 'foreign', url: 'http://www.oadds.cn/' },
-  { name: 'Metel 国道教学资源库', category: 'foreign', url: 'http://www.metel.cn/' },
+  { name: 'Web of Science', category: 'foreign', url: 'http://webofscience.clarivate.cn/', pagePatterns: ['web of science', 'webofscience', 'clarivate'] },
+  {
+    name: 'ScienceDirect',
+    category: 'foreign',
+    url: 'https://www.sciencedirect.com/',
+    searchUrl: 'https://www.sciencedirect.com/search?qs={q}',
+    pagePatterns: ['sciencedirect']
+  },
+  { name: 'SciFinder', category: 'foreign', url: 'https://scifinder-n.cas.org/', pagePatterns: ['scifinder'] },
+  {
+    name: 'WILEY',
+    category: 'foreign',
+    url: 'https://onlinelibrary.wiley.com/',
+    searchUrl: 'https://onlinelibrary.wiley.com/action/doSearch?AllField={q}',
+    pagePatterns: ['wiley online library', 'onlinelibrary.wiley', 'wiley']
+  },
+  {
+    name: 'ACS',
+    category: 'foreign',
+    url: 'https://pubs.acs.org/',
+    searchUrl: 'https://pubs.acs.org/action/doSearch?AllField={q}',
+    pagePatterns: ['acs publications', 'pubs.acs.org']
+  },
+  {
+    name: 'RSC',
+    category: 'foreign',
+    url: 'https://pubs.rsc.org/',
+    searchUrl: 'https://pubs.rsc.org/en/results?searchtext={q}',
+    pagePatterns: ['rsc publishing', 'pubs.rsc.org'],
+    note: '自动化访问可能触发 Cloudflare 安全验证，请在校园窗口中人工完成验证。'
+  },
+  {
+    name: 'IEEE Electronic Library (IEL)',
+    category: 'foreign',
+    url: 'https://ieeexplore.ieee.org/',
+    searchUrl: 'https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}',
+    pagePatterns: ['ieee xplore', 'ieeexplore'],
+    note: '自动化连续访问可能触发 IEEE 限流，请人工打开校园窗口。'
+  },
+  { name: '国道博硕论文库 DDS', category: 'foreign', url: 'http://www.oadds.cn/', pagePatterns: ['国道博硕', 'oadds'] },
+  { name: 'Metel 国道教学资源库', category: 'foreign', url: 'http://www.metel.cn/', pagePatterns: ['metel', '国道教学'] },
   {
     name: '外文电子图书',
     category: 'foreign',
     url: 'http://211.87.158.73/',
+    pagePatterns: ['外文电子图书', '211.87.158.73'],
     note: '校园网内地址；WebVPN 直连可能失败，请从图书馆门户进入。'
   },
-  { name: '优秀传统文化视频库', category: 'chinese', url: 'https://www.hnhzjcm.com/huazhijie_pc/#/' },
-  { name: '研知科研支持数据库', category: 'chinese', url: 'https://yanzhi.kingbooks.com.cn/index.py' },
-  { name: 'CNKI 中国知网', category: 'chinese', url: 'https://www.cnki.net/', searchUrl: 'https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU' },
-  { name: '国研网', category: 'chinese', url: 'http://www.drcnet.com.cn/' },
-  { name: '高校财经数据库', category: 'chinese', url: 'http://www.bjinfobank.com/indexShow.do?method=index' },
-  { name: '北大法宝', category: 'chinese', url: 'https://www.pkulaw.com/' },
-  { name: '维普期刊', category: 'chinese', url: 'https://qikan.cqvip.com/', searchUrl: 'https://qikan.cqvip.com/Qikan/Search/Index?key={q}' },
-  { name: '万方数据', category: 'chinese', url: 'http://211.87.158.7/', searchUrl: 'https://s.wanfangdata.com.cn/paper?q={q}', note: '校园镜像地址；公网检索模板可能需机构登录。' },
-  { name: '超星图书', category: 'chinese', url: 'http://www.sslibrary.com/' },
-  { name: '方正图书', category: 'chinese', url: 'http://211.87.158.70/Usp', note: 'Apabi 登录页；自动化访问会跳转机构登录。' },
-  { name: '知心心理资源平台', category: 'trial', url: 'https://zxpsy.net/' },
-  { name: '智博（外文学术·科研服务）平台', category: 'trial', url: 'https://library.qust.edu.cn/info/1041/3320.htm', note: '图书馆试用公告页；平台入口 en.zbscholar.net / zbscholar.cn。' },
-  { name: '掌阅精选数字图书馆', category: 'trial', url: 'https://se.zhangyue.com/channel/index?appId=da19d331' },
-  { name: '京东读书专业版', category: 'trial', url: 'https://m-tob.jd.com/' },
-  { name: '书香中国', category: 'trial', url: 'http://sxqust.chineseall.cn/' },
-  { name: 'QQ阅读', category: 'trial', url: 'https://jinghecx.com/responsive/?org=qusttsg' },
-  { name: '化学工业出版社电子图书馆', category: 'trial', url: 'https://www.cipread.cn/#/index' },
-  { name: '电子工业出版社（知阅）在线电子书', category: 'trial', url: 'https://www.zhiyuebook.com/' },
-  { name: '懒人听书线上资源', category: 'trial', url: 'https://library2.lrts.me/lrts/home?org=qusttsg' },
-  { name: '软件通', category: 'trial', url: 'https://rjt.softtone.cn/index' }
+  {
+    name: '优秀传统文化视频库',
+    category: 'chinese',
+    url: 'https://www.hnhzjcm.com/huazhijie_pc/#/',
+    pagePatterns: ['优秀传统文化', 'hnhzjcm']
+  },
+  {
+    name: '研知科研支持数据库',
+    category: 'chinese',
+    url: 'https://yanzhi.kingbooks.com.cn/index.py',
+    pagePatterns: ['研知', 'kingbooks']
+  },
+  {
+    name: 'CNKI 中国知网',
+    category: 'chinese',
+    url: 'https://www.cnki.net/',
+    searchUrl: 'https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU',
+    pagePatterns: ['中国知网', '知网', 'cnki']
+  },
+  { name: '国研网', category: 'chinese', url: 'http://www.drcnet.com.cn/', pagePatterns: ['国研网', 'drcnet'] },
+  {
+    name: '高校财经数据库',
+    category: 'chinese',
+    url: 'http://www.bjinfobank.com/indexShow.do?method=index',
+    pagePatterns: ['高校财经', 'bjinfobank']
+  },
+  { name: '北大法宝', category: 'chinese', url: 'https://www.pkulaw.com/', pagePatterns: ['北大法宝', 'pkulaw'] },
+  {
+    name: '维普期刊',
+    category: 'chinese',
+    url: 'https://qikan.cqvip.com/',
+    searchUrl: 'https://qikan.cqvip.com/Qikan/Search/Index?key={q}',
+    pagePatterns: ['维普', 'cqvip']
+  },
+  {
+    name: '万方数据',
+    category: 'chinese',
+    url: 'http://211.87.158.7/',
+    searchUrl: 'https://s.wanfangdata.com.cn/paper?q={q}',
+    pagePatterns: ['万方', 'wanfangdata'],
+    note: '校园镜像地址；公网检索模板可能需机构登录。'
+  },
+  {
+    name: '超星图书',
+    category: 'chinese',
+    url: 'http://www.sslibrary.com/',
+    searchUrl: 'http://www.sslibrary.com/book/search?sw={q}&Field=1',
+    pagePatterns: ['超星', '汇雅', 'sslibrary']
+  },
+  {
+    name: '方正图书',
+    category: 'chinese',
+    url: 'http://211.87.158.70/Usp',
+    pagePatterns: ['方正', 'apabi'],
+    note: 'Apabi 登录页；自动化访问会跳转机构登录。'
+  },
+  { name: '知心心理资源平台', category: 'trial', url: 'https://zxpsy.net/', pagePatterns: ['知心', 'zxpsy'] },
+  {
+    name: '智博（外文学术·科研服务）平台',
+    category: 'trial',
+    url: 'https://library.qust.edu.cn/info/1041/3320.htm',
+    pagePatterns: ['智博', 'zbscholar', '1041/3320'],
+    note: '图书馆试用公告页；平台入口 en.zbscholar.net / zbscholar.cn。'
+  },
+  {
+    name: '掌阅精选数字图书馆',
+    category: 'trial',
+    url: 'https://se.zhangyue.com/channel/index?appId=da19d331',
+    pagePatterns: ['掌阅', 'zhangyue']
+  },
+  { name: '京东读书专业版', category: 'trial', url: 'https://m-tob.jd.com/', pagePatterns: ['京东读书', 'm-tob.jd.com'] },
+  {
+    name: '书香中国',
+    category: 'trial',
+    url: 'http://sxqust.chineseall.cn/',
+    pagePatterns: ['书香中国', 'chineseall']
+  },
+  { name: 'QQ阅读', category: 'trial', url: 'https://jinghecx.com/responsive/?org=qusttsg', pagePatterns: ['qq阅读', 'jinghecx'] },
+  {
+    name: '化学工业出版社电子图书馆',
+    category: 'trial',
+    url: 'https://www.cipread.cn/#/index',
+    pagePatterns: ['化学工业出版社', 'cipread']
+  },
+  {
+    name: '电子工业出版社（知阅）在线电子书',
+    category: 'trial',
+    url: 'https://www.zhiyuebook.com/',
+    pagePatterns: ['电子工业出版社', '知阅', 'zhiyuebook']
+  },
+  {
+    name: '懒人听书线上资源',
+    category: 'trial',
+    url: 'https://library2.lrts.me/lrts/home?org=qusttsg',
+    pagePatterns: ['懒人听书', 'lrts.me']
+  },
+  { name: '软件通', category: 'trial', url: 'https://rjt.softtone.cn/index', pagePatterns: ['软件通', 'softtone'] }
 ]
 
 export const CAMPUS_CATEGORY_LABEL: Record<CampusDatabaseCategory, string> = {

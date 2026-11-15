@@ -704,6 +704,23 @@
 .source-picker--campus .source-toggle {
   font-size: 10px;
 }
+.source-access {
+  margin-left: auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 8px;
+  line-height: 1.4;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.source-access--auto {
+  color: var(--pine);
+  background: var(--pine-soft);
+}
+.source-access--manual {
+  color: var(--muted);
+  background: rgba(120, 116, 104, .09);
+}
 .source-campus-note {
   margin: 8px 0 2px;
   color: var(--muted);

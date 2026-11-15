@@ -22,7 +22,8 @@ import {
   X
 } from '@phosphor-icons/react'
 import type { AppSettings, AIProviderId, LiteratureSourceId } from '@shared/types'
-import { LITERATURE_SOURCES } from '@shared/sources'
+import { CAMPUS_DATABASES, LITERATURE_SOURCES } from '@shared/sources'
+import { campusSearchAccess, campusSearchLabel, normalizeCampusSearchSource } from '@shared/campusSearch'
 import { AI_PROVIDERS, isOpenCodeEndpoint, providerPreset, type AIModelInfo } from '@shared/aiProvider'
 import { useAppStore } from '@/store/app'
 import { formatCoordinates, useGeoLocation } from '@/lib/geo'
@@ -54,6 +55,18 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode }[] 
   { id: 'data', label: '数据与隐私', icon: <Database size={14} /> },
   { id: 'about', label: '引导与关于', icon: <GearSix size={14} /> }
 ]
+
+const PRIMARY_CAMPUS_TEMPLATES = [
+  { key: 'cnki', label: '中国知网', placeholder: 'https://wvpn.your-university.edu.cn/https/.../kns8s/defaultresult/index?kw={q}' },
+  { key: 'wanfang', label: '万方数据', placeholder: 'https://wvpn.your-university.edu.cn/https/.../paper?q={q}' },
+  { key: 'scholar', label: 'Google Scholar', placeholder: 'https://scholar.google.com/scholar?q={q}' }
+]
+
+const OTHER_CAMPUS_TEMPLATES = CAMPUS_DATABASES.map((database, index) => ({
+  key: `campus-db-${index + 1}`,
+  label: database.name,
+  builtin: Boolean(database.searchUrl)
+})).filter((row) => !/CNKI|中国知网|万方/i.test(row.label))
 
 export function SettingsPage(): React.JSX.Element {
   const geo = useGeoLocation()
@@ -305,11 +318,14 @@ export function SettingsPage(): React.JSX.Element {
     try {
       if (vpnUrl && !/^https?:\/\//i.test(vpnUrl)) throw new Error('VPN 地址必须以 http:// 或 https:// 开头。')
       const cleaned: Record<string, string> = {}
-      for (const key of ['cnki', 'wanfang', 'scholar']) {
-        const value = (searchUrls[key] ?? '').trim()
+      for (const [rawKey, rawValue] of Object.entries(searchUrls)) {
+        const key = normalizeCampusSearchSource(rawKey)
+        if (!key) continue
+        const value = String(rawValue ?? '').trim()
         if (!value) continue
-        if (!/^https?:\/\//i.test(value)) throw new Error(`${key === 'cnki' ? '知网' : key === 'wanfang' ? '万方' : 'Google Scholar'}检索模板必须以 http:// 或 https:// 开头。`)
-        if (!/\{q\}/i.test(value)) throw new Error(`${key === 'cnki' ? '知网' : key === 'wanfang' ? '万方' : 'Google Scholar'}检索模板需要包含 {q} 作为检索词占位符。`)
+        const label = campusSearchLabel(key)
+        if (!/^https?:\/\//i.test(value)) throw new Error(`${label}检索模板必须以 http:// 或 https:// 开头。`)
+        if (!/\{q\}/i.test(value)) throw new Error(`${label}检索模板需要包含 {q} 作为检索词占位符。`)
         cleaned[key] = value.slice(0, 3000)
       }
       const next = await getAPI().settings.save({ campus: { vpnUrl: vpnUrl.trim(), searchUrls: cleaned } })
@@ -680,32 +696,67 @@ export function SettingsPage(): React.JSX.Element {
                       已打开的校园结果页会被优先读取，不需要模板。
                     </p>
                   </div>
-                  {[
-                    { key: 'cnki', label: '中国知网' },
-                    { key: 'wanfang', label: '万方数据' },
-                    { key: 'scholar', label: 'Google Scholar' }
-                  ].map((item) => (
-                    <Field
-                      key={item.key}
-                      label={`${item.label}检索模板`}
-                      hint={item.key === 'scholar' ? '校园网内可用的 Scholar 检索地址，可含 {q} 与 {limit}。' : '粘贴 WebVPN 版检索结果页 URL，用 {q} 代替检索词。'}
-                    >
-                      <input
-                        className="input"
-                        value={searchUrls[item.key] ?? ''}
-                        placeholder={
-                          item.key === 'cnki'
-                            ? 'https://wvpn.your-university.edu.cn/https/.../kns8s/defaultresult/index?kw={q}'
-                            : item.key === 'wanfang'
-                              ? 'https://wvpn.your-university.edu.cn/https/.../paper?q={q}'
-                              : 'https://scholar.google.com/scholar?q={q}'
+                  {PRIMARY_CAMPUS_TEMPLATES.map((item) => {
+                    const access = campusSearchAccess(item.key, searchUrls)
+                    return (
+                      <Field
+                        key={item.key}
+                        label={
+                          <span className="campus-template-label">
+                            {item.label}检索模板
+                            <span className={cx('campus-template-status', access === 'auto' && 'is-auto')}>
+                              {access === 'auto' ? '自动检索' : '手动进入'}
+                            </span>
+                          </span>
                         }
-                        onChange={(event) =>
-                          setSearchUrls((current) => ({ ...current, [item.key]: event.currentTarget.value }))
-                        }
-                      />
-                    </Field>
-                  ))}
+                        hint={item.key === 'scholar' ? '校园网内可用的 Scholar 检索地址，可含 {q} 与 {limit}。' : '粘贴 WebVPN 版检索结果页 URL，用 {q} 代替检索词。'}
+                      >
+                        <input
+                          className="input"
+                          value={searchUrls[item.key] ?? ''}
+                          placeholder={item.placeholder}
+                          onChange={(event) => {
+                            const value = event.currentTarget.value
+                            setSearchUrls((current) => ({ ...current, [item.key]: value }))
+                          }}
+                        />
+                      </Field>
+                    )
+                  })}
+                  <details className="campus-search-more">
+                    <summary>其他校园平台的检索模板（可选）· {OTHER_CAMPUS_TEMPLATES.length} 个</summary>
+                    <p className="hint">
+                      只有支持查询参数的平台才有内置地址；其余可粘贴 WebVPN 结果页地址并把检索词换成 <code>{'{q}'}</code>。
+                    </p>
+                    <div className="campus-search-more__grid">
+                      {OTHER_CAMPUS_TEMPLATES.map((item) => {
+                        const access = campusSearchAccess(item.key, searchUrls)
+                        return (
+                          <Field
+                            key={item.key}
+                            label={
+                              <span className="campus-template-label">
+                                {item.label}
+                                <span className={cx('campus-template-status', access === 'auto' && 'is-auto')}>
+                                  {access === 'auto' ? '自动检索' : '手动进入'}
+                                </span>
+                              </span>
+                            }
+                          >
+                            <input
+                              className="input"
+                              value={searchUrls[item.key] ?? ''}
+                              placeholder={item.builtin ? '可覆盖内置检索地址' : 'https://wvpn.../path?q={q}'}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value
+                                setSearchUrls((current) => ({ ...current, [item.key]: value }))
+                              }}
+                            />
+                          </Field>
+                        )
+                      })}
+                    </div>
+                  </details>
                   <p className="hint">
                     直连被验证码拦截时，模板会指向校园 WebVPN 内的检索页；没有模板的数据库仍可从校园窗口手动打开查询。
                   </p>

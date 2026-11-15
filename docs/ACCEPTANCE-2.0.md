@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.5 修订）
+日期：2026-11-15（2.7.6 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 36 个文件、302 项通过 |
+| 单元测试 | `pnpm test` | 36 个文件、304 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.5-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.6-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -238,7 +238,19 @@
 - 质量门：`pnpm run typecheck` 通过；36 个测试文件、302 项通过。
 - 打包：`SciArk-2.7.5-x64.exe` 151,546,181B SHA256 `E1AE29F9127D435F73C1910BBE2B1F3C54C60E7A7630131E85753D2336128C76`；`SciArk-2.7.5-portable.exe` 134,543,643B SHA256 `DD40D1119D9A887FAA1F38AD3E68D963D613DF53AC2E63C943072F8148B8D812`；`SciArk-2.7.5-win64-portable.zip` 201,630,699B SHA256 `87643615CD908A4E9DB4E937ECDB2CF1F35F250B9B100FADF4B195CCF6C45121`。
 
-## 24. 未完成/已知限制
+## 24. 2.7.6 30 个平台当前页识别与自动/手动标记
+
+- 需求（m17805）：① 当前页 DOM 识别扩展到 30 个平台；② 为支持查询参数的其他平台补检索模板；③ 在界面标出“自动检索/手动进入”。
+- 识别：`CampusDatabase.pagePatterns` 覆盖 30 个平台；`campusPageSource()` 先识别 Google Scholar，再按标题/URL 返回 `campus-db-N`。`campusPageMatches()` 处理 `cnki`↔`campus-db-13`、`wanfang`↔`campus-db-18` 与完整 id 等别名；`CampusSearchService` 的两处来源比较改用该函数。
+- 模板：设置页新增「其他校园平台的检索模板 · 28 个」，任意 `campus-db-N` 均可保存 `{q}` 模板；`campus-db-13` 可回退 `cnki` 模板。`saveCampus` 逐项校验 http(s) 与 `{q}`。超星汇雅新增内置检索入口，内置自动检索来源 9 个。
+- 标记：文献雷达 33 个校园来源逐项显示「自动检索」/「手动进入」；设置页同步显示。自动=有内置地址或已配置模板；手动=需先在校园窗口打开该库页面再由当前页接管。
+- 修复：设置页模板输入原先把 `event.currentTarget.value` 放进 `setSearchUrls()` 的函数式更新，React 事件池清空后读取到 null 导致输入即崩溃；已改为先取 `value` 再更新。
+- 验证：typecheck 通过；36 文件 304 项通过（`tests/campusSearch.test.ts` 10 项：30 平台识别、别名、自动/手动分类、模板回退）。UI 实测 WOS 自定义模板保存后徽标切到「自动检索」，清空后恢复「手动进入」；截图 `docs/screenshots/v2/campus-source-badges.png`、`campus-template-access.png`。
+- 边界：手动进入仍依赖用户已登录的校园窗口；无有效 WebVPN 会话时不伪造结果。
+- 打包：`SciArk-2.7.6-x64.exe` 151,549,243B SHA256 `D3A6AAE2FF98F867D282220824D675BF28CD5867F56F7B50850EE8B2E76BEB2E`；`SciArk-2.7.6-portable.exe` 134,514,505B SHA256 `DF1BBB28BD1F96AC5E30BBD35D74A044F2D26355077384ED12EB62E261AD9EBD`；`SciArk-2.7.6-win64-portable.zip` 201,634,991B SHA256 `0503325AD9440CCFB6115807D8B0A10B8E66C6E639AA12D7DE0741DB0E2AC5AA`。
+- 打包版验证：`app.version()=2.7.6`（Electron 45.2.3 / Node 24.22.2 / Chrome 156.0.8078.80），29 项能力；`campus.vpnUrl=''`、`campus.searchUrls` 0 项。
+
+## 25. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

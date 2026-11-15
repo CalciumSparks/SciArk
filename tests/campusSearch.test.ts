@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildCampusSearchUrl,
+  campusPageMatches,
   campusPageSource,
+  campusSearchAccess,
+  campusSearchTemplate,
   campusSearchTemplateMissingQuery,
   CAMPUS_SEARCH_LABELS,
   looksLikeCampusLoginPage,
   normalizeCampusSearchSource,
   normalizeCampusSearchUrls
 } from '../src/shared/campusSearch'
+import { CAMPUS_DATABASES } from '../src/shared/sources'
 
 describe('campus search helpers', () => {
   it('builds CNKI subject search URLs', () => {
@@ -74,9 +78,29 @@ describe('campus search helpers', () => {
   })
 
   it('matches the currently open WebVPN database page by URL or title', () => {
-    expect(campusPageSource('https://wvpn.example.edu/https/token/', '检索-中国知网')).toBe('cnki')
-    expect(campusPageSource('https://wvpn.example.edu/https/token/', '万方数据知识服务平台')).toBe('wanfang')
+    expect(campusPageSource('https://wvpn.example.edu/https/token/', '检索-中国知网')).toBe('campus-db-13')
+    expect(campusPageSource('https://wvpn.example.edu/https/token/', '万方数据知识服务平台')).toBe('campus-db-18')
     expect(campusPageSource('https://scholar.google.com/scholar?q=x', 'Google Scholar')).toBe('scholar')
     expect(campusPageSource('https://wvpn.example.edu/https/token/', '图书馆数字资源')).toBeNull()
+  })
+
+  it('recognises all 30 campus platforms and their aliases', () => {
+    for (const [index, database] of CAMPUS_DATABASES.entries()) {
+      const detected = campusPageSource(`https://wvpn.example.edu/https/token/${database.url}`, database.name)
+      expect(detected).toBe(`campus-db-${index + 1}`)
+    }
+    expect(campusPageMatches('cnki', 'campus-db-13')).toBe(true)
+    expect(campusPageMatches('campus-cnki', 'campus-db-13')).toBe(true)
+    expect(campusPageMatches('campus-db-13', 'cnki')).toBe(true)
+    expect(campusPageMatches('wanfang', 'campus-db-18')).toBe(true)
+    expect(campusPageMatches('campus-db-2', 'campus-db-13')).toBe(false)
+  })
+
+  it('classifies built-in and custom templates as automatic', () => {
+    expect(campusSearchAccess('campus-db-2')).toBe('auto')
+    expect(campusSearchAccess('campus-db-1')).toBe('manual')
+    expect(campusSearchAccess('campus-db-1', { 'campus-db-1': 'https://example.com/?q={q}' })).toBe('auto')
+    expect(campusSearchAccess('cnki')).toBe('auto')
+    expect(campusSearchTemplate('campus-db-13', { cnki: 'https://example.com/?q={q}' })).toContain('{q}')
   })
 })

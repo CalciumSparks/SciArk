@@ -12,8 +12,10 @@ import type {
 import { extractJson } from '../shared/validation'
 import {
   buildCampusSearchUrl,
+  campusPageMatches,
   campusPageSource,
   campusSearchLabel,
+  campusSearchTemplate,
   looksLikeCampusLoginPage,
   normalizeCampusSearchSource
 } from '../shared/campusSearch'
@@ -221,7 +223,7 @@ export class CampusSearchService {
     // Prefer the page the user already opened and authenticated inside the
     // campus window. Static direct URLs cannot carry the WebVPN URL prefix.
     const url = buildCampusSearchUrl(source, query, limit, templates)
-    const template = templates[source]?.trim() ?? ''
+    const template = campusSearchTemplate(source, templates)
     const current = await this.fromCurrentPage(source, query, limit, started, template ? url : '')
     if (current) return current
     if (!portal) {
@@ -293,7 +295,7 @@ export class CampusSearchService {
     }
     let scraped = await read()
     let origin: 'current' | 'template' = 'current'
-    if (!scraped || campusPageSource(scraped.url, scraped.title) !== source) {
+    if (!scraped || !campusPageMatches(source, campusPageSource(scraped.url, scraped.title))) {
       if (!templateUrl) return null
       const loaded = await browser.loadForSearch(templateUrl)
       if (!loaded) return null
@@ -312,7 +314,7 @@ export class CampusSearchService {
       }
       origin = 'template'
     }
-    if (!scraped || campusPageSource(scraped.url, scraped.title) !== source) return null
+    if (!scraped || !campusPageMatches(source, campusPageSource(scraped.url, scraped.title))) return null
     const response = await this.finalize(source, query, scraped, limit, started, origin)
     if (!response.records.length) return scraped.needsLogin ? response : null
     return {

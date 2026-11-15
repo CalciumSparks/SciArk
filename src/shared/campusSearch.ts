@@ -34,6 +34,35 @@ export function campusSearchLabel(source: CampusSearchSource | string): string {
   return CAMPUS_SEARCH_LABELS[normalized ?? String(source)] ?? String(source)
 }
 
+function legacyCampusDatabase(source: 'cnki' | 'wanfang'): CampusSearchSource {
+  const pattern = source === 'cnki' ? /cnki|中国知网/i : /万方|wanfang/i
+  const index = CAMPUS_DATABASES.findIndex((database) => pattern.test(database.name))
+  return (index >= 0 ? `campus-db-${index + 1}` : source) as CampusSearchSource
+}
+
+function templateForSource(
+  source: CampusSearchSource,
+  templates: Record<string, string>
+): string | undefined {
+  const direct = templates[source]?.trim()
+  if (direct) return direct
+  if (source === 'cnki' || source === legacyCampusDatabase('cnki')) {
+    return templates.cnki?.trim() || templates[legacyCampusDatabase('cnki')]?.trim()
+  }
+  if (source === 'wanfang' || source === legacyCampusDatabase('wanfang')) {
+    return templates.wanfang?.trim() || templates[legacyCampusDatabase('wanfang')]?.trim()
+  }
+  return undefined
+}
+
+export function campusSearchTemplate(
+  source: CampusSearchSource | string,
+  templates: Record<string, string> = {}
+): string {
+  const normalized = normalizeCampusSearchSource(source)
+  return normalized ? templateForSource(normalized, templates) ?? '' : ''
+}
+
 export function normalizeCampusSearchUrls(input: unknown): Record<string, string> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
   const result: Record<string, string> = {}
@@ -53,9 +82,9 @@ export function buildCampusSearchUrl(
   limit = 10,
   templates: Record<string, string> = {}
 ): string {
-  const normalized = normalizeCampusSearchSource(source) ?? source
+  const normalized = (normalizeCampusSearchSource(source) ?? source) as CampusSearchSource
   const q = query.trim().slice(0, 300)
-  const template = templates[normalized]?.trim()
+  const template = templateForSource(normalized, templates)
   if (template) {
     return template
       .replace(/\{q\}/gi, encodeURIComponent(q))
@@ -84,10 +113,40 @@ export function buildCampusSearchUrl(
  */
 export function campusPageSource(url: string, title: string): CampusSearchSource | null {
   const text = `${url} ${title}`.toLowerCase()
-  if (/cnki\.net|kns\.cnki|中国知网|知网/.test(`${url} ${title}`)) return 'cnki'
-  if (/wanfangdata|万方/.test(`${url} ${title}`)) return 'wanfang'
   if (/scholar\.google|google\s*scholar/.test(text)) return 'scholar'
+  for (const [index, database] of CAMPUS_DATABASES.entries()) {
+    const patterns = database.pagePatterns ?? [database.name]
+    if (patterns.some((pattern) => pattern.trim() && text.includes(pattern.trim().toLowerCase()))) {
+      return `campus-db-${index + 1}` as CampusSearchSource
+    }
+  }
   return null
+}
+
+/** Treat the short CNKI/Wanfang aliases and their campus-db ids as the same page. */
+export function campusPageMatches(
+  requested: CampusSearchSource | string,
+  detected: CampusSearchSource | string | null
+): boolean {
+  if (!detected) return false
+  const a = normalizeCampusSearchSource(requested)
+  const b = normalizeCampusSearchSource(detected)
+  if (!a || !b) return false
+  if (a === b) return true
+  return (
+    (a === 'cnki' && b === legacyCampusDatabase('cnki')) ||
+    (b === 'cnki' && a === legacyCampusDatabase('cnki')) ||
+    (a === 'wanfang' && b === legacyCampusDatabase('wanfang')) ||
+    (b === 'wanfang' && a === legacyCampusDatabase('wanfang'))
+  )
+}
+
+/** Whether a source can run an automatic query or requires opening its portal page. */
+export function campusSearchAccess(
+  source: CampusSearchSource | string,
+  templates: Record<string, string> = {}
+): 'auto' | 'manual' {
+  return buildCampusSearchUrl(source, 'query', 10, templates) ? 'auto' : 'manual'
 }
 
 export function campusSearchTemplateMissingQuery(template: string): boolean {
