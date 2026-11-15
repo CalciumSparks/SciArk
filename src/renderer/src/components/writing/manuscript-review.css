@@ -378,6 +378,27 @@
 .mr-difftext { margin: 0; font-size: 13px; line-height: 1.72; white-space: pre-wrap; }
 .mr-difftext__removed { background: #fecaca; color: #7f1d1d; text-decoration: line-through; text-decoration-thickness: 1px; }
 .mr-difftext__added { background: #bbf7d0; color: #14532d; }
+.mr-variants {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-top: 1px solid #e7e5e0;
+  background: #fbfaf7;
+}
+.mr-variants > span { font-size: 9px; color: #a8a29e; margin-right: 2px; }
+.mr-variants button {
+  border: 1px solid #e7e5e0;
+  background: #fff;
+  color: #78716c;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.mr-variants button:hover { border-color: #93c5fd; color: #2563eb; }
+.mr-variants button.is-active { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; font-weight: 500; }
 .mr-diff__affects { font-size: 9px; color: #a8a29e; }
 
 .mr-paragraph-text { margin: 0; white-space: pre-wrap; font-size: 13px; line-height: 1.8; color: #2b2f2b; }

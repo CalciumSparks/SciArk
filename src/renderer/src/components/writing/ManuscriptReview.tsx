@@ -20,6 +20,7 @@ interface ReviewRound {
   seq: number
   before: string
   after: string
+  variants?: string[]
   instruction: string
   status: ReviewDecision
   comment: string
@@ -71,6 +72,26 @@ function paragraphsOf(content: string): string[] {
 function short(text: string, max = 150): string {
   const value = text.replace(/\s+/g, ' ').trim()
   return value.length > max ? `${value.slice(0, max)}…` : value
+}
+
+function parseRevisionOptions(raw: string): string[] {
+  const cleaned = raw.trim().replace(/^```(?:json|markdown|text)?\s*/i, '').replace(/```\s*$/i, '').trim()
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start < 0 || end <= start) return []
+  try {
+    const data = JSON.parse(cleaned.slice(start, end + 1)) as unknown
+    const list = Array.isArray(data)
+      ? data
+      : data && typeof data === 'object' && Array.isArray((data as { options?: unknown }).options)
+        ? (data as { options: unknown[] }).options
+        : data && typeof data === 'object' && Array.isArray((data as { revisions?: unknown }).revisions)
+          ? (data as { revisions: unknown[] }).revisions
+          : []
+    return list.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
+  } catch {
+    return []
+  }
 }
 
 function replaceParagraph(sections: DraftSection[], sectionKey: string, before: string, after: string): DraftSection[] {
@@ -250,6 +271,8 @@ export function ManuscriptReview({ projectId, draft, sectionIndex, onSave, onClo
     }
     setBusy(true)
     appendMessage('user', instruction.trim())
+    const alternativeCount = Math.min(3, Math.max(0, studio?.review.alternatives ?? 0))
+    const askAlternatives = alternativeCount > 0
     const preferenceLines = [
       studio?.review.verifyReferences
         ? '如改动涉及引文，只能使用原文已出现的题录信息，不要编造 DOI、作者或年份；无法确认时保留原引文并在正文中不要新增引用。'
@@ -263,8 +286,9 @@ export function ManuscriptReview({ projectId, draft, sectionIndex, onSave, onClo
         messages: [
           {
             role: 'system',
-            content:
-              '你是论文审阅代理，工作方式类似 Papilot 的编辑代理。只重写用户圈定的一段，不要重写整节，不要添加原文没有的数据、引文或结论。保持原文语言与学术语气；只输出修订后的段落正文，不要解释，不要 Markdown 代码块。'
+            content: askAlternatives
+              ? `你是论文审阅代理，工作方式类似 Papilot 的编辑代理。只重写用户圈定的一段，不要重写整节，不要添加原文没有的数据、引文或结论。保持原文语言与学术语气。请给出 ${alternativeCount + 1} 个真正不同、但都忠实的改法，只返回 JSON 对象 {"options":["方案一正文","方案二正文"]}，不要解释，不要 Markdown 代码块。`
+              : '你是论文审阅代理，工作方式类似 Papilot 的编辑代理。只重写用户圈定的一段，不要重写整节，不要添加原文没有的数据、引文或结论。保持原文语言与学术语气；只输出修订后的段落正文，不要解释，不要 Markdown 代码块。'
           },
           {
             role: 'user',
@@ -281,14 +305,20 @@ export function ManuscriptReview({ projectId, draft, sectionIndex, onSave, onClo
             ].join('\n\n')
           }
         ],
-        temperature: 0.3,
+        temperature: askAlternatives ? 0.55 : 0.3,
         maxTokens: 4096,
+        json: askAlternatives || undefined,
         metadata: { feature: 'polish', projectId, surface: 'manuscript-review' }
       })
-      const cleaned = after.replace(/^```(?:markdown|text)?\s*/i, '').replace(/```\s*$/i, '').trim()
+      const raw = after.replace(/^```(?:json|markdown|text)?\s*/i, '').replace(/```\s*$/i, '').trim()
+      const variants = askAlternatives ? parseRevisionOptions(after) : []
+      const cleaned = variants[0] ?? raw
       if (!cleaned) {
         toast.error('模型没有返回修订文本。可以调整意见后再试。')
         return
+      }
+      if (askAlternatives && variants.length < 2) {
+        toast.info('本次备选方案未完整返回，已使用单条修订。可以再试一次，或把备选方案设为关闭。')
       }
       const round: ReviewRound = {
         id: crypto.randomUUID(),
@@ -297,6 +327,7 @@ export function ManuscriptReview({ projectId, draft, sectionIndex, onSave, onClo
         seq: Math.max(0, ...rounds.map((item) => item.seq)) + 1,
         before,
         after: cleaned,
+        variants: variants.length > 1 ? variants : undefined,
         instruction: instruction.trim(),
         status: 'pending',
         comment: '',
@@ -323,6 +354,11 @@ export function ManuscriptReview({ projectId, draft, sectionIndex, onSave, onClo
     } finally {
       setBusy(false)
     }
+  }
+
+  const chooseVariant = (round: ReviewRound, variant: string): void => {
+    if (round.status !== 'pending') return
+    setRounds((current) => current.map((item) => (item.id === round.id ? { ...item, after: variant } : item)))
   }
 
   const acceptRound = (round: ReviewRound): void => {
@@ -721,6 +757,21 @@ export function ManuscriptReview({ projectId, draft, sectionIndex, onSave, onClo
                               <span>AFTER</span>
                               <DiffText segments={afterSegments(round.before, round.after)} kind="after" />
                             </div>
+                            {(round.variants?.length ?? 0) > 1 ? (
+                              <div className="mr-variants">
+                                <span>备选</span>
+                                {round.variants!.map((variant, index) => (
+                                  <button
+                                    key={index}
+                                    type="button"
+                                    className={variant === round.after ? 'is-active' : ''}
+                                    onClick={(event) => { event.stopPropagation(); chooseVariant(round, variant) }}
+                                  >
+                                    方案 {index + 1}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
                             {affectedCount(round, working) > 0 ? (
                               <div className="mr-diff__affects">影响 {affectedCount(round, working)} 处 · 仅当前修订会被接受</div>
                             ) : null}
