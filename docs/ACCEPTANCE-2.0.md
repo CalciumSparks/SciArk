@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-15（2.7.0 修订）
+日期：2026-11-15（2.7.1 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -16,7 +16,7 @@
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.7.1-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -172,7 +172,7 @@
 - **打包版验证**：`app.version()=2.6.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；分子工作台为 4 步、结构库 7 项、栅格 `48px 205px 426px 300px`；截图 `.research/shots/v260-packaged-molecule.png`。
 - 质量门：`pnpm run typecheck` 通过；`pnpm test` 34 文件 285 项通过；`pnpm run build`、`build:web`、`build:server` 通过。
 
-## 18. 2.7.0 Ester 导入与 Papilot 协作
+## 18. 2.7.0/2.7.1 Ester 导入与 Papilot 协作
 
 - **Ester 导入**：`.es` 清单校验 `sciyue-project/v1`，只读解析 `assets` 与 registry JSON；结构从 `atoms/bonds`、`molfile` 或 MOL/XYZ 资产提取；最多 40 个，按元素+坐标去重；缺失资产/非法 JSON 给出警告而不中断。已用真实 `.es` 文件验证读取；不修改 Ester 项目。
 - **Papilot 导出**：写作舱生成 `paper/main.tex`、`paper/references.bib`、`README-SCIARK.md`、`sciark-export.json`；`main.tex` 默认包含完整 `\documentclass`，可被 Papilot「Open Folder」识别。
@@ -180,11 +180,19 @@
 - **AI Agent 直接操作**：四项能力 `interop.esterOpen`、`interop.papilotOpen`、`interop.papilotTask`（dangerous）、`interop.papilotState` 与四条斜杠命令；Electron 中 `research.capabilities` 已确认暴露。Papilot 未安装/依赖缺失时返回可执行的中文错误，不会静默失败。
 - **已验证**：`tests/interop.test.ts` 8 项；`pnpm run typecheck` 通过；`pnpm test` 35 个文件、293 项通过。
 - **模拟 Papilot 验收**：用本地 mock HTTP 服务验证 `/api/health`、`/api/state`、`/api/projects/open`、`/api/tasks` 的请求体与返回；`interop.papilotState`/`papilotOpen`/`papilotTask` 均返回预期摘要；Papilot 依赖缺失时会快速返回「进程已退出…请先安装依赖」，不再等 30 秒。
-- **打包**：`SciArk-2.7.0-x64.exe` 151,532,438B、`SciArk-2.7.0-portable.exe` 134,506,553B、`SciArk-2.7.0-win64-portable.zip` 201,614,175B；SHA256 分别 `c33beb78093eae21ca0f7b557b8ea9f07f6772c8e30b7f2c8ec2b61e80472363`、`761a627ab41401d3a4641462106abd29bbc13d0498e2c08d768d98eb6fc54bba`、`50e8c47fb326cc0609d19fe5b9fa5c329c1aab1d246dc78d1dbcb96f9ef50c80`。
-- **打包版验证**：`app.version()=2.7.0`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；四项 `interop.*` 能力存在；写作舱顶部 Papilot 菜单显示导出/导入两项；截图 `docs/screenshots/v2/papilot-export.png`。
-- **已知限制**：本机 Papilot 仓库缺少 `tsx` 等依赖，未完成真实 Papilot 实例的启动/任务端到端验收；Ester 未安装，`ESTER_EXE` 调用路径未实测。两项均需用户本机安装对应应用后验证。
+- **打包**：`SciArk-2.7.1-x64.exe` 151,532,993B、`SciArk-2.7.1-portable.exe` 134,547,562B、`SciArk-2.7.1-win64-portable.zip` 201,616,172B；SHA256 分别 `ad2fbca0a7f05ababe8dc8fabfa8cc9625badf1601f5493cd34c4124958b3c9a`、`1ef1cf5c7833996d77f3a5403214661bc24a1de7a3cd5944bb4ff6b10acd7032`、`1e377ecbc4a327833af88f92464a927bf31b71e7eb92b359935d3be077aaee28`。
+- **打包版验证**：`app.version()=2.7.1`（Electron 45.2.3 / Node 24.22.2 / Chrome 156）；四项 `interop.*` 能力存在；写作舱顶部 Papilot 菜单显示导出/导入两项；截图 `docs/screenshots/v2/papilot-export.png`。
 
-## 19. 未完成/已知限制
+## 19. 2.7.1 WSL Papilot 真实链路
+
+- 用户本机 Papilot 为 Windows 桌面版（`%LOCALAPPDATA%\Programs\Papilot\Papilot.exe`），后端运行在 WSL `FedoraLinux-43`；`%APPDATA%\Papilot\environment.json` 为 `{"kind":"wsl","distribution":"FedoraLinux-43"}`。
+- 桌面版端口不固定：`desktop-port-wsl-*.json` 记录当前端口（本次 43981）；`interop.papilotState` 自动发现该端口，返回 Papilot 0.10.4 的项目与任务状态。
+- 打开项目时自动把 `D:\Users\wenyu\Documents\SciArk Projects\papilot-test` 转为 `/mnt/d/Users/wenyu/Documents/SciArk Projects/papilot-test`；从 `/api/state` 取 CSRF token 并带 `x-papilot-token`，POST 成功。
+- 实测 `research.invoke(projectId,'interop.papilotOpen',{folder})` 返回「已在 Papilot 中打开「papilot-test」。」，`project.path` 为 WSL 路径，`started=false`（桌面版已在运行）。
+- **Ester 启动**：`interop.esterOpen` 在 Downloads 的便携包中按版本倒序选择，实测启动了 `Ester-Studio-v2.1.1 ...\Ester-Studio.exe` 并传入 `.es` 路径；最小测试 `.es` 被 Ester 自己的格式校验判为“项目工作区格式不受支持”，说明启动链路有效、项目内容仍由 Ester 校验。真实用户项目应在 Ester 中创建后再由 SciArk 打开。
+- **仍未验收**：`interop.papilotTask` 的真实任务提交（Papilot 当前运行时未连接 Agent）；真实有效 `.es` 项目的打开后状态。
+
+## 20. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

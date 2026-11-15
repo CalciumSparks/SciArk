@@ -23,7 +23,7 @@ Copy-Item -Path (Join-Path $unpacked '*') -Destination $stage -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt') -Force
 
 $guide = @(
-'智研方舟 SciArk 2.0（绿色版 / portable）',
+'智研方舟 SciArk 2.7.1（绿色版 / portable）',
 '====================================',
 '',
 '1. 将整个文件夹解压到任意可写目录（不建议放在 Program Files）。',
@@ -42,6 +42,7 @@ $guide = @(
 '7. 系统要求：Windows 10/11 x64。需要联网访问 AI、开放文献源和学校 VPN。',
 '8. 校园通道：应用内独立浏览器窗口，请使用自己的学校账号登录；SciArk 不保存学校密码，不绕过订阅。',
 '9. 本 ZIP 只包含运行文件、LICENSE 与这份说明；完整文档见发布页或项目源码 README。',
+'10. 与 Ester Studio / Papilot 协作需要本机安装对应应用；SciArk 通过文件与本地 API 对接，不打包它们的代码。',
 '',
 '注意：演示课题中的数据集是合成的，不能用于真实研究；AI 输出必须由研究者核对。'
 ) -join "`n"
@@ -59,3 +60,4 @@ Remove-Item -LiteralPath $stageRoot -Recurse -Force
 
 $sizeMb = [math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 1)
 Write-Host "Created $zip ($sizeMb MB)"
+
