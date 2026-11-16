@@ -1,4 +1,5 @@
 import type { UsageSettings } from './usage'
+import type { LongformPlan } from './longform'
 
 export type LiteratureSourceId =
   | 'openalex'
@@ -715,6 +716,8 @@ export interface Draft {
   templateId?: string
   templateName?: string
   templatePlan?: PaperTemplatePlan
+  /** Hierarchical plan for long-form writing (theses, books, long reports). */
+  longform?: LongformPlan
   createdAt: string
   updatedAt: string
 }
@@ -728,6 +731,7 @@ export interface DraftVersion {
   templateId?: string
   templateName?: string
   templatePlan?: PaperTemplatePlan
+  longform?: LongformPlan
   createdAt: string
 }
 

@@ -1,7 +1,8 @@
 import { BrowserWindow, WebContentsView, session, shell } from 'electron'
-import { join } from 'node:path'
+import type { CampusArticleImportResult, CampusArticlePayload } from '../shared/campusArticle'
 import { IPC } from '../shared/ipc'
 import type { CampusState } from '../shared/types'
+import type { CampusArticlePage } from './campusImport'
 import type { SettingsStore } from './settings'
 
 const TOOLBAR_HEIGHT = 76
@@ -41,6 +42,146 @@ const EMPTY_PORTAL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
 }
+
+/**
+ * Runs inside the campus page. Keep it dependency-free: executeJavaScript has
+ * no access to the app's shared modules.
+ */
+const EXTRACT_ARTICLE_FN = String.raw`function sciarkExtractArticle() {
+  const readMeta = (names) => {
+    for (const name of names) {
+      const node = document.querySelector('meta[name="' + name + '"], meta[property="' + name + '"]');
+      const content = node && node.getAttribute('content');
+      if (content && content.trim()) return content.trim();
+    }
+    return '';
+  };
+  const text = (selector) => {
+    const node = document.querySelector(selector);
+    return node ? (node.innerText || node.textContent || '').trim() : '';
+  };
+  const citationTitle = readMeta(['citation_title', 'dc.title']);
+  const ogTitle = readMeta(['og:title', 'twitter:title']);
+  const h1 = text('h1');
+  const pageTitle = document.title || '';
+  let title = citationTitle || ogTitle || h1 || pageTitle;
+  title = title.replace(/\s+/g, ' ').trim();
+  const doiMeta = readMeta(['citation_doi', 'dc.identifier', 'dc.identifier.doi', 'prism.doi']);
+  const doiLink = document.querySelector('a[href*="doi.org/10."]');
+  const doiText = doiMeta || (doiLink ? doiLink.href : '');
+  const doiMatch = String(doiText).match(/10\.\d{4,9}\/[-._;()/:A-Z0-9]+/i);
+  const authors = [];
+  for (const node of document.querySelectorAll('meta[name="citation_author"], meta[name="dc.creator"], meta[name="citation_authors"]')) {
+    const content = node.getAttribute('content');
+    if (!content) continue;
+    for (const name of content.split(/\s*;\s*/)) {
+      const clean = name.trim();
+      if (clean && authors.indexOf(clean) === -1) authors.push(clean);
+    }
+  }
+  if (!authors.length) {
+    const authorText = text('.authors, .author-list, .contributors, [class*="author"]');
+    for (const name of authorText.split(/\s*;\s*|\s+and\s+/i)) {
+      const clean = name.replace(/\s+/g, ' ').trim();
+      if (clean && clean.length < 200 && authors.indexOf(clean) === -1) authors.push(clean);
+    }
+  }
+  const venue = readMeta(['citation_journal_title', 'citation_conference_title', 'dc.source', 'prism.publicationName']);
+  const dateText = readMeta(['citation_publication_date', 'citation_date', 'citation_online_date', 'dc.date', 'article:published_time']);
+  const yearMatch = String(dateText).match(/(?:18|19|20|21)\d{2}/);
+  const abstract = readMeta(['citation_abstract', 'dc.description', 'description', 'og:description']) ||
+    text('.abstract, #abstract, .abstract-content, [class*="abstract"]');
+  const canonical = document.querySelector('link[rel="canonical"]');
+  const url = canonical && canonical.href ? canonical.href : location.href;
+  const ogType = String(readMeta(['og:type'])).toLowerCase();
+  const path = location.pathname.toLowerCase();
+  const looksArticle = Boolean(doiMatch) || Boolean(citationTitle) ||
+    ogType === 'article' || /(article|abs|full|doi|record|detail|document|paper|chapter|book|view)/.test(path);
+  if (!looksArticle || !title) return null;
+  return {
+    title,
+    authors,
+    year: yearMatch ? Number(yearMatch[0]) : null,
+    venue,
+    doi: doiMatch ? doiMatch[0].replace(/[.,;)\]}]+$/, '') : null,
+    abstract,
+    url,
+    pageTitle,
+    pageUrl: location.href
+  };
+}`
+
+const INJECT_ARTICLE_BUTTON = String.raw`(() => {
+  const old = document.getElementById('sciark-import-article');
+  if (old) old.remove();
+  const extract = ${EXTRACT_ARTICLE_FN};
+  const article = extract();
+  if (!article) return;
+  const button = document.createElement('button');
+  button.id = 'sciark-import-article';
+  button.type = 'button';
+  button.title = '把当前论文题录收入当前 SciArk 课题';
+  button.setAttribute('aria-label', '导入当前论文到 SciArk');
+  button.textContent = '导入 SciArk';
+  Object.assign(button.style, {
+    position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
+    padding: '9px 14px', border: '1px solid #2f6f5e', borderRadius: '7px',
+    background: '#f7f4e9', color: '#1f3d34', font: '600 13px/1 "Microsoft YaHei UI", system-ui, sans-serif',
+    boxShadow: '0 8px 24px rgba(20,32,27,.28)', cursor: 'pointer'
+  });
+  let timer = 0;
+  const toast = (message, bad) => {
+    let el = document.getElementById('sciark-import-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'sciark-import-toast';
+      Object.assign(el.style, {
+        position: 'fixed', right: '18px', bottom: '62px', zIndex: '2147483647',
+        maxWidth: '360px', padding: '9px 12px', borderRadius: '6px',
+        background: '#14201b', color: '#f2efe6', font: '12px/1.6 "Microsoft YaHei UI", system-ui, sans-serif',
+        boxShadow: '0 8px 24px rgba(20,32,27,.28)'
+      });
+      document.documentElement.appendChild(el);
+    }
+    el.textContent = message;
+    el.style.background = bad ? '#6d2e24' : '#14201b';
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (el && el.parentNode) el.parentNode.removeChild(el); }, 7000);
+  };
+  button.onclick = () => {
+    const current = extract();
+    if (!current) { toast('没有识别到论文题录，请打开论文详情页。', true); return; }
+    button.disabled = true;
+    button.textContent = '正在导入…';
+    const payload = encodeURIComponent(JSON.stringify(current));
+    window.location.href = 'sciark-import://article?data=' + payload;
+    setTimeout(() => {
+      if (!button.isConnected) return;
+      button.disabled = false;
+      button.textContent = '导入 SciArk';
+    }, 5000);
+  };
+  document.documentElement.appendChild(button);
+})()`
+
+const PAGE_TOAST_FN = String.raw`function sciarkShowToast(message, bad) {
+  let el = document.getElementById('sciark-import-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sciark-import-toast';
+    Object.assign(el.style, {
+      position: 'fixed', right: '18px', bottom: '62px', zIndex: '2147483647',
+      maxWidth: '360px', padding: '9px 12px', borderRadius: '6px',
+      background: '#14201b', color: '#f2efe6', font: '12px/1.6 "Microsoft YaHei UI", system-ui, sans-serif',
+      boxShadow: '0 8px 24px rgba(20,32,27,.28)'
+    });
+    document.documentElement.appendChild(el);
+  }
+  el.textContent = message;
+  el.style.background = bad ? '#6d2e24' : '#14201b';
+  clearTimeout(el.__sciarkTimer);
+  el.__sciarkTimer = setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 7000);
+}`
 
 function toolbarHtml(vpnHome: string, preloadUrl: string): string {
   const safeHome = escapeHtml(vpnHome)
@@ -110,6 +251,7 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
     <div class="guide">
       <button class="hint" id="hintLogin"><b>登录</b> 校园门户</button><span class="sep"></span>
       <button class="hint" id="hintCnki">进入知网检索</button><span class="sep"></span>
+      <button class="hint" id="hintImportCurrent"><b>导入本篇</b></button><span class="sep"></span>
       <button class="hint" id="hintRis">导出 RIS</button><span class="sep"></span>
       <button class="hint" id="hintImport"><b>回 SciArk 导入</b></button>
       <span id="campus-toast" class="campus-toast" role="status"></span>
@@ -143,6 +285,12 @@ function toolbarHtml(vpnHome: string, preloadUrl: string): string {
     }
     $('hintLogin').onclick = () => window.campusBridge.home();
     $('hintCnki').onclick = () => window.campusBridge.cnki();
+    $('hintImportCurrent').onclick = async () => {
+      try {
+        const result = await window.campusBridge.importCurrent();
+        notice(result && result.message, result && result.ok ? '' : 'warn');
+      } catch (error) { notice('导入失败：' + (error && error.message ? error.message : error), 'warn'); }
+    };
     $('hintRis').onclick = async () => {
       try {
         const result = await window.campusBridge.exportRis();
@@ -176,12 +324,22 @@ export class CampusBrowser {
   private parent: Electron.BrowserWindow | null
   private settings: SettingsStore
   private closedHandler: (() => void) | null = null
+  private articleImporter:
+    | ((payload: CampusArticlePayload | null, page: CampusArticlePage) => Promise<CampusArticleImportResult>)
+    | null = null
 
   constructor(settings: SettingsStore, preloadPath: string, parent: Electron.BrowserWindow | null) {
     this.settings = settings
     this.preloadPath = preloadPath
     this.parent = parent
-    this.homeUrl = normalizeTarget(settings.getAll().campus.vpnUrl)  }
+    this.homeUrl = normalizeTarget(settings.getAll().campus.vpnUrl)
+  }
+
+  setArticleImportHandler(
+    handler: (payload: CampusArticlePayload | null, page: CampusArticlePage) => Promise<CampusArticleImportResult>
+  ): void {
+    this.articleImporter = handler
+  }
 
   getState(): CampusState | null {
     return this.state
@@ -204,6 +362,113 @@ export class CampusBrowser {
       return (await wc.executeJavaScript(script, true)) as T
     } catch {
       return null
+    }
+  }
+
+  async extractCurrentArticle(): Promise<CampusArticlePayload | null> {
+    return this.executeInPage<CampusArticlePayload | null>(`(${EXTRACT_ARTICLE_FN})()`)
+  }
+
+  async importCurrentArticle(): Promise<CampusArticleImportResult> {
+    const page = this.currentPage()
+    if (!page) {
+      return {
+        ok: false,
+        message: '校园窗口未打开，请先打开校园门户。',
+        title: '',
+        source: 'campus',
+        added: false,
+        duplicate: false
+      }
+    }
+    const payload = await this.extractCurrentArticle()
+    if (!payload) {
+      const result: CampusArticleImportResult = {
+        ok: false,
+        message: '没有识别到论文题录。请打开论文详情页，再点“导入 SciArk”。',
+        title: '',
+        source: 'campus',
+        added: false,
+        duplicate: false
+      }
+      await this.showPageToast(result.message, true)
+      return result
+    }
+    return this.runArticleImport(payload, page)
+  }
+
+  private async runArticleImport(
+    payload: CampusArticlePayload,
+    page: CampusArticlePage
+  ): Promise<CampusArticleImportResult> {
+    if (!this.articleImporter) {
+      const result: CampusArticleImportResult = {
+        ok: false,
+        message: '当前运行方式不支持校园论文导入。',
+        title: '',
+        source: 'campus',
+        added: false,
+        duplicate: false
+      }
+      await this.showPageToast(result.message, true)
+      return result
+    }
+    try {
+      const result = await this.articleImporter(payload, page)
+      await this.showPageToast(result.message, !result.ok)
+      if (result.added && this.parent && !this.parent.isDestroyed()) {
+        this.parent.webContents.send(IPC.appMenuEvent, 'campus-article-imported')
+      }
+      return result
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const result: CampusArticleImportResult = {
+        ok: false,
+        message,
+        title: '',
+        source: 'campus',
+        added: false,
+        duplicate: false
+      }
+      await this.showPageToast(message, true)
+      return result
+    }
+  }
+
+  private async showPageToast(message: string, bad = false): Promise<void> {
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return
+    try {
+      await wc.executeJavaScript(
+        `(() => { ${PAGE_TOAST_FN}; sciarkShowToast(${JSON.stringify(message)}, ${bad ? 'true' : 'false'}); })()`,
+        true
+      )
+    } catch {
+      // A page may navigate away while the toast is being injected.
+    }
+  }
+
+  private async installArticleImporter(): Promise<void> {
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return
+    try {
+      await wc.executeJavaScript(INJECT_ARTICLE_BUTTON, true)
+    } catch {
+      // Untrusted pages can still use the toolbar "导入本篇" fallback.
+    }
+  }
+
+  private async importFromPayloadUrl(raw: string): Promise<void> {
+    try {
+      const parsed = new URL(raw)
+      const data = parsed.searchParams.get('data')
+      if (!data) throw new Error('导入数据为空。')
+      const payload = JSON.parse(decodeURIComponent(data)) as CampusArticlePayload
+      const page = this.currentPage()
+      if (!page) throw new Error('校园窗口已关闭。')
+      await this.runArticleImport(payload, page)
+    } catch (error) {
+      await this.showPageToast(error instanceof Error ? error.message : String(error), true)
     }
   }
 
@@ -318,8 +583,14 @@ export class CampusBrowser {
 
     wc.on('did-start-loading', () => updateState({ loading: true, error: undefined }))
     wc.on('did-stop-loading', () => updateState({ loading: false, error: undefined }))
+    wc.on('did-finish-load', () => {
+      void this.installArticleImporter()
+    })
     wc.on('did-navigate', () => updateState({ error: undefined }))
-    wc.on('did-navigate-in-page', () => updateState({ error: undefined }))
+    wc.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+      updateState({ error: undefined })
+      if (isMainFrame) void this.installArticleImporter()
+    })
     wc.on('page-title-updated', (_event, title) => updateState({ title, error: undefined }))
     wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === -3) return
@@ -334,6 +605,11 @@ export class CampusBrowser {
       return { action: 'deny' }
     })
     wc.on('will-navigate', (event, url) => {
+      if (url.startsWith('sciark-import:')) {
+        event.preventDefault()
+        void this.importFromPayloadUrl(url)
+        return
+      }
       if (!isHttpUrl(url) && !url.startsWith('about:')) event.preventDefault()
     })
     view.setBackgroundColor('#ffffff')

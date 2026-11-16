@@ -145,6 +145,11 @@ export default function App(): React.JSX.Element {
       else if (action === 'campus') openCampus()
       else if (action === 'sources') setHelpOpen(true, 'sources')
       else if (action === 'import-papers' || action === 'campus-import') setPage('literature', { target: 'import' })
+      else if (action === 'campus-article-imported') {
+        setPage('literature', { target: 'library' })
+        // LiteraturePage mounts after the page switch; refresh once it is listening.
+        window.setTimeout(() => window.dispatchEvent(new Event('sciark:papers-changed')), 120)
+      }
     })
     return unsubscribe
   }, [setCommandOpen, setHelpOpen, setNewProjectOpen, setPage])

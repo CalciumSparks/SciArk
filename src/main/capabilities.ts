@@ -8,6 +8,7 @@ import type { JobService } from './jobs'
 import type { LanService } from './lan'
 import type { LiteratureService } from './literature'
 import type { LiteratureSmartService } from './literatureSmart'
+import type { LongformService } from './longform'
 import type { ProjectStore } from './projectStore'
 import type { RagService } from './rag'
 import type { RunService } from './runs'
@@ -37,6 +38,7 @@ interface CapabilityDeps {
   runs: RunService
   lan: () => LanService | null
   annotations: AnnotationsService
+  longform: LongformService
   campusSearch?: CampusSearchService | null
   external?: ExternalAppsService | null
 }
@@ -57,6 +59,10 @@ const SPECS: ResearchCapability[] = [
   { id: 'charts.list', label: '列出图表', category: 'analysis', description: '列出图表标题、类型与图注。', argumentsHint: '{"limit":10}' },
   { id: 'drafts.list', label: '列出文稿', category: 'writing', description: '列出写作舱文稿、章节数与字数。', argumentsHint: '{"limit":10}' },
   { id: 'draft.section', label: '插入文稿章节', category: 'writing', description: '把一段 Markdown 写入指定文稿的章节（新建或覆盖）。', argumentsHint: '{"draftId":"...","title":"讨论","content":"..."}' },
+  { id: 'writing.longformStatus', label: '长文进度', category: 'writing', description: '读取当前文稿的长文架构、已起草章数与下一章。', argumentsHint: '{"draftId":"可选"}' },
+  { id: 'writing.longformPlan', label: '生成长文架构', category: 'writing', description: '为当前文稿生成层级长文蓝图，含中心主题、部/章、章节合同与字数预算。可能耗时。', argumentsHint: '{"targetChars":60000,"centersHint":"三个中心主题"}' },
+  { id: 'writing.longformChapter', label: '起草长文章节', category: 'writing', description: '按蓝图起草下一章或指定章节；会写入文稿并建立快照。可能耗时数分钟。', argumentsHint: '{"chapterId":"可选"}' },
+  { id: 'writing.longformAudit', label: '长文结构审计', category: 'writing', description: '检查缺章、篇幅、引用、跨章重复与中心主题覆盖，并给出 AI 主编意见。', argumentsHint: '{"draftId":"可选"}' },
   { id: 'jobs.list', label: '列出计算任务', category: 'compute', description: '列出 Python/R 计算任务与状态。', argumentsHint: '{"limit":10}' },
   { id: 'jobs.create', label: '提交计算任务', category: 'compute', description: '提交一个 Python 或 R 脚本到本地计算队列。执行代码前必须先向用户确认。', argumentsHint: '{"kind":"python","title":"绘图","code":"print(1)"}', dangerous: true },
   { id: 'runs.list', label: '列出深度研究', category: 'runtime', description: '列出持久深度研究运行与状态。', argumentsHint: '{"limit":10}' },
@@ -313,6 +319,57 @@ export class CapabilityRegistry {
         else nextSections.push(section)
         const saved = deps.db.saveDraft(projectId, { ...draft, sections: nextSections, updatedAt: new Date().toISOString() })
         return { capability: capabilityId, summary: `已写入「${saved.title}」的「${title}」。`, data: saved }
+      }
+      case 'writing.longformStatus': {
+        const draftId = text('draftId') || deps.db.listDrafts(projectId)[0]?.id
+        if (!draftId) throw new Error('当前课题还没有文稿。')
+        const status = await deps.longform.status(projectId, draftId)
+        return {
+          capability: capabilityId,
+          summary: status.plan
+            ? `「${status.plan.title}」已起草 ${status.progress.draftedChapters}/${status.progress.totalChapters} 章。`
+            : '该文稿还没有长文架构。',
+          data: status
+        }
+      }
+      case 'writing.longformPlan': {
+        const draftId = text('draftId') || deps.db.listDrafts(projectId)[0]?.id
+        if (!draftId) throw new Error('当前课题还没有文稿。')
+        const targetChars = Number(input.targetChars) || 60_000
+        const result = await deps.longform.plan(projectId, draftId, {
+          targetChars,
+          kind: typeof input.kind === 'string' ? (input.kind as 'thesis' | 'book' | 'report' | 'review') : undefined,
+          centersHint: text('centersHint') || undefined,
+          audience: text('audience') || undefined,
+          extra: text('extra') || undefined
+        })
+        return {
+          capability: capabilityId,
+          summary: result.plan
+            ? `已生成 ${result.plan.chapters.length} 章长文架构（目标 ${result.plan.spec.targetChars} 字）。`
+            : '长文架构已生成。',
+          data: result
+        }
+      }
+      case 'writing.longformChapter': {
+        const draftId = text('draftId') || deps.db.listDrafts(projectId)[0]?.id
+        if (!draftId) throw new Error('当前课题还没有文稿。')
+        const result = await deps.longform.draftChapter(projectId, draftId, text('chapterId') || undefined, Boolean(input.force))
+        return {
+          capability: capabilityId,
+          summary: `已起草「${result.title}」${result.chars} 字，剩余 ${result.remaining} 章。`,
+          data: result
+        }
+      }
+      case 'writing.longformAudit': {
+        const draftId = text('draftId') || deps.db.listDrafts(projectId)[0]?.id
+        if (!draftId) throw new Error('当前课题还没有文稿。')
+        const result = await deps.longform.audit(projectId, draftId)
+        return {
+          capability: capabilityId,
+          summary: `长文审计完成：${result.findings.length} 条问题（${result.findings.filter((finding) => finding.severity === 'error').length} 个错误）。`,
+          data: result
+        }
       }
       case 'jobs.list':
         return {

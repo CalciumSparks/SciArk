@@ -9,6 +9,7 @@ import { LiteratureService } from './literature'
 import { LiteratureSmartService } from './literatureSmart'
 import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
+import { CampusArticleImporter } from './campusImport'
 import { CampusSearchService } from './campusSearch'
 import { ExternalAppsService } from './externalApps'
 import { UsageLedger } from './usage'
@@ -20,6 +21,7 @@ import { RunService } from './runs'
 import { CapabilityRegistry } from './capabilities'
 import { ClusterService } from './cluster'
 import { ManuscriptService } from './manuscript'
+import { LongformService } from './longform'
 import { ZoteroService } from './zotero'
 import { currentLan, registerIpc } from './ipc'
 import type { SciArkDB } from './db'
@@ -481,6 +483,7 @@ app.whenReady().then(() => {
   )
   const cluster = new ClusterService(db, aiService)
   const manuscript = new ManuscriptService(db, aiService)
+  const longform = new LongformService(db, aiService)
   const capabilities = new CapabilityRegistry({
     db,
     projects: projectStore,
@@ -494,6 +497,7 @@ app.whenReady().then(() => {
     runs,
     lan: currentLan,
     annotations,
+    longform,
     campusSearch,
     external: externalApps
   })
@@ -509,6 +513,8 @@ app.whenReady().then(() => {
   writeStartupLog('main window created')
   campus = new CampusBrowser(settingsStore, campusPreloadPath, mainWindow)
   campusSearch.setCampusBrowser(campus)
+  const campusArticleImporter = new CampusArticleImporter(db, projectStore)
+  campus.setArticleImportHandler((payload, page) => campusArticleImporter.import(payload, page))
   registerIpc({
     db,
     projects: projectStore,
@@ -518,6 +524,7 @@ app.whenReady().then(() => {
     evolution,
     campus,
     campusSearch,
+    longform,
     usage: usageLedger,
     annotations,
     jobs,
@@ -575,6 +582,7 @@ app.on('before-quit', () => {
   campus?.close()
   projectStore?.close()
 })
+
 
 
 

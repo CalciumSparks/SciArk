@@ -1,10 +1,12 @@
 import type { AIModelInfo } from './aiProvider'
 import type { AnnotationInput, PaperAskRequest, PaperAskResult, PaperText, PdfAnnotation } from './annotations'
+import type { CampusArticleImportResult } from './campusArticle'
 import type { AgentCreateInput, AgentEvent, AgentSessionDetail, AgentSessionInfo } from './agentKernel'
 import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from './jobs'
 import type { RagAskResult, RagSearchResult } from './ragApi'
 import type { ResearchCapability, ResearchInvokeResult, ClusterResult, ManuscriptResult } from './research'
 import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from './interop'
+import type { LongformAuditResult, LongformChapterResult, LongformPlanInput, LongformStatus } from './longform'
 import type { RunFrame } from './runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
 import type { ZoteroCollection, ZoteroDetectResult } from './zotero'
@@ -160,6 +162,7 @@ export interface CampusAPI {
   openExternal(targetUrl?: string): Promise<void>
   getState(): Promise<CampusState | null>
   search(request: CampusSearchRequest): Promise<CampusSearchResponse>
+  importCurrent(): Promise<CampusArticleImportResult>
   onState(callback: (state: CampusState) => void): () => void
 }
 
@@ -353,6 +356,17 @@ export interface SciArkAPI {
     cluster(projectId: string, question: string): Promise<ClusterResult>
     manuscript(projectId: string, title?: string, focus?: string): Promise<ManuscriptResult>
   }
+  longform: {
+    status(projectId: string, draftId: string): Promise<LongformStatus>
+    plan(projectId: string, draftId: string, input?: LongformPlanInput): Promise<LongformStatus>
+    draftChapter(
+      projectId: string,
+      draftId: string,
+      chapterId?: string,
+      force?: boolean
+    ): Promise<LongformChapterResult>
+    audit(projectId: string, draftId: string): Promise<LongformAuditResult>
+  }
   campus: CampusAPI
   interop: {
     importEster(): Promise<EsterImportResult | null>
@@ -513,12 +527,17 @@ export const IPC = {
   campusOpenExternal: 'campus:open-external',
   campusGetState: 'campus:get-state',
   campusSearch: 'campus:search',
+  campusImportCurrent: 'campus:import-current',
   campusExportRis: 'campus:export-ris',
   campusBackToImport: 'campus:back-to-import',
   campusState: 'campus:state',
   interopImportEster: 'interop:import-ester',
   interopExportPapilot: 'interop:export-papilot',
-  interopImportPapilot: 'interop:import-papilot'
+  interopImportPapilot: 'interop:import-papilot',
+  longformStatus: 'longform:status',
+  longformPlan: 'longform:plan',
+  longformDraftChapter: 'longform:draft-chapter',
+  longformAudit: 'longform:audit'
 } as const
 
 

@@ -88,6 +88,15 @@ export function LiteraturePage(): React.JSX.Element {
   }
 
   useEffect(() => {
+    const onPapersChanged = (): void => {
+      void refreshPapers()
+    }
+    window.addEventListener('sciark:papers-changed', onPapersChanged)
+    return () => window.removeEventListener('sciark:papers-changed', onPapersChanged)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id])
+
+  useEffect(() => {
     setSelectedIds((prev) => prev.filter((id) => papers.some((p) => p.id === id)))
   }, [papers])
 

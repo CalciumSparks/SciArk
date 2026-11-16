@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { CampusArticleImportResult } from '../shared/campusArticle'
 
 // Channel names are inlined because sandboxed preload scripts cannot require local chunks.
 const CAMPUS_CHANNELS = {
@@ -6,6 +7,7 @@ const CAMPUS_CHANNELS = {
   openExternal: 'campus:open-external',
   getState: 'campus:get-state',
   state: 'campus:state',
+  importCurrent: 'campus:import-current',
   exportRis: 'campus:export-ris',
   backToImport: 'campus:back-to-import'
 } as const
@@ -18,6 +20,8 @@ contextBridge.exposeInMainWorld('campusBridge', {
   home: () => ipcRenderer.invoke(CAMPUS_CHANNELS.navigate, 'home' satisfies CampusAction),
   cnki: () => ipcRenderer.invoke(CAMPUS_CHANNELS.navigate, 'cnki' satisfies CampusAction),
   openExternal: () => ipcRenderer.invoke(CAMPUS_CHANNELS.openExternal),
+  importCurrent: () =>
+    ipcRenderer.invoke(CAMPUS_CHANNELS.importCurrent) as Promise<CampusArticleImportResult>,
   exportRis: () => ipcRenderer.invoke(CAMPUS_CHANNELS.exportRis) as Promise<{ ok: boolean; message: string }>,
   backToImport: () => ipcRenderer.invoke(CAMPUS_CHANNELS.backToImport) as Promise<boolean>,
   getState: () => ipcRenderer.invoke(CAMPUS_CHANNELS.getState),

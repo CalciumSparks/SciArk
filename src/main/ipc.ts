@@ -45,6 +45,7 @@ import type { EvolutionService } from './evolution'
 import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
 import type { CampusSearchService } from './campusSearch'
+import type { LongformService } from './longform'
 import type { UsageLedger } from './usage'
 import type { AnnotationsService } from './annotations'
 import type { JobService } from './jobs'
@@ -86,6 +87,7 @@ export interface IpcContext {
   evolution: EvolutionService
   campus: CampusBrowser
   campusSearch?: CampusSearchService | null
+  longform?: LongformService | null
   usage: UsageLedger
   annotations: AnnotationsService
   jobs: JobService
@@ -214,7 +216,7 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronTransport()): void {
-  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
+  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, longform, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
     ctx
   const electron = electronApi()
   const dialog = electron?.dialog ?? ({
@@ -811,6 +813,39 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     db.restoreDraftVersion(asProject(projectId), asString(draftId, 80), asString(versionId, 80))
   )
 
+  const requireLongform = (): LongformService => {
+    if (!longform) throw new Error('长文架构服务尚未接入当前运行方式。')
+    return longform
+  }
+  handle(IPC.longformStatus, (projectId, draftId) =>
+    requireLongform().status(asProject(projectId), asString(draftId, 80))
+  )
+  handle(IPC.longformPlan, (projectId, draftId, input) => {
+    const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+    return requireLongform().plan(asProject(projectId), asString(draftId, 80), {
+      kind:
+        raw.kind === 'book' || raw.kind === 'report' || raw.kind === 'review' || raw.kind === 'thesis'
+          ? raw.kind
+          : 'thesis',
+      targetChars: typeof raw.targetChars === 'number' ? raw.targetChars : undefined,
+      centersHint: typeof raw.centersHint === 'string' ? raw.centersHint.slice(0, 4000) : undefined,
+      audience: typeof raw.audience === 'string' ? raw.audience.slice(0, 500) : undefined,
+      language: raw.language === 'en' ? 'en' : 'zh',
+      extra: typeof raw.extra === 'string' ? raw.extra.slice(0, 4000) : undefined
+    })
+  })
+  handle(IPC.longformDraftChapter, (projectId, draftId, chapterId, force) =>
+    requireLongform().draftChapter(
+      asProject(projectId),
+      asString(draftId, 80),
+      typeof chapterId === 'string' && chapterId.trim() ? chapterId.trim() : undefined,
+      force === true
+    )
+  )
+  handle(IPC.longformAudit, (projectId, draftId) =>
+    requireLongform().audit(asProject(projectId), asString(draftId, 80))
+  )
+
   handle(IPC.notesList, (projectId) => db.listNotes(asProject(projectId)))
   handle(IPC.notesSave, (projectId, note) => {
     const pid = asProject(projectId)
@@ -1120,6 +1155,7 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   handle(IPC.campusOpen, (targetUrl) => {
     campus.open(typeof targetUrl === 'string' ? targetUrl : undefined)
   })
+  handle(IPC.campusImportCurrent, () => campus.importCurrentArticle())
   handle(IPC.campusClose, () => campus.close())
   handle(IPC.campusNavigate, (action) => {
     const allowed = ['back', 'forward', 'reload', 'home', 'cnki', 'wanfang'] as const

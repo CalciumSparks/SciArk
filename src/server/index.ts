@@ -28,6 +28,7 @@ import { RagService } from '../main/rag'
 import { RunService } from '../main/runs'
 import { CapabilityRegistry } from '../main/capabilities'
 import { ClusterService } from '../main/cluster'
+import { LongformService } from '../main/longform'
 import { ManuscriptService } from '../main/manuscript'
 import { ZoteroService } from '../main/zotero'
 import { resolveDocumentsDir, resolveProjectsDir, resolveUserDataDir } from '../main/paths'
@@ -92,6 +93,7 @@ const annotations = new AnnotationsService(db, projectStore, ai)
 const jobs = new JobService(db, projectStore, settings, (event) => broadcast(IPC.jobsEvent, event))
 const runs = new RunService(db, projectStore, ai, rag, (event) => broadcast(IPC.runsEvent, event))
 const cluster = new ClusterService(db, ai)
+const longform = new LongformService(db, ai)
 const manuscript = new ManuscriptService(db, ai)
 const capabilities = new CapabilityRegistry({
   db,
@@ -105,7 +107,8 @@ const capabilities = new CapabilityRegistry({
   jobs,
   runs,
   lan: () => null,
-  annotations
+  annotations,
+  longform
 })
 const agent = new PiKernel(db, projectStore, settings, (event) => broadcast(IPC.agentEvent, event), {
   capabilities,

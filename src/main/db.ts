@@ -332,6 +332,7 @@ export class SciArkDB {
         template_id TEXT,
         template_name TEXT,
         template_plan TEXT,
+        longform TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -346,6 +347,7 @@ export class SciArkDB {
         template_id TEXT,
         template_name TEXT,
         template_plan TEXT,
+        longform TEXT,
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_draft_versions_draft ON draft_versions(draft_id, created_at DESC);
@@ -513,7 +515,8 @@ export class SciArkDB {
       ['latex_source', 'TEXT'],
       ['template_id', 'TEXT'],
       ['template_name', 'TEXT'],
-      ['template_plan', 'TEXT']
+      ['template_plan', 'TEXT'],
+      ['longform', 'TEXT']
     ] as const) {
       if (!draftColumns.includes(column)) this.db.exec(`ALTER TABLE drafts ADD COLUMN ${column} ${type}`)
     }
@@ -522,7 +525,8 @@ export class SciArkDB {
       ['latex_source', 'TEXT'],
       ['template_id', 'TEXT'],
       ['template_name', 'TEXT'],
-      ['template_plan', 'TEXT']
+      ['template_plan', 'TEXT'],
+      ['longform', 'TEXT']
     ] as const) {
       if (!versionColumns.includes(column)) this.db.exec(`ALTER TABLE draft_versions ADD COLUMN ${column} ${type}`)
     }
@@ -689,6 +693,7 @@ export class SciArkDB {
       templateId: row.template_id ? text(row.template_id) : undefined,
       templateName: row.template_name ? text(row.template_name) : undefined,
       templatePlan: row.template_plan ? json<PaperTemplatePlan | undefined>(row.template_plan, undefined) : undefined,
+      longform: row.longform ? json<Draft['longform']>(row.longform, undefined) : undefined,
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at)
     }
@@ -1281,20 +1286,21 @@ export class SciArkDB {
     const existing = this.queryOne('SELECT id FROM drafts WHERE id = ? AND project_id = ?', draft.id, projectId)
     if (existing) {
       this.exec(
-        'UPDATE drafts SET title=?, sections=?, latex_source=?, template_id=?, template_name=?, template_plan=?, updated_at=? WHERE id=? AND project_id=?',
+        'UPDATE drafts SET title=?, sections=?, latex_source=?, template_id=?, template_name=?, template_plan=?, longform=?, updated_at=? WHERE id=? AND project_id=?',
         draft.title,
         JSON.stringify(draft.sections),
         draft.latexSource ?? null,
         draft.templateId ?? null,
         draft.templateName ?? null,
         draft.templatePlan ? JSON.stringify(draft.templatePlan) : null,
+        draft.longform ? JSON.stringify(draft.longform) : null,
         stamp,
         draft.id,
         projectId
       )
     } else {
       this.exec(
-        'INSERT INTO drafts (id, project_id, title, sections, latex_source, template_id, template_name, template_plan, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO drafts (id, project_id, title, sections, latex_source, template_id, template_name, template_plan, longform, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         draft.id,
         projectId,
         draft.title,
@@ -1303,6 +1309,7 @@ export class SciArkDB {
         draft.templateId ?? null,
         draft.templateName ?? null,
         draft.templatePlan ? JSON.stringify(draft.templatePlan) : null,
+        draft.longform ? JSON.stringify(draft.longform) : null,
         draft.createdAt || stamp,
         stamp
       )
@@ -1324,10 +1331,11 @@ export class SciArkDB {
       templateId: draft.templateId,
       templateName: draft.templateName,
       templatePlan: draft.templatePlan,
+      longform: draft.longform,
       createdAt: now()
     }
     this.exec(
-      'INSERT INTO draft_versions (id, draft_id, label, sections, latex_source, template_id, template_name, template_plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO draft_versions (id, draft_id, label, sections, latex_source, template_id, template_name, template_plan, longform, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       version.id,
       version.draftId,
       version.label,
@@ -1336,6 +1344,7 @@ export class SciArkDB {
       version.templateId ?? null,
       version.templateName ?? null,
       version.templatePlan ? JSON.stringify(version.templatePlan) : null,
+      version.longform ? JSON.stringify(version.longform) : null,
       version.createdAt
     )
     return version
@@ -1354,6 +1363,7 @@ export class SciArkDB {
         templateId: row.template_id ? text(row.template_id) : undefined,
         templateName: row.template_name ? text(row.template_name) : undefined,
         templatePlan: row.template_plan ? json<PaperTemplatePlan | undefined>(row.template_plan, undefined) : undefined,
+        longform: row.longform ? json<Draft['longform']>(row.longform, undefined) : undefined,
         createdAt: text(row.created_at)
       })
     )
@@ -1371,7 +1381,8 @@ export class SciArkDB {
       latexSource: version.latex_source ? text(version.latex_source) : undefined,
       templateId: version.template_id ? text(version.template_id) : undefined,
       templateName: version.template_name ? text(version.template_name) : undefined,
-      templatePlan: version.template_plan ? json<PaperTemplatePlan | undefined>(version.template_plan, undefined) : undefined
+      templatePlan: version.template_plan ? json<PaperTemplatePlan | undefined>(version.template_plan, undefined) : undefined,
+      longform: version.longform ? json<Draft['longform']>(version.longform, undefined) : undefined
     }
     return this.saveDraft(projectId, restored)
   }
@@ -2533,5 +2544,6 @@ export class SciArkDB {
 }
 
 export { normalizeTitle, charCount, text, num, bool, json }
+
 
 

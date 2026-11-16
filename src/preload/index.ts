@@ -107,12 +107,18 @@ const IPC = {
   researchCluster: 'research:cluster', researchManuscript: 'research:manuscript',
   campusNavigate: 'campus:navigate', campusOpenExternal: 'campus:open-external', campusGetState: 'campus:get-state',
   campusSearch: 'campus:search',
+  campusImportCurrent: 'campus:import-current',
   campusState: 'campus:state',
   interopImportEster: 'interop:import-ester',
   interopExportPapilot: 'interop:export-papilot',
-  interopImportPapilot: 'interop:import-papilot'
+  interopImportPapilot: 'interop:import-papilot',
+  longformStatus: 'longform:status',
+  longformPlan: 'longform:plan',
+  longformDraftChapter: 'longform:draft-chapter',
+  longformAudit: 'longform:audit'
 } as const
 import type { AddPapersResult, ChartInput, DatasetInput, KnowledgeSearchResult, PaperUpdate, ProjectUpdate, SciArkAPI, SettingsPatch } from '../shared/ipc'
+import type { LongformAuditResult, LongformChapterResult, LongformPlanInput, LongformStatus } from '../shared/longform'
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args) as Promise<T>
 
@@ -347,6 +353,14 @@ const api: SciArkAPI = {
     manuscript: (projectId: string, title?: string, focus?: string) =>
       invoke<ManuscriptResult>(IPC.researchManuscript, projectId, title, focus)
   },
+  longform: {
+    status: (projectId, draftId) => invoke<LongformStatus>(IPC.longformStatus, projectId, draftId),
+    plan: (projectId, draftId, input: LongformPlanInput = {}) =>
+      invoke<LongformStatus>(IPC.longformPlan, projectId, draftId, input),
+    draftChapter: (projectId, draftId, chapterId?: string, force = false) =>
+      invoke<LongformChapterResult>(IPC.longformDraftChapter, projectId, draftId, chapterId, force),
+    audit: (projectId, draftId) => invoke<LongformAuditResult>(IPC.longformAudit, projectId, draftId)
+  },
   campus: {
     open: (targetUrl?: string) => invoke<void>(IPC.campusOpen, targetUrl),
     close: () => invoke<void>(IPC.campusClose),
@@ -355,6 +369,8 @@ const api: SciArkAPI = {
     getState: () => invoke<CampusState | null>(IPC.campusGetState),
     search: (request: CampusSearchRequest) =>
       invoke<CampusSearchResponse>(IPC.campusSearch, request),
+    importCurrent: () =>
+      invoke<import('../shared/campusArticle').CampusArticleImportResult>(IPC.campusImportCurrent),
     onState: (callback: (state: CampusState) => void) => {
       const listener = (_: unknown, state: CampusState): void => callback(state)
       ipcRenderer.on(IPC.campusState, listener)

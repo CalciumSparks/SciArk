@@ -16,6 +16,7 @@ import {
   Play,
   Sparkle,
   TextAa,
+  TreeStructure,
   Warning,
   X
 } from '@phosphor-icons/react'
@@ -36,6 +37,7 @@ import type {
 } from '@shared/types'
 import { buildDraftMessages, buildPolishMessages, buildReviewerMessages } from '@shared/prompts'
 import { ManuscriptReview } from '@/components/writing/ManuscriptReview'
+import { LongformStudio } from '@/components/writing/LongformStudio'
 import { citationsToReferenceNumbers, normalizeSectionCitations, stripAbstractCitations } from '@shared/citations'
 import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
 import { defaultLatexSource, latexTemplateById, latexToSections } from '@shared/latexTemplates'
@@ -227,6 +229,7 @@ export function WritingPage(): React.JSX.Element {
   const [humanizer, setHumanizer] = useState<HumanizerView>({ status: 'idle', issues: [], lesson: '', beforeHits: null, afterHits: null })
   const [templateOpen, setTemplateOpen] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
+  const [longformOpen, setLongformOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const cancelRef = useRef<(() => void) | null>(null)
@@ -998,6 +1001,18 @@ export function WritingPage(): React.JSX.Element {
     }
   }
 
+  const refreshLongformDraft = async (): Promise<Draft | null> => {
+    if (!draft) return null
+    const next = await getAPI().drafts.get(project.id, draft.id)
+    if (next) {
+      draftRef.current = next
+      dirtyRef.current = false
+      setDraft(next)
+      setSaveState('saved')
+    }
+    return next
+  }
+
   const exportPapilot = async (): Promise<void> => {
     if (!draft) return
     if (dirtyRef.current) await saveDraft(draft, true)
@@ -1166,6 +1181,13 @@ export function WritingPage(): React.JSX.Element {
         actions={
           <>
             <Button variant="ghost" icon={<FileArrowUp size={15} />} onClick={() => setTemplateOpen(true)}>模板</Button>
+            <Button
+              variant={draft.longform ? 'default' : 'ghost'}
+              icon={<TreeStructure size={15} />}
+              onClick={() => setLongformOpen(true)}
+            >
+              长文架构{draft.longform ? ` · ${draft.longform.chapters.filter((chapter) => chapter.status !== 'planned').length}/${draft.longform.chapters.length}` : ''}
+            </Button>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <Button variant="ghost" icon={<ArrowsLeftRight size={15} />}>Papilot</Button>
@@ -1651,6 +1673,15 @@ export function WritingPage(): React.JSX.Element {
             markDirty({ ...draft, sections: nextSections })
           }}
           onClose={() => setReviewOpen(false)}
+        />
+      ) : null}
+
+      {longformOpen && draft ? (
+        <LongformStudio
+          projectId={project.id}
+          draft={draft}
+          onClose={() => setLongformOpen(false)}
+          onRefresh={refreshLongformDraft}
         />
       ) : null}
 

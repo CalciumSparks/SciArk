@@ -107,3 +107,52 @@ describe('project snapshot merge', () => {
     target.close()
   })
 })
+import type { LongformPlan } from '../src/shared/longform'
+
+function samplePlan(projectId: string, draftId: string): LongformPlan {
+  const stamp = '2026-01-01T00:00:00.000Z'
+  return {
+    schema: 'sciark-longform/v1',
+    id: 'lf-sample',
+    projectId,
+    draftId,
+    title: '长文测试',
+    subtitle: '',
+    spec: { kind: 'review', language: 'zh', targetChars: 12_000, audience: '研究者', thesis: '中心主张', scope: '范围', styleRules: [] },
+    centers: [],
+    parts: [],
+    chapters: [],
+    glossary: [],
+    warnings: [],
+    createdAt: stamp,
+    updatedAt: stamp
+  }
+}
+  it('restores the longform plan with a draft snapshot', () => {
+    const db = tempDb()
+    const project = db.createProject({ title: '长文快照课题', field: '测试' })
+    const draftId = 'draft-longform'
+    const stamp = '2026-01-01T00:00:00.000Z'
+    const plan = samplePlan(project.id, draftId)
+    db.saveDraft(project.id, {
+      id: draftId,
+      projectId: project.id,
+      title: '长文测试',
+      sections: [{ key: 'abstract', title: 'Abstract', content: '摘要', wordCount: 2 }],
+      longform: plan,
+      createdAt: stamp,
+      updatedAt: stamp
+    })
+    const version = db.createDraftVersion(project.id, draftId, '含长文方案')
+    expect(version?.longform?.title).toBe('长文测试')
+
+    db.saveDraft(project.id, {
+      ...db.getDraft(project.id, draftId)!,
+      longform: undefined
+    })
+    expect(db.getDraft(project.id, draftId)?.longform).toBeUndefined()
+
+    const restored = db.restoreDraftVersion(project.id, draftId, version!.id)
+    expect(restored?.longform?.title).toBe('长文测试')
+    db.close()
+  })

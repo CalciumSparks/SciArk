@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.8.1</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.9.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -209,6 +209,25 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章
 </p>
 
 ![Papilot 式三栏审阅与常用批注圆盘](./docs/screenshots/v2/review-studio.png)
+
+#### 长文架构：从“一次写一节”到“可规划、可接续、可审计”
+
+SciArk 2.9.0 起，写作舱不再只靠 4–6 个扁平章节堆字数。面对多中心主题、几十到数百页、数万到数十万字的学位论文、专著或长篇综述，新增 **Longform 架构**：
+
+- **先规划，再动笔**：先生成全书中心主张、2–8 个中心主题、部/篇→章树；每章都有目的、必须覆盖的要点、承担的中心主题、限定证据 `[P#]` 和目标字数。规划会校验部/章数量、目标字数是否够分、引用是否越界，并把问题列成 warnings。
+- **按章编译上下文**：写第 N 章时只喂给模型“全书规格 + 本章合同 + 前两章摘要 + 下一章问题 + 本章限定证据卡 + 术语表”，不把整篇几万字硬塞进上下文。这样章节既承接前文，又不会因为上下文过长而丢主线。
+- **连续起草与章节记忆**：每章落笔后生成 160–240 字的章摘要（本章主张、用了哪些证据、如何推进、留下什么问题），作为后续章节的滚动记忆；系统会保存章节契约、字数、digest 与当前进度。
+- **结构审计**：检查缺章、篇幅不足/超预算、整章无引用、未知 `[P#]`、跨章重复和“中心主题还没落笔”；再用 AI 主编只读全书摘要，找论证链断裂与证据薄弱处，不逐字改稿。
+- **作者控制**：每章起草前自动建快照；规划不会删除已有正文，但长文章节与旧扁平章节只保留一套，规划前的六节稿可从快照恢复。章节仍可进入 Papilot 式逐段审阅。
+- **实测规模**：12,000 字架构生成 3 部 7 章并连续起草 3 章；60,000 字架构生成 14 章、3 部、5 个中心主题，单章目标 3,800–5,000 字、总和精确等于 60,000，无规划 warnings。真正写满 14 章仍取决于模型调用次数与作者审校，不会一次点击生成整本书。
+
+入口：写作舱头部「长文架构」；AI Agent 可调用 `writing.longformStatus/Plan/Chapter/Audit`，斜杠命令为 `/longform`、`/longform-next`、`/longform-audit`、`/longform-status`。
+
+![长文架构工作室](./docs/screenshots/v2/longform-studio.png)
+
+详细的数据模型、上下文预算、审计规则与复现方式见 [LONGFORM-ARCHITECTURE.md](./docs/LONGFORM-ARCHITECTURE.md)。
+
+> 边界：Longform 解决“全书主线、章节契约、跨章记忆与结构审计”，不替代作者的资料核对、数据分析和最终判断。引用 `[P#]` 仍对应文献库；导出前请在文献雷达或写作舱同步 References。
 
 #### humanizer-zh 二次检查
 
@@ -713,6 +732,10 @@ SciArk 不绕过任何权限。校园通道是一个隔离的持久化浏览窗�
 
 校园来源也可以直接在文献雷达里勾选：登录校园通道后，后台隐藏浏览器复用同一会话检索，DOM 可解析时直接提取题录，页面结构不熟时由 AI 从可见正文提取；遇到登录页、验证码或空结果会明确提示，不伪造记录。
 
+对于 WOS、SciFinder、北大法宝、掌阅、书香等**只有入口页、不能构造查询 URL** 的平台，2.9.0 新增「点击导入」：在校园窗口打开任意论文详情页后，页面右下角会出现「导入 SciArk」浮动按钮（工具栏也有「导入本篇」兜底）。点击后 SciArk 从当前页的 citation meta、标题、作者、DOI、摘要等提取题录，按当前页面标题/URL 识别来源（例如 WOS → `campus-db-1`、PubMed → `campus`），直接收入当前课题；重复文献会提示已存在，不入库两次。非论文页不显示按钮，未打开课题时给出明确提示。
+
+![校园论文页点击导入](./docs/screenshots/v2/campus-click-import.png)
+
 **当前校园页优先（2.7.4）**
 
 如果校园窗口已经打开 WebVPN 版数据库并完成检索，`campus.search` / `literature.campusSearch` 会先读取当前校园窗口的 DOM；标题或地址匹配知网、万方、Google Scholar 时直接提取题录，并返回 `extractedBy: 'dom'`。这条路径使用用户自己登录的 WebVPN 会话，能避开隐藏窗口直连数据库时出现的“安全验证”。当前页不是目标数据库或没有结果时，才回退到隐藏检索或下方模板。
@@ -743,9 +766,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.8.1-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.8.1-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.8.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.9.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.9.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.9.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +968,16 @@ SciArk/
 
 ## 路线图
 
-2.8.1（当前）：
+2.9.0（当前）：
+
+- **Longform 长文架构**：新增全书中心主题、部/篇→章树、章节合同、限定证据、目标字数与章摘要；按章编译上下文，支持连续起草、进度/跨章记忆与结构审计。12,000 字规划生成 3 部 7 章并连续起草 3 章；60,000 字规划生成 14 章、3 部、5 中心，单章 3,800–5,000 字、总和精确 60,000。
+- **快照一致性修复**：`DraftVersion` 现在同时保存/恢复 `longform` 方案，恢复「长文规划前」快照会清空长文计划，不再残留旧方案。
+- **能力与命令**：新增 `writing.longformStatus/Plan/Chapter/Audit` 四项能力（总数 33）与 `/longform`、`/longform-next`、`/longform-audit`、`/longform-status` 四条命令（总数 35）。
+- **手动入口点击导入**：校园窗口的论文详情页注入「导入 SciArk」按钮，按当前页标题/URL 识别来源，直接收入当前课题；WOS、PubMed 与 42 个 source id 已实测，非论文页、重复文献、未打开课题均有明确提示。
+- **验证**：typecheck 通过；40 个测试文件、328 项单测通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.9.0-x64.exe`（151,578,337B，SHA256 `3550D4B4E16B6C7EFDBFC6B684CCA6F9374D424B6C7261118863010EFF20BD7A`）、`SciArk-2.9.0-portable.exe`（134,557,681B，SHA256 `743AD85F0C9D1F0A4038E15A388B88FE908B55F494E4AD05F63445E09FC94E40`）、`SciArk-2.9.0-win64-portable.zip`（201,674,982B，SHA256 `9121BFA0C0654E541AE4D1720F5F66F69D2BBD51DBF690BA80D70F4C586F75F3`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.8.1（已交付）：
 
 - **41 个非知网来源逐项实测**：9 个免费源 + 33 个校园源（30 个订阅库 + 知网/万方/Scholar 别名）全部过一遍检索、空结果、登录/验证、入口页和导入路径。结果矩阵见 [SOURCE-COVERAGE-2.8.1.md](./docs/SOURCE-COVERAGE-2.8.1.md)。
 - **免费源**：Crossref、Europe PMC、PubMed、OpenAlex、DOAJ、Google Research、arXiv 均返回 5 条并完成导入；Semantic Scholar 429 与 Google Scholar 人机验证给出中文 warning，不再暴露原始 JSON/伪结果。
