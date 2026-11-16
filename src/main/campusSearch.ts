@@ -23,6 +23,9 @@ import {
 const PARTITION = 'persist:sciark-campus'
 const PAGE_TIMEOUT = 26_000
 const SETTLE_TIME = 1_100
+const SEARCH_TIMEOUT = 45_000
+const AI_TIMEOUT = 20_000
+const EXTRACT_TIMEOUT = 8_000
 const MAX_PAGE_TEXT = 55_000
 
 const SOURCE_TO_LITERATURE: Record<string, LiteratureSourceId> = {
@@ -123,6 +126,18 @@ function pageScript(): string {
       if (link) push(link.innerText, link.getAttribute('href'), row);
     });
 
+    // ScienceDirect / Elsevier result list.
+    document.querySelectorAll('li.ResultItem, .ResultItem').forEach((box) => {
+      const link = box.querySelector('a.result-list-title-link, h3 a, a[href*="/science/article/"]');
+      if (link) push(link.innerText, link.getAttribute('href'), box);
+    });
+
+    // IEEE Xplore result cards.
+    document.querySelectorAll('xpl-results-item, .List-item').forEach((box) => {
+      const link = box.querySelector('h3 a, .title a, a[href*="/document/"]');
+      if (link) push(link.innerText, link.getAttribute('href'), box);
+    });
+
     // Wanfang and generic Chinese database result cards.
     document.querySelectorAll('.normal-list .list-item, .result-item, .paper-item, .search-result, .list-item').forEach((box) => {
       const link = box.querySelector('h3 a, .title a, a.title, a[href]');
@@ -163,8 +178,22 @@ function pageScript(): string {
   })()`
 }
 
+const PAGE_CHROME =
+  /^(skip to|jump to|google chrome|ieee spectrum|publisher|出版商处原文|期刊评价报告|网站备案|copyright|©|all rights reserved|login|sign in|登录|注册|首页|高级检索|检索结果|search results?|advanced search)/i
+
+function looksLikePageChrome(title: string): boolean {
+  return PAGE_CHROME.test(title.trim())
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(message)), ms))
+  ])
 }
 
 export class CampusSearchService {
@@ -186,10 +215,14 @@ export class CampusSearchService {
   }
 
   search(request: CampusSearchRequest): Promise<CampusSearchResponse> {
-    const run = this.chain.then(
-      () => this.execute(request),
-      () => this.execute(request)
-    )
+    const timed = (): Promise<CampusSearchResponse> =>
+      Promise.race([
+        this.execute(request),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('校园检索超时。请检查校园窗口是否停在验证页或网络是否可用。')), SEARCH_TIMEOUT)
+        )
+      ])
+    const run = this.chain.then(timed, timed)
     this.chain = run.catch(() => undefined)
     return run
   }
@@ -345,7 +378,7 @@ export class CampusSearchService {
       }
     }
 
-    const items = scraped.items
+    const mapped = scraped.items
       .map((item) => ({
         title: clean(item.title, 400),
         url: item.url,
@@ -354,7 +387,22 @@ export class CampusSearchService {
         venue: clean(item.venue, 300),
         abstract: clean(item.abstract, 2_000)
       }))
-      .filter((item) => item.title)
+      .filter((item) => item.title && !looksLikePageChrome(item.title))
+    // Search result pages often contain navigation, cookie notices, footers or
+    // "skip to content" links.  They pass the generic DOM extractor but have
+    // nothing to do with the query.  Keep only items that mention at least one
+    // query term; if none do, let the AI fallback inspect the visible body.
+    const terms = query
+      .toLowerCase()
+      .split(/\s+/)
+      .map((term) => term.replace(/[^\p{L}\p{N}]/gu, ''))
+      .filter((term) => term.length >= 2)
+    const items = terms.length
+      ? mapped.filter((item) => {
+          const haystack = `${item.title} ${item.venue} ${item.abstract}`.toLowerCase()
+          return terms.some((term) => haystack.includes(term))
+        })
+      : mapped
 
     let extractedBy: 'dom' | 'ai' | 'none' = items.length ? 'dom' : 'none'
     let warning: string | undefined
@@ -362,7 +410,12 @@ export class CampusSearchService {
 
     if (finalItems.length < 2 && scraped.bodyText.trim().length > 200) {
       try {
-        const aiItems = await this.aiExtract(source, query, scraped, limit)
+        const aiItems = await Promise.race([
+          this.aiExtract(source, query, scraped, limit),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('AI 提取超时。')), AI_TIMEOUT)
+          )
+        ])
         if (aiItems.length) {
           finalItems = aiItems.slice(0, limit)
           extractedBy = 'ai'
@@ -399,7 +452,9 @@ export class CampusSearchService {
     if (!records.length) {
       warning =
         warning ??
-        `没有从${campusSearchLabel(source)}页面提取到题录。可能需要在校园通道中先手动完成一次检索，或页面结构已变化。`
+        (source === 'scholar'
+          ? 'Google Scholar 要求人机验证，或当前校园窗口没有可读取的结果页。请先在校园窗口打开 scholar.google.com 完成验证并检索一次。'
+          : `没有从${campusSearchLabel(source)}页面提取到题录。可能需要在校园通道中先手动完成一次检索，或页面结构已变化。`)
     }
 
     return {
@@ -448,20 +503,28 @@ export class CampusSearchService {
       if (timer) clearTimeout(timer)
       await sleep(SETTLE_TIME)
       // Nudge lazy-loaded result lists before extracting.
-      await wc
-        .executeJavaScript(
-          `(async () => {
-            const step = Math.max(240, window.innerHeight * 0.8);
-            for (let i = 0; i < 3; i++) {
-              window.scrollTo(0, step * (i + 1));
-              await new Promise((resolve) => setTimeout(resolve, 220));
-            }
-            window.scrollTo(0, 0);
-          })()`,
-          true
-        )
-        .catch(() => undefined)
-      const result = (await wc.executeJavaScript(pageScript(), true)) as ScrapeResult
+      await withTimeout(
+        wc
+          .executeJavaScript(
+            `(async () => {
+              const step = Math.max(240, window.innerHeight * 0.8);
+              for (let i = 0; i < 3; i++) {
+                window.scrollTo(0, step * (i + 1));
+                await new Promise((resolve) => setTimeout(resolve, 220));
+              }
+              window.scrollTo(0, 0);
+            })()`,
+            true
+          )
+          .catch(() => undefined),
+        EXTRACT_TIMEOUT,
+        '校园检索页脚本无响应（可能被反爬或验证页阻塞）'
+      )
+      const result = (await withTimeout(
+        wc.executeJavaScript(pageScript(), true),
+        EXTRACT_TIMEOUT,
+        '校园检索页内容读取超时（可能被反爬或页面结构变化）'
+      )) as ScrapeResult
       return {
         url: clean(result?.url) || url,
         title: clean(result?.title),
@@ -493,7 +556,7 @@ export class CampusSearchService {
         {
           role: 'system',
           content:
-            '你是学术检索结果提取器。只提取页面中真实可见的文献题录，不补充、不推测、不编造作者、年份、期刊、DOI 或摘要。没有的信息留空。只输出 JSON。'
+            '你是学术检索结果提取器。只提取页面中真实可见的文献题录，不补充、不推测、不编造作者、年份、期刊、DOI 或摘要。没有的信息留空。只提取与检索词语义相关的条目；如果页面没有明确的结果列表、结果列表为空，或条目与检索词主题无关（例如导航、页脚、广告、推荐阅读），输出空数组。只输出 JSON。'
         },
         {
           role: 'user',
@@ -527,7 +590,7 @@ export class CampusSearchService {
       if (!raw || typeof raw !== 'object') continue
       const record = raw as Record<string, unknown>
       const title = clean(record.title, 400)
-      if (!title) continue
+      if (!title || looksLikePageChrome(title)) continue
       records.push({
         title,
         url: typeof record.url === 'string' ? absoluteUrl(record.url, scraped.url) : null,

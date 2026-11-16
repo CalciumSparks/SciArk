@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.8.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.8.1</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -743,9 +743,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.8.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.8.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.8.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.8.1-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.8.1-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.8.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -945,7 +945,18 @@ SciArk/
 
 ## 路线图
 
-2.8.0（当前）：
+2.8.1（当前）：
+
+- **41 个非知网来源逐项实测**：9 个免费源 + 33 个校园源（30 个订阅库 + 知网/万方/Scholar 别名）全部过一遍检索、空结果、登录/验证、入口页和导入路径。结果矩阵见 [SOURCE-COVERAGE-2.8.1.md](./docs/SOURCE-COVERAGE-2.8.1.md)。
+- **免费源**：Crossref、Europe PMC、PubMed、OpenAlex、DOAJ、Google Research、arXiv 均返回 5 条并完成导入；Semantic Scholar 429 与 Google Scholar 人机验证给出中文 warning，不再暴露原始 JSON/伪结果。
+- **校园源**：ScienceDirect 与万方返回可导入题录；DDS 正确；Metel 为课程资源；优秀传统文化/研知/维普不再把页脚或无关论文当题录；WILEY/ACS/RSC 的 Cloudflare、IEEE 加载失败、QQ 阅读脚本卡死、软件通 `ERR_ABORTED` 均明确失败，不伪造结果。
+- **抽取修复**：新增页面框架过滤（`Google Chrome`/`Skip to main`/备案/登录/首页等）、按查询词元相关性过滤、ScienceDirect/IEEE 选择器、严格 AI 提示词；AI 结果同样二次过滤。
+- **超时与队列**：检索 45s、AI 20s、页面脚本 8s；单页卡死不再永久占用串行队列；QQ 阅读由 45s 降到约 9s 返回明确 warning。混合检索 `crossref + campus-db-18` 现可同时返回 5+5 条。
+- **测试与文档**：新增 `tests/literatureSources.test.ts` 校验 42 个来源与 9/33 分组；新增逐项矩阵文档；旧 2.8.0 节保留为已交付。
+- **验证**：typecheck 通过；全量测试 38 文件 315 项通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.8.1-x64.exe`（151,553,361B，SHA256 `A2DC5783019868A582C00A0BFAAB0B38166A8831AC8028A100E690F043262606`）、`SciArk-2.8.1-portable.exe`（134,526,760B，SHA256 `8C928B20AE540AA95C4BD6B0D63FC7919DDCAA8BDAB34E585CBFDF0C3161DCCA`）、`SciArk-2.8.1-win64-portable.zip`（201,639,767B，SHA256 `B65CCF651CD34AC8D761DDB7C55132DB417C02D57B7E0BE9464F11BDD47BE9FF`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.8.0（已交付）：
 
 - **AI 课题全流程实测**：用测试账号在真实校园 WebVPN 检索「人工智能 思维 依赖」，CNKI 返回 5,844 条，当前页提取 5 条收入课题（86→91 篇）；随后生成 Introduction/Results/Discussion/Methods，打开审阅工作室完成一段 Methods 修订并接受，导出 Papilot 项目，再从 Papilot `main.tex` 导入验证。最终稿 6 节、参考文献 91 条。
 - **引用体系修复**：`citationsToReferenceNumbers()` 现在按当前文献库数量映射 `[P#]`，越界引用保留原样；写作舱在导出、审阅、Papilot、DOCX 前同步重建 References，并显示「参考文献 x/y · 点击同步」过期提示。LaTeX 导出改为始终从当前结构化章节重建，修复旧镜像导致的错误引用与破损转义。

@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-16（2.8.0 修订）
+日期：2026-11-16（2.8.1 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 37 个文件、312 项通过 |
+| 单元测试 | `pnpm test` | 38 个文件、315 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.8.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.8.1-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -292,7 +292,19 @@
 - 清理：测试账号、密码、Cookie、WebVPN token、临时脚本与导出目录未提交；`campus.vpnUrl=''`、`campus.searchUrls={}`。
 - 打包：`SciArk-2.8.0-x64.exe` 151,552,091B SHA256 `3BDD96945D81A809CBB3DF5D50C79687B9D82CB1890456541961BD33B4B02E5E`；`SciArk-2.8.0-portable.exe` 134,544,517B SHA256 `E0D719A06226583D8EAE9AD3FC9C77065A95D5F7C7A007CEBC41137667FB4E53`；`SciArk-2.8.0-win64-portable.zip` 201,638,737B SHA256 `2ECECAA4C41F693997AAA6BAF39B1A96DDE878FEC0FC0CB7F34CE15311E440F3`。
 
-## 28. 未完成/已知限制
+## 28. 2.8.1 除知网外全源实测与抽取修复
+
+- 目标（m20092）：除知网外所有文献源逐个跑通检索、提取/警告、导入与来源元数据。
+- 免费源 9 个：Crossref、Europe PMC、PubMed、OpenAlex、DOAJ、Google Research、arXiv 均返回 5 条并各导入 1 篇；Semantic Scholar 429、Google Scholar 人机验证以中文 warning 返回，0 条。
+- 校园源 33 个：ScienceDirect 5 条、万方 2 条均成功导入临时课题；DDS 2 条；Metel 2 条为课程资源；优秀传统文化/研知/维普从“页脚/无关论文”修复为明确空结果；WILEY/ACS/RSC Cloudflare、IEEE 加载失败、QQ 阅读脚本卡死、软件通 `ERR_ABORTED` 均明确失败；13 个只有入口页的平台返回“手动进入”，不伪造查询。
+- 抽取修复：页面框架过滤（`PAGE_CHROME`）、查询词元相关性过滤、ScienceDirect/IEEE 选择器、严格 AI 提示词、AI 结果二次过滤。
+- 超时：检索 45s、AI 20s、页面脚本 8s；单页卡死不再永久占用串行队列；QQ 阅读由 45s 降到约 9s；混合检索 `crossref + campus-db-18` 恢复 5+5 条。
+- 新增 `tests/literatureSources.test.ts` 3 项：42 个来源、9 免费/33 校园、ID 唯一与元数据可解析。
+- 全量矩阵与限制见 [SOURCE-COVERAGE-2.8.1.md](./SOURCE-COVERAGE-2.8.1.md)。
+- 质量门：typecheck 通过；38 文件 **315 项**测试通过；build/build:web/build:server 通过。
+- 打包：`SciArk-2.8.1-x64.exe` 151,553,361B SHA256 `A2DC5783019868A582C00A0BFAAB0B38166A8831AC8028A100E690F043262606`；`SciArk-2.8.1-portable.exe` 134,526,760B SHA256 `8C928B20AE540AA95C4BD6B0D63FC7919DDCAA8BDAB34E585CBFDF0C3161DCCA`；`SciArk-2.8.1-win64-portable.zip` 201,639,767B SHA256 `B65CCF651CD34AC8D761DDB7C55132DB417C02D57B7E0BE9464F11BDD47BE9FF`。
+
+## 29. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -300,8 +312,3 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
-
-
-
-
-

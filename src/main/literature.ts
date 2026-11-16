@@ -420,7 +420,12 @@ async function searchArxiv(ctx: ProviderContext): Promise<ProviderResult> {
     signal: AbortSignal.timeout(SOURCE_TIMEOUT),
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml' }
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error('arXiv 暂限流（HTTP 429）。请稍后重试；其余来源不受影响。')
+    }
+    throw new Error(`HTTP ${response.status}`)
+  }
   const xml = await response.text()
   const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) ?? []
   const records = entries.map((entry, idx) => {
@@ -520,7 +525,7 @@ async function searchSemanticScholar(ctx: ProviderContext): Promise<ProviderResu
   if (ctx.request.openAccessOnly) params.set('openAccessPdf', '')
   const headers: Record<string, string> = {}
   if (ctx.s2Key) headers['x-api-key'] = ctx.s2Key
-  const data = await getJson<{
+  let data: {
     data?: {
       paperId?: string
       title?: string
@@ -535,7 +540,21 @@ async function searchSemanticScholar(ctx: ProviderContext): Promise<ProviderResu
       isOpenAccess?: boolean
       publicationTypes?: string[]
     }[]
-  }>(`https://api.semanticscholar.org/graph/v1/paper/search?${params.toString()}`, { headers })
+  }
+  try {
+    data = await getJson<typeof data>(`https://api.semanticscholar.org/graph/v1/paper/search?${params.toString()}`, {
+      headers
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/429|too many requests/i.test(message)) {
+      return {
+        records: [],
+        warning: 'Semantic Scholar 暂限流（HTTP 429）。请稍后重试，或在设置中配置 Semantic Scholar API Key；其余来源不受影响。'
+      }
+    }
+    throw error
+  }
   const results = data.data ?? []
   return {
     records: results.map((item, idx) => ({
