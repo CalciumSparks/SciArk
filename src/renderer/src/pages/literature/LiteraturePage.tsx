@@ -12,9 +12,10 @@ import { SearchView } from './SearchView'
 import { LibraryView } from './LibraryView'
 import { ReviewView } from './ReviewView'
 import { RagView } from './RagView'
+import { DirectionReviewView } from './DirectionReviewView'
 import { ImportDialog } from './ImportDialog'
 
-type LiteratureTab = 'search' | 'library' | 'review' | 'rag'
+type LiteratureTab = 'search' | 'library' | 'review' | 'rag' | 'directions'
 
 export function LiteraturePage(): React.JSX.Element {
   const project = useActiveProject()
@@ -151,6 +152,7 @@ export function LiteraturePage(): React.JSX.Element {
             { id: 'search', label: '检索题录' },
             { id: 'library', label: '我的文献', count: papers.length },
             { id: 'review', label: '证据综述', count: reviewRuns.length },
+            { id: 'directions', label: '方向评估' },
             { id: 'rag', label: '文献问答' }
           ]}
           value={tab}
@@ -205,6 +207,8 @@ export function LiteraturePage(): React.JSX.Element {
           onGoSearch={() => setTab('search')}
         />
       ) : null}
+
+      {tab === 'directions' ? <DirectionReviewView papers={papers} /> : null}
 
       {tab === 'rag' ? <RagView project={project} paperCount={papers.length} /> : null}
 
