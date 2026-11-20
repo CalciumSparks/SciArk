@@ -62,7 +62,7 @@ function authorsFrom(value: string): string[] {
 
 export function parseRis(text: string): ImportRecord[] {
   const records: ImportRecord[] = []
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const lines = text.split(/\r\n|\r|\n/)
   let tags = new Map<string, string[]>()
   let lastTag = ''
   const flush = (): void => {
@@ -100,7 +100,13 @@ export function parseRis(text: string): ImportRecord[] {
           issue: get('IS'),
           pages: get('SP') && get('EP') ? `${get('SP')}-${get('EP')}` : get('SP'),
           publisher: get('PB'),
-          keywords: get('KW', 'K1')
+          keywords: get('KW', 'K1'),
+          institutions: get('C3', 'AD'),
+          accession: get('AN'),
+          citations: (() => {
+            const value = Number.parseInt(get('TC', 'Z9').replace(/[^\d]/g, ''), 10)
+            return Number.isFinite(value) ? value : null
+          })()
         }
       })
     }

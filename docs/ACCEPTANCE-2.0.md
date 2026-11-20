@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-16（2.9.0 修订）
+日期：2026-11-20（2.9.1 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 40 个文件、328 项通过 |
+| 单元测试 | `pnpm test` | 41 个文件、334 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.9.0-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.9.1-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -302,7 +302,7 @@
 - 新增 `tests/literatureSources.test.ts` 3 项：42 个来源、9 免费/33 校园、ID 唯一与元数据可解析。
 - 全量矩阵与限制见 [SOURCE-COVERAGE-2.8.1.md](./SOURCE-COVERAGE-2.8.1.md)。
 - 质量门：typecheck 通过；38 文件 **315 项**测试通过；build/build:web/build:server 通过。
-- 打包：`SciArk-2.8.1-x64.exe` 151,553,361B SHA256 `A2DC5783019868A582C00A0BFAAB0B38166A8831AC8028A100E690F043262606`；`SciArk-2.8.1-portable.exe` 134,526,760B SHA256 `8C928B20AE540AA95C4BD6B0D63FC7919DDCAA8BDAB34E585CBFDF0C3161DCCA`；`SciArk-2.9.0-win64-portable.zip` 201,639,767B SHA256 `B65CCF651CD34AC8D761DDB7C55132DB417C02D57B7E0BE9464F11BDD47BE9FF`。
+- 打包：`SciArk-2.8.1-x64.exe` 151,553,361B SHA256 `A2DC5783019868A582C00A0BFAAB0B38166A8831AC8028A100E690F043262606`；`SciArk-2.8.1-portable.exe` 134,526,760B SHA256 `8C928B20AE540AA95C4BD6B0D63FC7919DDCAA8BDAB34E585CBFDF0C3161DCCA`；`SciArk-2.8.1-win64-portable.zip` 201,639,767B SHA256 `B65CCF651CD34AC8D761DDB7C55132DB417C02D57B7E0BE9464F11BDD47BE9FF`。
 
 ## 29. 2.9.0 Longform 长文架构与手动入口点击导入
 
@@ -316,7 +316,15 @@
 - **测试与构建**：`pnpm run typecheck` 通过；40 文件 328 项测试通过；build/build:web/build:server 通过。
 - **打包**：`SciArk-2.9.0-x64.exe` 151,578,337B SHA256 `3550D4B4E16B6C7EFDBFC6B684CCA6F9374D424B6C7261118863010EFF20BD7A`；`SciArk-2.9.0-portable.exe` 134,557,681B SHA256 `743AD85F0C9D1F0A4038E15A388B88FE908B55F494E4AD05F63445E09FC94E40`；`SciArk-2.9.0-win64-portable.zip` 201,674,982B SHA256 `9121BFA0C0654E541AE4D1720F5F66F69D2BBD51DBF690BA80D70F4C586F75F3`。
 
-## 30. 未完成/已知限制
+## 30. 2.9.1 PDF 题录、项目切换与 WOS RIS 修复
+
+- **PDF 题录**：`guessPdfMetadata` 优先可信元数据、描述性文件名和正文高分标题；拒绝“参赛学生姓名/指导教师/摘要”等封面噪声，作者只取元数据或标题后的姓名行，并清理 `*`/上标编号。`papers.importPdf` 使用推断标题与多作者。
+- **项目创建与切换**：新建项目可选“使用同名已有文件夹（保留里面的 PDF 和资料）”；同名文件夹已有 `.sciarkproj` 时拒绝覆盖。`projects.open()` 通过 `projects:opened` 广播同步 renderer store，程序化打开后当前课题、页面标题/localStorage 一致。
+- **WOS RIS**：`parseRis` 兼容 CR/LF/CRLF，读取 `C3/AD` 机构、`AN` accession、`TC/Z9` 被引；方向评估「从文献库补全」读取 `wosCitations`，自动统计 WOS 条数与平均被引，未获取字段留空。
+- **验证**：typecheck 通过；41 文件 334 项测试通过；真实材料项目 WOS 4/6（568/677 条）自动补全得到平均被引 50.7/43.2；项目程序化打开后 UI 同步已实测。
+- **打包**：`SciArk-2.9.1-x64.exe` 151,585,827B SHA256 `E860618387BE5F7D17F6E9DB8E93E17F91EE39C5643927053615CFA4CF14B466`；`SciArk-2.9.1-portable.exe` 134,593,520B SHA256 `79C2C3E0EECBE375B01AD66C03F6DC38951EA9FA20351DC2DE2E0C4330234B77`；`SciArk-2.9.1-win64-portable.zip` 201,681,492B SHA256 `B6C65F1F69A74FB596DD65F7EF0E5B2DF5D929E4E41C9792372E119970E43758`。
+
+## 31. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。
@@ -324,4 +332,3 @@
 - 无 GUI 的 Node Web 控制台无法解密 Electron safeStorage 的 DPAPI 凭据；首次在 WSL/服务器/Android 使用时，需要在 Web 设置中重新录入 API Key（之后使用 AES-256-GCM + 本机 `secrets.key` 保存）。桌面端可解同一份 AES 回退格式，反向则不行。
 - 分子工作台不做量子化学计算；RAG 不是神经网络 embedding；扫描版 PDF 无 OCR。
 - 打包版未签名，SmartScreen 可能提示未知发布者。
-

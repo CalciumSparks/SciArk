@@ -31,6 +31,29 @@ describe('reference importers', () => {
     expect(records[1].title).toBe('A second paper')
   })
 
+  it('parses WOS RIS with bare CR line endings, institutions and citation counts', () => {
+    const wos = [
+      'TY  - JOUR',
+      'TI  - A WOS indexed paper',
+      'AU  - Zhang, Ming',
+      'AU  - Li, Hua',
+      'JO  - Journal of Example',
+      'PY  - 2024',
+      'DO  - 10.1234/wos.2024.001',
+      'C3  - Qingdao University of Science and Technology',
+      'C3  - Chinese Academy of Sciences',
+      'TC  - 37',
+      'AN  - WOS:001234567800001',
+      'ER  -'
+    ].join('\r')
+    const records = parseRis(wos)
+    expect(records).toHaveLength(1)
+    expect(records[0].title).toBe('A WOS indexed paper')
+    expect(records[0].metadata.institutions).toContain('Qingdao University')
+    expect(records[0].metadata.citations).toBe(37)
+    expect(records[0].metadata.accession).toBe('WOS:001234567800001')
+  })
+
   it('parses BibTeX records including braces and escaped ampersands', () => {
     const bib = `@article{demo2024,
       title = {Sleep {R}estriction and {I}nhibitory {C}ontrol},

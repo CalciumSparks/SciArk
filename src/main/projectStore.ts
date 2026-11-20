@@ -33,6 +33,7 @@ export interface CreateProjectOptions {
   researchType?: ResearchType
   skippedStages?: ProjectStage[]
   parentDir?: string
+  adoptExisting?: boolean
   stage?: ProjectStage
 }
 
@@ -151,7 +152,7 @@ export class ProjectStore {
       filePath: null
     }
     const parentDir = options.parentDir?.trim() || this.projectsDir
-    const filePath = createProjectFolder(parentDir, project)
+    const filePath = createProjectFolder(parentDir, project, Boolean(options.adoptExisting))
     const db = new SciArkDB(join(dirname(filePath), 'sciark.db'))
     const stored = db.createProject({
       id: project.id,

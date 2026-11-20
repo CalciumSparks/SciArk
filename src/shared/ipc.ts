@@ -202,10 +202,12 @@ export interface SciArkAPI {
       researchType?: Project['researchType']
       skippedStages?: Project['skippedStages']
       parentDir?: string
+      adoptExisting?: boolean
     }): Promise<Project>
     update(id: string, patch: ProjectUpdate): Promise<Project>
     remove(id: string): Promise<void>
     open(id: string): Promise<Project | null>
+    onOpened(listener: (project: Project) => void): () => void
     openFile(): Promise<Project | null>
     saveAsFile(id: string): Promise<Project | null>
     revealFile(id: string): Promise<void>
@@ -402,6 +404,7 @@ export const IPC = {
   projectsUpdate: 'projects:update',
   projectsRemove: 'projects:remove',
   projectsOpen: 'projects:open',
+  projectsOpened: 'projects:opened',
   projectsOpenFile: 'projects:open-file',
   projectsSaveAsFile: 'projects:save-as-file',
   projectsRevealFile: 'projects:reveal-file',

@@ -20,6 +20,7 @@ export function NewProjectModal(): React.JSX.Element {
   const [stage, setStage] = useState<ProjectStage>('literature')
   const [researchType, setResearchType] = useState<ResearchType>('empirical')
   const [parentDir, setParentDir] = useState('')
+  const [adoptExisting, setAdoptExisting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [demoBusy, setDemoBusy] = useState(false)
   const [error, setError] = useState('')
@@ -33,6 +34,7 @@ export function NewProjectModal(): React.JSX.Element {
       setStage('literature')
       setResearchType('empirical')
       setParentDir('')
+      setAdoptExisting(false)
       setError('')
       setBusy(false)
       setDemoBusy(false)
@@ -53,7 +55,7 @@ export function NewProjectModal(): React.JSX.Element {
         question,
         summary,
         researchType,
-        ...(parentDir ? { parentDir } : {})
+        ...(parentDir ? { parentDir, adoptExisting } : {})
       })
       if (stage !== project.stage) project = await getAPI().projects.update(project.id, { stage })
       addProject(project)
@@ -167,7 +169,7 @@ export function NewProjectModal(): React.JSX.Element {
         </div>
         <Field
           label="课题文件夹（可选）"
-          hint="课题现在以文件夹保存：不选位置时默认创建到「文档 / SciArk Projects」。文件夹内含 课题名.sciarkproj 与项目自己的 sciark.db。"
+          hint="课题以文件夹保存：不选位置时默认创建到「文档 / SciArk Projects」。若同名文件夹已存在，可勾选“使用已有文件夹”，保留其中 PDF 后再建课题。"
         >
           <div className="row" style={{ gap: 8 }}>
             <input className="input" readOnly value={parentDir} placeholder="不创建文件夹，仅保存在 SciArk 数据库" />
@@ -188,6 +190,16 @@ export function NewProjectModal(): React.JSX.Element {
               <Button size="sm" variant="ghost" onClick={() => setParentDir('')}>清除</Button>
             ) : null}
           </div>
+          {parentDir ? (
+            <label className="row" style={{ gap: 7, marginTop: 8, fontSize: 12, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={adoptExisting}
+                onChange={(event) => setAdoptExisting(event.currentTarget.checked)}
+              />
+              使用同名已有文件夹（保留里面的 PDF 和资料）
+            </label>
+          ) : null}
         </Field>
         <Field label="研究问题" hint="尽量写成可被证据回答的问题；不确定也没关系，可以之后在方案设计里收敛。">
           <textarea

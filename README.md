@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.9.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.9.1</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -767,9 +767,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.9.0-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.9.0-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.9.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.9.1-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.9.1-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.9.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -969,7 +969,16 @@ SciArk/
 
 ## 路线图
 
-2.9.0（当前）：
+2.9.1（当前）：
+
+- **PDF 题录识别**：`guessPdfMetadata` 不再把竞赛封面（“参赛学生姓名/指导教师”）当标题；优先可信元数据、描述性文件名和正文高分标题，作者只取元数据或标题后的姓名行，并清理 `*`/上标编号。
+- **项目创建与切换**：新建项目可选择“使用同名已有文件夹（保留里面的 PDF 和资料）”，已有 `.sciarkproj` 时明确拒绝；`projects.open()` 现在通过 `projects:opened` 广播同步写作舱/文献雷达的当前课题，不再只改主进程。
+- **WOS RIS 导入**：`parseRis` 兼容 CR/LF/CRLF，正确读取 WOS 的 `C3/AD` 机构、`AN` accession 与 `TC/Z9` 被引；方向评估「从文献库补全」按标签/accession 统计 WOS 条数与平均被引，并保留未获取的字段为空。
+- **方向评估**：修复 `wosCitations` 字段读取，自动补全不再把已有平均被引覆盖为 0；未统计机构占比显示“未统计”，不以 50% 占位。
+- **验证**：typecheck 通过；41 个测试文件、334 项单测通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.9.1-x64.exe`（151,585,827B，SHA256 `E860618387BE5F7D17F6E9DB8E93E17F91EE39C5643927053615CFA4CF14B466`）、`SciArk-2.9.1-portable.exe`（134,593,520B，SHA256 `79C2C3E0EECBE375B01AD66C03F6DC38951EA9FA20351DC2DE2E0C4330234B77`）、`SciArk-2.9.1-win64-portable.zip`（201,681,492B，SHA256 `B6C65F1F69A74FB596DD65F7EF0E5B2DF5D929E4E41C9792372E119970E43758`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.9.0（已交付）：
 
 - **Longform 长文架构**：新增全书中心主题、部/篇→章树、章节合同、限定证据、目标字数与章摘要；按章编译上下文，支持连续起草、进度/跨章记忆与结构审计。12,000 字规划生成 3 部 7 章并连续起草 3 章；60,000 字规划生成 14 章、3 部、5 中心，单章 3,800–5,000 字、总和精确 60,000。
 - **快照一致性修复**：`DraftVersion` 现在同时保存/恢复 `longform` 方案，恢复「长文规划前」快照会清空长文计划，不再残留旧方案。

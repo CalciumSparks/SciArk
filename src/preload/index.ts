@@ -65,7 +65,7 @@ const IPC = {
   settingsCompleteOnboarding: 'settings:complete-onboarding', settingsResetOnboarding: 'settings:reset-onboarding',
   projectsList: 'projects:list', projectsGet: 'projects:get', projectsCreate: 'projects:create',
   projectsUpdate: 'projects:update', projectsRemove: 'projects:remove', projectsDashboard: 'projects:dashboard',
-  projectsOpen: 'projects:open', projectsOpenFile: 'projects:open-file', projectsSaveAsFile: 'projects:save-as-file', projectsRevealFile: 'projects:reveal-file',
+  projectsOpen: 'projects:open', projectsOpened: 'projects:opened', projectsOpenFile: 'projects:open-file', projectsSaveAsFile: 'projects:save-as-file', projectsRevealFile: 'projects:reveal-file',
   projectsCreateDemo: 'projects:create-demo', papersSearch: 'papers:search', papersList: 'papers:list',
   papersAdd: 'papers:add', papersAddRecords: 'papers:add-records', papersUpdate: 'papers:update',
   papersRemove: 'papers:remove', papersImportFile: 'papers:import-file', papersImportPdf: 'papers:import-pdf', papersBindPdf: 'papers:bind-pdf', papersResolveDoi: 'papers:resolve-doi',
@@ -158,6 +158,11 @@ const api: SciArkAPI = {
     update: (id, patch: ProjectUpdate) => invoke<Project>(IPC.projectsUpdate, id, patch),
     remove: (id) => invoke<void>(IPC.projectsRemove, id),
     open: (id: string) => invoke<Project | null>(IPC.projectsOpen, id),
+    onOpened: (callback) => {
+      const listener = (_: unknown, project: Project): void => callback(project)
+      ipcRenderer.on(IPC.projectsOpened, listener)
+      return () => ipcRenderer.removeListener(IPC.projectsOpened, listener)
+    },
     openFile: () => invoke<Project | null>(IPC.projectsOpenFile),
     saveAsFile: (id: string) => invoke<Project | null>(IPC.projectsSaveAsFile, id),
     revealFile: (id: string) => invoke<void>(IPC.projectsRevealFile, id),

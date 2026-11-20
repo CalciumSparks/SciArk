@@ -117,6 +117,7 @@ export default function App(): React.JSX.Element {
   const setNewProjectOpen = useAppStore((s) => s.setNewProjectOpen)
   const setPage = useAppStore((s) => s.setPage)
   const addProject = useAppStore((s) => s.addProject)
+  const openProject = useAppStore((s) => s.openProject)
 
   useEffect(() => {
     void init()
@@ -153,6 +154,10 @@ export default function App(): React.JSX.Element {
     })
     return unsubscribe
   }, [setCommandOpen, setHelpOpen, setNewProjectOpen, setPage])
+
+  useEffect(() => {
+    return getAPI().projects.onOpened((project) => openProject(project))
+  }, [openProject])
 
   if (!ready) return <BootScreen />
   if (bootError) return <ErrorScreen message={bootError} />

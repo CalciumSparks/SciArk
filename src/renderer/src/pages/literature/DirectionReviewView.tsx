@@ -22,11 +22,11 @@ interface EvaluatedRow extends DirectionRow {
 }
 
 const DEFAULT_ROWS: DirectionRow[] = [
-  { id: 'd1', name: '方向 1 · 光催化海水薄膜', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
-  { id: 'd2', name: '方向 2 · NiFe-LDH/IF', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
-  { id: 'd3', name: '方向 3 · RuGa 合金', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd1', name: '方向 1 · 光催化海水薄膜', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd2', name: '方向 2 · NiFe-LDH/IF', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd3', name: '方向 3 · RuGa 合金', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
   { id: 'd4', name: '方向 4 · MOFs', wosCount: 569, avgCitations: 50.6, institutionShare: 38, note: 'WOS 569 条，去重 568；平均被引 50.6；中科院/985 38%' },
-  { id: 'd5', name: '方向 5 · Mo₂C 陶瓷电极', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd5', name: '方向 5 · Mo₂C 陶瓷电极', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
   { id: 'd6', name: '方向 6 · NiO', wosCount: 812, avgCitations: 43.3, institutionShare: 30, note: 'WOS 812 条（557 OER + 255 HER），去重 684；平均被引 43.3；中科院/985 30%' }
 ]
 
@@ -34,6 +34,22 @@ function directionOf(paper: Paper): string {
   const value = paper.metadata?.direction
   if (typeof value === 'string' && value.trim()) return value.trim()
   return paper.tags.find((tag) => tag.startsWith('方向')) ?? ''
+}
+
+function matchedPapers(row: DirectionRow, papers: Paper[]): Paper[] {
+  const targetNumber = row.name.match(/方向\s*(\d+)/)?.[1]
+  const targetLabel = row.name.replace(/^方向\s*\d+\s*·\s*/, '').split(/[\s·]/)[0]
+  return papers.filter((paper) => {
+    const direction = directionOf(paper)
+    if (!direction) return false
+    const compact = direction.replace(/\s/g, '')
+    if (targetNumber) return compact.includes(`方向${targetNumber}`)
+    return Boolean(targetLabel) && direction.includes(targetLabel)
+  })
+}
+
+function isWosPaper(paper: Paper): boolean {
+  return paper.tags.includes('WOS') || Boolean(paper.metadata?.accession)
 }
 
 function norm(value: number, max: number): number {
@@ -47,15 +63,7 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
 
   const evaluated = useMemo<EvaluatedRow[]>(() => {
     const next = rows.map((row) => {
-      const targetNumber = row.name.match(/方向\s*(\d+)/)?.[1]
-      const targetLabel = row.name.replace(/^方向\s*\d+\s*·\s*/, '').split(/[\s·]/)[0]
-      const matched = papers.filter((paper) => {
-        const direction = directionOf(paper)
-        if (!direction) return false
-        const compact = direction.replace(/\s/g, '')
-        if (targetNumber) return compact.includes(`方向${targetNumber}`)
-        return Boolean(targetLabel) && direction.includes(targetLabel)
-      })
+      const matched = matchedPapers(row, papers)
       const years = matched.map((paper) => paper.year).filter((year): year is number => typeof year === 'number')
       const recentShare = years.length ? years.filter((year) => year >= 2021).length / years.length : 0
       const venues = Array.from(
@@ -79,24 +87,69 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
 
+  const syncWos = (): void => {
+    setRows((current) =>
+      current.map((row) => {
+        const wos = matchedPapers(row, papers).filter(isWosPaper)
+        if (!wos.length) return row
+        const citations = wos
+          .map((paper) => paper.metadata?.wosCitations ?? paper.metadata?.citations ?? paper.citationCount)
+          .map((value) => (typeof value === 'number' ? value : Number.NaN))
+          .filter((value) => Number.isFinite(value))
+        if (!citations.length) {
+          return { ...row, wosCount: wos.length, note: `从文献库补全：${wos.length} 条 WOS，被引数据未获取` }
+        }
+        const average = citations.reduce((sum, value) => sum + value, 0) / citations.length
+        return {
+          ...row,
+          wosCount: wos.length,
+          avgCitations: Math.round(average * 10) / 10,
+          note: `从文献库自动补全：${wos.length} 条 WOS，平均被引 ${Math.round(average * 10) / 10}`
+        }
+      })
+    )
+    toast.success('已从文献库补全 WOS 计数与平均被引')
+  }
+
   const addRow = (): void => {
     setRows((current) => [
       ...current,
-      { id: `d${Date.now()}`, name: `方向 ${current.length + 1} · 新方向`, wosCount: 0, avgCitations: 0, institutionShare: 50, note: '' }
+      { id: `d${Date.now()}`, name: `方向 ${current.length + 1} · 新方向`, wosCount: 0, avgCitations: 0, institutionShare: 0, note: '' }
     ])
   }
 
   const markdown = useMemo(() => {
     const lines = [
+      '# 研究方向综合评价',
+      '',
+      `生成日期：${new Date().toISOString().slice(0, 10)}。评分是决策辅助，不是文献计量结论；未获取的 WOS 指标不以估算值代替。`,
+      '',
+      '## 总览',
+      '',
       '| 排名 | 方向 | WOS 条数 | 平均被引 | 中科院/985 占比 | 本地全文 | 近五年占比 | 评分 |',
       '|---:|---|---:|---:|---:|---:|---:|---:|'
     ]
     for (const row of ranking) {
       lines.push(
-        `| ${row.rank} | ${row.name} | ${row.wosCount || '—'} | ${row.avgCitations || '—'} | ${row.institutionShare}% | ${row.localCount} | ${Math.round(row.recentShare * 100)}% | ${row.score} |`
+        `| ${row.rank} | ${row.name} | ${row.wosCount || '—'} | ${row.avgCitations || '—'} | ${row.institutionShare ? `${row.institutionShare}%` : '未统计'} | ${row.localCount} | ${Math.round(row.recentShare * 100)}% | ${row.score} |`
       )
     }
-    lines.push('', '评分 = 体量 25% + 平均被引 25% + 中科院/985 占比 20% + 近五年占比 15% + 本地全文 15%。方向 4/6 的 WOS 数据来自 2026-11-20 Web of Science Core Collection RIS 导出；本地方向未做 WOS 机构统计，50% 为占位值。')
+    lines.push('', '## 分方向', '')
+    for (const row of ranking) {
+      lines.push(`### ${row.rank}. ${row.name}`, '')
+      lines.push(
+        `- 文献体量：WOS ${row.wosCount || '—'} 条；本地全文 ${row.localCount} 篇；近五年占比 ${Math.round(row.recentShare * 100)}%。`
+      )
+      lines.push(
+        `- 影响力：平均被引 ${row.avgCitations || '未统计'}；中科院/985 占比 ${row.institutionShare ? `${row.institutionShare}%` : '未统计'}。`
+      )
+      if (row.venues.length) lines.push(`- 常用期刊：${row.venues.join(' / ')}。`)
+      if (row.note) lines.push(`- 说明：${row.note}`)
+      lines.push('')
+    }
+    lines.push(
+      '评分 = 体量 25% + 平均被引 25% + 中科院/985 占比 20% + 近五年占比 15% + 本地全文 15%。方向 4/6 的 WOS 数据来自 2026-11-20 Web of Science Core Collection RIS 导出；本地方向未做 WOS 机构统计，机构占比留空。'
+    )
     return lines.join('\n')
   }, [ranking])
 
@@ -112,6 +165,7 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
         </div>
         <div className="direction-review__actions">
           <Button variant="ghost" icon={<Plus size={15} />} onClick={addRow}>添加方向</Button>
+          <Button variant="ghost" icon={<ArrowClockwise size={15} />} onClick={syncWos}>从文献库补全</Button>
           <Button variant="ghost" icon={<ArrowClockwise size={15} />} onClick={() => setRows(DEFAULT_ROWS)}>重置</Button>
           <Button
             icon={<Copy size={15} />}
@@ -119,14 +173,14 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
               try {
                 await navigator.clipboard.writeText(markdown)
                 setCopied(true)
-                toast.success('评估表已复制为 Markdown')
+                toast.success('评估报告已复制为 Markdown')
                 setTimeout(() => setCopied(false), 1600)
               } catch {
                 toast.error('复制失败，请手动选择表格')
               }
             }}
           >
-            {copied ? '已复制' : '复制表格'}
+            {copied ? '已复制' : '复制报告'}
           </Button>
         </div>
       </div>

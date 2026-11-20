@@ -112,13 +112,20 @@ export function readProjectFile(filePath: string): Project {
  * Create `<parentDir>/<slug>/<slug>.sciarkproj` plus exports/ and attachments/
  * subfolders. Returns the project file path.
  */
-export function createProjectFolder(parentDir: string, project: Project): string {
+export function createProjectFolder(parentDir: string, project: Project, adoptExisting = false): string {
   const base = slugifyProjectTitle(project.title)
   let folder = join(parentDir, base)
-  let suffix = 2
-  while (existsSync(folder)) {
-    folder = join(parentDir, `${base}-${suffix}`)
-    suffix += 1
+  if (existsSync(folder) && adoptExisting) {
+    const existingDescriptor = join(folder, `${base}${PROJECT_FILE_EXTENSION}`)
+    if (existsSync(existingDescriptor)) {
+      throw new Error('同名文件夹里已经有一个 SciArk 课题文件，请直接打开它，或改名后再建。')
+    }
+  } else {
+    let suffix = 2
+    while (existsSync(folder)) {
+      folder = join(parentDir, `${base}-${suffix}`)
+      suffix += 1
+    }
   }
   mkdirSync(folder, { recursive: true })
   mkdirSync(join(folder, 'exports'), { recursive: true })

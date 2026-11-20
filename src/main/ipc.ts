@@ -61,7 +61,7 @@ import { searchKnowledge } from './knowledge'
 import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
 import { LanService } from './lan'
-import { extractPdf, guessPdfTitle } from './pdf'
+import { extractPdf, guessPdfMetadata } from './pdf'
 import { PROJECT_FILE_EXTENSION, readProjectFile, slugifyProjectTitle, writeProjectFile } from './projectFiles'
 import { verifyAnalysis } from './statsVerify'
 
@@ -419,7 +419,11 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     })
   })
 
-  handle(IPC.projectsOpen, (id) => projects.openById(asProject(id)))
+  handle(IPC.projectsOpen, (id) => {
+    const project = projects.openById(asProject(id))
+    if (project) ctx.getMainWindow()?.webContents.send(IPC.projectsOpened, project)
+    return project
+  })
 
   handle(IPC.projectsOpenFile, async () => {
     const win = BrowserWindow.getFocusedWindow()
@@ -633,10 +637,10 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     const bytes = readFileSync(filePath)
     const extraction = await extractPdf(new Uint8Array(bytes))
     if (!extraction.text.trim()) throw new Error('这个 PDF 没有可提取的文本层（可能是扫描件，需要 OCR）。')
-    const title = guessPdfTitle(extraction, basename(filePath))
+    const inferred = guessPdfMetadata(extraction, basename(filePath))
     const paper = db.createPdfPaper(pid, {
-      title,
-      authors: extraction.author ? [extraction.author] : [],
+      title: inferred.title,
+      authors: inferred.authors,
       fullText: extraction.text,
       fileName: basename(filePath),
       pages: extraction.pages,

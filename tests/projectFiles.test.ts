@@ -71,6 +71,17 @@ describe('project file format', () => {
     expect(second).toContain(`${slugifyProjectTitle(baseProject.title)}-2`)
   })
 
+  it('adopts an existing folder and keeps unrelated files', () => {
+    const dir = tempDir()
+    const folder = join(dir, slugifyProjectTitle(baseProject.title))
+    require('node:fs').mkdirSync(folder, { recursive: true })
+    require('node:fs').writeFileSync(join(folder, 'existing-paper.pdf'), 'pdf', 'utf8')
+    const file = createProjectFolder(dir, baseProject, true)
+    expect(file.startsWith(folder)).toBe(true)
+    expect(existsSync(join(folder, 'existing-paper.pdf'))).toBe(true)
+    expect(() => createProjectFolder(dir, baseProject, true)).toThrow(/已经有一个/)
+  })
+
   it('rejects files from other applications', () => {
     const dir = tempDir()
     const bogus = join(dir, 'other.sciarkproj')
