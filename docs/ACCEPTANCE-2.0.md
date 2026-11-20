@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-20（2.9.1 修订）
+日期：2026-11-21（2.9.2 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -11,12 +11,12 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 | `pnpm run typecheck` | node + web 均通过 |
-| 单元测试 | `pnpm test` | 41 个文件、334 项通过 |
+| 单元测试 | `pnpm test` | 41 个文件、335 项通过 |
 | 渲染/主进程构建 | `pnpm run build` | 通过 |
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.9.1-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.9.2-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -322,9 +322,17 @@
 - **项目创建与切换**：新建项目可选“使用同名已有文件夹（保留里面的 PDF 和资料）”；同名文件夹已有 `.sciarkproj` 时拒绝覆盖。`projects.open()` 通过 `projects:opened` 广播同步 renderer store，程序化打开后当前课题、页面标题/localStorage 一致。
 - **WOS RIS**：`parseRis` 兼容 CR/LF/CRLF，读取 `C3/AD` 机构、`AN` accession、`TC/Z9` 被引；方向评估「从文献库补全」读取 `wosCitations`，自动统计 WOS 条数与平均被引，未获取字段留空。
 - **验证**：typecheck 通过；41 文件 334 项测试通过；真实材料项目 WOS 4/6（568/677 条）自动补全得到平均被引 50.7/43.2；项目程序化打开后 UI 同步已实测。
-- **打包**：`SciArk-2.9.1-x64.exe` 151,585,827B SHA256 `E860618387BE5F7D17F6E9DB8E93E17F91EE39C5643927053615CFA4CF14B466`；`SciArk-2.9.1-portable.exe` 134,593,520B SHA256 `79C2C3E0EECBE375B01AD66C03F6DC38951EA9FA20351DC2DE2E0C4330234B77`；`SciArk-2.9.1-win64-portable.zip` 201,681,492B SHA256 `B6C65F1F69A74FB596DD65F7EF0E5B2DF5D929E4E41C9792372E119970E43758`。
+- **打包**：`SciArk-2.9.1-x64.exe` 151,585,827B SHA256 `E860618387BE5F7D17F6E9DB8E93E17F91EE39C5643927053615CFA4CF14B466`；`SciArk-2.9.1-portable.exe` 134,593,520B SHA256 `79C2C3E0EECBE375B01AD66C03F6DC38951EA9FA20351DC2DE2E0C4330234B77`；`SciArk-2.9.2-win64-portable.zip` 201,681,492B SHA256 `B6C65F1F69A74FB596DD65F7EF0E5B2DF5D929E4E41C9792372E119970E43758`。
 
-## 31. 未完成/已知限制
+## 31. 2.9.2 WOS 产品导入、方向报告写回与 Zotero 双向同步
+
+- **WOS 产品导入**：方向 4（569）与方向 6（OER 557 + HER 255）经 WOS 导出 RIS，拆成 8 个批次逐批走产品「导入题录」UI；最终去重 1,245 条，全部 `source='campus-db-1'`、`tags=['WOS']`、`citationCount` 非空、C3/AD 机构非空。修复 `ImportRecord.tags/citationCount` 丢失与 `parseRis` 的 `AN/TC/Z9/N1` 读取。
+- **方向报告写回**：方向评估「写入写作舱」将总览 + 分方向 Markdown 写入当前课题 Draft 的 `direction-review` 节；实测材料项目新增 1,893 字，已有则替换，不影响其他章节。
+- **Zotero 双向同步**：只读 SQLite 拉取「我的文库」全部题录，按 DOI/标题合并；通过 `POST /connector/saveItems` 推送当前课题。对话框轮询 connector 状态，显示版本与库内条目数；不直接改写 `zotero.sqlite`。真实 Zotero 10.0.8 下推送 1 条、拉取 1 条均成功。
+- **验证**：typecheck 通过；41 文件 335 项测试通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.9.2-x64.exe` 151,589,040B SHA256 `2CF6F64E4B3D9F550C6D02964A22BA20A7019EF4993EFC6978B3D4DEEFC95139`；`SciArk-2.9.2-portable.exe` 134,555,242B SHA256 `75D8842517F53D7EEBB522A6390412D1D394689261F1D0399CF107F8A3906DAA`；`SciArk-2.9.2-win64-portable.zip` 201,686,624B SHA256 `3FDD4D05AB617700923C7A1F6F56836704B115D6BD1199882F73B5CF7798496B`。
+
+## 32. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

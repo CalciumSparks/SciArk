@@ -51,7 +51,25 @@ describe('reference importers', () => {
     expect(records[0].title).toBe('A WOS indexed paper')
     expect(records[0].metadata.institutions).toContain('Qingdao University')
     expect(records[0].metadata.citations).toBe(37)
+    expect(records[0].citationCount).toBe(37)
+    expect(records[0].source).toBe('campus-db-1')
+    expect(records[0].tags).toContain('WOS')
     expect(records[0].metadata.accession).toBe('WOS:001234567800001')
+  })
+
+  it('reads Times Cited from the N1 line when WOS omits TC/Z9', () => {
+    const wos = [
+      'TY  - JOUR',
+      'TI  - A WOS N1 paper',
+      'PY  - 2024',
+      'AN  - WOS:009999999900001',
+      'N1  - Times Cited in Web of Science Core Collection:  23',
+      'N1  - Total Times Cited: 24',
+      'ER  -'
+    ].join('\r')
+    const records = parseRis(wos)
+    expect(records[0].citationCount).toBe(23)
+    expect(records[0].source).toBe('campus-db-1')
   })
 
   it('parses BibTeX records including braces and escaped ampersands', () => {

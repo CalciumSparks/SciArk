@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
-import { ArrowClockwise, Copy, Plus, Trophy } from '@phosphor-icons/react'
+import { ArrowClockwise, Copy, NotePencil, Plus, Trophy } from '@phosphor-icons/react'
 import type { Paper } from '@shared/types'
 import { Button } from '@/components/ui/Button'
+import { getAPI, readableError } from '@/lib/api'
+import { wordCount } from '@/lib/format'
 import { toast } from '@/store/toast'
 
 interface DirectionRow {
@@ -57,9 +59,16 @@ function norm(value: number, max: number): number {
   return Math.min(1, Math.log10(value + 1) / Math.log10(max + 1))
 }
 
-export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.Element {
+export function DirectionReviewView({
+  papers,
+  projectId
+}: {
+  papers: Paper[]
+  projectId?: string
+}): React.JSX.Element {
   const [rows, setRows] = useState<DirectionRow[]>(DEFAULT_ROWS)
   const [copied, setCopied] = useState(false)
+  const [writing, setWriting] = useState(false)
 
   const evaluated = useMemo<EvaluatedRow[]>(() => {
     const next = rows.map((row) => {
@@ -153,6 +162,42 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
     return lines.join('\n')
   }, [ranking])
 
+  const writeToDraft = async (): Promise<void> => {
+    if (!projectId) {
+      toast.error('请先打开一个课题，再写入写作舱')
+      return
+    }
+    setWriting(true)
+    try {
+      const api = getAPI()
+      const drafts = await api.drafts.list(projectId)
+      const now = new Date().toISOString()
+      const draft = drafts[0] ?? {
+        id: crypto.randomUUID(),
+        projectId,
+        title: '研究方向综合评价',
+        sections: [],
+        createdAt: now,
+        updatedAt: now
+      }
+      const nextSection = {
+        key: 'direction-review',
+        title: '研究方向综合评价',
+        content: markdown,
+        wordCount: wordCount(markdown)
+      }
+      const sections = draft.sections.some((section) => section.key === 'direction-review')
+        ? draft.sections.map((section) => (section.key === 'direction-review' ? nextSection : section))
+        : [...draft.sections, nextSection]
+      await api.drafts.save(projectId, { ...draft, sections, updatedAt: now })
+      toast.success(draft.sections.length ? '已写入写作舱「研究方向综合评价」' : '已创建文稿并写入方向评估')
+    } catch (error) {
+      toast.error(`写入写作舱失败：${readableError(error)}`)
+    } finally {
+      setWriting(false)
+    }
+  }
+
   return (
     <div className="direction-review">
       <div className="direction-review__intro">
@@ -167,6 +212,14 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
           <Button variant="ghost" icon={<Plus size={15} />} onClick={addRow}>添加方向</Button>
           <Button variant="ghost" icon={<ArrowClockwise size={15} />} onClick={syncWos}>从文献库补全</Button>
           <Button variant="ghost" icon={<ArrowClockwise size={15} />} onClick={() => setRows(DEFAULT_ROWS)}>重置</Button>
+          <Button
+            variant="ghost"
+            icon={<NotePencil size={15} />}
+            loading={writing}
+            onClick={() => void writeToDraft()}
+          >
+            写入写作舱
+          </Button>
           <Button
             icon={<Copy size={15} />}
             onClick={async () => {

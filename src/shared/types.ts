@@ -219,6 +219,7 @@ export interface RawSearchResult {
   citationCount: number | null
   openAccess: boolean
   type?: string
+  tags?: string[]
   metadata?: Record<string, unknown>
   rank: number
 }
@@ -302,6 +303,8 @@ export interface ImportRecord {
   pdfUrl: string | null
   source: LiteratureSourceId | 'manual' | 'campus' | 'file'
   openAccess: boolean
+  citationCount?: number | null
+  tags?: string[]
   metadata?: Record<string, unknown>
 }
 

@@ -9,7 +9,13 @@ import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from
 import type { LongformAuditResult, LongformChapterResult, LongformPlanInput, LongformStatus } from './longform'
 import type { RunFrame } from './runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
-import type { ZoteroCollection, ZoteroDetectResult } from './zotero'
+import type {
+  ZoteroCollection,
+  ZoteroDetectResult,
+  ZoteroPullResult,
+  ZoteroPushResult,
+  ZoteroSyncStatus
+} from './zotero'
 import type { UsageRecord, UsageSummary } from './usage'
 import type {
   AIRequest,
@@ -339,8 +345,11 @@ export interface SciArkAPI {
   }
   zotero: {
     detect(): Promise<ZoteroDetectResult>
+    status(): Promise<ZoteroSyncStatus>
     collections(): Promise<ZoteroCollection[]>
     importCollection(projectId: string, collectionId: number): Promise<ImportRecord[]>
+    pull(projectId: string): Promise<ZoteroPullResult>
+    push(projectId: string): Promise<ZoteroPushResult>
     exportBibtex(projectId: string): Promise<string>
   }
   runs: {
@@ -510,8 +519,11 @@ export const IPC = {
   ragSearch: 'rag:search',
   ragAsk: 'rag:ask',
   zoteroDetect: 'zotero:detect',
+  zoteroStatus: 'zotero:status',
   zoteroCollections: 'zotero:collections',
   zoteroImport: 'zotero:import',
+  zoteroPull: 'zotero:pull',
+  zoteroPush: 'zotero:push',
   zoteroBibtex: 'zotero:bibtex',
   runsList: 'runs:list',
   runsGet: 'runs:get',

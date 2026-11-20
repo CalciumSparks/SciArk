@@ -50,7 +50,13 @@ import type { RagAskResult, RagSearchResult, RagStatus } from '../shared/ragApi'
 import type { RunFrame } from '../shared/runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from '../shared/runs'
 import type { ClusterResult, ManuscriptResult, ResearchCapability, ResearchInvokeResult } from '../shared/research'
-import type { ZoteroCollection, ZoteroDetectResult } from '../shared/zotero'
+import type {
+  ZoteroCollection,
+  ZoteroDetectResult,
+  ZoteroPullResult,
+  ZoteroPushResult,
+  ZoteroSyncStatus
+} from '../shared/zotero'
 import type { UsageRecord, UsageSummary } from '../shared/usage'
 import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from '../shared/interop'
 // Sandboxed preloads cannot require local chunks, so channel names stay inline.
@@ -99,7 +105,8 @@ const IPC = {
   agentCreate: 'agent:create', agentList: 'agent:list', agentOpen: 'agent:open', agentPrompt: 'agent:prompt',
   agentAbort: 'agent:abort', agentDispose: 'agent:dispose', agentEvent: 'agent:event',
   ragStats: 'rag:stats', ragSearch: 'rag:search', ragAsk: 'rag:ask',
-  zoteroDetect: 'zotero:detect', zoteroCollections: 'zotero:collections', zoteroImport: 'zotero:import',
+  zoteroDetect: 'zotero:detect', zoteroStatus: 'zotero:status', zoteroCollections: 'zotero:collections',
+  zoteroImport: 'zotero:import', zoteroPull: 'zotero:pull', zoteroPush: 'zotero:push',
   zoteroBibtex: 'zotero:bibtex',
   runsList: 'runs:list', runsGet: 'runs:get', runsFrames: 'runs:frames', runsStart: 'runs:start',
   runsCancel: 'runs:cancel', runsAck: 'runs:ack', runsEvent: 'runs:event',
@@ -326,9 +333,12 @@ const api: SciArkAPI = {
   },
   zotero: {
     detect: () => invoke<ZoteroDetectResult>(IPC.zoteroDetect),
+    status: () => invoke<ZoteroSyncStatus>(IPC.zoteroStatus),
     collections: () => invoke<ZoteroCollection[]>(IPC.zoteroCollections),
     importCollection: (projectId: string, collectionId: number) =>
       invoke<ImportRecord[]>(IPC.zoteroImport, projectId, collectionId),
+    pull: (projectId: string) => invoke<ZoteroPullResult>(IPC.zoteroPull, projectId),
+    push: (projectId: string) => invoke<ZoteroPushResult>(IPC.zoteroPush, projectId),
     exportBibtex: (projectId: string) => invoke<string>(IPC.zoteroBibtex, projectId)
   },
   runs: {

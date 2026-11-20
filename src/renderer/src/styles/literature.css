@@ -579,6 +579,45 @@
   color: var(--ink);
 }
 
+.zotero-sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+}
+
+.zotero-sync.is-ok {
+  border-color: color-mix(in srgb, var(--pine) 35%, var(--line));
+}
+
+.zotero-sync.is-warn {
+  border-color: color-mix(in srgb, var(--gold) 35%, var(--line));
+}
+
+.zotero-sync strong {
+  display: block;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.zotero-sync span,
+.zotero-sync em {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.zotero-sync .row {
+  flex-wrap: wrap;
+}
+
 .zotero-detect span {
   display: block;
   margin-top: 3px;

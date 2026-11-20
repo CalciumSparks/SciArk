@@ -208,7 +208,7 @@ export function LiteraturePage(): React.JSX.Element {
         />
       ) : null}
 
-      {tab === 'directions' ? <DirectionReviewView papers={papers} /> : null}
+      {tab === 'directions' ? <DirectionReviewView papers={papers} projectId={project?.id} /> : null}
 
       {tab === 'rag' ? <RagView project={project} paperCount={papers.length} /> : null}
 

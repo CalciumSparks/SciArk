@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.9.1</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.9.2</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -60,7 +60,7 @@
 
 | 真实业务问题 | 2.0 的回应 | 用到的技术 |
 | --- | --- | --- |
-| **信息分散**：文献在 Zotero、PDF 在文件夹、笔记在另一处，问答只能靠复制粘贴 | 文献库 RAG、PDF 阅读/批注/页内问答、Zotero 只读导入与 BibTeX 导出，全部落在一个课题里 | 本地 BM25 + CJK n-gram + 256 维哈希向量混合检索；pdf.js 文本层与归一化批注坐标；Zotero SQLite 只读快照 |
+| **信息分散**：文献在 Zotero、PDF 在文件夹、笔记在另一处，问答只能靠复制粘贴 | 文献库 RAG、PDF 阅读/批注/页内问答、Zotero 导入/推送与 BibTeX 导出，全部落在一个课题里 | 本地 BM25 + CJK n-gram + 256 维哈希向量混合检索；pdf.js 文本层与归一化批注坐标；Zotero SQLite 只读快照 + connector 推送 |
 | **重复劳动**：每次都要重新解释课题、重新贴文献、长任务一关页面就断 | ClawsGo 式持久任务流：受理与执行分离，运行帧落库，断线用 snapshot 恢复；Pi 研究代理保留项目会话 | Pi Agent SDK、自定义科研工具、RunService（seq/part/snapshot/ack）、SQLite 帧存储 |
 | **服务响应**：多人改同一课题靠传文件；没有 GUI 的服务器/WSL 跑不起来 | 局域网自动发现 + 6 位 30 秒动态密码 + 多端消息/快照；无 Electron 的 HTTP/Web 控制台 | UDP 47899 广播、HTTP + SSE + 动态码、Web bridge、Node 服务器复用主进程服务 |
 | **AI 成本与可信度**：不知道一次请求花了多少、缓存有没有命中、结论来自哪一段 | 每次请求记录 token/缓存/成本与上下文构成；RAG/深度研究强制 `[R]`、`[P]`、`[p.N]` 引用；失败态可恢复 | 用量账本、dsh-context 风格上下文面板、缓存友好提示词布局、失败谱系 |
@@ -131,7 +131,7 @@ SciArk 的出发点不是“让 AI 代写论文”，而是 **把科研流程中
 - 摘要预览、OA 标记、DOI/PDF 链接、批量收入库。
 - 从知网导出 RIS/EndNote 后可粘贴或拖入导入；自动处理 GB18030 编码。
 - 支持 DOI 列表通过 Crossref 补全。
-- **方向评估**：把多个研究方向放在同一张可解释表里比较文献体量、平均被引、机构层次、近五年占比与本地全文完整度；WOS 被引/机构字段需在题录导出后手工填写，未获得数据时明确留空，不伪造排名。
+- **方向评估**：把多个研究方向放在同一张可解释表里比较文献体量、平均被引、机构层次、近五年占比与本地全文完整度；支持从文献库补全 WOS 条数与平均被引，并可把完整报告一键写入写作舱。未获得 WOS 数据时明确留空，不伪造排名。
 
 ![文献雷达](./docs/screenshots/literature.png)
 
@@ -326,8 +326,8 @@ SciArk 2.9.0 起，写作舱不再只靠 4–6 个扁平章节堆字数。面对
 
 ### 14 · Zotero 与 BibTeX
 
-- **Zotero 只读连接**：自动探测 `ZOTERO_DATA_DIR`、用户目录与 `%APPDATA%\Zotero`，把 `zotero.sqlite` 连同 WAL/SHM 复制到临时目录后只读打开，绝不写回你的 Zotero 库。
-- 按分类浏览、批量导入题录；过滤附件、笔记、批注与已删除条目；作者顺序、期刊、DOI、年份、摘要按 Zotero 字段还原。
+- **Zotero 双向连接**：自动探测 `ZOTERO_DATA_DIR`、用户目录与 `%APPDATA%\Zotero`，把 `zotero.sqlite` 连同 WAL/SHM 复制到临时目录后只读打开，绝不直接改写 Zotero 数据库；Zotero 桌面端运行时，可经 connector 检测状态、全库拉取题录，并把当前课题文献推送到“我的文库”。
+- 按分类浏览或读取全库、批量导入题录；过滤附件、笔记、批注与已删除条目；作者顺序、期刊、DOI、年份、摘要按 Zotero 字段还原。
 - **BibTeX 导出**：当前课题全部文献可复制为 BibTeX，key 由“姓 + 年份 + 标题首词”稳定生成，处理 LaTeX 特殊字符与 `article`/`inproceedings` 类型。
 - 本机未安装 Zotero 时明确显示“未检测到”，不静默失败；手动选择数据库路径的入口保留。
 
@@ -552,7 +552,7 @@ flowchart TB
   Services --> Run[RunService<br/>runs / run_frames]
   Services --> Jobs[Python / R 任务]
   Services --> LAN[LAN HTTP + UDP 发现]
-  Services --> Zotero[Zotero 只读 SQLite]
+  Services --> Zotero[Zotero SQLite + Connector]
   Services --> Usage[UsageLedger<br/>token / 缓存 / 成本]
   Services --> Sources[OpenAlex / Crossref / EPMC<br/>arXiv / PubMed / DOAJ / S2<br/>Google Scholar / Google Research]
 
@@ -615,7 +615,7 @@ POST start
 
 - RAG 索引在内存中按项目缓存，签名由论文 id/updatedAt/摘要与全文长度生成；文献变更后自动重建，不需要手动“重建索引”。
 - 分块 900–1400 字符、160 字符重叠；BM25 的 `k1=1.3, b=0.75`，标题权重 ×3，CJK 2–4 gram，256 维哈希向量权重 0.2；这是可解释的词袋混合检索，不是黑盒 embedding。
-- Zotero 连接器只读复制 `zotero.sqlite` + WAL/SHM 到临时目录，按 `collections/collectionItems/items/itemData` 还原题录；绝不写回 Zotero。
+- Zotero 连接器只读复制 `zotero.sqlite` + WAL/SHM 到临时目录，按 `collections/collectionItems/items/itemData` 还原题录；推送通过 connector 完成，不直接写回 `zotero.sqlite`。
 - 引用编号在单次回答内稳定：RAG 用 `[R1]`，文献用 `[P1]`，PDF 用 `[p.N]`；UI 可点击回到来源，导出时保留编号。
 
 ### 成本、缓存与上下文
@@ -767,9 +767,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.9.1-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.9.1-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.9.1-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.9.2-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.9.2-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.9.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -929,7 +929,7 @@ node scripts/mock-ai-server.mjs
 - **跨平台是“同一套代码 + 分目标构建”**：Windows 已验证打包与运行；Linux 已配置 AppImage/deb 目标但未在本机产出安装包；Android 不是原生 APK，而是浏览器/PWA。
 - **分子工作台不是量子化学引擎**：只做建模、输入生成与结果文本解析，不执行 Gaussian/ORCA 计算；复杂波函数分析、激发态、周期性体系未覆盖。
 - **Ester / Papilot 协作依赖外部应用**：SciArk 不打包、不代替它们；导入 Ester 只覆盖结构，Papilot 任务的执行与 PDF 审阅在 Papilot 内完成。未安装或依赖缺失时会明确报错。
-- **Zotero 是只读连接**：不写回 Zotero，不同步附件文件；只导入题录，PDF 仍需单独绑定。
+- **Zotero 不直接写数据库**：拉取/推送走只读 SQLite 与 connector，不直接改写 `zotero.sqlite`；附件不同步，PDF 仍需单独绑定。
 - **运行协议是单机/单服务实现**：runs 与 run_frames 存在项目 SQLite 中，没有云端多副本、跨设备接管或服务端队列；同一课题不建议多端同时写。
 - **局域网已验证单机双端**：自动发现、动态密码、消息与快照代码已落地；真实双机/多设备并发仍需在目标局域网验收。动态密码与会话令牌走明文 HTTP，只在可信局域网使用。
 - **Web 控制台默认单用户**：token 是共享密钥，没有多用户账号、权限分级与审计日志；公网部署需自行加反向代理、TLS 与访问控制。
@@ -969,7 +969,16 @@ SciArk/
 
 ## 路线图
 
-2.9.1（当前）：
+2.9.2（当前）：
+
+- **WOS 题录重走产品导入**：方向 4（569 条）与方向 6（OER 557 + HER 255）经 Web of Science 导出 RIS，拆成 8 个批次逐批走「导入题录」UI；去重后 1,245 条全部落库，`source='campus-db-1'`、`tags=['WOS']`、`citations` 与 C3/AD 机构完整。
+- **方向报告写回**：方向评估的「写入写作舱」会把总览 + 分方向 Markdown 写入当前课题 Draft 的 `direction-review` 章节；有则更新、无则创建，写入前不改动其他章节。
+- **Zotero 双向同步**：除只读 SQLite 导入外，新增 connector 状态检测、全库拉取和推送。Zotero 桌面端开启时，对话框显示版本、库内条目数、最近修改时间；「从 Zotero 同步」按 DOI/标题合并，「推送当前课题」通过 `/connector/saveItems` 写入 Zotero。SciArk 不直接改写 `zotero.sqlite`；Local API 未启用时只走 connector。
+- **参考文献导入修复**：`ImportRecord` 现在保留 `tags` 与 `citationCount`，`parseRis` 从 WOS `AN/TC/Z9/N1` 读取来源、标签与被引数；数据库落库不再把 tags 固定写成空数组。
+- **验证**：typecheck 通过；41 个测试文件、335 项单测通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.9.2-x64.exe`（151,589,040B，SHA256 `2CF6F64E4B3D9F550C6D02964A22BA20A7019EF4993EFC6978B3D4DEEFC95139`）、`SciArk-2.9.2-portable.exe`（134,555,242B，SHA256 `75D8842517F53D7EEBB522A6390412D1D394689261F1D0399CF107F8A3906DAA`）、`SciArk-2.9.2-win64-portable.zip`（201,686,624B，SHA256 `3FDD4D05AB617700923C7A1F6F56836704B115D6BD1199882F73B5CF7798496B`）；`release/SHA256SUMS.txt` 已刷新。
+
+2.9.1（已交付）：
 
 - **PDF 题录识别**：`guessPdfMetadata` 不再把竞赛封面（“参赛学生姓名/指导教师”）当标题；优先可信元数据、描述性文件名和正文高分标题，作者只取元数据或标题后的姓名行，并清理 `*`/上标编号。
 - **项目创建与切换**：新建项目可选择“使用同名已有文件夹（保留里面的 PDF 和资料）”，已有 `.sciarkproj` 时明确拒绝；`projects.open()` 现在通过 `projects:opened` 广播同步写作舱/文献雷达的当前课题，不再只改主进程。

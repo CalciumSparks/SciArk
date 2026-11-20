@@ -82,6 +82,12 @@ export function parseRis(text: string): ImportRecord[] {
       const doi = normalizeDoi(get('DO', 'M3'))
       const type = get('TY').toUpperCase()
       const authorValues = ['AU', 'A1', 'A2', 'A3'].flatMap((key) => tags.get(key) ?? [])
+      const accession = get('AN')
+      const wos = /^WOS:/i.test(accession)
+      const n1 = get('N1')
+      const timesCited = n1.match(/Times Cited[^:]*:\s*(\d+)/i)?.[1]
+      const citationText = get('TC', 'Z9') || timesCited || ''
+      const citationValue = Number.parseInt(citationText.replace(/[^\d]/g, ''), 10)
       records.push({
         title: clean(title),
         authors: authorValues.flatMap((value) => authorsFrom(value)).filter(Boolean),
@@ -91,8 +97,10 @@ export function parseRis(text: string): ImportRecord[] {
         abstract: clean(get('AB', 'N2')),
         url: get('UR', 'L2') || null,
         pdfUrl: get('L1', 'L2') || null,
-        source: 'campus',
+        source: wos ? 'campus-db-1' : 'campus',
         openAccess: false,
+        citationCount: Number.isFinite(citationValue) ? citationValue : null,
+        tags: wos ? ['WOS'] : [],
         metadata: {
           importFormat: 'ris',
           type,
@@ -102,11 +110,9 @@ export function parseRis(text: string): ImportRecord[] {
           publisher: get('PB'),
           keywords: get('KW', 'K1'),
           institutions: get('C3', 'AD'),
-          accession: get('AN'),
-          citations: (() => {
-            const value = Number.parseInt(get('TC', 'Z9').replace(/[^\d]/g, ''), 10)
-            return Number.isFinite(value) ? value : null
-          })()
+          accession,
+          citations: Number.isFinite(citationValue) ? citationValue : null,
+          citationCount: Number.isFinite(citationValue) ? citationValue : null
         }
       })
     }

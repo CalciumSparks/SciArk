@@ -56,7 +56,7 @@ import type { CapabilityRegistry } from './capabilities'
 import type { ClusterService } from './cluster'
 import type { ManuscriptService } from './manuscript'
 import { ZoteroService } from './zotero'
-import { papersToBibtex } from '../shared/zotero'
+import { paperToZoteroItem, papersToBibtex } from '../shared/zotero'
 import { searchKnowledge } from './knowledge'
 import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
@@ -174,6 +174,7 @@ function sanitizePaperRecords(results: unknown): RawSearchResult[] {
       citationCount: typeof rec.citationCount === 'number' ? rec.citationCount : null,
       openAccess: Boolean(rec.openAccess),
       type: asString(rec.type, 80),
+      tags: Array.isArray(rec.tags) ? rec.tags.map((tag) => asString(tag, 40)).filter(Boolean).slice(0, 20) : [],
       metadata: typeof rec.metadata === 'object' && rec.metadata !== null ? (rec.metadata as Record<string, unknown>) : {},
       rank: typeof rec.rank === 'number' ? rec.rank : 0
     }
@@ -197,6 +198,8 @@ function resultsToImportRecords(records: unknown): ImportRecord[] {
     pdfUrl: r.pdfUrl,
     source: r.source,
     openAccess: r.openAccess,
+    citationCount: r.citationCount,
+    tags: r.tags ?? [],
     metadata: { ...(r.metadata ?? {}), citationCount: r.citationCount }
   }))
 }
@@ -1145,6 +1148,7 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   )
 
   handle(IPC.zoteroDetect, () => zotero.detect())
+  handle(IPC.zoteroStatus, () => zotero.status())
   handle(IPC.zoteroCollections, () => zotero.collections())
   handle(IPC.zoteroImport, (projectId, collectionId) => {
     const pid = asProject(projectId)
@@ -1153,6 +1157,55 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     const records = zotero.importCollection(id)
     if (records.length > 0) db.addPaperRecords(pid, records)
     return records
+  })
+  handle(IPC.zoteroPull, (projectId) => {
+    const pid = asProject(projectId)
+    const collections = zotero.collections()
+    let added = 0
+    let updated = 0
+    let duplicates = 0
+    const incoming = new Map<string, ImportRecord>()
+    for (const record of zotero.importAll()) {
+      const key = (record.doi || record.title).trim().toLowerCase()
+      if (key) incoming.set(key, record)
+    }
+    for (const record of incoming.values()) {
+      const existing = db
+        .listPapers(pid)
+        .find((paper) => (paper.doi || paper.title).trim().toLowerCase() === (record.doi || record.title).trim().toLowerCase())
+      if (existing) {
+        const incomingMeta = Object.fromEntries(
+          Object.entries(record.metadata ?? {}).filter(([key, value]) => {
+            if (key === 'importFormat') return false
+            if (value === null || value === undefined || value === '') return false
+            if (Array.isArray(value) && value.length === 0) return false
+            return true
+          })
+        )
+        db.updatePaper(pid, existing.id, {
+          abstract: record.abstract || existing.abstract,
+          metadata: { ...existing.metadata, ...incomingMeta, zoteroSyncedAt: new Date().toISOString() },
+          tags: Array.from(
+            new Set([
+              ...existing.tags,
+              ...(Array.isArray(record.metadata?.tags) ? record.metadata.tags.filter((tag): tag is string => typeof tag === 'string') : []),
+              'Zotero'
+            ])
+          )
+        })
+        updated += 1
+      } else {
+        const result = db.addPaperRecords(pid, [record])
+        added += result.added.length
+        duplicates += result.duplicates
+      }
+    }
+    return { collections: collections.length, added, updated, duplicates }
+  })
+  handle(IPC.zoteroPush, async (projectId) => {
+    const pid = asProject(projectId)
+    const items = db.listPapers(pid).map(paperToZoteroItem)
+    return zotero.push(items)
   })
   handle(IPC.zoteroBibtex, (projectId) => papersToBibtex(db.listPapers(asProject(projectId))))
 

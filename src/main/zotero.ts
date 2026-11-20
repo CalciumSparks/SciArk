@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,7 +8,10 @@ import {
   zoteroItemToRecord,
   type ZoteroCollection,
   type ZoteroCreatorRow,
-  type ZoteroDetectResult
+  type ZoteroDetectResult,
+  type ZoteroPushResult,
+  type ZoteroSaveItem,
+  type ZoteroSyncStatus
 } from '../shared/zotero'
 
 /**
@@ -104,6 +108,61 @@ export class ZoteroService {
     return { available: true, path, version: info.version }
   }
 
+  /** 探测数据库 + Zotero connector，用于界面上的“实时”状态。 */
+  async status(): Promise<ZoteroSyncStatus> {
+    const detected = this.detect()
+    let lastModified: string | null = null
+    let itemCount: number | undefined
+    if (detected.path) {
+      try {
+        lastModified = statSync(detected.path).mtime.toISOString()
+        itemCount = this.withTempDatabase((db) => {
+          if (!hasTable(db, 'items')) return 0
+          const row = db.prepare('SELECT COUNT(*) AS count FROM items').get() as Row | undefined
+          return intOf(row?.count, 0)
+        }, 0)
+      } catch {
+        // 数据库被 Zotero 锁定时只读探测失败，保留路径即可。
+      }
+    }
+    let connector = false
+    let appVersion: string | undefined
+    try {
+      const response = await fetch('http://127.0.0.1:23119/connector/ping', {
+        signal: AbortSignal.timeout(1_500)
+      })
+      connector = response.ok
+      appVersion = response.headers.get('x-zotero-version') ?? undefined
+    } catch {
+      connector = false
+    }
+    return { ...detected, lastModified, connector, appVersion, itemCount }
+  }
+
+  /** 把 SciArk 文献通过 Zotero 桌面端 connector 保存到当前 Zotero 分类。 */
+  async push(items: ZoteroSaveItem[]): Promise<ZoteroPushResult> {
+    if (!items.length) return { pushed: 0, message: '没有可推送的文献。' }
+    let response: Response
+    try {
+      response = await fetch('http://127.0.0.1:23119/connector/saveItems', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionID: randomUUID(),
+          uri: 'https://sciark.local/library',
+          items
+        }),
+        signal: AbortSignal.timeout(15_000)
+      })
+    } catch {
+      throw new Error('Zotero 没有运行，或没有开启“允许其他应用与 Zotero 通信”。请先打开 Zotero 后重试。')
+    }
+    if (!response.ok) {
+      throw new Error(`Zotero 拒绝保存（HTTP ${response.status}）。请确认 Zotero 已打开且 connector 可用。`)
+    }
+    return { pushed: items.length, message: `已推送 ${items.length} 条到 Zotero 当前分类。` }
+  }
+
   /** 读取全部分类（集合）及每个集合中可导入的文献数量。 */
   collections(): ZoteroCollection[] {
     return this.withTempDatabase((db) => {
@@ -153,6 +212,17 @@ export class ZoteroService {
    */
   importCollection(collectionId: number): ImportRecord[] {
     if (!Number.isInteger(collectionId)) return []
+    return this.importItems(collectionId)
+  }
+
+  /** 读取“我的文库”中全部 regular item（含未分类条目）。 */
+  importAll(): ImportRecord[] {
+    return this.importItems('all')
+  }
+
+  private importItems(scope: number | 'all'): ImportRecord[] {
+    const all = scope === 'all'
+    const scopeParams: number[] = all ? [] : [scope]
 
     return this.withTempDatabase((db) => {
       if (
@@ -172,15 +242,14 @@ export class ZoteroService {
       const itemRows = db
         .prepare(
           `SELECT i.itemID AS itemID, it.typeName AS typeName
-             FROM collectionItems ci
-             JOIN items i ON i.itemID = ci.itemID
+             FROM ${all ? 'items i' : 'collectionItems ci JOIN items i ON i.itemID = ci.itemID'}
              JOIN itemTypes it ON it.itemTypeID = i.itemTypeID
-            WHERE ci.collectionID = ?
+            WHERE ${all ? '1 = 1' : 'ci.collectionID = ?'}
               ${deletedFilter}
               AND it.typeName NOT IN ('attachment', 'note', 'annotation')
-            ORDER BY ci.orderIndex ASC, i.itemID ASC`
+            ORDER BY ${all ? 'i.itemID ASC' : 'ci.orderIndex ASC, i.itemID ASC'}`
         )
-        .all(collectionId) as Row[]
+        .all(...scopeParams) as Row[]
 
       if (!itemRows.length) return []
 
@@ -192,9 +261,9 @@ export class ZoteroService {
                FROM itemData d
                JOIN fields f ON f.fieldID = d.fieldID
                JOIN itemDataValues v ON v.valueID = d.valueID
-              WHERE d.itemID IN (SELECT itemID FROM collectionItems WHERE collectionID = ?)`
+              WHERE d.itemID IN (SELECT itemID FROM ${all ? 'items' : 'collectionItems WHERE collectionID = ?'})`
           )
-          .all(collectionId) as Row[]
+          .all(...scopeParams) as Row[]
 
         for (const row of dataRows) {
           const itemID = intOrNull(row.itemID)
@@ -221,8 +290,8 @@ export class ZoteroService {
                           FROM itemCreators ic
                           JOIN creators c ON c.creatorID = ic.creatorID
                           JOIN creatorData cd ON cd.creatorDataID = c.creatorDataID
-                          JOIN collectionItems ci ON ci.itemID = ic.itemID
-                         WHERE ci.collectionID = ?
+                          ${all ? '' : 'JOIN collectionItems ci ON ci.itemID = ic.itemID'}
+                         WHERE ${all ? 'ic.itemID IN (SELECT itemID FROM items)' : 'ci.collectionID = ?'}
                          ORDER BY ic.itemID ASC, ic.orderIndex ASC`
         } else if (hasColumn(db, 'creators', 'firstName') || hasColumn(db, 'creators', 'lastName')) {
           creatorSql = `SELECT ic.itemID AS itemID,
@@ -232,13 +301,13 @@ export class ZoteroService {
                                ic.orderIndex AS orderIndex
                           FROM itemCreators ic
                           JOIN creators c ON c.creatorID = ic.creatorID
-                          JOIN collectionItems ci ON ci.itemID = ic.itemID
-                         WHERE ci.collectionID = ?
+                          ${all ? '' : 'JOIN collectionItems ci ON ci.itemID = ic.itemID'}
+                         WHERE ${all ? 'ic.itemID IN (SELECT itemID FROM items)' : 'ci.collectionID = ?'}
                          ORDER BY ic.itemID ASC, ic.orderIndex ASC`
         }
 
         if (creatorSql) {
-          const creatorRows = db.prepare(creatorSql).all(collectionId) as Row[]
+          const creatorRows = db.prepare(creatorSql).all(...scopeParams) as Row[]
           for (const row of creatorRows) {
             const itemID = intOrNull(row.itemID)
             if (itemID === null) continue
@@ -261,11 +330,11 @@ export class ZoteroService {
             `SELECT it.itemID AS itemID, t.name AS name
                FROM itemTags it
                JOIN tags t ON t.tagID = it.tagID
-               JOIN collectionItems ci ON ci.itemID = it.itemID
-              WHERE ci.collectionID = ?
+               ${all ? '' : 'JOIN collectionItems ci ON ci.itemID = it.itemID'}
+              WHERE ${all ? 'it.itemID IN (SELECT itemID FROM items)' : 'ci.collectionID = ?'}
               ORDER BY t.name ASC`
           )
-          .all(collectionId) as Row[]
+          .all(...scopeParams) as Row[]
 
         for (const row of tagRows) {
           const itemID = intOrNull(row.itemID)

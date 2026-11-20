@@ -50,6 +50,30 @@ export interface ZoteroDetectResult {
   version?: string
 }
 
+/** Zotero 连接状态（在探测结果上增加实时同步信息）。 */
+export interface ZoteroSyncStatus extends ZoteroDetectResult {
+  /** zotero.sqlite 最后修改时间，ISO 字符串。 */
+  lastModified: string | null
+  /** Zotero 桌面端 connector 服务是否在线。 */
+  connector: boolean
+  /** connector 返回的 Zotero 版本。 */
+  appVersion?: string
+  /** Zotero 条目总数（读不到时省略）。 */
+  itemCount?: number
+}
+
+export interface ZoteroPullResult {
+  collections: number
+  added: number
+  updated: number
+  duplicates: number
+}
+
+export interface ZoteroPushResult {
+  pushed: number
+  message: string
+}
+
 /** 非文献条目：附件、笔记、批注都不算可导入的文献。 */
 const NON_REGULAR_ITEM_TYPES = new Set(['attachment', 'note', 'annotation'])
 
@@ -161,6 +185,53 @@ export function zoteroItemToRecord(row: ZoteroItemRow): ImportRecord | null {
     source: 'file',
     openAccess: false,
     metadata
+  }
+}
+
+/** Zotero connector saveItems 接口接受的最小条目形状。 */
+export interface ZoteroSaveItem {
+  itemType: string
+  title: string
+  creators: Array<{ creatorType: 'author'; firstName?: string; lastName: string }>
+  date?: string
+  publicationTitle?: string
+  DOI?: string
+  url?: string
+  abstractNote?: string
+  tags: Array<{ tag: string }>
+  extra?: string
+}
+
+function splitAuthor(author: string): { firstName: string; lastName: string } {
+  const value = author.trim()
+  if (!value) return { firstName: '', lastName: '' }
+  if (value.includes(',')) {
+    const [last, first] = value.split(',', 2)
+    return { firstName: (first ?? '').trim(), lastName: last.trim() }
+  }
+  const parts = value.split(/\s+/)
+  if (parts.length === 1) return { firstName: '', lastName: parts[0] }
+  return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] }
+}
+
+/** 把 SciArk 文献转换成 Zotero connector 可保存的条目。 */
+export function paperToZoteroItem(paper: Paper): ZoteroSaveItem {
+  const creators = (paper.authors ?? [])
+    .map(splitAuthor)
+    .filter((creator) => creator.lastName)
+    .map((creator) => ({ creatorType: 'author' as const, ...creator }))
+  const tags = Array.from(new Set([...(paper.tags ?? []), 'SciArk'])).map((tag) => ({ tag }))
+  return {
+    itemType: 'journalArticle',
+    title: paper.title,
+    creators,
+    date: paper.year ? String(paper.year) : undefined,
+    publicationTitle: paper.venue || undefined,
+    DOI: paper.doi || undefined,
+    url: paper.url || undefined,
+    abstractNote: paper.abstract || undefined,
+    tags,
+    extra: `SciArk paper ID: ${paper.id}`
   }
 }
 
