@@ -22,12 +22,12 @@ interface EvaluatedRow extends DirectionRow {
 }
 
 const DEFAULT_ROWS: DirectionRow[] = [
-  { id: 'd1', name: '方向 1 · 光催化海水薄膜', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '' },
-  { id: 'd2', name: '方向 2 · NiFe-LDH/IF', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '' },
-  { id: 'd3', name: '方向 3 · RuGa 合金', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '' },
-  { id: 'd4', name: '方向 4 · MOFs', wosCount: 569, avgCitations: 0, institutionShare: 50, note: 'WOS 命中量由用户提供' },
-  { id: 'd5', name: '方向 5 · Mo₂C 陶瓷电极', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '' },
-  { id: 'd6', name: '方向 6 · NiO', wosCount: 812, avgCitations: 0, institutionShare: 50, note: '557 OER + 255 HER，由用户提供' }
+  { id: 'd1', name: '方向 1 · 光催化海水薄膜', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd2', name: '方向 2 · NiFe-LDH/IF', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd3', name: '方向 3 · RuGa 合金', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd4', name: '方向 4 · MOFs', wosCount: 569, avgCitations: 50.6, institutionShare: 38, note: 'WOS 569 条，去重 568；平均被引 50.6；中科院/985 38%' },
+  { id: 'd5', name: '方向 5 · Mo₂C 陶瓷电极', wosCount: 0, avgCitations: 0, institutionShare: 50, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd6', name: '方向 6 · NiO', wosCount: 812, avgCitations: 43.3, institutionShare: 30, note: 'WOS 812 条（557 OER + 255 HER），去重 684；平均被引 43.3；中科院/985 30%' }
 ]
 
 function directionOf(paper: Paper): string {
@@ -88,7 +88,7 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
 
   const markdown = useMemo(() => {
     const lines = [
-      '| 排名 | 方向 | WOS 条数 | 平均被引 | 机构层次% | 本地全文 | 近五年占比 | 评分 |',
+      '| 排名 | 方向 | WOS 条数 | 平均被引 | 中科院/985 占比 | 本地全文 | 近五年占比 | 评分 |',
       '|---:|---|---:|---:|---:|---:|---:|---:|'
     ]
     for (const row of ranking) {
@@ -96,7 +96,7 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
         `| ${row.rank} | ${row.name} | ${row.wosCount || '—'} | ${row.avgCitations || '—'} | ${row.institutionShare}% | ${row.localCount} | ${Math.round(row.recentShare * 100)}% | ${row.score} |`
       )
     }
-    lines.push('', '评分 = 体量 25% + 平均被引 25% + 机构层次 20% + 近五年占比 15% + 本地全文 15%。4/6 的 WOS 条数来自用户提供；被引/机构字段需 WOS 题录补齐后填写，未填写时为 0。')
+    lines.push('', '评分 = 体量 25% + 平均被引 25% + 中科院/985 占比 20% + 近五年占比 15% + 本地全文 15%。方向 4/6 的 WOS 数据来自 2026-11-20 Web of Science Core Collection RIS 导出；本地方向未做 WOS 机构统计，50% 为占位值。')
     return lines.join('\n')
   }, [ranking])
 
@@ -106,8 +106,8 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
         <div>
           <h3>研究方向综合评价</h3>
           <p>
-            用统一维度比较多个方向：文献体量、平均被引、作者机构层次、近五年占比、本地全文完整度。WOS 条数可手工填写；
-            被引与机构层次在 WOS 题录导出后填写，未获得数据时不要用估算值冒充。
+            用统一维度比较多个方向：文献体量、平均被引、中科院/985 机构占比、近五年占比、本地全文完整度。WOS 条数可手工填写；
+            被引与机构占比在 WOS 题录导出后填写，未获得数据时不要用估算值冒充。
           </p>
         </div>
         <div className="direction-review__actions">
@@ -139,7 +139,7 @@ export function DirectionReviewView({ papers }: { papers: Paper[] }): React.JSX.
               <th>方向</th>
               <th>WOS 条数</th>
               <th>平均被引</th>
-              <th>机构层次 %</th>
+              <th>中科院/985 占比</th>
               <th>本地全文</th>
               <th>近五年</th>
               <th>评分</th>
