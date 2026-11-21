@@ -1,0 +1,344 @@
+<Page
+    x:Class="SciArk.WinUI.Views.WorkspacePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource PaperBrush}"
+    NavigationCacheMode="Disabled">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="248" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ============================================================ sidebar -->
+        <Border Grid.Column="0"
+                Background="{StaticResource PaperWarmBrush}"
+                BorderBrush="{StaticResource LineSoftBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="12,16,12,12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Spacing="5" Margin="6,0,6,0">
+                    <TextBlock Text="SCiARK / PROJECT"
+                               Style="{StaticResource EyebrowTextStyle}"
+                               FontSize="10" />
+                    <TextBlock x:Name="SidebarProjectTitle"
+                               Style="{StaticResource SectionTitleTextStyle}"
+                               FontSize="14"
+                               MaxLines="2"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="SidebarFieldText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                        <Border Style="{StaticResource ChipBorderStyle}" Padding="7,2">
+                            <TextBlock x:Name="SidebarStageText" Style="{StaticResource ChipTextStyle}" />
+                        </Border>
+                        <TextBlock x:Name="SidebarCoreText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Grid.Row="1"
+                        Style="{StaticResource DividerBorderStyle}"
+                        Margin="6,14,6,0" />
+
+                <ScrollViewer Grid.Row="2"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Margin="0,4,0,0">
+                    <StackPanel x:Name="NavPanel" Spacing="1" />
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="3" Spacing="8" Margin="2,12,2,0">
+                    <Border Style="{StaticResource DividerBorderStyle}" Margin="4,0,4,8" />
+                    <Button Content="←  返回启动页"
+                            Style="{StaticResource GhostButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Click="OnBackClick" />
+                    <TextBlock x:Name="SidebarDataDirText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               FontSize="10.5"
+                               MaxLines="2"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="4,0,0,0" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== main -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="66" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0"
+                    Background="{StaticResource PaperBrush}"
+                    BorderBrush="{StaticResource LineSoftBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="22,0">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Content="←"
+                            Style="{StaticResource CircleGhostButtonStyle}"
+                            Click="OnBackClick"
+                            VerticalAlignment="Center"
+                            ToolTipService.ToolTip="返回启动页" />
+
+                    <StackPanel Grid.Column="1"
+                                Spacing="2"
+                                MinWidth="0"
+                                VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderModuleText"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="HeaderMetaText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="10"
+                                VerticalAlignment="Center">
+                        <Border Style="{StaticResource ChipBorderStyle}" Padding="8,3">
+                            <TextBlock x:Name="HeaderStageText" Style="{StaticResource ChipTextStyle}" />
+                        </Border>
+                        <TextBlock x:Name="HeaderCoreText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="180" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer x:Name="ContentScroll"
+                          Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <Grid Margin="30,26,30,34" MaxWidth="940" HorizontalAlignment="Center">
+                    <StackPanel Spacing="18">
+
+                        <!-- =============================================== workbench -->
+                        <StackPanel x:Name="WorkbenchPanel" Spacing="16">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="MODULE 00 / WORKBENCH" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="研究工作台" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Style="{StaticResource BodyTextStyle}"
+                                           MaxWidth="700"
+                                           HorizontalAlignment="Left"
+                                           Text="课题档案由 NativeCore 提供。这一窗口只呈现核心已有的数据，不读写 SQLite，也不缓存凭据。" />
+                            </StackPanel>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="14">
+                                    <Grid>
+                                        <TextBlock Text="课题档案" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <TextBlock x:Name="ArchiveUpdatedText"
+                                                   HorizontalAlignment="Right"
+                                                   Style="{StaticResource CaptionTextStyle}" />
+                                    </Grid>
+
+                                    <TextBlock Text="研究问题" Style="{StaticResource FormLabelTextStyle}" />
+                                    <Border Background="{StaticResource PaperWarmBrush}"
+                                            BorderBrush="{StaticResource LineSoftBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="16,14">
+                                        <TextBlock x:Name="ArchiveQuestionText"
+                                                   Style="{StaticResource QuoteTextStyle}"
+                                                   Text="—" />
+                                    </Border>
+
+                                    <Grid ColumnSpacing="14" RowSpacing="9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="研究领域" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ArchiveFieldText" Style="{StaticResource BodyTextStyle}" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="研究类型" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ArchiveTypeText" Style="{StaticResource BodyTextStyle}" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="当前阶段" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ArchiveStageText" Style="{StaticResource BodyTextStyle}" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="最近更新" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="ArchiveTimeText" Style="{StaticResource BodyTextStyle}" />
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="课题文件" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ArchiveFileText" Style="{StaticResource MonoTextStyle}" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="课题 ID" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="ArchiveIdText" Style="{StaticResource MonoTextStyle}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="原生核心" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <Grid ColumnSpacing="14" RowSpacing="9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="核心版本" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="CoreVersionText" Style="{StaticResource BodyTextStyle}" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="契约版本" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ContractVersionText" Style="{StaticResource BodyTextStyle}" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="数据目录" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DataDirText" Style="{StaticResource MonoTextStyle}" TextWrapping="Wrap" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="DLL 路径" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="LibraryPathText" Style="{StaticResource MonoTextStyle}" TextWrapping="Wrap" />
+                                    </Grid>
+                                    <TextBlock x:Name="CoreStatusNoteText"
+                                               Visibility="Collapsed"
+                                               Foreground="{StaticResource RedBrush}"
+                                               Style="{StaticResource CaptionTextStyle}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SunkCardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="这一版接通了什么" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Style="{StaticResource BodyTextStyle}"
+                                               Text="· 最近课题列表、打开课题、新建课题，全部经由 NativeCore 契约 v1 的 JSON 信封。" />
+                                    <TextBlock Style="{StaticResource BodyTextStyle}"
+                                               Text="· 数据库与项目文件归核心所有；桌面壳不直接连接 SQLite。" />
+                                    <TextBlock Style="{StaticResource BodyTextStyle}"
+                                               Text="· 缺少 sciark_core.dll 时启动页给出可操作的提示与搜索路径，窗口保持可用。" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="后续航段" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource SignalChipBorderStyle}">
+                                            <TextBlock Text="M2" Style="{StaticResource SignalChipTextStyle}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   Text="研究航图、文献雷达、方案设计。" />
+                                    </Grid>
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource SignalChipBorderStyle}">
+                                            <TextBlock Text="M3" Style="{StaticResource SignalChipTextStyle}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   Text="数据工作台、图表工坊、写作舱与 .docx 导出。" />
+                                    </Grid>
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource SignalChipBorderStyle}">
+                                            <TextBlock Text="M4" Style="{StaticResource SignalChipTextStyle}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   Text="知识库、协作台、研究代理与后台任务。" />
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                               Text="本窗口优先保证原生壳稳定；未迁移的模块只显示真实状态，不伪造功能。" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- ============================================ placeholder -->
+                        <StackPanel x:Name="PlaceholderPanel" Spacing="16" Visibility="Collapsed">
+                            <StackPanel Spacing="6">
+                                <TextBlock x:Name="PlaceholderEyebrow"
+                                           Text="MODULE 01 / VOYAGE"
+                                           Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="模块尚未迁移" Style="{StaticResource PageTitleTextStyle}" />
+                            </StackPanel>
+
+                            <Border Style="{StaticResource CardBorderStyle}" Padding="38,40">
+                                <StackPanel Spacing="12" HorizontalAlignment="Center">
+                                    <TextBlock x:Name="PlaceholderNumberText"
+                                               Text="01"
+                                               FontFamily="{StaticResource DisplayFontFamily}"
+                                               FontSize="58"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource PaperDeepBrush}"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="PlaceholderTitleText"
+                                               Style="{StaticResource PageTitleTextStyle}"
+                                               FontSize="20"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="PlaceholderDescriptionText"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               TextAlignment="Center"
+                                               MaxWidth="520" />
+                                    <Border x:Name="PlaceholderMilestoneChip"
+                                            Style="{StaticResource ChipBorderStyle}"
+                                            HorizontalAlignment="Center"
+                                            Margin="0,4,0,0">
+                                        <TextBlock x:Name="PlaceholderMilestoneText" Style="{StaticResource ChipTextStyle}" />
+                                    </Border>
+                                    <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                               TextAlignment="Center"
+                                               MaxWidth="520"
+                                               Margin="0,6,0,0"
+                                               Text="Electron 版已有原型；Windows 原生版按 ARCHITECTURE.md 的里程碑迁移。在接通之前，这一页不会伪造数据或按钮。" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Page>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>SciArk.NativeCore</RootNamespace>
+    <AssemblyName>SciArk.NativeCore</AssemblyName>
+  </PropertyGroup>
+
+  <!-- The wrapper is intentionally UI-framework free so the WinUI app and the headless
+       probe (SciArk.NativeCore.Probe) share exactly the same P/Invoke + JSON code. -->
+
+</Project>

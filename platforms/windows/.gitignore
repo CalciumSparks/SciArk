@@ -1,0 +1,9 @@
+# .NET 构建产物
+bin/
+obj/
+*.user
+*.suo
+
+# 本地运行日志 / 截图草稿
+artifacts/
+run*.log

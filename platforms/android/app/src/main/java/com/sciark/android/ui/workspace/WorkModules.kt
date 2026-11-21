@@ -1,0 +1,94 @@
+package com.sciark.android.ui.workspace
+
+/** 工作区模块定义。M1 只提供导航壳，真实能力随共享内核逐项接入。 */
+data class WorkModule(
+    val id: String,
+    val code: String,
+    val title: String,
+    val shortTitle: String,
+    val description: String,
+    val status: ModuleStatus,
+)
+
+enum class ModuleStatus(val label: String) {
+    ACTIVE("M1 可用"),
+    PLANNED("规划中"),
+    SETTINGS("本地设置"),
+}
+
+object WorkModules {
+    val overview = WorkModule(
+        id = "overview",
+        code = "00",
+        title = "项目概览",
+        shortTitle = "概览",
+        description = "研究问题、阶段进度与项目档案",
+        status = ModuleStatus.ACTIVE,
+    )
+
+    val literature = WorkModule(
+        id = "literature",
+        code = "M2",
+        title = "文献工作台",
+        shortTitle = "文献",
+        description = "检索、阅读、证据矩阵与综述草稿",
+        status = ModuleStatus.PLANNED,
+    )
+
+    val writing = WorkModule(
+        id = "writing",
+        code = "M3",
+        title = "写作工作台",
+        shortTitle = "写作",
+        description = "章节大纲、引用与草稿版本",
+        status = ModuleStatus.PLANNED,
+    )
+
+    val compute = WorkModule(
+        id = "compute",
+        code = "M4",
+        title = "计算工作台",
+        shortTitle = "计算",
+        description = "分析脚本、运行记录与结果登记",
+        status = ModuleStatus.PLANNED,
+    )
+
+    val assistant = WorkModule(
+        id = "assistant",
+        code = "AI",
+        title = "研究助理",
+        shortTitle = "助理",
+        description = "基于项目语境的问答与草稿协作",
+        status = ModuleStatus.PLANNED,
+    )
+
+    val collaboration = WorkModule(
+        id = "collaboration",
+        code = "CO",
+        title = "协作与审阅",
+        shortTitle = "协作",
+        description = "批注、审阅与项目共享",
+        status = ModuleStatus.PLANNED,
+    )
+
+    val settings = WorkModule(
+        id = "settings",
+        code = "M1",
+        title = "设置",
+        shortTitle = "设置",
+        description = "内核来源、外观与本地数据",
+        status = ModuleStatus.SETTINGS,
+    )
+
+    val all: List<WorkModule> = listOf(
+        overview,
+        literature,
+        writing,
+        compute,
+        assistant,
+        collaboration,
+        settings,
+    )
+
+    fun find(id: String): WorkModule = all.firstOrNull { it.id == id } ?: overview
+}

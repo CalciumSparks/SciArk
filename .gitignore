@@ -19,3 +19,13 @@ Thumbs.db
 .research/
 research/
 .archify/
+
+# Native workspaces (build outputs)
+core/target/
+platforms/windows/**/bin/
+platforms/windows/**/obj/
+platforms/android/.gradle/
+platforms/android/**/build/
+platforms/android/local.properties
+platforms/linux/**/target/
+.native-smoke/

@@ -1,0 +1,474 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace SciArk.NativeCore;
+
+/// <summary>
+/// P/Invoke wrapper for the Rust core's C ABI (see <c>protocol/native-core-v1.md</c>).
+/// <para>
+/// Every call is a synchronous JSON request/response round trip:
+/// <c>sciark_core_invoke(requestUtf8, out responseUtf8)</c>. A missing or unloadable
+/// <c>sciark_core.dll</c> surfaces as <see cref="NativeCoreUnavailableException"/> rather than a
+/// process crash, so the UI can show setup guidance.
+/// </para>
+/// </summary>
+public sealed class NativeCoreClient
+{
+    public const string LibraryName = "sciark_core";
+    public const string LibraryFileName = "sciark_core.dll";
+
+    /// <summary>Environment override, useful for tests and side-by-side builds.</summary>
+    public const string LibraryPathEnvironmentVariable = "SCIARK_CORE_DLL";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = false,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private static readonly object ResolverGate = new();
+    private static IntPtr _libraryHandle = IntPtr.Zero;
+    private static string? _loadedLibraryPath;
+
+    private readonly object _invokeGate = new();
+    private readonly string? _explicitLibraryPath;
+    private IReadOnlyList<string> _searchPaths = [];
+
+    static NativeCoreClient()
+    {
+        // Resolve the core explicitly: the app is unpackaged, so "next to the exe" must be
+        // searched deliberately, and a missing DLL must not throw out of LoadLibrary.
+        NativeLibrary.SetDllImportResolver(typeof(NativeCoreClient).Assembly, ResolveLibrary);
+    }
+
+    /// <param name="explicitLibraryPath">
+    /// Optional absolute path to <c>sciark_core.dll</c>. When null the resolver checks the
+    /// <c>SCIARK_CORE_DLL</c> environment variable, the application directory, and the repository
+    /// build folders (developer convenience when running straight from <c>bin/</c>).
+    /// </param>
+    public NativeCoreClient(string? explicitLibraryPath = null)
+    {
+        _explicitLibraryPath = NullIfBlank(explicitLibraryPath);
+        _searchPaths = EnumerateCandidates(_explicitLibraryPath).ToList();
+    }
+
+    /// <summary>Last probe result; <see cref="NativeCoreState.Unknown"/> before <see cref="Probe"/>.</summary>
+    public NativeCoreStatus Status { get; private set; } = NativeCoreStatus.Unknown([]);
+
+    /// <summary>Absolute path of the library that was actually loaded, when known.</summary>
+    public string? LoadedLibraryPath => _loadedLibraryPath;
+
+    /// <summary>Absolute paths probed for the library.</summary>
+    public IReadOnlyList<string> SearchPaths => _searchPaths;
+
+    /// <summary>
+    /// Loads the library and calls <c>core.version</c>. Never throws; failures are reported in the
+    /// returned <see cref="NativeCoreStatus"/> so the launcher can keep rendering.
+    /// </summary>
+    public NativeCoreStatus Probe()
+    {
+        _searchPaths = EnumerateCandidates(_explicitLibraryPath).ToList();
+
+        try
+        {
+            var version = GetVersion();
+            var libPath = _loadedLibraryPath;
+            Status = NativeCoreStatus.Ready(version, libPath, _searchPaths);
+        }
+        catch (NativeCoreUnavailableException ex)
+        {
+            // Reset so a retry after copying the DLL re-runs the probe instead of reusing a miss.
+            ResetLibraryCache();
+            Status = NativeCoreStatus.Missing(
+                "找不到或无法加载原生核心 sciark_core.dll。请构建 Rust 核心后把 DLL 复制到应用目录，或设置 SCIARK_CORE_DLL 环境变量。",
+                _searchPaths,
+                null);
+            _ = ex;
+        }
+        catch (NativeCoreException ex)
+        {
+            Status = NativeCoreStatus.Failed($"核心返回错误（{ex.Code}）：{ex.Message}", _searchPaths, _loadedLibraryPath);
+        }
+        catch (Exception ex)
+        {
+            Status = NativeCoreStatus.Failed($"核心探测失败：{ex.Message}", _searchPaths, _loadedLibraryPath);
+        }
+
+        return Status;
+    }
+
+    /// <summary>Invokes a core method and returns its <c>result</c> payload.</summary>
+    /// <exception cref="NativeCoreUnavailableException">The native library is missing.</exception>
+    /// <exception cref="NativeCoreException">The core answered <c>"ok": false</c>.</exception>
+    /// <exception cref="NativeCoreInvocationException">The transport status was non-zero or malformed.</exception>
+    public JsonElement Invoke(string method, IReadOnlyDictionary<string, object?>? parameters = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+
+        var request = new Dictionary<string, object?>
+        {
+            ["id"] = Guid.NewGuid().ToString("N"),
+            ["method"] = method,
+            ["params"] = parameters ?? new Dictionary<string, object?>()
+        };
+
+        var payload = JsonSerializer.Serialize(request, JsonOptions);
+        var responseJson = InvokeTransport(payload, method);
+        return ReadEnvelope(responseJson, method);
+    }
+
+    /// <summary>Convenience helper that deserializes the result into <typeparamref name="T"/>.</summary>
+    public T Invoke<T>(string method, IReadOnlyDictionary<string, object?>? parameters = null)
+    {
+        var result = Invoke(method, parameters);
+        try
+        {
+            return result.Deserialize<T>(JsonOptions)
+                   ?? throw new NativeCoreInvocationException(0, $"核心方法 {method} 返回了空结果。", result.GetRawText());
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 {method} 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    public CoreVersionInfo GetVersion() => Invoke<CoreVersionInfo>("core.version");
+
+    public BootstrapResult Bootstrap() => Invoke<BootstrapResult>("app.bootstrap");
+
+    public IReadOnlyList<ProjectSummary> ListProjects() =>
+        Invoke<List<ProjectSummary>>("projects.list") ?? [];
+
+    public ProjectSummary OpenProject(string projectId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        return Invoke<ProjectSummary>("projects.open", new Dictionary<string, object?>
+        {
+            ["id"] = projectId
+        });
+    }
+
+    public ProjectSummary CreateProject(CreateProjectRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Invoke<ProjectSummary>("projects.create", new Dictionary<string, object?>
+        {
+            ["title"] = request.Title,
+            ["field"] = request.Field,
+            ["question"] = request.Question,
+            ["summary"] = request.Summary,
+            ["researchType"] = request.ResearchType,
+            ["stage"] = request.Stage
+        });
+    }
+
+    public CoreSettings GetSettings() => Invoke<CoreSettings>("settings.get");
+
+    /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
+    public static string? ReadNativeVersionString()
+    {
+        try
+        {
+            var ptr = NativeMethods.sciark_core_version();
+            return ptr == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(ptr);
+        }
+        catch (DllNotFoundException)
+        {
+            return null;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Transport
+    // ---------------------------------------------------------------------------------------
+
+    private string InvokeTransport(string payload, string method)
+    {
+        lock (_invokeGate)
+        {
+            IntPtr response = IntPtr.Zero;
+            int status;
+            try
+            {
+                status = NativeMethods.sciark_core_invoke(payload, out response);
+            }
+            catch (Exception ex) when (IsLibraryLoadFailure(ex))
+            {
+                ResetLibraryCache();
+                throw new NativeCoreUnavailableException(
+                    $"无法加载 {LibraryFileName}（{ex.GetType().Name}）。请确认 DLL 与应用同目录、架构为 x64，且为可加载的 cdylib。",
+                    _searchPaths,
+                    ex);
+            }
+
+            string? json = null;
+            try
+            {
+                if (response != IntPtr.Zero)
+                {
+                    // Copy before freeing: the string is owned by the core.
+                    json = Marshal.PtrToStringUTF8(response);
+                }
+            }
+            finally
+            {
+                if (response != IntPtr.Zero)
+                {
+                    NativeMethods.sciark_core_free(response);
+                }
+            }
+
+            if (status != 0)
+            {
+                throw new NativeCoreInvocationException(
+                    status,
+                    $"原生核心拒绝了请求（返回码 {status}）：{Truncate(json, 400) ?? "无响应体"}。",
+                    json);
+            }
+
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                throw new NativeCoreInvocationException(status, $"核心方法 {method} 没有返回响应体。", json);
+            }
+
+            return json!;
+        }
+    }
+
+    private static JsonElement ReadEnvelope(string responseJson, string method)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(responseJson);
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"核心响应不是合法 JSON：{ex.Message}", responseJson, ex);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new NativeCoreInvocationException(0, "核心响应不是 JSON 对象。", responseJson);
+            }
+
+            var ok = root.TryGetProperty("ok", out var okElement)
+                     && (okElement.ValueKind == JsonValueKind.True || okElement.ValueKind == JsonValueKind.False);
+
+            if (!ok)
+            {
+                throw new NativeCoreInvocationException(0, "核心响应缺少布尔字段 ok。", responseJson);
+            }
+
+            if (!okElement.GetBoolean())
+            {
+                var code = "unknown";
+                var message = "核心未提供错误说明。";
+                if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                {
+                    if (error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
+                    {
+                        code = codeElement.GetString() ?? code;
+                    }
+
+                    if (error.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.String)
+                    {
+                        message = messageElement.GetString() ?? message;
+                    }
+                }
+
+                throw new NativeCoreException(code, message, method);
+            }
+
+            if (!root.TryGetProperty("result", out var result))
+            {
+                throw new NativeCoreInvocationException(0, "核心响应缺少 result 字段。", responseJson);
+            }
+
+            return result.Clone();
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Library resolution
+    // ---------------------------------------------------------------------------------------
+
+    private static IntPtr ResolveLibrary(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
+        {
+            return IntPtr.Zero;
+        }
+
+        lock (ResolverGate)
+        {
+            if (_libraryHandle != IntPtr.Zero)
+            {
+                return _libraryHandle;
+            }
+
+            var explicitPath = NullIfBlank(Environment.GetEnvironmentVariable(LibraryPathEnvironmentVariable));
+            foreach (var candidate in EnumerateCandidates(explicitPath))
+            {
+                if (!File.Exists(candidate))
+                {
+                    continue;
+                }
+
+                if (NativeLibrary.TryLoad(candidate, out var handle))
+                {
+                    _libraryHandle = handle;
+                    _loadedLibraryPath = candidate;
+                    return handle;
+                }
+            }
+
+            return IntPtr.Zero;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateCandidates(string? explicitPath)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            var full = SafeFullPath(explicitPath);
+            if (full is not null && seen.Add(full))
+            {
+                yield return full;
+            }
+        }
+
+        var environmentOverride = NullIfBlank(Environment.GetEnvironmentVariable(LibraryPathEnvironmentVariable));
+        if (environmentOverride is not null)
+        {
+            var full = SafeFullPath(environmentOverride);
+            if (full is not null && seen.Add(full))
+            {
+                yield return full;
+            }
+        }
+
+        var baseDirectory = SafeFullPath(AppContext.BaseDirectory);
+        if (baseDirectory is not null)
+        {
+            foreach (var candidate in new[]
+                     {
+                         Path.Combine(baseDirectory, LibraryFileName),
+                         Path.Combine(baseDirectory, "runtimes", "win-x64", "native", LibraryFileName),
+                         Path.Combine(baseDirectory, "native", LibraryFileName)
+                     })
+            {
+                if (seen.Add(candidate))
+                {
+                    yield return candidate;
+                }
+            }
+        }
+
+        foreach (var candidate in EnumerateRepositoryCandidates(baseDirectory))
+        {
+            if (seen.Add(candidate))
+            {
+                yield return candidate;
+            }
+        }
+
+        var currentDirectory = SafeFullPath(Directory.GetCurrentDirectory());
+        if (currentDirectory is not null)
+        {
+            var candidate = Path.Combine(currentDirectory, LibraryFileName);
+            if (seen.Add(candidate))
+            {
+                yield return candidate;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Developer convenience: when launched from <c>bin/…</c> inside the repository, also look at
+    /// <c>core/target/release</c>, <c>core/target/debug</c> and <c>platforms/shared/windows</c>.
+    /// </summary>
+    private static IEnumerable<string> EnumerateRepositoryCandidates(string? startDirectory)
+    {
+        var directory = startDirectory is null ? null : new DirectoryInfo(startDirectory);
+        for (var depth = 0; directory is not null && depth < 10; depth++, directory = directory.Parent)
+        {
+            foreach (var relative in new[]
+                     {
+                         Path.Combine("core", "target", "release", LibraryFileName),
+                         Path.Combine("core", "target", "debug", LibraryFileName),
+                         Path.Combine("platforms", "shared", "windows", LibraryFileName)
+                     })
+            {
+                var candidate = SafeFullPath(Path.Combine(directory.FullName, relative));
+                if (candidate is not null && File.Exists(candidate))
+                {
+                    yield return candidate;
+                }
+            }
+        }
+    }
+
+    private static bool IsLibraryLoadFailure(Exception exception) =>
+        exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException;
+
+    private static void ResetLibraryCache()
+    {
+        lock (ResolverGate)
+        {
+            if (_libraryHandle != IntPtr.Zero)
+            {
+                NativeLibrary.Free(_libraryHandle);
+                _libraryHandle = IntPtr.Zero;
+            }
+
+            _loadedLibraryPath = null;
+        }
+    }
+
+    private static string? SafeFullPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? Truncate(string? value, int max) =>
+        value is null ? null : value.Length <= max ? value : value[..max] + "…";
+
+    private static class NativeMethods
+    {
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern int sciark_core_invoke(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string requestUtf8,
+            out IntPtr responseUtf8);
+
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern void sciark_core_free(IntPtr responseUtf8);
+
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr sciark_core_version();
+    }
+}

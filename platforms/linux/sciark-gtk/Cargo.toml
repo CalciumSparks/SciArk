@@ -1,0 +1,34 @@
+[package]
+name = "sciark-gtk"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+description = "SciArk native Linux client (GTK 4, no WebView)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "sciark-gtk"
+path = "src/main.rs"
+
+[dependencies]
+# gtk4-rs re-exports gdk, gio, glib, pango, graphene and gsk, so no separate
+# version-pinned dependencies are needed. v4_22 matches the Fedora gtk4-devel
+# package (GTK 4.22.x) this crate is developed against.
+gtk = { package = "gtk4", version = "0.11", features = ["v4_22"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[features]
+# Native core is the real backend: the shared Rust crate in core/sciark-core,
+# linked as a path dependency. `--no-default-features` builds the standalone
+# fixture-only shell (useful when core/ is absent, e.g. a fresh checkout before
+# task-10 lands).
+default = ["native-core"]
+native-core = ["dep:sciark-core"]
+
+# Shared core (M0 artefact). Same JSON contract and SQLite store as the Windows
+# and Android clients; it is the only database writer.
+[dependencies.sciark-core]
+path = "../../../core/sciark-core"
+optional = true

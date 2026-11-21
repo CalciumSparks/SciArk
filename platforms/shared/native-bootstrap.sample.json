@@ -1,0 +1,36 @@
+{
+  "id": "bootstrap-1",
+  "ok": true,
+  "result": {
+    "projects": [
+      {
+        "id": "3f0c9a5e-5f43-4c67-9f1e-1c2b3d4e5f60",
+        "title": "Deep-sea vent microbial ecology",
+        "field": "Marine microbiology",
+        "question": "How do chemosynthetic communities colonise new vents?",
+        "summary": "Longitudinal sampling across three vent fields.",
+        "researchType": "empirical",
+        "stage": "data",
+        "filePath": "C:\\Users\\researcher\\SciArk Projects\\deep-sea-vents",
+        "updatedAt": "2026-01-12T08:31:07.412Z"
+      },
+      {
+        "id": "b81d2c44-0a7f-4e2b-8a51-9d6e0f13b7c8",
+        "title": "Chemosynthesis in the abyssal zone: a systematic review",
+        "field": "Ecology",
+        "question": "",
+        "summary": "",
+        "researchType": "review",
+        "stage": "literature",
+        "filePath": null,
+        "updatedAt": "2026-01-09T15:02:44.190Z"
+      }
+    ],
+    "settings": {
+      "theme": "voyage",
+      "locale": "zh-CN",
+      "onboarded": true
+    },
+    "dataDir": "C:\\Users\\researcher\\AppData\\Roaming\\SciArk"
+  }
+}

@@ -1,0 +1,364 @@
+package com.sciark.android.ui.workspace
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.sciark.android.data.ProjectMetadata
+import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.Settings
+import com.sciark.android.ui.WorkspaceState
+import com.sciark.android.ui.components.BackButton
+import com.sciark.android.ui.components.DetailRow
+import com.sciark.android.ui.components.NoteLine
+import com.sciark.android.ui.components.OutlineRule
+import com.sciark.android.ui.components.Pill
+import com.sciark.android.ui.components.ScreenGutter
+import com.sciark.android.ui.components.SciArkTopBar
+import com.sciark.android.ui.components.SectionCard
+import com.sciark.android.ui.components.SectionHeader
+import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.formatUpdatedAt
+import com.sciark.android.ui.theme.GoldSoft
+import com.sciark.android.ui.theme.Ink
+import com.sciark.android.ui.theme.InkFaint
+import com.sciark.android.ui.theme.InkSoft
+import com.sciark.android.ui.theme.Line
+import com.sciark.android.ui.theme.Muted
+import com.sciark.android.ui.theme.PaperRaised
+import com.sciark.android.ui.theme.PaperWhite
+import com.sciark.android.ui.theme.Pine
+import com.sciark.android.ui.theme.PineDeep
+import com.sciark.android.ui.theme.PineSoft
+import com.sciark.android.ui.theme.Signal
+import com.sciark.android.ui.theme.SignalDark
+
+/**
+ * 工作区壳：顶部项目上下文 + 阶段进度 + 模块导航 + 当前模块内容。
+ * M1 只真正实现“概览”和“设置”，其他模块给出明确的能力边界，不提前实现桌面端逻辑。
+ */
+@Composable
+fun WorkspaceScreen(
+    workspace: WorkspaceState,
+    coreLabel: String,
+    settings: Settings,
+    dataDir: String,
+    onSelectModule: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val project = workspace.project
+    val module = WorkModules.find(workspace.moduleId)
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        SciArkTopBar(
+            eyebrow = "WORKSPACE · ${project.field.ifBlank { "研究项目" }}",
+            title = project.title,
+            meta = "阶段 ${ProjectMetadata.stageLabel(project.stage)} · ${ProjectMetadata.researchTypeLabel(project.researchType)}",
+            actions = { BackButton(label = "项目库", onClick = onBack) },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = ScreenGutter)
+                .padding(top = 20.dp, bottom = 28.dp),
+        ) {
+            StageProgress(project)
+            Spacer(Modifier.height(16.dp))
+            ModuleNav(selectedId = module.id, onSelect = onSelectModule)
+            Spacer(Modifier.height(22.dp))
+            ModuleBody(
+                module = module,
+                project = project,
+                coreLabel = coreLabel,
+                settings = settings,
+                dataDir = dataDir,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StageProgress(project: ProjectSummary) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "研究阶段",
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = ProjectMetadata.stageLabel(project.stage),
+                style = MaterialTheme.typography.labelLarge,
+                color = Pine,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        val index = ProjectMetadata.stageIndex(project.stage)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ProjectMetadata.stages.forEachIndexed { i, _ ->
+                val color = when {
+                    project.stage == "done" -> Pine
+                    index < 0 -> if (i == 0) Pine else Line
+                    i < index -> Pine
+                    i == index -> SignalDark
+                    else -> Line
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(4.dp)
+                        .background(color, RoundedCornerShape(percent = 50)),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            ProjectMetadata.stages.forEach { stage ->
+                Text(
+                    text = stage.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (stage.value == project.stage) Pine else Muted,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleNav(selectedId: String, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WorkModules.all.forEach { module ->
+            val selected = module.id == selectedId
+            val shape = RoundedCornerShape(percent = 50)
+            Row(
+                modifier = Modifier
+                    .clickable { onSelect(module.id) }
+                    .background(if (selected) Pine else PaperRaised, shape)
+                    .border(1.dp, if (selected) Pine else Line, shape)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = module.code,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) Signal else Muted,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = module.shortTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) PaperWhite else InkSoft,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleBody(
+    module: WorkModule,
+    project: ProjectSummary,
+    coreLabel: String,
+    settings: Settings,
+    dataDir: String,
+) {
+    when (module.id) {
+        WorkModules.overview.id -> OverviewModule(project, coreLabel)
+        WorkModules.settings.id -> SettingsModule(project, coreLabel, settings, dataDir)
+        else -> PlannedModule(module)
+    }
+}
+
+@Composable
+private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
+    SectionHeader(
+        index = "01",
+        title = "研究问题",
+        description = "项目档案的核心，用于校准后续所有模块",
+    )
+    Spacer(Modifier.height(10.dp))
+    SectionCard {
+        Text(
+            text = project.question.ifBlank { "尚未填写研究问题" },
+            style = MaterialTheme.typography.titleLarge,
+            color = Ink,
+        )
+    }
+
+    if (project.summary.isNotBlank()) {
+        Spacer(Modifier.height(22.dp))
+        SectionHeader(index = "02", title = "项目摘要")
+        Spacer(Modifier.height(10.dp))
+        SectionCard {
+            Text(project.summary, style = MaterialTheme.typography.bodyMedium, color = InkSoft)
+        }
+    }
+
+    Spacer(Modifier.height(22.dp))
+    SectionHeader(index = "03", title = "档案信息")
+    Spacer(Modifier.height(10.dp))
+    SectionCard {
+        DetailRow("研究领域", project.field.ifBlank { "未填写" })
+        DetailRow("研究类型", ProjectMetadata.researchTypeLabel(project.researchType))
+        DetailRow("当前阶段", ProjectMetadata.stageLabel(project.stage))
+        DetailRow("最近更新", formatUpdatedAt(project.updatedAt))
+        DetailRow("项目 ID", project.id)
+        DetailRow("项目文件", project.filePath ?: "由共享内核管理（Android 端不直接读写）")
+    }
+
+    Spacer(Modifier.height(22.dp))
+    SectionHeader(index = "04", title = "M1 能力", description = "Android 原生客户端当前提供的范围")
+    Spacer(Modifier.height(10.dp))
+    SectionCard {
+        Bullet("启动页最近项目与本地项目文件导入")
+        Bullet("新建项目：标题 / 领域 / 问题 / 类型 / 阶段")
+        Bullet("工作区模块导航壳；M2–M4 能力随内核接入")
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "当前内核来源：$coreLabel",
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
+        )
+    }
+
+    Spacer(Modifier.height(16.dp))
+    NoteLine("项目数据由共享内核持有；Android 客户端不直接访问 SQLite。")
+}
+
+@Composable
+private fun PlannedModule(module: WorkModule) {
+    SectionHeader(
+        index = module.code,
+        title = module.title,
+        description = module.description,
+    )
+    Spacer(Modifier.height(12.dp))
+    SectionCard {
+        Pill(module.status.label, GoldSoft, InkSoft)
+        Spacer(Modifier.height(12.dp))
+        Text("此模块尚未接入共享内核", style = MaterialTheme.typography.titleLarge, color = Ink)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = nextStep(module),
+            style = MaterialTheme.typography.bodyMedium,
+            color = InkSoft,
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlineRule()
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "能力发布以 native-core-v1 契约为准；Android 端不提前实现桌面端逻辑。",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkFaint,
+        )
+    }
+
+    Spacer(Modifier.height(16.dp))
+    TintedNote(
+        text = "如果你现在就需要该能力，请先在桌面端完成，或等待 M2–M4 里程碑的共享内核接口。",
+        container = PineSoft,
+        contentColor = PineDeep,
+    )
+}
+
+private fun nextStep(module: WorkModule): String = when (module.id) {
+    WorkModules.literature.id -> "M2 将提供文献检索、阅读笔记与证据矩阵；当前只保留导航入口。"
+    WorkModules.writing.id -> "M3 将提供章节大纲、引用与草稿版本；当前只保留导航入口。"
+    WorkModules.compute.id -> "M4 将提供分析脚本与结果登记；当前只保留导航入口。"
+    WorkModules.assistant.id -> "研究助理需要用户自备凭据并由共享设置管理；Android 端不存储任何密钥。"
+    WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
+    else -> "该模块将在后续里程碑接入。"
+}
+
+@Composable
+private fun SettingsModule(
+    project: ProjectSummary,
+    coreLabel: String,
+    settings: Settings,
+    dataDir: String,
+) {
+    SectionHeader(
+        index = "M1",
+        title = "设置",
+        description = "当前为只读展示；可编辑项随共享设置能力接入",
+    )
+    Spacer(Modifier.height(10.dp))
+    SectionCard {
+        DetailRow("内核来源", coreLabel)
+        DetailRow("数据目录", dataDir.ifBlank { "由共享内核返回" })
+        DetailRow("主题", "${settings.theme} · 浅色")
+        DetailRow("语言", settings.locale)
+        DetailRow("契约", "native-core-v1 · phase 1")
+        DetailRow("项目文件", project.filePath ?: "未关联")
+    }
+
+    Spacer(Modifier.height(16.dp))
+    SectionCard {
+        Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "SciArk Android 0.1.0 · M1 里程碑",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "设置项暂为只读：共享内核提供 settings 写入方法后，这里会切换为可编辑控件。",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkFaint,
+        )
+    }
+
+    Spacer(Modifier.height(16.dp))
+    TintedNote(
+        text = "Android 客户端不申请网络权限，也不读写项目数据库。",
+        container = PineSoft,
+        contentColor = PineDeep,
+    )
+}
+
+@Composable
+private fun Bullet(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text("·", style = MaterialTheme.typography.labelMedium, color = SignalDark)
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = InkSoft)
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SciArk warm-paper palette; mirrors src/renderer/src/styles/base.css (voyage theme). -->
+    <color name="sciark_paper">#F2EFE6</color>
+    <color name="sciark_ink">#17201C</color>
+    <color name="ic_launcher_background">#244D40</color>
+</resources>

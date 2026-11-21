@@ -1,0 +1,179 @@
+using System.Globalization;
+using SciArk.NativeCore;
+
+namespace SciArk.WinUI.Models;
+
+/// <summary>Presentation strings for core enums. Kept in one place so pages stay declarative.</summary>
+public static class UiText
+{
+    public static string StageLabel(string? stage) => stage switch
+    {
+        "question" => "选题",
+        "literature" => "文献",
+        "design" => "方案",
+        "data" => "数据",
+        "writing" => "成稿",
+        "done" => "完成",
+        _ => string.IsNullOrWhiteSpace(stage) ? "选题" : stage
+    };
+
+    public static string ResearchTypeLabel(string? researchType) => researchType switch
+    {
+        "empirical" => "实证研究",
+        "review" => "文献综述",
+        "theoretical" => "理论思辨",
+        "secondary" => "二次数据分析",
+        "case" => "案例研究",
+        _ => string.IsNullOrWhiteSpace(researchType) ? "实证研究" : researchType
+    };
+
+    /// <summary>Relative timestamp such as "3 小时前", else a compact date, else the raw value.</summary>
+    public static string UpdatedLabel(string? updatedAt)
+    {
+        if (string.IsNullOrWhiteSpace(updatedAt))
+        {
+            return "尚未保存";
+        }
+
+        if (!DateTimeOffset.TryParse(
+                updatedAt,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var timestamp))
+        {
+            return updatedAt;
+        }
+
+        var delta = DateTimeOffset.Now - timestamp.ToLocalTime();
+        if (delta < TimeSpan.Zero)
+        {
+            return "刚刚";
+        }
+
+        if (delta < TimeSpan.FromMinutes(1))
+        {
+            return "刚刚";
+        }
+
+        if (delta < TimeSpan.FromHours(1))
+        {
+            return $"{(int)delta.TotalMinutes} 分钟前";
+        }
+
+        if (delta < TimeSpan.FromDays(1))
+        {
+            return $"{(int)delta.TotalHours} 小时前";
+        }
+
+        if (delta < TimeSpan.FromDays(30))
+        {
+            return $"{(int)delta.TotalDays} 天前";
+        }
+
+        return timestamp.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+
+    public static string InitialOf(string? title)
+    {
+        var trimmed = title?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? "课" : trimmed[..1].ToUpperInvariant();
+    }
+
+    public static string ProjectMetaLine(ProjectSummary project)
+    {
+        var field = string.IsNullOrWhiteSpace(project.Field) ? "未填写领域" : project.Field.Trim();
+        return $"{field} · {ResearchTypeLabel(project.ResearchType)} · 更新于 {UpdatedLabel(project.UpdatedAt)}";
+    }
+}
+
+/// <summary>Row model for the launcher's recent-project card.</summary>
+public sealed class ProjectCardItem
+{
+    public ProjectCardItem(ProjectSummary project)
+    {
+        Project = project;
+        Id = project.Id;
+        Title = string.IsNullOrWhiteSpace(project.Title) ? "未命名课题" : project.Title;
+        Badge = UiText.InitialOf(project.Title);
+        StageLabel = UiText.StageLabel(project.Stage);
+        Question = string.IsNullOrWhiteSpace(project.Question)
+            ? "还没有写下研究问题。"
+            : project.Question.Trim();
+        MetaLine = UiText.ProjectMetaLine(project);
+        UpdatedLine = UiText.UpdatedLabel(project.UpdatedAt);
+    }
+
+    public ProjectSummary Project { get; }
+
+    public string Id { get; }
+
+    public string Title { get; }
+
+    public string Badge { get; }
+
+    public string StageLabel { get; }
+
+    public string Question { get; }
+
+    public string MetaLine { get; }
+
+    public string UpdatedLine { get; }
+}
+
+/// <summary>Navigation payload from the launcher into the workspace shell.</summary>
+public sealed class WorkspaceNavigationArgs
+{
+    public WorkspaceNavigationArgs(ProjectSummary project, string? descriptorPath = null)
+    {
+        Project = project;
+        DescriptorPath = descriptorPath;
+    }
+
+    public ProjectSummary Project { get; }
+
+    /// <summary>Set when the project was opened through a <c>.sciarkproj</c> file.</summary>
+    public string? DescriptorPath { get; }
+}
+
+/// <summary>One entry in the workspace's left module sidebar.</summary>
+public sealed class WorkspaceModule
+{
+    public WorkspaceModule(string number, string name, string english, string description, string milestone)
+    {
+        Number = number;
+        Name = name;
+        English = english;
+        Description = description;
+        Milestone = milestone;
+    }
+
+    public string Number { get; }
+
+    public string Name { get; }
+
+    public string English { get; }
+
+    public string Description { get; }
+
+    /// <summary>Empty for modules implemented in this build; otherwise the planned milestone.</summary>
+    public string Milestone { get; }
+
+    public bool IsAvailable => string.IsNullOrEmpty(Milestone);
+}
+
+public static class WorkspaceModules
+{
+    public static IReadOnlyList<WorkspaceModule> All { get; } = new List<WorkspaceModule>
+    {
+        new("00", "研究工作台", "Workbench", "查看课题档案，确认原生核心已接管项目存储。", string.Empty),
+        new("01", "研究航图", "Voyage", "把研究问题拆成可执行的阶段、任务与里程碑。", "M2"),
+        new("02", "文献雷达", "Radar", "检索、筛选与归档文献，形成证据库。", "M2"),
+        new("03", "方案设计", "Design", "研究方法、抽样与分析策略的设计台。", "M2"),
+        new("04", "数据工作台", "Data", "数据集、变量与清洗记录的统一入口。", "M3"),
+        new("05", "图表工坊", "Atlas", "可复现的图表草稿与导出。", "M3"),
+        new("06", "写作舱", "Cabin", "结构化写作、引用与 .docx 导出。", "M3"),
+        new("07", "知识库", "Library", "概念、笔记与引用网络。", "M4"),
+        new("08", "协作台", "Studio", "本地优先的协作、审阅与版本对照。", "M4"),
+        new("09", "研究代理", "Agents", "AI 研究代理与后台任务队列。", "M4")
+    };
+}

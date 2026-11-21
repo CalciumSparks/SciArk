@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SciArk design tokens for the Windows client.
+
+  Mirrors the Electron reference theme (src/renderer/src/styles/base.css): warm paper surfaces,
+  deep pine accents and a single lime "signal" used sparingly. Deliberately not the WinUI default
+  violet; RequestedTheme is Light and every accent below is resolved from this dictionary.
+
+  Framework theme brushes are repeated as literal hex values: a ThemeDictionary is its own
+  resource scope, so it cannot reliably StaticResource into the top-level palette.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- =====================================================================================
+         Palette
+         ===================================================================================== -->
+    <Color x:Key="PaperColor">#F2EFE6</Color>
+    <Color x:Key="PaperRaisedColor">#F8F5EC</Color>
+    <Color x:Key="PaperDeepColor">#E9E4D6</Color>
+    <Color x:Key="PaperWarmColor">#EDE7D7</Color>
+    <Color x:Key="PaperWhiteColor">#FFFDF7</Color>
+    <Color x:Key="PaperHoverColor">#FBF9F2</Color>
+    <Color x:Key="InkColor">#17201C</Color>
+    <Color x:Key="InkSoftColor">#33443B</Color>
+    <Color x:Key="InkFaintColor">#5F6E63</Color>
+    <Color x:Key="MutedColor">#78847C</Color>
+    <Color x:Key="LineColor">#D6CFBF</Color>
+    <Color x:Key="LineSoftColor">#E2DCCD</Color>
+    <Color x:Key="LineStrongColor">#BFB6A4</Color>
+    <Color x:Key="PineColor">#244D40</Color>
+    <Color x:Key="PineDeepColor">#18372D</Color>
+    <Color x:Key="PinePressedColor">#102A22</Color>
+    <Color x:Key="PineSoftColor">#E3EBE4</Color>
+    <Color x:Key="PineSoftStrongColor">#D6E3D8</Color>
+    <Color x:Key="RedColor">#C84B31</Color>
+    <Color x:Key="RedSoftColor">#F6E2DC</Color>
+    <Color x:Key="SignalColor">#D9ED72</Color>
+    <Color x:Key="SignalDarkColor">#A6BC35</Color>
+    <Color x:Key="SkyColor">#6C8FA3</Color>
+    <Color x:Key="GoldColor">#B08D57</Color>
+    <Color x:Key="GoldSoftColor">#F1E8D8</Color>
+    <Color x:Key="ScrimColor">#B317201C</Color>
+
+    <SolidColorBrush x:Key="PaperBrush" Color="{StaticResource PaperColor}" />
+    <SolidColorBrush x:Key="PaperRaisedBrush" Color="{StaticResource PaperRaisedColor}" />
+    <SolidColorBrush x:Key="PaperDeepBrush" Color="{StaticResource PaperDeepColor}" />
+    <SolidColorBrush x:Key="PaperWarmBrush" Color="{StaticResource PaperWarmColor}" />
+    <SolidColorBrush x:Key="PaperWhiteBrush" Color="{StaticResource PaperWhiteColor}" />
+    <SolidColorBrush x:Key="PaperHoverBrush" Color="{StaticResource PaperHoverColor}" />
+    <SolidColorBrush x:Key="InkBrush" Color="{StaticResource InkColor}" />
+    <SolidColorBrush x:Key="InkSoftBrush" Color="{StaticResource InkSoftColor}" />
+    <SolidColorBrush x:Key="InkFaintBrush" Color="{StaticResource InkFaintColor}" />
+    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+    <SolidColorBrush x:Key="LineBrush" Color="{StaticResource LineColor}" />
+    <SolidColorBrush x:Key="LineSoftBrush" Color="{StaticResource LineSoftColor}" />
+    <SolidColorBrush x:Key="LineStrongBrush" Color="{StaticResource LineStrongColor}" />
+    <SolidColorBrush x:Key="PineBrush" Color="{StaticResource PineColor}" />
+    <SolidColorBrush x:Key="PineDeepBrush" Color="{StaticResource PineDeepColor}" />
+    <SolidColorBrush x:Key="PinePressedBrush" Color="{StaticResource PinePressedColor}" />
+    <SolidColorBrush x:Key="PineSoftBrush" Color="{StaticResource PineSoftColor}" />
+    <SolidColorBrush x:Key="PineSoftStrongBrush" Color="{StaticResource PineSoftStrongColor}" />
+    <SolidColorBrush x:Key="RedBrush" Color="{StaticResource RedColor}" />
+    <SolidColorBrush x:Key="RedSoftBrush" Color="{StaticResource RedSoftColor}" />
+    <SolidColorBrush x:Key="SignalBrush" Color="{StaticResource SignalColor}" />
+    <SolidColorBrush x:Key="SignalDarkBrush" Color="{StaticResource SignalDarkColor}" />
+    <SolidColorBrush x:Key="SkyBrush" Color="{StaticResource SkyColor}" />
+    <SolidColorBrush x:Key="GoldBrush" Color="{StaticResource GoldColor}" />
+    <SolidColorBrush x:Key="GoldSoftBrush" Color="{StaticResource GoldSoftColor}" />
+    <SolidColorBrush x:Key="ScrimBrush" Color="{StaticResource ScrimColor}" />
+    <SolidColorBrush x:Key="HoverOverlayBrush" Color="#1A000000" />
+    <SolidColorBrush x:Key="TransparentBrush" Color="Transparent" />
+
+    <FontFamily x:Key="ContentControlThemeFontFamily">Microsoft YaHei UI, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="DisplayFontFamily">Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+
+    <!-- =====================================================================================
+         Framework control colors (Light). Overriding the theme brushes keeps every stock control
+         on the paper palette instead of the default grey/violet accents.
+         ===================================================================================== -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="TextControlBackground" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#E9E4D6" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#D6CFBF" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#244D40" />
+            <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#E2DCCD" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#17201C" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#17201C" />
+            <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#78847C" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#78847C" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#5F6E63" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#5F6E63" />
+            <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#244D40" />
+
+            <SolidColorBrush x:Key="ButtonBackground" Color="#F8F5EC" />
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#EDE7D7" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#E9E4D6" />
+            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#E9E4D6" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#17201C" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#33443B" />
+            <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#78847C" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#D6CFBF" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#E2DCCD" />
+
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FBF9F2" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#EDE7D7" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#E9E4D6" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#D6CFBF" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#E2DCCD" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushFocused" Color="#244D40" />
+            <SolidColorBrush x:Key="ComboBoxForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#17201C" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#17201C" />
+            <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#78847C" />
+            <SolidColorBrush x:Key="ComboBoxForegroundFocused" Color="#17201C" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#D6CFBF" />
+            <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#EDE7D7" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#E9E4D6" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#E3EBE4" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#D6E3D8" />
+            <SolidColorBrush x:Key="ComboBoxItemForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#18372D" />
+
+            <SolidColorBrush x:Key="ListViewItemBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#EDE7D7" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#E9E4D6" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#E3EBE4" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#D6E3D8" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#D6E3D8" />
+            <SolidColorBrush x:Key="ListViewItemForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ListViewItemForegroundPointerOver" Color="#17201C" />
+            <SolidColorBrush x:Key="ListViewItemForegroundSelected" Color="#18372D" />
+
+            <SolidColorBrush x:Key="ToolTipBackground" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="ToolTipForeground" Color="#33443B" />
+            <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#D6CFBF" />
+
+            <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="#244D40" />
+            <SolidColorBrush x:Key="FocusVisualSecondaryBrush" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#244D40" />
+
+            <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#5F6E63" />
+            <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#33443B" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="TextControlBackground" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#D6CFBF" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#78847C" />
+            <SolidColorBrush x:Key="ButtonBackground" Color="#F8F5EC" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#D6CFBF" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="ComboBoxForeground" Color="#17201C" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#E3EBE4" />
+            <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#244D40" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+</ResourceDictionary>

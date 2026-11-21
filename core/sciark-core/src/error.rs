@@ -1,0 +1,108 @@
+//! Stable contract error codes and the internal error type.
+//!
+//! The codes in [`ErrorCode`] are part of `protocol/native-core-v1.md`; native clients
+//! branch on them, so they must not be renamed or reused for a different meaning.
+
+use std::fmt;
+
+/// Stable contract error codes. See `protocol/native-core-v1.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorCode {
+    /// The request envelope is not valid JSON, not an object, or has no string `method`.
+    InvalidRequest,
+    /// The method parameters are missing or do not match the method schema.
+    InvalidParams,
+    /// `method` is not part of contract v1.
+    UnknownMethod,
+    /// The requested project/row does not exist.
+    NotFound,
+    /// The local SQLite store could not be opened, migrated, or queried.
+    StorageError,
+    /// The core panicked or hit an unexpected internal failure.
+    InternalError,
+}
+
+impl ErrorCode {
+    /// Wire value used in `error.code`. Stable for contract v1.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::InvalidRequest => "invalid_request",
+            ErrorCode::InvalidParams => "invalid_params",
+            ErrorCode::UnknownMethod => "unknown_method",
+            ErrorCode::NotFound => "not_found",
+            ErrorCode::StorageError => "storage_error",
+            ErrorCode::InternalError => "internal_error",
+        }
+    }
+}
+
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A contract-level error: a stable code plus a human readable message.
+///
+/// Messages are English, intended for logs/telemetry, and never contain API keys,
+/// cookies, tokens, or other credentials. SQLite messages may include file paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreError {
+    code: ErrorCode,
+    message: String,
+}
+
+impl CoreError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn invalid_request(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidRequest, message)
+    }
+
+    pub fn invalid_params(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidParams, message)
+    }
+
+    pub fn unknown_method(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::UnknownMethod, message)
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NotFound, message)
+    }
+
+    pub fn storage(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::StorageError, message)
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InternalError, message)
+    }
+
+    pub fn code(&self) -> ErrorCode {
+        self.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for CoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+impl From<rusqlite::Error> for CoreError {
+    fn from(value: rusqlite::Error) -> Self {
+        CoreError::storage(format!("sqlite error: {value}"))
+    }
+}

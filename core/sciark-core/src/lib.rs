@@ -1,0 +1,33 @@
+//! Shared SciArk core.
+//!
+//! One implementation of the native-core contract v1 for the Windows (WinUI 3),
+//! Android (JNI) and Linux (GTK 4) clients:
+//!
+//! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
+//!   `projects.list/open/create`, `settings.get`) against a local SQLite database.
+//! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
+//!   `sciark_core_version`) used by the WinUI 3 client.
+//! - [`store`] owns the only database writer; migrations are additive.
+//!
+//! The examples in `tests/` are the executable form of `protocol/native-core-v1.md`.
+
+pub mod dispatch;
+pub mod error;
+pub mod ffi;
+pub mod model;
+pub mod paths;
+pub mod settings;
+pub mod store;
+
+pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
+pub use error::{CoreError, ErrorCode};
+pub use model::{
+    Bootstrap, CreateProjectParams, ProjectSummary, ResearchType, Settings, Stage, Theme,
+    CONTRACT_VERSION,
+};
+pub use paths::CorePaths;
+pub use settings::load_settings;
+pub use store::Store;
+
+/// Contract version implemented by this crate (also reported by `core.version`).
+pub const CONTRACT: u32 = CONTRACT_VERSION;

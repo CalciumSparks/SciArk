@@ -1,0 +1,71 @@
+package com.sciark.android.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sciark.android.ui.components.PaperBackground
+import com.sciark.android.ui.launch.LaunchScreen
+import com.sciark.android.ui.launch.NewProjectScreen
+import com.sciark.android.ui.workspace.WorkspaceScreen
+
+/**
+ * 三段式根界面：启动页 / 新建项目 / 工作区。
+ * 所有状态来自 [AppViewModel] 的单一 StateFlow。
+ */
+@Composable
+fun SciArkApp(viewModel: AppViewModel = viewModel()) {
+    val state by viewModel.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.notice) {
+        val notice = state.notice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(notice)
+        viewModel.showNotice(null)
+    }
+
+    val workspace = state.workspace
+    BackHandler(enabled = state.newProjectOpen) { viewModel.closeNewProject() }
+    BackHandler(enabled = !state.newProjectOpen && workspace != null) { viewModel.backToLaunch() }
+
+    PaperBackground {
+        when {
+            state.newProjectOpen -> NewProjectScreen(
+                coreLabel = state.coreLabel,
+                busy = state.creating,
+                onBack = viewModel::closeNewProject,
+                onCreate = viewModel::createProject,
+            )
+
+            workspace != null -> WorkspaceScreen(
+                workspace = workspace,
+                coreLabel = state.coreLabel,
+                settings = state.settings,
+                dataDir = state.dataDir,
+                onSelectModule = viewModel::selectModule,
+                onBack = viewModel::backToLaunch,
+            )
+
+            else -> LaunchScreen(
+                launch = state.launch,
+                coreLabel = state.coreLabel,
+                settings = state.settings,
+                onRefresh = viewModel::refresh,
+                onOpen = viewModel::openProject,
+                onOpenFile = viewModel::openProjectFile,
+                onNew = viewModel::openNewProject,
+            )
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}

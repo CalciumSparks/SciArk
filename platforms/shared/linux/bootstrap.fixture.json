@@ -1,0 +1,48 @@
+{
+  "fixture": {
+    "label": "本地样例数据",
+    "generatedAt": "2026-11-21T07:00:00Z",
+    "note": "M1 启动台样例。core/ 接入后 app.bootstrap 会返回同一形状的数据；样例只在 core 缺席时使用。"
+  },
+  "projects": [
+    {
+      "id": "7f3c1a52-9c1e-4b8e-8f0a-2d6a5f4b1c01",
+      "title": "钠离子电池硬碳负极的首效衰减机制",
+      "field": "材料科学 · 电化学",
+      "question": "生物质衍生硬碳的首圈库仑效率损失，主要来自 SEI 成膜还是闭孔结构不足？",
+      "summary": "比较 900–1400 ℃ 四个热解温度下的硬碳样品，把首效、比表面积与闭孔体积放在同一张证据表里，目标是把首效从 78% 提升到 88% 以上。",
+      "researchType": "empirical",
+      "stage": "data",
+      "filePath": null,
+      "updatedAt": "2026-11-19T02:41:00Z"
+    },
+    {
+      "id": "c2b9e4d0-5a71-4f38-9e6d-8b1f0a7c3e02",
+      "title": "城市滨水绿地对青少年注意力恢复的影响",
+      "field": "环境心理学 · 恢复性环境",
+      "question": "20 分钟的滨水绿地暴露能否显著改善持续注意力，且效果优于城市广场？",
+      "summary": "采用前后测对照设计，结合 PRS 恢复性量表与持续注意任务（SART），比较滨水、城市广场与室内三种环境，样本拟定为 96 名中学生。",
+      "researchType": "empirical",
+      "stage": "literature",
+      "filePath": null,
+      "updatedAt": "2026-11-17T09:05:00Z"
+    },
+    {
+      "id": "9a4d6c18-3f2b-4e57-b0c9-5d8e2a1f7b03",
+      "title": "科学知识生产的工具理性批判：SSK 视角综述",
+      "field": "科学技术哲学 · 科学知识社会学",
+      "question": "工具理性如何塑造当代实验科学的证据标准？",
+      "summary": "以 SSK 与实验室研究为线索，梳理证据标准从可重复性向可计算性的迁移，并讨论这一迁移对同行评议与可复现性危机的影响。",
+      "researchType": "review",
+      "stage": "writing",
+      "filePath": null,
+      "updatedAt": "2026-11-12T15:20:00Z"
+    }
+  ],
+  "settings": {
+    "theme": "voyage",
+    "locale": "zh-CN",
+    "onboarded": true
+  },
+  "dataDir": "~/.local/share/sciark"
+}

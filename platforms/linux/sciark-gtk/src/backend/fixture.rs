@@ -1,0 +1,407 @@
+//! 样例后端：在 `core/` 缺席时模拟契约 v1 的全部 M1 方法。
+//!
+//! 样例 JSON 放在 `platforms/shared/linux/bootstrap.fixture.json`，编译期嵌入，
+//! 运行时可用 `SCIARK_GTK_FIXTURE=/path/to/file.json` 覆盖。它返回的信封与真实
+//! core 完全一致，所以 UI 与错误处理都能在 core 落地前被验证。
+
+use std::cell::RefCell;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::envelope;
+use super::{Bootstrap, CoreError, CreateProjectInput, ProjectSummary, Settings, Transport};
+use super::{CONTRACT_VERSION, RESEARCH_TYPES, STAGES};
+
+/// 编译期嵌入的样例（跨平台共享，Linux 侧的规范副本）。
+const FIXTURE_JSON: &str = include_str!("../../../../shared/linux/bootstrap.fixture.json");
+
+/// 样例文件的说明信息。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FixtureMeta {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct FixtureDocument {
+    #[serde(flatten)]
+    bootstrap: Bootstrap,
+    #[serde(default)]
+    fixture: FixtureMeta,
+}
+
+struct FixtureState {
+    projects: Vec<ProjectSummary>,
+    settings: Settings,
+    data_dir: String,
+    meta: FixtureMeta,
+    created: u64,
+}
+
+/// 样例传输层。内部状态可写（`projects.create`），因此界面创建课题后能立即看到。
+pub struct FixtureTransport {
+    state: RefCell<FixtureState>,
+}
+
+impl FixtureTransport {
+    /// 载入嵌入样例，或 `SCIARK_GTK_FIXTURE` 指向的外部文件。
+    pub fn load() -> Result<Self, CoreError> {
+        let raw = match std::env::var("SCIARK_GTK_FIXTURE") {
+            Ok(path) if !path.trim().is_empty() => std::fs::read_to_string(&path).map_err(|err| {
+                CoreError::Unavailable(format!("无法读取 SCIARK_GTK_FIXTURE={path}：{err}"))
+            })?,
+            _ => FIXTURE_JSON.to_string(),
+        };
+        Self::from_json(&raw)
+    }
+
+    /// 从 JSON 文本构建（测试与外部样例共用）。
+    pub fn from_json(raw: &str) -> Result<Self, CoreError> {
+        let document: FixtureDocument = serde_json::from_str(raw)
+            .map_err(|err| CoreError::Decode(format!("样例数据无法解析：{err}")))?;
+        Ok(Self {
+            state: RefCell::new(FixtureState {
+                projects: document.bootstrap.projects,
+                settings: document.bootstrap.settings,
+                data_dir: document.bootstrap.data_dir,
+                meta: document.fixture,
+                created: 0,
+            }),
+        })
+    }
+
+    #[allow(dead_code)] // 样例元信息在集成测试与诊断输出中使用。
+    pub fn meta(&self) -> FixtureMeta {
+        self.state.borrow().meta.clone()
+    }
+
+    pub fn project_count(&self) -> usize {
+        self.state.borrow().projects.len()
+    }
+
+    /// 处理一次请求，始终返回一个信封（即使请求本身无法解析）。
+    fn handle(&self, raw: &str) -> String {
+        let value: Value = match serde_json::from_str(raw) {
+            Ok(value) => value,
+            Err(err) => {
+                return envelope::response_error(
+                    "",
+                    "bad_request",
+                    &format!("请求不是合法 JSON：{err}"),
+                )
+            }
+        };
+
+        let id = value
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+
+        let method = match value.get("method").and_then(Value::as_str) {
+            Some(method) => method,
+            None => return envelope::response_error(&id, "bad_request", "请求缺少 method 字段"),
+        };
+        let params = value.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        match method {
+            "core.version" => envelope::response_ok(
+                &id,
+                json!({ "version": "0.1.0-fixture", "contract": CONTRACT_VERSION }),
+            ),
+            "app.bootstrap" => {
+                let state = self.state.borrow();
+                envelope::response_ok(
+                    &id,
+                    json!({
+                        "projects": state.projects,
+                        "settings": state.settings,
+                        "dataDir": state.data_dir,
+                    }),
+                )
+            }
+            "projects.list" => {
+                let state = self.state.borrow();
+                envelope::response_ok(&id, json!(state.projects))
+            }
+            "projects.open" => self.respond(&id, self.open(&params)),
+            "projects.create" => self.respond(&id, self.create(&params)),
+            "settings.get" => {
+                let state = self.state.borrow();
+                envelope::response_ok(&id, json!(state.settings))
+            }
+            other => envelope::response_error(
+                &id,
+                "method_not_found",
+                &format!("样例后端尚未实现方法 `{other}`"),
+            ),
+        }
+    }
+
+    fn respond(&self, id: &str, result: Result<Value, CoreError>) -> String {
+        match result {
+            Ok(value) => envelope::response_ok(id, value),
+            Err(CoreError::Rejected { code, message }) => envelope::response_error(id, &code, &message),
+            Err(other) => envelope::response_error(id, "internal_error", &other.to_string()),
+        }
+    }
+
+    fn open(&self, params: &Value) -> Result<Value, CoreError> {
+        let id = params
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| rejected("invalid_params", "projects.open 需要非空的 id。"))?;
+
+        let state = self.state.borrow();
+        let project = state
+            .projects
+            .iter()
+            .find(|project| project.id == id)
+            .cloned()
+            .ok_or_else(|| {
+                rejected(
+                    "not_found",
+                    &format!("样例数据中没有课题 {id}。连接 core 后可打开任意本地课题。"),
+                )
+            })?;
+        Ok(json!(project))
+    }
+
+    fn create(&self, params: &Value) -> Result<Value, CoreError> {
+        let input: CreateProjectInput = serde_json::from_value(params.clone()).map_err(|err| {
+            rejected(
+                "invalid_params",
+                &format!("projects.create 的参数不完整：{err}"),
+            )
+        })?;
+
+        let title = input.title.trim();
+        if title.is_empty() {
+            return Err(rejected("invalid_params", "课题标题不能为空。"));
+        }
+        if title.chars().count() > 120 {
+            return Err(rejected("invalid_params", "课题标题请控制在 120 个字符以内。"));
+        }
+        if !RESEARCH_TYPES.contains(&input.research_type.as_str()) {
+            return Err(rejected(
+                "invalid_params",
+                &format!("未知的研究类型 `{}`。", input.research_type),
+            ));
+        }
+        if !STAGES.contains(&input.stage.as_str()) {
+            return Err(rejected(
+                "invalid_params",
+                &format!("未知的课题阶段 `{}`。", input.stage),
+            ));
+        }
+
+        let mut state = self.state.borrow_mut();
+        state.created += 1;
+        let millis = unix_millis();
+        let project = ProjectSummary {
+            id: format!("fixture-{millis}-{}", state.created),
+            title: title.to_string(),
+            field: input.field.trim().to_string(),
+            question: input.question.trim().to_string(),
+            summary: input.summary.trim().to_string(),
+            research_type: input.research_type,
+            stage: input.stage,
+            file_path: None,
+            updated_at: iso8601_from_unix((millis / 1000) as i64),
+        };
+        state.projects.insert(0, project.clone());
+        Ok(json!(project))
+    }
+}
+
+impl Transport for FixtureTransport {
+    fn backend_label(&self) -> &'static str {
+        "本地样例数据"
+    }
+
+    fn backend_detail(&self) -> String {
+        let count = self.project_count();
+        let state = self.state.borrow();
+        let label = state.meta.label.trim();
+        if label.is_empty() {
+            format!("app.bootstrap 样例 · {count} 个课题 · core/ 未接入")
+        } else {
+            format!("{label} · {count} 个课题 · core/ 未接入")
+        }
+    }
+
+    fn invoke(&self, request: &str) -> Result<String, CoreError> {
+        Ok(self.handle(request))
+    }
+}
+
+fn rejected(code: &str, message: &str) -> CoreError {
+    CoreError::Rejected {
+        code: code.to_string(),
+        message: message.to_string(),
+    }
+}
+
+fn unix_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// 把 Unix 秒转换成契约要求的 ISO-8601 UTC 文本。
+/// 用 Howard Hinnant 的 civil_from_days 算法，避免为一个时间戳引入 chrono。
+pub fn iso8601_from_unix(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400);
+    let rem = seconds.rem_euclid(86_400);
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let mp = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    if month <= 2 {
+        year += 1;
+    }
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> FixtureTransport {
+        FixtureTransport::from_json(
+            r#"{
+              "fixture": { "label": "测试样例" },
+              "projects": [
+                { "id": "p1", "title": "课题一", "field": "材料", "researchType": "empirical",
+                  "stage": "data", "updatedAt": "2026-11-19T02:41:00Z" }
+              ],
+              "settings": { "theme": "voyage", "locale": "zh-CN", "onboarded": true },
+              "dataDir": "~/.local/share/sciark"
+            }"#,
+        )
+        .expect("测试样例应可用")
+    }
+
+    fn call(fixture: &FixtureTransport, id: &str, method: &str, params: Value) -> Value {
+        let request = envelope::request(id, method, params);
+        let raw = fixture.handle(&request);
+        envelope::parse_response(&raw, id).expect("样例响应应可用")
+    }
+
+    #[test]
+    fn loaded_fixture_has_contract_shape() {
+        let fixture = FixtureTransport::load().expect("嵌入样例应可解析");
+        assert!(fixture.project_count() >= 3);
+        let bootstrap: Bootstrap = call(&fixture, "c-boot", "app.bootstrap", json!({}))
+            .try_into()
+            .map(|value| serde_json::from_value(value).expect("bootstrap 字段应符合契约"))
+            .expect("应成功");
+        assert!(!bootstrap.data_dir.is_empty());
+        assert_eq!(bootstrap.settings.theme, "voyage");
+    }
+
+    #[test]
+    fn version_reports_contract() {
+        let value = call(&sample(), "c1", "core.version", json!({}));
+        assert_eq!(value["contract"], 1);
+        assert!(value["version"].as_str().unwrap_or_default().contains("fixture"));
+    }
+
+    #[test]
+    fn lists_and_opens_projects() {
+        let fixture = sample();
+        let projects = call(&fixture, "c2", "projects.list", json!({}));
+        assert_eq!(projects.as_array().map(Vec::len), Some(1));
+        let project = call(&fixture, "c3", "projects.open", json!({ "id": "p1" }));
+        assert_eq!(project["title"], "课题一");
+    }
+
+    #[test]
+    fn unknown_project_is_a_contract_error() {
+        let fixture = sample();
+        let request = envelope::request("c4", "projects.open", json!({ "id": "nope" }));
+        let error = envelope::parse_response(&fixture.handle(&request), "c4").expect_err("应报错");
+        assert_eq!(error.code(), Some("not_found"));
+        assert!(error.user_message().contains("nope"));
+    }
+
+    #[test]
+    fn create_appends_and_echoes_camel_case() {
+        let fixture = sample();
+        let created = call(
+            &fixture,
+            "c5",
+            "projects.create",
+            json!({
+                "title": "  新课题  ",
+                "field": "生态学",
+                "question": "问句？",
+                "summary": "一句话",
+                "researchType": "review",
+                "stage": "literature"
+            }),
+        );
+        assert_eq!(created["title"], "新课题");
+        assert_eq!(created["researchType"], "review");
+        assert_eq!(fixture.project_count(), 2);
+        let listed = call(&fixture, "c6", "projects.list", json!({}));
+        assert_eq!(listed[0]["title"], "新课题");
+    }
+
+    #[test]
+    fn create_validates_inputs() {
+        let fixture = sample();
+        for params in [
+            json!({ "title": "   ", "researchType": "empirical", "stage": "data" }),
+            json!({ "title": "x", "researchType": "unknown", "stage": "data" }),
+            json!({ "title": "x", "researchType": "empirical", "stage": "unknown" }),
+        ] {
+            let request = envelope::request("c7", "projects.create", params);
+            let error = envelope::parse_response(&fixture.handle(&request), "c7")
+                .expect_err("非法输入应被拒绝");
+            assert_eq!(error.code(), Some("invalid_params"));
+        }
+        assert_eq!(fixture.project_count(), 1);
+    }
+
+    #[test]
+    fn unknown_method_and_bad_json_return_envelopes() {
+        let fixture = sample();
+        let request = envelope::request("c8", "papers.list", json!({}));
+        let error =
+            envelope::parse_response(&fixture.handle(&request), "c8").expect_err("未知方法应报错");
+        assert_eq!(error.code(), Some("method_not_found"));
+
+        let raw = fixture.handle("{ not json");
+        assert!(raw.contains("bad_request"));
+        assert!(raw.contains("\"ok\":false"));
+    }
+
+    #[test]
+    fn iso8601_matches_known_instants() {
+        assert_eq!(iso8601_from_unix(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso8601_from_unix(1_700_000_000), "2023-11-14T22:13:20Z");
+        assert_eq!(iso8601_from_unix(1_766_000_000), "2025-12-17T19:33:20Z");
+    }
+}
