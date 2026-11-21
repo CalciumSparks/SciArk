@@ -428,11 +428,18 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   `BibtexResult` 模型一致；`native-m3_1.sample.json` 的 `latex.status` Android 示例
   （`available:false`、`binary:null`、`reason` 精确匹配）继续与 `LatexStatus`/`Typesetting`
   一致。
-- 未执行：模拟器/真机安装与界面截图验证。`adb devices -l` 无设备；SDK 内没有 `emulator`
-  可执行文件，也没有 AVD（`~/.android/avd` 不存在），离线模拟器不可用。当前证据为编译、
-  APK 打包与原生库检查（含 M3.2 `drafts.*` / `papers.bibtex` 字符串）、JVM 单元测试和
-  共享内核 0.5.0 的同契约样例；Android 上的端到端模板/自动保存/历史恢复/引用插入仍未在
-  设备上验证。未伪造截图或运行结果。
+- 模拟器运行验收（2026-11-22，API 35 x86_64）：
+  - 使用本机 SDK `D:\Android\sdk` 与 AVD `SciArk_API35`（`system-images;android-35;google_apis;x86_64`，pixel_6），无窗口启动：
+    `emulator -avd SciArk_API35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot`。
+  - `adb install -r app/build/outputs/apk/debug/app-debug.apk` 成功；`com.sciark.android/.MainActivity` 启动，启动页显示内核来源 **NativeCore**（不是 DemoCore）。
+  - 通过 UI 新建项目 `Android Native Test`（Materials，实证研究，问题形成），项目 ID
+    `5be06295-642b-4980-ae48-cafd84befef8`；M2 选择 Crossref + OpenAlex 搜索
+    `perovskite solar cell`，20+20 条、去重后 10 条，勾选 1 条收入后 `papers.list` 显示 1 篇。
+  - M3 通过「模板…」创建「中文期刊论文」草稿（6 节），2 秒防抖自动保存显示「已保存」；
+    「历史版本」对话框可打开并成功创建 `未命名快照`。截图：
+    `docs/screenshots/native/android-{library-import,writing-template,writing-snapshot}.png`。
+  - 未完成：引用插入/恢复流程没有在模拟器上点到底；未跑 ARM64 模拟器；无应用内 PDF 排版。
+  - 运行时仍受 Android 模拟器性能影响；冷启动约 2–3 秒，网络检索约 3–5 秒。
 - 增量打包注意：替换 `jniLibs` 后先 `clean` 再 `assembleDebug`；未 clean 的增量打包可能
   复用旧 APK 并留下未被 ZIP 目录引用的旧库数据，使产物异常增大（M2.1 曾观察到
   28,705,835 字节，clean 后恢复）。

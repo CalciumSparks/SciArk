@@ -28,7 +28,7 @@
 > <img src="./docs/screenshots/native/winui-writing-m32-templates.png" width="49%" alt="WinUI 3 写作舱模板选择">
 > <img src="./docs/screenshots/native/gtk-writing-m32-template.png" width="49%" alt="GTK 4 写作舱模板选择">
 >
-> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.5.0 / contract 1`；右：Linux GTK 4 同一契约。M3.2 覆盖四套模板、显式快照/版本恢复、自动保存、`papers.bibtex` 引用插入与自包含 `thebibliography`，并保留 M3.1 的真实 Tectonic 编译预览；Android 提供相同写作工具，但桌面排版仍明确禁用。</sub>
+> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.5.0 / contract 1`；右：Linux GTK 4 同一契约。M3.2 覆盖四套模板、显式快照/版本恢复、自动保存、`papers.bibtex` 引用插入与自包含 `thebibliography`，并保留 M3.1 的真实 Tectonic 编译预览；Android 提供相同写作工具，但桌面排版仍明确禁用。Android API 35 x86_64 模拟器已验证启动、建项、M2 检索/收入、M3 模板/自动保存与快照对话框；引用/恢复仍待完整点测：<a href="./docs/screenshots/native/android-writing-template.png">截图</a>。</sub>
 
 ![研究工作台](./docs/screenshots/v2/workbench-research.png)
 
