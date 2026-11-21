@@ -14,19 +14,27 @@
 pub mod dispatch;
 pub mod error;
 pub mod ffi;
+pub mod index;
+pub mod literature;
 pub mod model;
+pub mod papers;
 pub mod paths;
 pub mod settings;
+pub mod storage;
 pub mod store;
 
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
 pub use error::{CoreError, ErrorCode};
+pub use index::{merge_with_database, projects_from_index};
+pub use literature::{sources as literature_sources, SearchRecord, SourcesResult};
 pub use model::{
     Bootstrap, CreateProjectParams, ProjectSummary, ResearchType, Settings, Stage, Theme,
     CONTRACT_VERSION,
 };
+pub use papers::{ImportPapersParams, ImportResult, PaperRecord};
 pub use paths::CorePaths;
 pub use settings::load_settings;
+pub use storage::{probe_writable, StorageKind};
 pub use store::Store;
 
 /// Contract version implemented by this crate (also reported by `core.version`).

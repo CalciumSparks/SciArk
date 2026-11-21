@@ -3,11 +3,17 @@
 mod capture;
 mod create_dialog;
 mod launch;
+mod literature;
+mod storage;
 mod workspace;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+#[cfg(feature = "native-core")]
+use std::sync::mpsc::TryRecvError;
+#[cfg(feature = "native-core")]
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -16,7 +22,8 @@ use crate::backend::fixture::FixtureTransport;
 #[cfg(feature = "native-core")]
 use crate::backend::native::NativeTransport;
 use crate::backend::{
-    Bootstrap, CoreClient, CoreError, CoreVersion, ProjectSummary, Settings, Transport,
+    Bootstrap, CoreClient, CoreError, CoreVersion, LiteratureSearch, ProjectSummary, Settings,
+    Transport,
 };
 use crate::theme;
 
@@ -223,6 +230,9 @@ pub fn run(options: Options) -> glib::ExitCode {
         return glib::ExitCode::FAILURE;
     }
 
+    // 上次在存储恢复窗口选定的数据目录：必须在后端构造前生效。
+    storage::restore_saved_data_dir();
+
     let options = Rc::new(options);
     let app = gtk::Application::builder()
         .application_id("dev.sciark.SciArk")
@@ -238,33 +248,113 @@ pub fn run(options: Options) -> glib::ExitCode {
     app.connect_activate({
         let options = options.clone();
         move |app| {
-            if app.active_window().is_some() {
-                if let Some(window) = app.active_window() {
-                    window.present();
-                }
+            if let Some(window) = app.active_window() {
+                window.present();
                 return;
             }
-            match load_state(&options) {
-                Ok(state) => {
-                    let state = Rc::new(state);
-                    let launch = launch::present(app, &state);
-                    if let Some(dir) = options.capture_dir.clone() {
-                        capture::orchestrate(
-                            app,
-                            &state,
-                            &launch,
-                            dir,
-                            options.capture_delay_ms,
-                            options.quit_after_capture,
-                        );
-                    }
-                }
-                Err(error) => show_fatal(app, &error),
-            }
+            start_ui(app, &options);
         }
     });
 
     app.run_with_args::<&str>(&["sciark-gtk"])
+}
+
+/// 尝试载入 core 并显示启动器。存储错误走恢复窗口；其余错误走兜底窗口。
+fn start_ui(app: &gtk::Application, options: &Rc<Options>) {
+    match load_state(options) {
+        Ok(state) => {
+            let state = Rc::new(state);
+            let launch = launch::present(app, &state);
+            if let Some(dir) = options.capture_dir.clone() {
+                capture::orchestrate(
+                    app,
+                    &state,
+                    &launch,
+                    dir,
+                    options.capture_delay_ms,
+                    options.quit_after_capture,
+                );
+            }
+        }
+        Err(error) if error.is_storage_error() => {
+            if let Some(dir) = options.capture_dir.clone() {
+                capture::capture_storage_error(
+                    app,
+                    &error,
+                    dir,
+                    options.capture_delay_ms,
+                    options.quit_after_capture,
+                );
+            } else {
+                let app_for_retry = app.clone();
+                let options_for_retry = options.clone();
+                let retry: Rc<dyn Fn()> = Rc::new(move || {
+                    start_ui(&app_for_retry, &options_for_retry);
+                });
+                storage::present(app, &error, retry);
+            }
+        }
+        Err(error) => {
+            if let Some(dir) = options.capture_dir.clone() {
+                capture::capture_fatal(app, &error, dir);
+            } else {
+                show_fatal(app, &error);
+            }
+        }
+    }
+}
+
+/// 在后台线程调用 `literature.search`，避免 15 秒网络等待冻结 GTK 主循环。
+///
+/// native 后端会在工作线程里新建一条 core 连接（SQLite 允许并发连接，读操作
+/// 由 core 自己的 busy timeout 保护）；样例后端是纯内存 JSON，直接同步调用。
+pub fn search_literature(
+    state: &Rc<AppState>,
+    query: String,
+    sources: Vec<String>,
+    limit: u32,
+    done: impl FnOnce(Result<LiteratureSearch, CoreError>) + 'static,
+) {
+    #[cfg(feature = "native-core")]
+    let native = matches!(state.client.transport(), Backend::Native(_));
+    #[cfg(not(feature = "native-core"))]
+    let native = false;
+    #[cfg(not(feature = "native-core"))]
+    let _ = native;
+
+    #[cfg(feature = "native-core")]
+    if native {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let transport = NativeTransport::from_env();
+            let client = CoreClient::new(transport);
+            let _ = sender.send(client.literature_search(&query, &sources, limit));
+        });
+
+        let done = Rc::new(RefCell::new(Some(done)));
+        glib::timeout_add_local(Duration::from_millis(40), move || {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if let Some(done) = done.borrow_mut().take() {
+                        done(result);
+                    }
+                    glib::ControlFlow::Break
+                }
+                Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(done) = done.borrow_mut().take() {
+                        done(Err(CoreError::Transport(
+                            "检索线程意外结束，请重试。".to_string(),
+                        )));
+                    }
+                    glib::ControlFlow::Break
+                }
+            }
+        });
+        return;
+    }
+
+    done(state.client.literature_search(&query, &sources, limit));
 }
 
 /// 后端起不来时的兜底窗口：说明原因并允许退出。

@@ -44,6 +44,204 @@ fn default_onboarded() -> bool {
     true
 }
 
+/// M2 文献来源（`literature.sources` 数组的元素）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiteratureSource {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub campus: bool,
+    /// 禁用原因；M2 只开放 Crossref / OpenAlex。
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl LiteratureSource {
+    /// 界面在 core 不可用时使用的本地兜底来源（与 M2 契约一致）。
+    pub fn enabled(id: &str, name: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            name: name.to_string(),
+            enabled: true,
+            campus: false,
+            reason: None,
+        }
+    }
+}
+
+/// `literature.sources` 的返回体。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiteratureSources {
+    #[serde(default)]
+    pub sources: Vec<LiteratureSource>,
+}
+
+/// 单个来源的检索状态（`literature.search` 的 `reports`）。
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceReport {
+    #[serde(default)]
+    pub source: String,
+    /// `ok` / `empty` / `error`。
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub count: u64,
+    #[serde(default)]
+    pub ms: u64,
+    /// 仅 error/warning 时出现。
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// 归一化后的文献记录（`literature.search.results` 的元素）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiteratureRecord {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, deserialize_with = "deserialize_authors")]
+    pub authors: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_year")]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub venue: String,
+    #[serde(default, deserialize_with = "deserialize_optional_string")]
+    pub doi: Option<String>,
+    /// JSON 字段名是 `abstract`（Rust 关键字冲突）。
+    #[serde(rename = "abstract", default)]
+    pub abstract_text: String,
+    #[serde(default, deserialize_with = "deserialize_optional_string")]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub source: String,
+}
+
+impl LiteratureRecord {
+    /// 引入库时只带 core 接受的字段；空值省略，避免把 null 写进请求。
+    pub fn compact_json(&self) -> Value {
+        let mut value = serde_json::Map::new();
+        value.insert("title".into(), json!(self.title));
+        if !self.authors.is_empty() {
+            value.insert("authors".into(), json!(self.authors));
+        }
+        if let Some(year) = self.year {
+            value.insert("year".into(), json!(year));
+        }
+        if !self.venue.trim().is_empty() {
+            value.insert("venue".into(), json!(self.venue));
+        }
+        if let Some(doi) = self.doi.as_deref().filter(|doi| !doi.trim().is_empty()) {
+            value.insert("doi".into(), json!(doi));
+        }
+        if !self.abstract_text.trim().is_empty() {
+            value.insert("abstract".into(), json!(self.abstract_text));
+        }
+        if let Some(url) = self.url.as_deref().filter(|url| !url.trim().is_empty()) {
+            value.insert("url".into(), json!(url));
+        }
+        if !self.source.trim().is_empty() {
+            value.insert("source".into(), json!(self.source));
+        }
+        Value::Object(value)
+    }
+}
+
+/// `literature.search` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiteratureSearch {
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub results: Vec<LiteratureRecord>,
+    #[serde(default)]
+    pub reports: Vec<SourceReport>,
+    #[serde(default)]
+    pub total_before_dedupe: u64,
+    #[serde(default)]
+    pub duplicates_removed: u64,
+}
+
+/// `papers.import` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSummary {
+    #[serde(default)]
+    pub imported: u64,
+    #[serde(default)]
+    pub duplicates: u64,
+}
+
+/// `authors` 契约是字符串数组；容错接收单个字符串和对象数组，避免旧 core 直接崩掉。
+fn deserialize_authors<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error as _;
+    let value = Option::<Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::String(text)) => Ok(vec![text]),
+        Some(Value::Array(items)) => items
+            .into_iter()
+            .map(|item| match item {
+                Value::String(text) => Ok(text),
+                Value::Object(object) => object
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .ok_or_else(|| D::Error::custom("作者对象缺少 name")),
+                other => Err(D::Error::custom(format!("无法识别的作者：{other}"))),
+            })
+            .collect(),
+        Some(other) => Err(D::Error::custom(format!("authors 应为数组，实际是 {other}"))),
+    }
+}
+
+fn deserialize_year<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error as _;
+    let value = Option::<Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .and_then(|year| i32::try_from(year).ok())
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("年份超出范围")),
+        Some(Value::String(text)) => {
+            let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+            Ok(digits.get(0..4).and_then(|year| year.parse().ok()))
+        }
+        Some(other) => Err(D::Error::custom(format!("year 应为数字或 null，实际是 {other}"))),
+    }
+}
+
+fn deserialize_optional_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text),
+        Some(other) => Some(other.to_string()),
+    })
+}
+
 /// `ProjectSummary`（契约 v1）。字段默认值让旧 core 的缺字段也能显示。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -134,8 +332,9 @@ pub enum CoreError {
     Unavailable(String),
     /// 传输层错误：响应损坏、id 不匹配、C ABI 非零返回。
     Transport(String),
-    /// 契约内的业务错误（`ok:false`）。
-    Rejected { code: String, message: String },
+    /// 契约内的业务错误（`ok:false`）。`detail` 保留 error 对象里的额外字段，
+    /// 例如 `storage_error` 携带的 `data.dataDir / data.dbPath`。
+    Rejected { code: String, message: String, detail: Value },
     /// 返回体不符合契约。
     Decode(String),
 }
@@ -152,13 +351,24 @@ impl CoreError {
     }
 
     /// 契约错误码；传输类错误返回 `None`。
-    /// 契约错误码：测试与后续里程碑的错误分支使用。
-    #[allow(dead_code)]
     pub fn code(&self) -> Option<&str> {
         match self {
             Self::Rejected { code, .. } => Some(code),
             _ => None,
         }
+    }
+
+    /// 错误对象里的额外字段（`storage_error` 的 `data` 等）。
+    pub fn detail(&self) -> Option<&Value> {
+        match self {
+            Self::Rejected { detail, .. } if !detail.is_null() => Some(detail),
+            _ => None,
+        }
+    }
+
+    /// 数据库不可用时界面要给出可行动的恢复路径，而不是一张空列表。
+    pub fn is_storage_error(&self) -> bool {
+        self.code() == Some("storage_error")
     }
 }
 
@@ -239,6 +449,40 @@ impl<T: Transport> CoreClient<T> {
     pub fn settings(&self) -> Result<Settings, CoreError> {
         decode(self.call("settings.get", json!({}))?)
     }
+
+    /// M2：可用文献来源（Crossref / OpenAlex；校园源在 native M2 不可用）。
+    pub fn literature_sources(&self) -> Result<Vec<LiteratureSource>, CoreError> {
+        let sources: LiteratureSources = decode(self.call("literature.sources", json!({}))?)?;
+        Ok(sources.sources)
+    }
+
+    /// M2：检索文献。`sources` 为空表示全部已启用来源；`limit` 契约范围 1..=50。
+    pub fn literature_search(
+        &self,
+        query: &str,
+        sources: &[String],
+        limit: u32,
+    ) -> Result<LiteratureSearch, CoreError> {
+        let params = json!({
+            "query": query,
+            "sources": sources,
+            "limit": limit,
+        });
+        decode(self.call("literature.search", params)?)
+    }
+
+    /// M2：把选中的文献写入当前课题；返回新增与重复数量。
+    pub fn import_papers(
+        &self,
+        project_id: &str,
+        records: &[LiteratureRecord],
+    ) -> Result<ImportSummary, CoreError> {
+        let records: Vec<Value> = records.iter().map(LiteratureRecord::compact_json).collect();
+        decode(self.call(
+            "papers.import",
+            json!({ "projectId": project_id, "records": records }),
+        )?)
+    }
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
@@ -296,5 +540,132 @@ mod tests {
         assert_eq!(project.research_type, "empirical");
         assert_eq!(project.stage, "question");
         assert!(project.file_path.is_none());
+    }
+
+    /// 记录最后一次请求的 mock，用来核对发出去的方法名与 params。
+    struct CapturingTransport {
+        response: String,
+        request: std::rc::Rc<std::cell::RefCell<String>>,
+    }
+
+    impl Transport for CapturingTransport {
+        fn backend_label(&self) -> &'static str {
+            "capture"
+        }
+
+        fn backend_detail(&self) -> String {
+            "capture".into()
+        }
+
+        fn invoke(&self, request: &str) -> Result<String, CoreError> {
+            *self.request.borrow_mut() = request.to_string();
+            Ok(self.response.clone())
+        }
+    }
+
+    fn capturing_client(response: Value) -> (CoreClient<CapturingTransport>, std::rc::Rc<std::cell::RefCell<String>>) {
+        let request = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let client = CoreClient::new(CapturingTransport {
+            response: envelope::response_ok("gtk-1", response),
+            request: request.clone(),
+        });
+        (client, request)
+    }
+
+    #[test]
+    fn literature_search_serializes_contract_params_and_parses_result() {
+        let (client, request) = capturing_client(json!({
+            "query": "digital transformation",
+            "results": [{
+                "title": "Digital transformation and innovation",
+                "authors": ["Ada Lovelace", "Alan Turing"],
+                "year": 2020,
+                "venue": "Research Policy",
+                "doi": "10.1016/j.respol.2020.103920",
+                "abstract": "Study of …",
+                "url": "https://doi.org/10.1016/j.respol.2020.103920",
+                "source": "crossref"
+            }],
+            "reports": [
+                { "source": "crossref", "status": "ok", "count": 2, "ms": 143 },
+                { "source": "openalex", "status": "empty", "count": 0, "ms": 88 }
+            ],
+            "totalBeforeDedupe": 3,
+            "duplicatesRemoved": 1
+        }));
+
+        let result = client
+            .literature_search("digital transformation", &["crossref".to_string()], 5)
+            .expect("应解析检索结果");
+        assert_eq!(result.results.len(), 1);
+        assert_eq!(result.results[0].authors, vec!["Ada Lovelace", "Alan Turing"]);
+        assert_eq!(result.results[0].year, Some(2020));
+        assert_eq!(result.results[0].abstract_text, "Study of …");
+        assert_eq!(result.reports[1].status, "empty");
+        assert_eq!(result.total_before_dedupe, 3);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "literature.search");
+        assert_eq!(sent["params"]["query"], "digital transformation");
+        assert_eq!(sent["params"]["sources"][0], "crossref");
+        assert_eq!(sent["params"]["limit"], 5);
+    }
+
+    #[test]
+    fn paper_import_omits_empty_optional_fields() {
+        let (client, request) = capturing_client(json!({ "imported": 1, "duplicates": 0 }));
+        let record = LiteratureRecord {
+            title: "A paper".into(),
+            authors: vec!["Ada Lovelace".into()],
+            year: None,
+            venue: String::new(),
+            doi: None,
+            abstract_text: String::new(),
+            url: None,
+            source: "crossref".into(),
+        };
+        let summary = client
+            .import_papers("p1", &[record])
+            .expect("应解析导入结果");
+        assert_eq!(summary.imported, 1);
+        assert_eq!(summary.duplicates, 0);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.import");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        let record = &sent["params"]["records"][0];
+        assert_eq!(record["title"], "A paper");
+        assert_eq!(record["authors"][0], "Ada Lovelace");
+        assert_eq!(record["source"], "crossref");
+        assert!(record.get("venue").is_none(), "空字符串不应出现在导入请求里");
+        assert!(record.get("doi").is_none());
+        assert!(record.get("year").is_none());
+    }
+
+    #[test]
+    fn storage_error_keeps_typed_detail() {
+        let raw = r#"{"id":"gtk-1","ok":false,"error":{"code":"storage_error","message":"cannot open database","data":{"dataDir":"/tmp/sciark","dbPath":"/tmp/sciark/sciark.db","storage":{"kind":"permission_denied","writable":false,"dbExists":true},"projects":[]}}}"#;
+        let error = envelope::parse_response(raw, "gtk-1").expect_err("应报错");
+        assert_eq!(error.code(), Some("storage_error"));
+        assert!(error.is_storage_error());
+        let detail = error.detail().expect("应保留 data");
+        assert_eq!(detail["data"]["storage"]["kind"], "permission_denied");
+        assert_eq!(detail["data"]["dbPath"], "/tmp/sciark/sciark.db");
+    }
+
+    #[test]
+    fn literature_sources_deserializes_catalogue() {
+        let (client, _) = capturing_client(json!({
+            "sources": [
+                { "id": "crossref", "name": "Crossref", "enabled": true, "campus": false },
+                { "id": "campus-cnki", "name": "校园 · 知网", "enabled": false, "campus": true, "reason": "not available in native M2" }
+            ]
+        }));
+        let sources = client.literature_sources().expect("应解析来源目录");
+        assert_eq!(sources.len(), 2);
+        assert!(sources[0].enabled);
+        assert!(!sources[1].enabled);
+        assert!(sources[1].campus);
+        assert_eq!(sources[1].reason.as_deref(), Some("not available in native M2"));
     }
 }

@@ -20,6 +20,8 @@ public sealed partial class LaunchPage : Page
     private NativeCoreStatus _status = NativeCoreStatus.Unknown([]);
     private bool _busy;
     private bool _creating;
+    private bool _bootstrapOk;
+    private bool _storageVisible;
 
     public LaunchPage()
     {
@@ -51,17 +53,20 @@ public sealed partial class LaunchPage : Page
                 await OpenCreateFormAsync();
                 break;
             case "workspace":
-                NavigateToWorkspace(new ProjectSummary
-                {
-                    Id = "preview-project",
-                    Title = "城市河流微塑料的沉降通量",
-                    Field = "环境科学 · 城市水环境",
-                    Question = "城市河段的微塑料沉降通量如何随降雨事件变化？",
-                    Summary = "以三条城市河段为对象，结合降雨前后采样与沉积物通量估算。",
-                    ResearchType = "empirical",
-                    Stage = "data",
-                    UpdatedAt = DateTimeOffset.Now.AddHours(-3).ToString("O")
-                });
+            case "radar":
+                NavigateToWorkspace(
+                    new ProjectSummary
+                    {
+                        Id = "preview-project",
+                        Title = "城市河流微塑料的沉降通量",
+                        Field = "环境科学 · 城市水环境",
+                        Question = "城市河段的微塑料沉降通量如何随降雨事件变化？",
+                        Summary = "以三条城市河段为对象，结合降雨前后采样与沉积物通量估算。",
+                        ResearchType = "empirical",
+                        Stage = "data",
+                        UpdatedAt = DateTimeOffset.Now.AddHours(-3).ToString("O")
+                    },
+                    initialModuleNumber: Environment.GetEnvironmentVariable("SCIARK_WINUI_PREVIEW") == "radar" ? "02" : null);
                 break;
         }
     }
@@ -80,27 +85,40 @@ public sealed partial class LaunchPage : Page
 
         SetBusy(true);
         HideOperationError();
+        HideStorageBanner();
+        _cards.Clear();
+        _bootstrapOk = false;
 
         try
         {
             _status = await Task.Run(() => App.Core.Probe());
             ApplyStatus(_status);
-            _cards.Clear();
 
             if (_status.IsReady)
             {
-                var bootstrap = await Task.Run(() => App.Core.Bootstrap());
-                var ordered = bootstrap.Projects
-                    .OrderByDescending(project => ParseTimestamp(project.UpdatedAt))
-                    .ThenBy(project => project.Title, StringComparer.CurrentCulture);
-                foreach (var project in ordered)
+                try
                 {
-                    _cards.Add(new ProjectCardItem(project));
-                }
+                    var bootstrap = await Task.Run(() => App.Core.Bootstrap());
+                    var ordered = bootstrap.Projects
+                        .OrderByDescending(project => ParseTimestamp(project.UpdatedAt))
+                        .ThenBy(project => project.Title, StringComparer.CurrentCulture);
+                    foreach (var project in ordered)
+                    {
+                        _cards.Add(new ProjectCardItem(project));
+                    }
 
-                DataDirText.Text = bootstrap.DataDir;
-                ContractText.Text = $"核心 {bootstrap.Settings.Theme} · locale {bootstrap.Settings.Locale}";
-                ProjectCountText.Text = $"{_cards.Count} 个";
+                    _bootstrapOk = true;
+                    EmptyStateTitle.Text = "还没有课题";
+                    DataDirText.Text = bootstrap.DataDir;
+                    ContractText.Text = $"contract {_status.Version?.Contract.ToString() ?? "?"} · core {_status.Version?.Version ?? "?"}";
+                    ProjectCountText.Text = $"{_cards.Count} 个";
+                }
+                catch (NativeCoreException ex) when (ex.IsStorageError)
+                {
+                    // The database is the one thing the client cannot paper over: keep the launcher
+                    // usable (core is loaded) and offer an explicit, retryable recovery path.
+                    ShowStorageError(ex);
+                }
             }
             else
             {
@@ -143,6 +161,7 @@ public sealed partial class LaunchPage : Page
             StatusPillText.Foreground = ResourceBrush("PineDeepBrush");
             CoreBanner.Visibility = Visibility.Collapsed;
             ContractText.Text = $"contract {status.Version?.Contract.ToString() ?? "?"} · core {status.Version?.Version ?? "?"}";
+            EmptyStateTitle.Text = "还没有课题";
             EmptyStateText.Text = "新建一个课题，或打开现有的 .sciarkproj 文件。";
             return;
         }
@@ -167,6 +186,7 @@ public sealed partial class LaunchPage : Page
                                  ?? "请构建 Rust 核心并把 sciark_core.dll 复制到应用目录。";
         CorePathsText.Text = string.Join(Environment.NewLine, status.SearchPaths.Select(path => $"· {path}"));
         ContractText.Text = "等待 NativeCore";
+        EmptyStateTitle.Text = "NativeCore 尚未就绪";
         EmptyStateText.Text = "课题列表需要 NativeCore。请先完成核心部署，再点击「重新检测核心」。";
     }
 
@@ -180,12 +200,132 @@ public sealed partial class LaunchPage : Page
     {
         var hasCards = _cards.Count > 0;
         RecentList.Visibility = hasCards ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_storageVisible)
+        {
+            // The banner explains the failure; the empty state must still say why the list is
+            // empty instead of looking like a brand-new library.
+            EmptyState.Visibility = hasCards ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasCards)
+            {
+                EmptyStateTitle.Text = "课题库暂时无法读取";
+                EmptyStateText.Text = "请按上方提示选择一个可写的数据目录后重试。";
+                ProjectCountText.Text = "—";
+            }
+
+            return;
+        }
+
         EmptyState.Visibility = hasCards ? Visibility.Collapsed : Visibility.Visible;
 
-        if (_status.IsReady)
+        if (_status.IsReady && _bootstrapOk)
         {
             ProjectCountText.Text = $"{_cards.Count} 个";
         }
+        else if (_status.IsReady && !hasCards)
+        {
+            EmptyStateText.Text = "课题库暂时无法读取。请查看上方错误后重试。";
+        }
+    }
+
+    private void ShowStorageError(NativeCoreException exception)
+    {
+        var info = exception.StorageInfo;
+        var fallback = DataDirectoryPreference.DescribeCurrentTarget();
+        var dataDir = FirstNonEmpty(info?.DataDir, fallback.DataDir);
+        var dbPath = FirstNonEmpty(info?.DbPath, fallback.DbPath);
+        var storage = info?.Storage;
+
+        StorageDataDirText.Text = dataDir;
+        StorageDbPathText.Text = dbPath;
+        StorageKindText.Text = storage?.Kind switch
+        {
+            "permission_denied" => "权限被拒绝",
+            "open_failed" => "无法打开数据库",
+            "schema_missing" => "数据库结构缺失",
+            "query_failed" => "查询失败",
+            _ => "存储错误"
+        };
+
+        var writableText = storage?.Writable switch
+        {
+            true => "可写",
+            false => "不可写",
+            _ => "未知（核心未提供 error.data）"
+        };
+        var dbExistsText = storage?.DbExists switch
+        {
+            true => "数据库文件已存在",
+            false => "数据库文件尚未创建",
+            _ => string.Empty
+        };
+        StorageWritableText.Text = string.IsNullOrEmpty(dbExistsText)
+            ? writableText
+            : $"{writableText} · {dbExistsText}";
+
+        var detail = string.IsNullOrWhiteSpace(exception.Message)
+            ? "核心没有返回更多细节。"
+            : exception.Message;
+        StorageDetailText.Text = info is null
+            ? $"{detail}\n（该核心未返回结构化 error.data，路径按当前 SCIARK_DATA_DIR / SCIARK_DB_PATH 推导。）"
+            : $"{detail}\n（来自核心 error.data）";
+
+        StorageExplanationText.Text = storage?.Kind == "permission_denied"
+            ? "核心没有写入该目录的权限。常见原因是受控文件夹访问（Windows 安全中心）、OneDrive 同步或目录 ACL；请选择一个可写目录后重试，不需要重启应用。"
+            : "核心无法打开或写入本地 SQLite 数据库。这通常来自目录权限、受控文件夹访问（Windows 安全中心）或磁盘占用；请选择一个可写目录后重试，不需要重启应用。";
+
+        var saved = DataDirectoryPreference.LoadSaved();
+        StorageChoiceNote.Text = saved is null
+            ? $"所选目录会记录在 {DataDirectoryPreference.PreferenceFilePath}，并通过 SCIARK_DATA_DIR 交给核心。"
+            : $"已记住的目录：{saved}\n记录位置：{DataDirectoryPreference.PreferenceFilePath}";
+        ResetStorageButton.Visibility = DataDirectoryPreference.HasSavedPreference
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        var fallbackProjects = info?.Projects ?? [];
+        if (fallbackProjects.Count > 0)
+        {
+            // Recent records from the project index stay visible even when SQLite cannot open;
+            // opening one surfaces the same actionable storage error instead of an empty page.
+            _cards.Clear();
+            foreach (var project in fallbackProjects)
+            {
+                _cards.Add(new ProjectCardItem(project, recentFallback: true));
+            }
+
+            RecentList.Visibility = Visibility.Visible;
+            EmptyState.Visibility = Visibility.Collapsed;
+
+            var titles = string.Join("、", fallbackProjects.Take(5).Select(project => project.Title));
+            StorageFallbackText.Text = fallbackProjects.Count > 5
+                ? $"最近记录中还有 {fallbackProjects.Count} 个课题：{titles} 等。数据库恢复后会重新出现。"
+                : $"最近记录中还有 {fallbackProjects.Count} 个课题：{titles}。数据库恢复后会重新出现。";
+            StorageFallbackText.Visibility = Visibility.Visible;
+            ProjectCountText.Text = $"{fallbackProjects.Count} 个（最近记录）";
+        }
+        else
+        {
+            StorageFallbackText.Visibility = Visibility.Collapsed;
+            ProjectCountText.Text = "—";
+        }
+
+        DataDirText.Text = dataDir;
+        ContractText.Text = $"contract {_status.Version?.Contract.ToString() ?? "?"} · 存储需处理";
+        _storageVisible = true;
+        StorageBanner.Visibility = Visibility.Visible;
+        EmptyState.Visibility = Visibility.Collapsed;
+    }
+
+    private void HideStorageBanner()
+    {
+        _storageVisible = false;
+        StorageBanner.Visibility = Visibility.Collapsed;
+        StorageFallbackText.Visibility = Visibility.Collapsed;
+    }
+
+    private static string FirstNonEmpty(string? first, string second)
+    {
+        return string.IsNullOrWhiteSpace(first) ? second : first;
     }
 
     private void SetBusy(bool busy)
@@ -196,6 +336,9 @@ public sealed partial class LaunchPage : Page
         NewProjectButton.IsEnabled = !busy;
         OpenProjectButton.IsEnabled = !busy;
         RetryButton.IsEnabled = !busy;
+        ChooseDataDirButton.IsEnabled = !busy;
+        RetryStorageButton.IsEnabled = !busy;
+        ResetStorageButton.IsEnabled = !busy;
 
         if (busy)
         {
@@ -215,6 +358,79 @@ public sealed partial class LaunchPage : Page
     private async void OnRetryClick(object sender, RoutedEventArgs e)
     {
         // Reset before probing so a DLL copied after the first attempt can be picked up.
+        App.Core.Probe();
+        await RefreshAsync();
+    }
+
+    private async void OnChooseDataDirClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        HideOperationError();
+
+        try
+        {
+            if (App.MainWindow is null)
+            {
+                ShowOperationError("窗口尚未就绪，无法打开目录选择器。");
+                return;
+            }
+
+            var picker = new FolderPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null)
+            {
+                return;
+            }
+
+            if (!DataDirectoryPreference.TryValidateWritable(folder.Path, out var validationError))
+            {
+                ShowOperationError($"无法使用该目录：{validationError}");
+                return;
+            }
+
+            var saved = DataDirectoryPreference.TrySave(folder.Path, out var saveError);
+            DataDirectoryPreference.Apply(folder.Path);
+
+            // The core resolves SCIARK_DATA_DIR on every call, so a fresh probe + bootstrap is enough.
+            App.Core.Probe();
+            await RefreshAsync();
+
+            if (!saved)
+            {
+                ShowOperationError($"已切换到该目录，但偏好未能保存（{saveError}）；下次启动需要重新选择。");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowOperationError($"选择数据目录失败：{ex.Message}");
+        }
+    }
+
+    private async void OnResetStorageClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (!DataDirectoryPreference.TryClear(out var clearError))
+        {
+            ShowOperationError($"无法清除已记住的目录：{clearError}");
+            return;
+        }
+
+        DataDirectoryPreference.ResetEnvironment();
         App.Core.Probe();
         await RefreshAsync();
     }
@@ -283,6 +499,11 @@ public sealed partial class LaunchPage : Page
             ShowFormError("找不到原生核心 sciark_core.dll，课题未创建。");
             ApplyMissingCore();
         }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            ShowFormError("课题数据库当前不可写，课题未创建。请关闭表单，在启动页选择可写数据目录后重试。");
+            ShowStorageError(ex);
+        }
         catch (NativeCoreException ex)
         {
             ShowFormError($"核心返回错误（{ex.Code}）：{ex.Message}");
@@ -342,6 +563,11 @@ public sealed partial class LaunchPage : Page
                 ShowOperationError(
                     $"课题文件「{descriptor.Project.Title}」有效，但本地核心数据库里没有这个课题。请先在原应用中打开一次以完成迁移，或新建一个课题。");
             }
+            catch (NativeCoreException ex) when (ex.IsStorageError)
+            {
+                ShowStorageError(ex);
+                ShowOperationError("课题数据库无法打开，课题未打开。请先选择可写数据目录后重试。");
+            }
         }
         catch (ProjectFileException ex)
         {
@@ -385,6 +611,11 @@ public sealed partial class LaunchPage : Page
             ApplyMissingCore();
             ShowOperationError("找不到原生核心 sciark_core.dll。");
         }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            ShowStorageError(ex);
+            ShowOperationError("课题数据库无法打开，课题未打开。请先选择可写数据目录后重试。");
+        }
         catch (NativeCoreException ex)
         {
             ShowOperationError($"无法打开课题（{ex.Code}）：{ex.Message}");
@@ -418,9 +649,9 @@ public sealed partial class LaunchPage : Page
     // Navigation and form helpers
     // ---------------------------------------------------------------------------------------
 
-    private void NavigateToWorkspace(ProjectSummary project, string? descriptorPath = null)
+    private void NavigateToWorkspace(ProjectSummary project, string? descriptorPath = null, string? initialModuleNumber = null)
     {
-        Frame.Navigate(typeof(WorkspacePage), new WorkspaceNavigationArgs(project, descriptorPath));
+        Frame.Navigate(typeof(WorkspacePage), new WorkspaceNavigationArgs(project, descriptorPath, initialModuleNumber));
     }
 
     private void ResetCreateForm()

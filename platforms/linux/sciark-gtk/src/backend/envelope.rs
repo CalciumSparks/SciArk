@@ -9,13 +9,16 @@ use serde_json::{json, Value};
 
 use super::CoreError;
 
-/// 核心返回的错误对象。
+/// 核心返回的错误对象。额外字段（例如 `storage_error` 的 `data`）通过
+/// `flatten` 原样保留，界面才能显示数据目录并给出恢复操作。
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct ApiError {
     #[serde(default)]
     pub code: String,
     #[serde(default)]
     pub message: String,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
 }
 
 /// 最小响应信封。`id` 允许是任意 JSON 标量，便于宽容地报出契约错误。
@@ -75,10 +78,12 @@ pub fn parse_response(raw: &str, expected_id: &str) -> Result<Value, CoreError> 
         let error = envelope.error.unwrap_or(ApiError {
             code: "unknown".into(),
             message: "核心返回了未说明的错误".into(),
+            extra: serde_json::Map::new(),
         });
         Err(CoreError::Rejected {
             code: error.code,
             message: error.message,
+            detail: Value::Object(error.extra),
         })
     }
 }
@@ -115,7 +120,7 @@ mod tests {
         let raw = response_error("call-3", "not_found", "没有该课题");
         let error = parse_response(&raw, "call-3").expect_err("应返回错误");
         match error {
-            CoreError::Rejected { code, message } => {
+            CoreError::Rejected { code, message, .. } => {
                 assert_eq!(code, "not_found");
                 assert_eq!(message, "没有该课题");
             }

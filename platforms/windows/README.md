@@ -1,14 +1,18 @@
-# SciArk.WinUI — Windows 原生壳（M1）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 文献雷达）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
-`sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」：
+`sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
+并接入了 M2 的两个切片：**可恢复的存储错误**和**文献雷达**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
 - 工作区壳：左侧 00–09 模块导航 + 课题档案 + 原生核心状态
-- 核心缺失时给出可操作的应用内提示（含搜索路径），不崩溃、不伪造数据
+- **存储恢复**：`app.bootstrap` 返回 `storage_error` 时展示数据目录 / 数据库路径 / 错误详情，
+  可打开系统目录选择器、校验写入、记住选择并原地重试；绝不把打不开的库显示成空库
+- **文献雷达**（02）：Crossref / OpenAlex 检索、逐来源状态报告、结果卡片、勾选后收入当前课题
+- 核心缺失 / M2 方法未部署 / 网络失败都有可操作的应用内提示，不崩溃、不伪造数据
 - 浅色纸感 / 松绿配色（对齐 Electron 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
 
-> 平台状态：这是 M1 切片，不是功能对等版本。01–09 模块只显示真实状态，等 M2–M4 迁移。
+> 平台状态：这不是功能对等版本。01 研究航图、03 方案设计仍是占位页，04–09 等 M3/M4 迁移。
 
 ## 构建
 
@@ -40,7 +44,7 @@ platforms\windows\SciArk.WinUI\bin\x64\Debug\net9.0-windows10.0.19041.0\win-x64\
 .\platforms\windows\SciArk.WinUI\bin\x64\Debug\net9.0-windows10.0.19041.0\win-x64\SciArk.WinUI.exe
 ```
 
-成功构建的实测输出：`已成功生成。 0 个警告 0 个错误`（`dotnet build ... -p:Platform=x64`，约 12–13 秒）。
+成功构建的实测输出：`已成功生成。 0 个警告 0 个错误`（`dotnet build ... -p:Platform=x64`，约 9–13 秒）。
 Debug 产物约 150 MB，主要是自包含的 Windows App SDK 运行时文件。
 
 ## 部署原生核心 DLL
@@ -70,6 +74,42 @@ cargo build --release -p sciark-core
 
 `copy-core.ps1 -SourcePath <path>` 可指定 DLL；`-Configuration Release` 用于发布构建。
 
+M2 的文献雷达和结构化 `storage_error` 需要 `core.version` 0.2.0 的 DLL。若部署的仍是 M1 DLL：
+
+- 雷达页的来源说明会标注「该核心未提供来源清单」；
+- 检索 / 收入会明确提示「该核心版本还没有 literature.search / papers.import（核心 M2 未部署）」；
+- 存储面板仍可用，只是写权限 / 数据库状态显示「未知（核心未提供 error.data）」，并明确说明原因。
+
+## 存储错误与可写目录
+
+`sciark_core.dll` 能加载、但 SQLite 打不开时（受控文件夹访问、ACL、只读副本、旧库结构），
+`app.bootstrap` 返回 `storage_error`。启动页会：
+
+1. 显示数据目录、数据库文件、错误类型、写入检测和核心原始消息；
+2. 优先使用核心 `error.data.storage`；M1 DLL 没带 `error.data` 时退化为按当前
+   `SCIARK_DATA_DIR` / `SCIARK_DB_PATH` 推导，并明确标注「该核心未返回结构化 error.data」；
+3. 核心若在 `error.data.projects` 里返回索引回退列表，就把它作为「最近记录」卡片显示；
+4. 提供「选择可写数据目录」（`FolderPicker`）、「重试」和（曾经选过目录时的）「恢复默认目录」。
+
+选择的目录写入：
+
+```
+%LOCALAPPDATA%\SciArk\native-data-dir.txt
+```
+
+应用启动时读取该文件，并向核心进程设置 `SCIARK_DATA_DIR`（同时清除 `SCIARK_DB_PATH`）。
+核心按 `SCIARK_DB_PATH` > `SCIARK_DATA_DIR` > `SCIARK_USER_DATA` > `%APPDATA%\SciArk` 解析；
+客户端从不直接打开 SQLite，也不会删除或重建数据库。
+
+## 文献雷达（02）
+
+- 来源：核心 `literature.sources` 的 `crossref` / `openalex`；其他来源按核心返回显示为未启用
+- 检索：`literature.search {query, sources, limit}`，请求前校验至少 2 个字符与至少一个来源
+- 结果：标题、作者、年份、期刊、摘要、DOI / 来源链接；逐来源显示 `ok/empty/error`、耗时与错误消息
+- 收入：勾选结果后调用 `papers.import {projectId, records}`，显示本次收入 / 重复数量与会话累计；
+  重复与去重由核心处理，客户端不自己判断
+- 状态：加载中、逐来源失败、全部失败、空结果、核心 M2 未部署、存储不可写都有独立文案
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -91,16 +131,19 @@ platforms/windows/
 ├─ copy-core.ps1            # 部署 sciark_core.dll 到输出目录
 ├─ SciArk.NativeCore/       # 无 UI 依赖的契约 + P/Invoke 客户端（可被探针/其他壳复用）
 │  ├─ NativeCoreClient.cs   #   JSON 信封、DllImportResolver、Probe、类型化方法
-│  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / CreateProjectRequest
+│  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 类型
+│  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
+│  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
 │  └─ NativeCoreStatus.cs   #   状态模型（Unknown/Ready/MissingLibrary/Failed）
 ├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析
 └─ SciArk.WinUI/
    ├─ Styles/Theme.xaml     # paper/pine 调色板、字体、Light 主题覆盖
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
-   ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + .sciarkproj 选择器
-   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 模块占位）
-   └─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
+   ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
+   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达）
+   ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
+   └─ Models/LiteratureItems.cs # 雷达结果 / 来源报告行模型
 ```
 
 ## 验证
@@ -113,33 +156,47 @@ dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 ```
 
 探针覆盖：版本与 `contract == 1`、bootstrap 形状、列表一致性、设置读取、未知方法错误、
-缺失课题错误、`.sciarkproj` 往返解析与错误格式拒绝，以及核心缺失时的搜索路径与可操作提示。
+缺失课题错误、`.sciarkproj` 往返解析与错误格式拒绝、核心缺失时的搜索路径与可操作提示，
+以及 M2 的 `storage_error.error.data`（目录/库文件/`storage.kind/writable/dbExists`/最近项目）、
+`DataDirectoryPreference` 的可写校验与环境变量路由、可写目录重试后 bootstrap 成功、
+`literature.sources` / `literature.search` 在 M1 核心上的 `unknown_method` 降级（M2 核心上为可用性检查）。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
-- [启动页：核心未部署的降级状态](docs/screenshots/launch.png)
+- [启动页：核心 0.2.0 就绪与最近课题](docs/screenshots/launch.png)
 - [新建课题浮层](docs/screenshots/new-project.png)
 - [工作区壳（00 研究工作台）](docs/screenshots/workspace.png)
+- [存储错误：结构化 `error.data` + 可写目录恢复面板](docs/screenshots/storage-error.png)
+- [文献雷达：Crossref / OpenAlex 真实检索结果](docs/screenshots/radar.png)
+- [文献雷达：勾选后收入当前课题](docs/screenshots/radar-import.png)
 
-实测记录（2026-11-21，.NET SDK 9.0.321）：
+实测记录（2026-11-21，.NET SDK 9.0.321，`sciark_core.dll` 0.2.0 / contract 1）：
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 项目构建 | `dotnet build SciArk.WinUI\SciArk.WinUI.csproj -p:Platform=x64` | 0 警告 0 错误，12.5s |
+| 项目构建 | `dotnet build SciArk.WinUI\SciArk.WinUI.csproj -p:Platform=x64` | 0 警告 0 错误，5–14s |
 | 解决方案构建 | `dotnet build SciArk.Windows.sln -p:Platform=x64` | 0 警告 0 错误 |
-| 探针 | `dotnet run --project SciArk.NativeCore.Probe` | 7/7 通过，退出码 2（核心未部署，属预期） |
-| 运行 | `SciArk.WinUI.exe`（unpackaged） | 窗口正常渲染，启动页显示核心缺失提示；无 stderr |
+| 探针（M2 核心） | `dotnet run --project SciArk.NativeCore.Probe` | 26/26 通过，退出码 0 |
+| 探针（核心未部署） | 移走 `sciark_core.dll` 后同上 | 降级检查通过，退出码 2（属预期） |
+| 运行（默认目录） | `SciArk.WinUI.exe` | 核心 0.2.0 就绪；`%APPDATA%\SciArk\sciark.db` 只读 → 结构化存储面板 + 最近记录兜底 |
+| 运行（可写目录） | `SCIARK_DATA_DIR=<writable>` | 最近课题 2 个；工作台显示核心 0.2.0 / contract v1 |
+| 文献雷达 | 检索 `microplastic sedimentation` | Crossref 20 条 / OpenAlex 20 条，合并重复 5 条，耗时约 2.4–4.8s |
+| 收入 | 勾选 1 条 → 收入当前课题 | `已收入 1 篇，重复 0 篇；本次会话累计收入 1 篇。` |
 
-> 本机 `core/target` 尚无构建产物，因此 Ready 路径经过编译与探针验证，但尚未在真实核心上做端到端点击验证；
-> 当前截图启动页显示的就是“核心未部署”的降级状态。核心 DLL 就位后重新运行即可。
+> 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
+> `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、
+> 数据库是否存在与最近项目）；用 `SCIARK_DATA_DIR` 指向可写目录即可验证正常启动路径。
+> 文献雷达已用核心 M2 DLL 做过真实联网检索与收入验证；无外网时核心仍返回 `ok:true`，
+> 界面按 `reports` 逐来源显示失败原因。
 
 ## 调试辅助（仅 Debug）
 
-无需部署核心即可检查两块界面：
+无需部署核心即可检查界面：
 
 ```powershell
 $env:SCIARK_WINUI_PREVIEW='form'      # 打开新建课题浮层
 $env:SCIARK_WINUI_PREVIEW='workspace' # 用合成课题进入工作区壳
+$env:SCIARK_WINUI_PREVIEW='radar'     # 直接进入 02 文献雷达
 ```
 
 Release 构建不包含这些分支。
@@ -147,7 +204,9 @@ Release 构建不包含这些分支。
 ## 已知限制 / 后续
 
 - 未做 MSIX 打包；`WindowsPackageType=None` + `WindowsAppSDKSelfContained=true`，依赖 .NET 9 运行时
-- 01–09 模块是占位页（M2 文献 / M3 写作 / M4 AI 与协作）
+- `SCIARK_WINUI_PREVIEW` 是 Debug 专用；发布构建不包含
+- 文献雷达收入后没有 `papers.list` 可查询，界面只显示本次 `imported/duplicates` 与会话累计，不伪造课题内总数
+- 01 研究航图 / 03 方案设计仍是占位页（M2/M3）；04–09 等 M3/M4
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
-  若数据库尚无该课题会提示先在原应用中完成迁移
+  数据库不可用时核心会返回 `storage_error`，界面引导先修复存储
 - 不做 SQLite 直连、不缓存凭据、不写 Electron/Android/Linux 源码

@@ -1,0 +1,25 @@
+{
+  "status": "ok",
+  "message": {
+    "items": [
+      {
+        "DOI": "10.1000/ABC",
+        "title": ["<i>Hydrothermal</i> vent ecology"],
+        "author": [
+          { "given": "Ada", "family": "Lovelace" }
+        ],
+        "abstract": "<jats:p>Abstract Vents host life.</jats:p>",
+        "issued": { "date-parts": [[2024, 5, 1]] },
+        "container-title": ["Deep Sea Letters"],
+        "URL": "https://doi.org/10.1000/abc"
+      },
+      {
+        "title": ["Chemosynthesis in the dark"],
+        "author": [{ "family": "Sagan" }],
+        "issued": { "date-parts": [[1999]] },
+        "container-title": ["Ocean Notes"],
+        "URL": "https://example.org/chemosynthesis"
+      }
+    ]
+  }
+}

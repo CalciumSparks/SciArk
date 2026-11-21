@@ -1,0 +1,68 @@
+{
+  "contract": 1,
+  "version": "0.2.0",
+  "note": "Reference payloads for the M2 methods. Each entry is the `result` object of a successful response; envelopes are omitted for brevity.",
+  "examples": {
+    "literature.sources": {
+      "sources": [
+        { "id": "crossref", "name": "Crossref", "enabled": true, "campus": false },
+        { "id": "europepmc", "name": "Europe PMC", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "arxiv", "name": "arXiv", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "pubmed", "name": "PubMed", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "openalex", "name": "OpenAlex", "enabled": true, "campus": false },
+        { "id": "doaj", "name": "DOAJ", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "semanticscholar", "name": "Semantic Scholar", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "google-scholar", "name": "Google Scholar", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "google-research", "name": "Google Research", "enabled": false, "campus": false, "reason": "not available in native M2" },
+        { "id": "campus-cnki", "name": "校园 · 知网", "enabled": false, "campus": true, "reason": "campus sources require an institutional network and are not available in native M2" },
+        { "id": "campus-wanfang", "name": "校园 · 万方", "enabled": false, "campus": true, "reason": "campus sources require an institutional network and are not available in native M2" },
+        { "id": "campus-scholar", "name": "校园 · 学术搜索", "enabled": false, "campus": true, "reason": "campus sources require an institutional network and are not available in native M2" }
+      ]
+    },
+    "literature.search": {
+      "query": "hydrothermal vent ecology",
+      "results": [
+        {
+          "title": "Hydrothermal vent ecology",
+          "authors": ["Ada Lovelace", "Grace Hopper"],
+          "year": 2024,
+          "venue": "Deep Sea Letters",
+          "doi": "10.1000/abc",
+          "abstract": "Vents host microbial life.",
+          "url": "https://doi.org/10.1000/abc",
+          "source": "crossref"
+        },
+        {
+          "title": "Chemosynthesis in the dark",
+          "authors": ["Carl Sagan"],
+          "year": 1999,
+          "venue": "Ocean Notes",
+          "doi": null,
+          "abstract": "",
+          "url": "https://example.org/chemosynthesis",
+          "source": "openalex"
+        }
+      ],
+      "reports": [
+        { "source": "crossref", "status": "ok", "count": 8, "ms": 412 },
+        { "source": "openalex", "status": "empty", "count": 0, "ms": 233 }
+      ],
+      "totalBeforeDedupe": 9,
+      "duplicatesRemoved": 1
+    },
+    "papers.import": {
+      "imported": 2,
+      "duplicates": 1
+    },
+    "storage_error": {
+      "code": "storage_error",
+      "message": "unable to open database file",
+      "data": {
+        "dataDir": "C:\\Users\\researcher\\AppData\\Roaming\\SciArk",
+        "dbPath": "C:\\Users\\researcher\\AppData\\Roaming\\SciArk\\sciark.db",
+        "storage": { "kind": "permission_denied", "writable": false, "dbExists": true },
+        "projects": []
+      }
+    }
+  }
+}

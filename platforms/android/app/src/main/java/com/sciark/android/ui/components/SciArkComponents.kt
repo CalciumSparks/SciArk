@@ -285,7 +285,11 @@ fun EmptyProjects(onNewProject: () -> Unit) {
 }
 
 @Composable
-fun ErrorNotice(message: String, onRetry: (() -> Unit)? = null) {
+fun ErrorNotice(
+    message: String,
+    onRetry: (() -> Unit)? = null,
+    title: String = "读取项目库失败",
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -293,7 +297,7 @@ fun ErrorNotice(message: String, onRetry: (() -> Unit)? = null) {
             .border(1.dp, Rust.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
             .padding(14.dp),
     ) {
-        Text("读取项目库失败", style = MaterialTheme.typography.titleSmall, color = Rust)
+        Text(title, style = MaterialTheme.typography.titleSmall, color = Rust)
         Spacer(Modifier.height(4.dp))
         Text(message, style = MaterialTheme.typography.bodySmall, color = InkSoft)
         if (onRetry != null) {

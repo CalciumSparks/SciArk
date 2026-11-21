@@ -72,6 +72,15 @@ class DemoCore(
 
                 "settings.get" -> encode(Settings.serializer(), settings)
 
+                // M2 文献检索依赖共享内核的联网实现与 SQLite 存储。DemoCore 绝不返回
+                // 编造的检索结果，只给出明确的“未接入”错误，让界面展示真实状态。
+                "literature.sources", "literature.search", "papers.import" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供文献检索与导入；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
+                    )
+
                 else -> throw CoreException(
                     code = "unsupported_method",
                     message = "DemoCore 尚未实现方法 ${parsed.method}",

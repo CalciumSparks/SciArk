@@ -6,9 +6,13 @@
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, ErrorCode};
+use crate::index::{merge_with_database, projects_from_index};
+use crate::literature::{self, parse_search_params};
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
+use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::settings::load_settings;
+use crate::storage::attach_storage_data;
 use crate::store::Store;
 
 /// Crate version reported by `core.version` and `sciark_core_version()`.
@@ -126,23 +130,19 @@ impl Core {
                 to_value(&bootstrap, "bootstrap")
             }
             "projects.list" => {
-                let conn = self.open_store()?;
-                let projects = self.store.list_projects(&conn)?;
+                let projects = self.list_projects()?;
                 to_value(&projects, "project list")
             }
             "projects.open" => {
                 let id = required_id(&params)?;
-                let conn = self.open_store()?;
-                match self.store.get_project(&conn, &id)? {
-                    Some(project) => to_value(&project, "project"),
-                    None => Err(CoreError::not_found(format!("project not found: {id}"))),
-                }
+                let project = self.open_project(&id)?;
+                to_value(&project, "project")
             }
             "projects.create" => {
                 let input: CreateProjectParams = serde_json::from_value(params).map_err(|err| {
                     CoreError::invalid_params(format!("invalid projects.create params: {err}"))
                 })?;
-                let conn = self.open_store()?;
+                let conn = self.open_store_with_index()?;
                 let project: ProjectSummary = self.store.create_project(&conn, input)?;
                 to_value(&project, "project")
             }
@@ -150,20 +150,100 @@ impl Core {
                 let settings: Settings = load_settings(&self.paths.data_dir);
                 to_value(&settings, "settings")
             }
+            "literature.sources" => to_value(&literature::sources(), "literature sources"),
+            "literature.search" => {
+                let params = parse_search_params(&params)?;
+                let result = literature::search(&params)?;
+                to_value(&result, "literature search result")
+            }
+            "papers.import" => {
+                let input: ImportPapersParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid papers.import params: {err}"))
+                })?;
+                let (project_id, records) = papers::validate_import(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {project_id}"
+                    )));
+                }
+                let result = papers::import_papers(&conn, &project_id, &records)?;
+                to_value(&result, "papers import result")
+            }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"
             ))),
         }
     }
 
+    /// Active projects for the launcher. The database is authoritative; the Electron
+    /// recent-projects index fills the list when the legacy database was renamed or has
+    /// no rows. A database that exists but cannot be opened is a typed error, never a
+    /// silent empty list.
+    fn list_projects(&self) -> Result<Vec<ProjectSummary>, CoreError> {
+        let index = self.index_projects();
+        if !self.paths.db_path.exists() {
+            // No side effects for a pure list of a legacy profile.
+            return Ok(index);
+        }
+        let conn = self
+            .open_store()
+            .map_err(|err| self.with_storage_data(err, index.clone()))?;
+        let database = self
+            .store
+            .list_projects(&conn)
+            .map_err(|err| self.with_storage_data(err, index.clone()))?;
+        Ok(merge_with_database(database, index))
+    }
+
+    fn open_project(&self, id: &str) -> Result<ProjectSummary, CoreError> {
+        let index = self.index_projects();
+        if self.paths.db_path.exists() {
+            let conn = self
+                .open_store()
+                .map_err(|err| self.with_storage_data(err, index.clone()))?;
+            if let Some(project) = self
+                .store
+                .get_project(&conn, id)
+                .map_err(|err| self.with_storage_data(err, index.clone()))?
+            {
+                return Ok(project);
+            }
+        }
+        index
+            .into_iter()
+            .find(|project| project.id.eq_ignore_ascii_case(id.trim()))
+            .ok_or_else(|| CoreError::not_found(format!("project not found: {id}")))
+    }
+
     fn bootstrap(&self) -> Result<Bootstrap, CoreError> {
-        let conn = self.open_store()?;
-        let projects = self.store.list_projects(&conn)?;
+        let projects = self.list_projects()?;
         Ok(Bootstrap {
             projects,
             settings: load_settings(&self.paths.data_dir),
             data_dir: display_path(&self.paths.data_dir),
         })
+    }
+
+    fn index_projects(&self) -> Vec<ProjectSummary> {
+        projects_from_index(&self.paths.data_dir)
+    }
+
+    /// Open the store for a write, attaching typed storage details (and the recoverable
+    /// project list) when the database cannot be opened.
+    fn open_store_with_index(&self) -> Result<rusqlite::Connection, CoreError> {
+        let index = self.index_projects();
+        self.open_store()
+            .map_err(|err| self.with_storage_data(err, index))
+    }
+
+    fn with_storage_data(
+        &self,
+        error: CoreError,
+        index_projects: Vec<ProjectSummary>,
+    ) -> CoreError {
+        attach_storage_data(error, &self.paths, index_projects)
     }
 
     fn open_store(&self) -> Result<rusqlite::Connection, CoreError> {
@@ -180,13 +260,16 @@ pub fn invoke(request: &str) -> DispatchOutcome {
 
 /// Error body for a request that never reached a method (also used by the C ABI).
 pub fn error_body(id: Value, error: &CoreError) -> String {
+    let mut error_object = Map::new();
+    error_object.insert("code".to_string(), json!(error.code().as_str()));
+    error_object.insert("message".to_string(), json!(error.message()));
+    if let Some(data) = error.data() {
+        error_object.insert("data".to_string(), data.clone());
+    }
     json!({
         "id": id,
         "ok": false,
-        "error": {
-            "code": error.code().as_str(),
-            "message": error.message(),
-        },
+        "error": Value::Object(error_object),
     })
     .to_string()
 }

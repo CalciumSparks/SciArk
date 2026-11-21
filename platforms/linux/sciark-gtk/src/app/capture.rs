@@ -10,7 +10,7 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{glib, graphene};
 
-use super::{create_dialog, workspace, AppState};
+use super::{create_dialog, storage, workspace, AppState};
 
 /// 依次截取启动器、新建表单与工作区，然后退出（`--keep-open` 时保留窗口）。
 pub fn orchestrate(
@@ -43,12 +43,9 @@ pub fn orchestrate(
             capture_window(&launch, &launch_path).map(|()| launch_path),
         );
 
-        if state.project_count() == 0 {
-            eprintln!("课题库为空，跳过新建表单与工作区截图");
-            maybe_quit(&app, quit_after);
-            return;
-        }
-
+        // 空课题库（例如 native core 的全新数据目录）也走一遍新建表单：
+        // 截图完成后用表单真实创建一个课题，工作区与文献雷达才有内容可展示。
+        let seed = state.project_count() == 0;
         let dialog = create_dialog::present(&launch, state.clone(), |_| {});
         let app_after_dialog = app.clone();
         let dir_after_dialog = dir.clone();
@@ -59,12 +56,28 @@ pub fn orchestrate(
                 "新建表单",
                 capture_window(&dialog, &dialog_path).map(|()| dialog_path),
             );
-            dialog.close();
+            if seed {
+                if let Some(entry) = find_widget(dialog.upcast_ref(), "create-title")
+                    .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+                {
+                    entry.set_text("数字转型与创新生态");
+                }
+                if let Some(button) = find_widget(dialog.upcast_ref(), "create-submit")
+                    .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+                {
+                    button.emit_clicked();
+                }
+            } else {
+                dialog.close();
+            }
 
             let app_ws = app_after_dialog.clone();
             let dir_ws = dir_after_dialog.clone();
             let state_ws = state_after_dialog.clone();
-            glib::timeout_add_local_once(Duration::from_millis(400), move || {
+            glib::timeout_add_local_once(Duration::from_millis(1_400), move || {
+                if dialog.is_visible() {
+                    dialog.close();
+                }
                 let project = state_ws.projects.borrow().first().cloned();
                 let Some(project) = project else {
                     eprintln!("没有可打开的课题，跳过工作区截图");
@@ -77,11 +90,122 @@ pub fn orchestrate(
                 glib::timeout_add_local_once(Duration::from_millis(1_200), move || {
                     let path = dir_shot.join("workspace.png");
                     report("工作区", capture_window(&window, &path).map(|()| path));
-                    maybe_quit(&app_shot, quit_after);
+
+                    // 切到 02 文献雷达并真的发起一次检索，截取原生结果页。
+                    select_module(&window, "02");
+                    let app_lit = app_shot.clone();
+                    let dir_lit = dir_shot.clone();
+                    let window_lit = window.clone();
+                    glib::timeout_add_local_once(Duration::from_millis(600), move || {
+                        if let Some(entry) = find_widget(window_lit.upcast_ref(), "lit-query")
+                            .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+                        {
+                            entry.set_text("digital transformation innovation");
+                        }
+                        if let Some(button) = find_widget(window_lit.upcast_ref(), "lit-search")
+                            .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+                        {
+                            button.emit_clicked();
+                        }
+                        let app_done = app_lit.clone();
+                        let dir_done = dir_lit.clone();
+                        glib::timeout_add_local_once(Duration::from_millis(16_000), move || {
+                            let path = dir_done.join("literature.png");
+                            report(
+                                "文献雷达",
+                                capture_window(&window_lit, &path).map(|()| path),
+                            );
+
+                            // 勾选第一条结果并真正走一次 papers.import，截取入库后的状态。
+                            if let Some(check) = find_widget(window_lit.upcast_ref(), "lit-select-0")
+                                .and_then(|widget| widget.downcast::<gtk::CheckButton>().ok())
+                            {
+                                check.set_active(true);
+                            }
+                            if let Some(button) = find_widget(window_lit.upcast_ref(), "lit-import")
+                                .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+                            {
+                                button.emit_clicked();
+                            }
+                            let app_import = app_done.clone();
+                            let dir_import = dir_done.clone();
+                            glib::timeout_add_local_once(Duration::from_millis(1_800), move || {
+                                let path = dir_import.join("literature-imported.png");
+                                report(
+                                    "文献入库",
+                                    capture_window(&window_lit, &path).map(|()| path),
+                                );
+                                maybe_quit(&app_import, quit_after);
+                            });
+                        });
+                    });
                 });
             });
         });
     });
+}
+
+/// 存储错误截图：用 core 返回的真实 `storage_error` 数据渲染恢复窗口。
+pub fn capture_storage_error(
+    app: &gtk::Application,
+    error: &crate::backend::CoreError,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    if let Err(create_error) = std::fs::create_dir_all(&dir) {
+        eprintln!("截图失败：无法创建目录 {}：{create_error}", dir.display());
+        app.quit();
+        return;
+    }
+    let browser = std::rc::Rc::new(|| {});
+    let window = storage::present(app, error, browser);
+    let app = app.clone();
+    let path = dir.join("storage-error.png");
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms.max(900)), move || {
+        report("存储恢复", capture_window(&window, &path).map(|()| path));
+        maybe_quit(&app, quit_after);
+    });
+}
+
+/// 非存储类启动错误：没有可渲染的主界面，只记录日志。
+pub fn capture_fatal(app: &gtk::Application, error: &crate::backend::CoreError, _dir: PathBuf) {
+    eprintln!("启动失败（截图模式下没有可渲染窗口）：{}", error.user_message());
+    app.quit();
+}
+
+/// 在侧栏 ListBox 中选中指定模块。
+fn select_module(window: &gtk::ApplicationWindow, code: &str) {
+    let Some(list) = find_widget(window.upcast_ref(), "module-list")
+        .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+    else {
+        return;
+    };
+    let mut child = list.first_child();
+    while let Some(row) = child {
+        if row.widget_name() == code {
+            if let Ok(row) = row.downcast::<gtk::ListBoxRow>() {
+                list.select_row(Some(&row));
+            }
+            return;
+        }
+        child = row.next_sibling();
+    }
+}
+
+/// 按 GTK widget name 深度优先找控件（截图自动化用，正式交互不依赖它）。
+fn find_widget(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    if root.widget_name() == name {
+        return Some(root.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(current) = child {
+        if let Some(found) = find_widget(&current, name) {
+            return Some(found);
+        }
+        child = current.next_sibling();
+    }
+    None
 }
 
 fn maybe_quit(app: &gtk::Application, quit_after: bool) {

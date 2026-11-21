@@ -9,8 +9,11 @@ Android.
 core/
 ├── Cargo.toml            workspace
 ├── sciark-core/          the core (rlib + cdylib)
-│   ├── src/              dispatch, store, models, paths, settings, C ABI
-│   └── tests/            contract + C ABI integration tests
+│   ├── src/              dispatch, store, models, paths, settings, C ABI,
+│   │                     index (Electron recent-projects fallback), papers,
+│   │                     literature (Crossref/OpenAlex), storage errors
+│   ├── tests/            contract, C ABI and M2 integration tests + fixtures
+├── scripts/              smoke-abi.ps1, smoke-m2.ps1 (Windows C ABI round-trips)
 ├── sciark-cli/           `sciark-cli` harness for smoke tests
 └── sciark-jni/           `sciark_jni` cdylib for Android
 ```
@@ -78,6 +81,42 @@ echo '{"id":"1","method":"app.bootstrap","params":{}}' | cargo run -p sciark-cli
 The CLI exits with the C ABI status: `0` transported response (including `ok:false`),
 `1` undecodable request, `2` usage error.
 
+`literature.sources` is fully offline and useful for a quick sanity check:
+
+```sh
+cargo run -p sciark-cli -- literature.sources --pretty
+```
+
+## M2: launcher fallback, literature and papers
+
+`core.version` is now `0.2.0` (contract stays `1`; the additions are new methods and new
+error detail). See `protocol/native-core-v1.md` for the exact shapes and
+`platforms/shared/native-m2.sample.json` for reference payloads.
+
+- **Read-only launcher fallback.** `projects.list`/`app.bootstrap` merge the SQLite
+  `projects` table with the Electron `recent-projects.json` index and each entry's
+  `.sciarkproj` descriptor. Database rows win; the index fills projects whose rows are
+  gone (legacy database renamed) and is never written. `projects.open` also resolves
+  index-only projects by id.
+- **Actionable storage errors.** A database that exists but cannot be opened returns
+  `storage_error` with `error.data = {dataDir, dbPath, storage:{kind, writable, dbExists},
+  projects}` instead of an empty list, so the launcher can show the recoverable projects
+  and offer a writable directory.
+- **`literature.sources` / `literature.search`.** Crossref and OpenAlex via `reqwest`
+  blocking with the rustls backend, 15 s timeout, descriptive `User-Agent`, no keys or
+  cookies. Validation happens before any network I/O; provider failures are reported per
+  source while the method still returns `ok: true`.
+- **`papers.import`.** Writes the core's own `papers` table (created additively) or an
+  existing Electron-shaped `papers` table, filling `authors_json`/`created_at` and the
+  Electron-compatible `authors`/`added_at`/`updated_at` columns when present. Dedupe is
+  by normalized DOI, then by normalized title.
+
+The `reqwest` dependency is pinned to 0.11 with `rustls-tls` on purpose: 0.11 links
+rustls 0.21 + ring, which cross-compiles with MinGW from Fedora. Newer reqwest versions
+default to aws-lc-rs and expect a CMake/C toolchain that complicates the Windows/MinGW
+cross build. `cargo test` never performs network I/O; the provider parsers are tested
+against JSON fixtures in `sciark-core/tests/fixtures/`.
+
 ## Storage and environment
 
 Resolution order for the database:
@@ -127,10 +166,13 @@ Request/response shape and error codes: `protocol/native-core-v1.md`.
 `core/scripts/smoke-abi.ps1` exercises this contract on Windows: it loads the DLL,
 checks `sciark_core_version()`, then dispatches `projects.create`, `projects.list`,
 `app.bootstrap` and a malformed request against a throwaway database.
+`core/scripts/smoke-m2.ps1` adds the M2 surface: `literature.sources`, a double
+`papers.import` (import then duplicate) and the typed `storage_error` payload.
 
 ```powershell
 pwsh core/scripts/smoke-abi.ps1
 pwsh core/scripts/smoke-abi.ps1 -DllPath C:\build\sciark_core.dll
+pwsh core/scripts/smoke-m2.ps1
 ```
 
 ### C# (WinUI 3)
@@ -207,14 +249,17 @@ Last verified on 2026-11-21 on Windows against the Fedora 43 WSL cross build (Ru
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test` | 34 passed, 0 failed (13 unit, 14 contract, 7 C ABI) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (4,224,852 B), `sciark-cli.exe` (4,297,277 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/` |
+| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test` | 66 passed, 0 failed (25 unit, 14 contract, 7 C ABI, 7 literature, 5 papers, 8 storage) |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,615,410 B, M2 + rustls), `sciark-cli.exe` (11,687,709 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/` |
 | `pwsh core/scripts/smoke-abi.ps1` | all ABI checks pass (status 0 round-trip; malformed request → status 1) |
-| WinUI `NativeCore` probe | `Ready 0.1.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |
+| `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe and typed `storage_error` checks pass through P/Invoke |
+| WinUI `NativeCore` probe | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |
+| WinUI M2 client, live run | `literature.search("microplastic sedimentation", 2 sources, limit 10)` → 10 results after merging 5 duplicates, per-source reports Crossref ok/20 hits, OpenAlex ok/20 hits; `papers.import` → `imported:1, duplicates:0`; read-only `%APPDATA%\SciArk` DB → `storage_error` with `dataDir/dbPath/storage{kind,writable,dbExists}` + 5 index projects. Screenshots: `platforms/windows/docs/screenshots/{radar,radar-import,storage-error}.png` |
 
 `x86_64-w64-mingw32-objdump -p sciark_core.dll` lists exactly the three exported
 functions and only system-import DLLs (`kernel32`, `msvcrt`, `ntdll`, `WS2_32`,
-`USERENV`, `bcryptprimitives`), so no MSVC redistributable is required.
+`USERENV`, `advapi32`, `bcrypt`, `bcryptprimitives`, `api-ms-win-core-synch-l1-2-0`),
+so no MSVC redistributable is required.
 
 ### Environment caveat
 

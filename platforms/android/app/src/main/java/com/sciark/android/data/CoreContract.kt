@@ -1,6 +1,7 @@
 package com.sciark.android.data
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -26,6 +27,8 @@ data class CoreRequest(
 data class CoreError(
     val code: String,
     val message: String,
+    /** 目前只有 storage_error 携带：dataDir / dbPath / storage.kind / projects。 */
+    val data: JsonObject? = null,
 )
 
 @Serializable
@@ -79,8 +82,81 @@ data class CreateProjectParams(
     val stage: String,
 )
 
+/**
+ * 文献雷达（native-core-v1 M2）的数据模型。
+ * 字段与 core/sciark-core/src/literature.rs、papers.rs 的 serde 输出一致。
+ */
+@Serializable
+data class LiteratureSource(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = false,
+    val campus: Boolean = false,
+    val reason: String? = null,
+)
+
+@Serializable
+data class LiteratureSourcesResult(
+    val sources: List<LiteratureSource> = emptyList(),
+)
+
+/** 一条规范化文献记录；`abstract` 是 Java 关键字，用 SerialName 映射。 */
+@Serializable
+data class PaperRecord(
+    val title: String,
+    val authors: List<String> = emptyList(),
+    val year: Long? = null,
+    val venue: String = "",
+    val doi: String? = null,
+    @SerialName("abstract") val abstractText: String = "",
+    val url: String? = null,
+    val source: String = "",
+)
+
+@Serializable
+data class SourceReport(
+    val source: String,
+    /** ok | empty | error */
+    val status: String = "ok",
+    val count: Int = 0,
+    val ms: Long = 0,
+    val message: String? = null,
+)
+
+@Serializable
+data class LiteratureSearchResult(
+    val query: String = "",
+    val results: List<PaperRecord> = emptyList(),
+    val reports: List<SourceReport> = emptyList(),
+    val totalBeforeDedupe: Int = 0,
+    val duplicatesRemoved: Int = 0,
+)
+
+@Serializable
+data class LiteratureSearchParams(
+    val query: String,
+    val sources: List<String> = emptyList(),
+    val limit: Int = 10,
+)
+
+@Serializable
+data class ImportPapersParams(
+    val projectId: String,
+    val records: List<PaperRecord>,
+)
+
+@Serializable
+data class ImportResult(
+    val imported: Int = 0,
+    val duplicates: Int = 0,
+)
+
 /** 契约层错误：code 来自内核，message 可直接展示给用户。 */
-class CoreException(val code: String, message: String) : Exception(message)
+class CoreException(
+    val code: String,
+    message: String,
+    val data: JsonObject? = null,
+) : Exception(message)
 
 /**
  * 请求构造与响应解析。
@@ -120,6 +196,7 @@ object CoreContract {
             throw CoreException(
                 code = error?.code ?: "core_error",
                 message = error?.message ?: "内核调用失败，但没有返回错误信息",
+                data = error?.data,
             )
         }
         val result = response.result
@@ -149,6 +226,25 @@ object CoreContract {
     ).jsonObject
 
     fun projectIdParams(id: String): JsonObject = buildJsonObject { put("id", id) }
+
+    fun literatureSearchParams(
+        query: String,
+        sources: List<String>,
+        limit: Int,
+    ): JsonObject = json.encodeToJsonElement(
+        LiteratureSearchParams.serializer(),
+        LiteratureSearchParams(
+            query = query.trim(),
+            sources = sources.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            limit = limit,
+        ),
+    ).jsonObject
+
+    fun importPapersParams(projectId: String, records: List<PaperRecord>): JsonObject =
+        json.encodeToJsonElement(
+            ImportPapersParams.serializer(),
+            ImportPapersParams(projectId = projectId, records = records),
+        ).jsonObject
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */

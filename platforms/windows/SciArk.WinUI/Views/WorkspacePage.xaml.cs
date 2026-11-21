@@ -1,10 +1,13 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using SciArk.NativeCore;
 using SciArk.WinUI.Models;
+using Windows.System;
 
 namespace SciArk.WinUI.Views;
 
@@ -16,12 +19,17 @@ namespace SciArk.WinUI.Views;
 public sealed partial class WorkspacePage : Page
 {
     private readonly Dictionary<string, NavEntry> _nav = new();
+    private readonly ObservableCollection<LiteratureItem> _literatureResults = new();
     private WorkspaceNavigationArgs? _args;
     private WorkspaceModule? _active;
+    private bool _literatureBusy;
+    private bool _sourcesLoaded;
+    private int _literatureImportedTotal;
 
     public WorkspacePage()
     {
         InitializeComponent();
+        LiteratureResultsList.ItemsSource = _literatureResults;
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -38,6 +46,15 @@ public sealed partial class WorkspacePage : Page
         BuildSidebar();
         ApplyProject(_args);
         SelectModule(WorkspaceModules.All[0]);
+        if (!string.IsNullOrEmpty(_args.InitialModuleNumber))
+        {
+            var initial = WorkspaceModules.All.FirstOrDefault(module => module.Number == _args.InitialModuleNumber);
+            if (initial is not null)
+            {
+                SelectModule(initial);
+            }
+        }
+
         await LoadCoreDetailsAsync();
     }
 
@@ -137,15 +154,22 @@ public sealed partial class WorkspacePage : Page
         }
 
         var isWorkbench = module.Number == "00";
+        var isLiterature = module.Number == "02";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench ? Visibility.Collapsed : Visibility.Visible;
+        LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature ? Visibility.Collapsed : Visibility.Visible;
 
         HeaderModuleText.Text = isWorkbench ? "研究工作台" : module.Name;
         HeaderMetaText.Text = _args is null
             ? module.English
             : $"{module.English} · {_args.Project.Title}";
 
-        if (!isWorkbench)
+        if (isLiterature)
+        {
+            _ = EnsureLiteratureSourcesAsync();
+        }
+
+        if (!isWorkbench && !isLiterature)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -199,29 +223,30 @@ public sealed partial class WorkspacePage : Page
     {
         try
         {
-            var snapshot = await Task.Run(() =>
+            var status = await Task.Run(() => App.Core.Probe());
+            BootstrapResult? bootstrap = null;
+            NativeCoreException? storageError = null;
+            if (status.IsReady)
             {
-                var status = App.Core.Probe();
-                BootstrapResult? bootstrap = null;
-                if (status.IsReady)
+                try
                 {
-                    bootstrap = App.Core.Bootstrap();
+                    bootstrap = await Task.Run(() => App.Core.Bootstrap());
                 }
+                catch (NativeCoreException ex) when (ex.IsStorageError)
+                {
+                    storageError = ex;
+                }
+            }
 
-                return (Status: status, Bootstrap: bootstrap);
-            });
-
-            var status = snapshot.Status;
             if (status.IsReady)
             {
                 var version = status.Version?.Version ?? "?";
                 var contract = status.Version?.Contract.ToString() ?? "?";
-                SidebarCoreText.Text = $"core {version}";
-                HeaderCoreText.Text = $"NativeCore {version}";
+                SidebarCoreText.Text = storageError is null ? $"core {version}" : $"core {version} · 存储异常";
+                HeaderCoreText.Text = storageError is null ? $"NativeCore {version}" : "存储异常";
                 CoreVersionText.Text = $"{version}（sciark_core）";
                 ContractVersionText.Text = $"v{contract}";
                 LibraryPathText.Text = status.LibraryPath ?? "由系统解析";
-                CoreStatusNoteText.Visibility = Visibility.Collapsed;
             }
             else
             {
@@ -234,9 +259,21 @@ public sealed partial class WorkspacePage : Page
                 CoreStatusNoteText.Visibility = Visibility.Visible;
             }
 
-            if (snapshot.Bootstrap is not null)
+            if (storageError is not null)
             {
-                var dataDir = snapshot.Bootstrap.DataDir;
+                var info = storageError.StorageInfo;
+                var fallbackTarget = DataDirectoryPreference.DescribeCurrentTarget();
+                var dataDir = info?.DataDir ?? fallbackTarget.DataDir;
+                DataDirText.Text = string.IsNullOrWhiteSpace(dataDir) ? "—" : dataDir;
+                SidebarDataDirText.Text = dataDir;
+                CoreStatusNoteText.Text =
+                    $"NativeCore 已加载，但本地数据库不可用：{storageError.Message}\n" +
+                    "请返回启动页，在「课题数据库无法打开」面板中选择一个可写的数据目录后重试。";
+                CoreStatusNoteText.Visibility = Visibility.Visible;
+            }
+            else if (bootstrap is not null)
+            {
+                var dataDir = bootstrap.DataDir;
                 DataDirText.Text = string.IsNullOrWhiteSpace(dataDir) ? "—" : dataDir;
                 SidebarDataDirText.Text = dataDir;
             }
@@ -248,6 +285,389 @@ public sealed partial class WorkspacePage : Page
             CoreStatusNoteText.Text = $"无法读取核心状态：{ex.Message}";
             CoreStatusNoteText.Visibility = Visibility.Visible;
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Literature radar (module 02)
+    // ---------------------------------------------------------------------------------------
+
+    private async Task EnsureLiteratureSourcesAsync()
+    {
+        if (_sourcesLoaded)
+        {
+            return;
+        }
+
+        _sourcesLoaded = true;
+        try
+        {
+            var list = await Task.Run(() => App.Core.GetLiteratureSources());
+            ApplyLiteratureSources(list);
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            _sourcesLoaded = false;
+            LiteratureSourcesNoteText.Text = "找不到原生核心 sciark_core.dll；检索暂不可用。";
+        }
+        catch (NativeCoreException ex)
+        {
+            _sourcesLoaded = false;
+            LiteratureSourcesNoteText.Text = $"该核心未提供来源清单；检索时会按 Crossref / OpenAlex 尝试。（{ex.Code}）";
+        }
+        catch (Exception ex)
+        {
+            _sourcesLoaded = false;
+            LiteratureSourcesNoteText.Text = $"无法读取来源清单：{ex.Message}";
+        }
+    }
+
+    private void ApplyLiteratureSources(LiteratureSourceList list)
+    {
+        var byId = new Dictionary<string, LiteratureSourceInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in list.Sources)
+        {
+            byId[source.Id] = source;
+        }
+
+        var notes = new List<string>();
+        var known = new List<string>();
+        ApplySourceCheckBox(CrossrefCheckBox, "crossref", "Crossref", byId, notes, known);
+        ApplySourceCheckBox(OpenAlexCheckBox, "openalex", "OpenAlex", byId, notes, known);
+
+        var unavailable = list.Sources
+            .Where(source => !source.Enabled && !known.Contains(source.Id))
+            .Select(source => $"{UiText.LiteratureSourceLabel(source.Id)}：{source.Reason ?? "未启用"}")
+            .ToList();
+        if (unavailable.Count > 0)
+        {
+            notes.Add($"另有 {unavailable.Count} 个来源在原生 M2 暂不可用");
+        }
+
+        ToolTipService.SetToolTip(LiteratureSourcesNoteText, string.Join("\n", unavailable));
+        LiteratureSourcesNoteText.Text = known.Count == 0
+            ? "核心来源清单里没有 Crossref / OpenAlex；请检查核心版本。"
+            : notes.Count > 0
+                ? string.Join(" · ", notes)
+                : "来源由核心提供；检索会在所选来源上执行，并逐来源报告状态。";
+    }
+
+    private static void ApplySourceCheckBox(
+        CheckBox checkBox,
+        string id,
+        string name,
+        IReadOnlyDictionary<string, LiteratureSourceInfo> byId,
+        List<string> notes,
+        List<string> known)
+    {
+        if (!byId.TryGetValue(id, out var info))
+        {
+            return;
+        }
+
+        known.Add(info.Id);
+        checkBox.IsEnabled = info.Enabled;
+        checkBox.IsChecked = info.Enabled;
+        checkBox.Content = info.Enabled ? name : $"{name}（未启用）";
+        ToolTipService.SetToolTip(checkBox, info.Reason ?? string.Empty);
+        if (!info.Enabled)
+        {
+            notes.Add($"{name}：{info.Reason ?? "核心未启用该来源"}");
+        }
+    }
+
+    private async void OnLiteratureSearchClick(object sender, RoutedEventArgs e)
+    {
+        await SearchLiteratureAsync();
+    }
+
+    private async void OnLiteratureQueryKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await SearchLiteratureAsync();
+        }
+    }
+
+    private async Task SearchLiteratureAsync()
+    {
+        if (_literatureBusy)
+        {
+            return;
+        }
+
+        var query = LiteratureQueryBox.Text.Trim();
+        if (query.Length < 2)
+        {
+            ShowLiteratureError("请输入至少 2 个字符的检索词。");
+            LiteratureQueryBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        var sources = SelectedSources();
+        if (sources.Count == 0)
+        {
+            ShowLiteratureError("请至少选择一个来源（Crossref 或 OpenAlex）。");
+            return;
+        }
+
+        var limit = SelectedLimit();
+
+        HideLiteratureError();
+        HideLiteratureImportNote();
+        _literatureResults.Clear();
+        LiteratureReportsPanel.Children.Clear();
+        LiteratureStateBorder.Visibility = Visibility.Collapsed;
+        LiteratureCountText.Text = string.Empty;
+        UpdateImportState();
+        SetLiteratureBusy(true);
+
+        try
+        {
+            var result = await Task.Run(() => App.Core.SearchLiterature(query, sources, limit));
+            RenderLiteratureReports(result.Reports);
+
+            foreach (var record in result.Results)
+            {
+                _literatureResults.Add(new LiteratureItem(record));
+            }
+
+            var countText = result.Results.Count == 1 ? "1 条" : $"{result.Results.Count} 条";
+            if (result.DuplicatesRemoved > 0)
+            {
+                countText += $" · 合并重复 {result.DuplicatesRemoved} 条";
+            }
+
+            LiteratureCountText.Text = countText;
+
+            if (result.Results.Count == 0)
+            {
+                LiteratureStateTitleText.Text = "没有检索到文献";
+                LiteratureStateText.Text = ExplainEmptyResult(result);
+                LiteratureStateBorder.Visibility = Visibility.Visible;
+            }
+
+            UpdateImportState();
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ShowLiteratureError("找不到原生核心 sciark_core.dll，无法检索。请先按 README 部署核心。");
+        }
+        catch (NativeCoreException ex) when (ex.Code == "invalid_params")
+        {
+            ShowLiteratureError($"检索参数无效：{ex.Message}");
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented")
+        {
+            ShowLiteratureError("该核心版本还没有 literature.search（核心 M2 未部署）。请更新 sciark_core.dll 后重试。");
+        }
+        catch (NativeCoreException ex)
+        {
+            ShowLiteratureError($"检索失败（{ex.Code}）：{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            var detail = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+            ShowLiteratureError($"检索失败：{detail}");
+        }
+        finally
+        {
+            SetLiteratureBusy(false);
+        }
+    }
+
+    private static string ExplainEmptyResult(LiteratureSearchResult result)
+    {
+        var failed = result.Reports
+            .Where(report => string.Equals(report.Status, "error", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (result.Reports.Count > 0 && failed.Count == result.Reports.Count)
+        {
+            var details = string.Join(
+                "；",
+                failed.Select(report => $"{UiText.LiteratureSourceLabel(report.Source)} — {report.Message ?? "未知错误"}"));
+            return $"所有来源都失败了：{details}。请检查网络连接或稍后重试。";
+        }
+
+        var empty = result.Reports
+            .Where(report => string.Equals(report.Status, "empty", StringComparison.OrdinalIgnoreCase))
+            .Select(report => UiText.LiteratureSourceLabel(report.Source))
+            .ToList();
+        if (empty.Count > 0)
+        {
+            return $"{string.Join(" 与 ", empty)} 都没有匹配结果。换一个更宽的关键词，或关闭某个来源再试。";
+        }
+
+        return "核心返回了空结果。换一个关键词，或在上方的来源报告里查看各来源状态。";
+    }
+
+    private void RenderLiteratureReports(IReadOnlyList<LiteratureSourceReport> reports)
+    {
+        LiteratureReportsPanel.Children.Clear();
+        foreach (var report in reports)
+        {
+            var item = new LiteratureReportItem(report);
+            var text = $"{item.SourceLabel} · {item.StatusLabel} · {item.CountLabel} · {item.MsLabel}";
+            if (!string.IsNullOrWhiteSpace(item.Message))
+            {
+                text += $"\n{item.Message}";
+            }
+
+            var chip = new Border
+            {
+                Background = ResourceBrush(item.IsError ? "RedSoftBrush" : "PineSoftBrush"),
+                BorderBrush = ResourceBrush(item.IsError ? "RedBrush" : "LineSoftBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(10, 6, 10, 6),
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = new TextBlock
+                {
+                    Text = text,
+                    Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 330
+                }
+            };
+            LiteratureReportsPanel.Children.Add(chip);
+        }
+    }
+
+    private List<string> SelectedSources()
+    {
+        var sources = new List<string>();
+        if (CrossrefCheckBox.IsChecked == true)
+        {
+            sources.Add("crossref");
+        }
+
+        if (OpenAlexCheckBox.IsChecked == true)
+        {
+            sources.Add("openalex");
+        }
+
+        return sources;
+    }
+
+    private int SelectedLimit()
+    {
+        return LiteratureLimitBox.SelectedItem is ComboBoxItem { Tag: string tag }
+               && int.TryParse(tag, out var limit)
+            ? Math.Clamp(limit, 1, 50)
+            : 10;
+    }
+
+    private void OnPaperSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { DataContext: LiteratureItem item } checkBox)
+        {
+            item.IsSelected = checkBox.IsChecked == true;
+        }
+
+        UpdateImportState();
+    }
+
+    private void UpdateImportState()
+    {
+        var selected = _literatureResults.Count(item => item.IsSelected);
+        ImportSelectedButton.Content = $"收入当前课题（{selected}）";
+        ImportSelectedButton.IsEnabled = !_literatureBusy && selected > 0;
+    }
+
+    private async void OnImportSelectedClick(object sender, RoutedEventArgs e)
+    {
+        await ImportSelectedPapersAsync();
+    }
+
+    private async Task ImportSelectedPapersAsync()
+    {
+        if (_literatureBusy || _args is null)
+        {
+            return;
+        }
+
+        var selected = _literatureResults.Where(item => item.IsSelected).Select(item => item.Record).ToList();
+        if (selected.Count == 0)
+        {
+            return;
+        }
+
+        HideLiteratureError();
+        HideLiteratureImportNote();
+        SetLiteratureBusy(true);
+
+        try
+        {
+            var result = await Task.Run(() => App.Core.ImportPapers(_args.Project.Id, selected));
+            _literatureImportedTotal += result.Imported;
+            LiteratureImportText.Text =
+                $"已收入 {result.Imported} 篇，重复 {result.Duplicates} 篇；本次会话累计收入 {_literatureImportedTotal} 篇。";
+            LiteratureImportBorder.Visibility = Visibility.Visible;
+
+            foreach (var item in _literatureResults)
+            {
+                item.IsSelected = false;
+            }
+
+            UpdateImportState();
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ShowLiteratureError("找不到原生核心 sciark_core.dll，文献未收入。");
+        }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            ShowLiteratureError("课题数据库当前不可写，文献未收入。请返回启动页选择可写数据目录后重试。");
+        }
+        catch (NativeCoreException ex) when (ex.Code == "not_found")
+        {
+            ShowLiteratureError("核心中找不到当前课题，无法收入文献。请返回启动页重新打开课题。");
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented")
+        {
+            ShowLiteratureError("该核心版本还没有 papers.import（核心 M2 未部署）。请更新 sciark_core.dll 后重试。");
+        }
+        catch (NativeCoreException ex)
+        {
+            ShowLiteratureError($"文献收入失败（{ex.Code}）：{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            ShowLiteratureError($"文献收入失败：{ex.Message}");
+        }
+        finally
+        {
+            SetLiteratureBusy(false);
+        }
+    }
+
+    private void SetLiteratureBusy(bool busy)
+    {
+        _literatureBusy = busy;
+        LiteratureBusyRing.IsActive = busy;
+        LiteratureBusyRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        LiteratureBusyText.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        LiteratureSearchButton.IsEnabled = !busy;
+        LiteratureSearchButton.Content = busy ? "检索中…" : "检索";
+        LiteratureQueryBox.IsEnabled = !busy;
+        LiteratureLimitBox.IsEnabled = !busy;
+        UpdateImportState();
+    }
+
+    private void ShowLiteratureError(string message)
+    {
+        LiteratureErrorText.Text = message;
+        LiteratureErrorBorder.Visibility = Visibility.Visible;
+    }
+
+    private void HideLiteratureError()
+    {
+        LiteratureErrorBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private void HideLiteratureImportNote()
+    {
+        LiteratureImportBorder.Visibility = Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------------------------------

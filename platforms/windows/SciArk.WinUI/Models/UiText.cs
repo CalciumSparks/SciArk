@@ -79,6 +79,14 @@ public static class UiText
         return string.IsNullOrEmpty(trimmed) ? "课" : trimmed[..1].ToUpperInvariant();
     }
 
+    public static string LiteratureSourceLabel(string? source) => source switch
+    {
+        "crossref" => "Crossref",
+        "openalex" => "OpenAlex",
+        "europepmc" => "Europe PMC",
+        _ => string.IsNullOrWhiteSpace(source) ? "未知来源" : source
+    };
+
     public static string ProjectMetaLine(ProjectSummary project)
     {
         var field = string.IsNullOrWhiteSpace(project.Field) ? "未填写领域" : project.Field.Trim();
@@ -89,13 +97,15 @@ public static class UiText
 /// <summary>Row model for the launcher's recent-project card.</summary>
 public sealed class ProjectCardItem
 {
-    public ProjectCardItem(ProjectSummary project)
+    public ProjectCardItem(ProjectSummary project, bool recentFallback = false)
     {
         Project = project;
         Id = project.Id;
         Title = string.IsNullOrWhiteSpace(project.Title) ? "未命名课题" : project.Title;
         Badge = UiText.InitialOf(project.Title);
-        StageLabel = UiText.StageLabel(project.Stage);
+        StageLabel = recentFallback
+            ? $"{UiText.StageLabel(project.Stage)} · 最近记录"
+            : UiText.StageLabel(project.Stage);
         Question = string.IsNullOrWhiteSpace(project.Question)
             ? "还没有写下研究问题。"
             : project.Question.Trim();
@@ -123,16 +133,20 @@ public sealed class ProjectCardItem
 /// <summary>Navigation payload from the launcher into the workspace shell.</summary>
 public sealed class WorkspaceNavigationArgs
 {
-    public WorkspaceNavigationArgs(ProjectSummary project, string? descriptorPath = null)
+    public WorkspaceNavigationArgs(ProjectSummary project, string? descriptorPath = null, string? initialModuleNumber = null)
     {
         Project = project;
         DescriptorPath = descriptorPath;
+        InitialModuleNumber = initialModuleNumber;
     }
 
     public ProjectSummary Project { get; }
 
     /// <summary>Set when the project was opened through a <c>.sciarkproj</c> file.</summary>
     public string? DescriptorPath { get; }
+
+    /// <summary>Optional module to select instead of the workbench (used by deep links/previews).</summary>
+    public string? InitialModuleNumber { get; }
 }
 
 /// <summary>One entry in the workspace's left module sidebar.</summary>
@@ -167,7 +181,7 @@ public static class WorkspaceModules
     {
         new("00", "研究工作台", "Workbench", "查看课题档案，确认原生核心已接管项目存储。", string.Empty),
         new("01", "研究航图", "Voyage", "把研究问题拆成可执行的阶段、任务与里程碑。", "M2"),
-        new("02", "文献雷达", "Radar", "检索、筛选与归档文献，形成证据库。", "M2"),
+        new("02", "文献雷达", "Radar", "从 Crossref 与 OpenAlex 检索文献，选中后收入当前课题。", string.Empty),
         new("03", "方案设计", "Design", "研究方法、抽样与分析策略的设计台。", "M2"),
         new("04", "数据工作台", "Data", "数据集、变量与清洗记录的统一入口。", "M3"),
         new("05", "图表工坊", "Atlas", "可复现的图表草稿与导出。", "M3"),

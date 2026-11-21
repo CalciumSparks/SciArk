@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SciArk.NativeCore;
@@ -80,4 +81,176 @@ public sealed class CreateProjectRequest
     public string Summary { get; set; } = string.Empty;
     public string ResearchType { get; set; } = "empirical";
     public string Stage { get; set; } = "question";
+}
+
+// -------------------------------------------------------------------------------------------
+// M2: literature radar and paper import. Additive to contract v1 (core 0.2.x).
+// -------------------------------------------------------------------------------------------
+
+/// <summary>One source reported by <c>literature.sources</c>.</summary>
+public sealed class LiteratureSourceInfo
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    /// <summary>True for campus-only connectors (not available in native M2).</summary>
+    [JsonPropertyName("campus")]
+    public bool Campus { get; set; }
+
+    /// <summary>Present only when <see cref="Enabled"/> is false.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+}
+
+public sealed class LiteratureSourceList
+{
+    [JsonPropertyName("sources")]
+    public List<LiteratureSourceInfo> Sources { get; set; } = [];
+}
+
+/// <summary>Per-source diagnostic returned alongside a <c>literature.search</c> result.</summary>
+public sealed class LiteratureSourceReport
+{
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = string.Empty;
+
+    /// <summary>ok | empty | error</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+
+    [JsonPropertyName("ms")]
+    public long Ms { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+}
+
+/// <summary>Normalized bibliographic record (same shape used by <c>papers.import</c>).</summary>
+public sealed class PaperRecord
+{
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("authors")]
+    public List<string> Authors { get; set; } = [];
+
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    [JsonPropertyName("venue")]
+    public string Venue { get; set; } = string.Empty;
+
+    [JsonPropertyName("doi")]
+    public string? Doi { get; set; }
+
+    [JsonPropertyName("abstract")]
+    public string Abstract { get; set; } = string.Empty;
+
+    [JsonPropertyName("url")]
+    public string? Url { get; set; }
+
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = string.Empty;
+}
+
+public sealed class LiteratureSearchResult
+{
+    [JsonPropertyName("query")]
+    public string Query { get; set; } = string.Empty;
+
+    [JsonPropertyName("results")]
+    public List<PaperRecord> Results { get; set; } = [];
+
+    [JsonPropertyName("reports")]
+    public List<LiteratureSourceReport> Reports { get; set; } = [];
+
+    [JsonPropertyName("totalBeforeDedupe")]
+    public int TotalBeforeDedupe { get; set; }
+
+    [JsonPropertyName("duplicatesRemoved")]
+    public int DuplicatesRemoved { get; set; }
+}
+
+public sealed class PapersImportResult
+{
+    [JsonPropertyName("imported")]
+    public int Imported { get; set; }
+
+    [JsonPropertyName("duplicates")]
+    public int Duplicates { get; set; }
+}
+
+/// <summary>
+/// Structured payload of a <c>storage_error</c> (canonical location: <c>error.data</c>). Only present
+/// in M2 cores; older cores return <c>{code,message}</c> only, so callers must treat every field as
+/// best effort and fall back to <see cref="DataDirectoryPreference.DescribeCurrentTarget"/>.
+/// </summary>
+public sealed class StorageErrorInfo
+{
+    [JsonPropertyName("dataDir")]
+    public string DataDir { get; set; } = string.Empty;
+
+    [JsonPropertyName("dbPath")]
+    public string DbPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("storage")]
+    public StorageErrorDetail Storage { get; set; } = new();
+
+    /// <summary>Best-effort recent-index projects, so a recovery screen is not blank.</summary>
+    [JsonPropertyName("projects")]
+    public List<ProjectSummary> Projects { get; set; } = [];
+
+    /// <summary>The core's English diagnostic message (logs and support only).</summary>
+    [JsonIgnore]
+    public string? Message { get; set; }
+
+    public static StorageErrorInfo? TryParse(JsonElement? data, string? message)
+    {
+        if (data is not { ValueKind: JsonValueKind.Object } payload)
+        {
+            return null;
+        }
+
+        try
+        {
+            var info = payload.Deserialize<StorageErrorInfo>(JsonDefaults.Options) ?? new StorageErrorInfo();
+            info.Message = message;
+            return info;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
+
+public sealed class StorageErrorDetail
+{
+    /// <summary>open_failed | permission_denied | schema_missing | query_failed</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; set; }
+
+    [JsonPropertyName("writable")]
+    public bool? Writable { get; set; }
+
+    [JsonPropertyName("dbExists")]
+    public bool? DbExists { get; set; }
+}
+
+/// <summary>Shared serializer options for wire snapshots.</summary>
+internal static class JsonDefaults
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
 }

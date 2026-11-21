@@ -52,18 +52,37 @@ if (status.IsReady)
     var nativeVersion = NativeCoreClient.ReadNativeVersionString();
     Check("sciark_core_version() returns a string", !string.IsNullOrWhiteSpace(nativeVersion), nativeVersion);
 
-    var bootstrap = client.Bootstrap();
-    Check("app.bootstrap returns projects array", bootstrap.Projects is not null);
-    Check("app.bootstrap returns settings", bootstrap.Settings is not null);
-    Check("app.bootstrap returns a dataDir", !string.IsNullOrWhiteSpace(bootstrap.DataDir), bootstrap.DataDir);
+    BootstrapResult? bootstrap = null;
+    try
+    {
+        bootstrap = client.Bootstrap();
+    }
+    catch (NativeCoreException ex) when (ex.IsStorageError)
+    {
+        Check("storage_error is reported as a JSON error, not a crash", true);
+        Console.WriteLine($"  NOTE  default data directory is not writable ({ex.Message}); retrying with the probe scratch directory.");
 
-    var bootstrapProjects = bootstrap.Projects ?? [];
-    var projects = client.ListProjects();
-    Check("projects.list matches bootstrap count", projects.Count == bootstrapProjects.Count,
-        $"{projects.Count} vs {bootstrapProjects.Count}");
+        var scratchDataDir = Path.Combine(AppContext.BaseDirectory, "probe-data");
+        Directory.CreateDirectory(scratchDataDir);
+        DataDirectoryPreference.Apply(scratchDataDir);
+        bootstrap = client.Bootstrap();
+        Check("bootstrap succeeds after choosing a writable directory", bootstrap.Projects is not null);
+    }
 
-    var settings = client.GetSettings();
-    Check("settings.get returns a theme", !string.IsNullOrWhiteSpace(settings.Theme), settings.Theme);
+    if (bootstrap is not null)
+    {
+        Check("app.bootstrap returns projects array", bootstrap.Projects is not null);
+        Check("app.bootstrap returns settings", bootstrap.Settings is not null);
+        Check("app.bootstrap returns a dataDir", !string.IsNullOrWhiteSpace(bootstrap.DataDir), bootstrap.DataDir);
+
+        var bootstrapProjects = bootstrap.Projects ?? [];
+        var projects = client.ListProjects();
+        Check("projects.list matches bootstrap count", projects.Count == bootstrapProjects.Count,
+            $"{projects.Count} vs {bootstrapProjects.Count}");
+
+        var settings = client.GetSettings();
+        Check("settings.get returns a theme", !string.IsNullOrWhiteSpace(settings.Theme), settings.Theme);
+    }
 
     try
     {
@@ -154,6 +173,123 @@ finally
     catch (IOException)
     {
         // best effort
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 3. M2 contracts + data-directory preference (no core required)
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("M2 contracts");
+
+var storagePayload = JsonSerializer.SerializeToElement(new
+{
+    dataDir = @"C:\SciArk\data",
+    dbPath = @"C:\SciArk\data\sciark.db",
+    storage = new { kind = "permission_denied", writable = false, dbExists = true },
+    projects = new[]
+    {
+        new
+        {
+            id = "11111111-1111-4111-8111-111111111111",
+            title = "存储回退示例",
+            field = "环境科学",
+            question = "数据库不可读时还能看到什么？",
+            summary = "",
+            researchType = "empirical",
+            stage = "question",
+            filePath = (string?)null,
+            updatedAt = "2026-01-01T00:00:00.000Z"
+        }
+    }
+});
+
+var storageInfo = StorageErrorInfo.TryParse(storagePayload, "readonly database");
+Check("storage_error error.data parses dataDir/dbPath",
+    storageInfo is { DataDir: @"C:\SciArk\data", DbPath: @"C:\SciArk\data\sciark.db" },
+    storageInfo?.DataDir);
+Check("storage_error storage detail parses",
+    storageInfo?.Storage.Kind == "permission_denied" && storageInfo.Storage.Writable == false && storageInfo.Storage.DbExists == true,
+    $"{storageInfo?.Storage.Kind}/{storageInfo?.Storage.Writable}/{storageInfo?.Storage.DbExists}");
+Check("storage_error recent projects parse", storageInfo?.Projects.Count == 1 && storageInfo.Projects[0].Title == "存储回退示例",
+    $"{storageInfo?.Projects.Count} projects");
+Check("storage_error without structured data is tolerated", StorageErrorInfo.TryParse(null, null) is null);
+Check("non-object error.data is tolerated",
+    StorageErrorInfo.TryParse(JsonSerializer.SerializeToElement(new[] { "not", "an", "object" }), null) is null);
+
+var preferenceRoot = Path.Combine(AppContext.BaseDirectory, "probe-preference");
+Directory.CreateDirectory(preferenceRoot);
+var savedDataDir = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
+var savedDbPath = Environment.GetEnvironmentVariable(DataDirectoryPreference.DatabasePathVariable);
+try
+{
+    Check("writable directory passes validation",
+        DataDirectoryPreference.TryValidateWritable(preferenceRoot, out var validationError), validationError);
+
+    var regularFile = Path.Combine(preferenceRoot, "regular-file.txt");
+    File.WriteAllText(regularFile, "x");
+    Check("regular file fails writable validation",
+        !DataDirectoryPreference.TryValidateWritable(regularFile, out _));
+
+    DataDirectoryPreference.Apply(preferenceRoot);
+    var target = DataDirectoryPreference.DescribeCurrentTarget();
+    Check("apply routes the core at the chosen directory",
+        string.Equals(Path.GetFullPath(target.DataDir), Path.GetFullPath(preferenceRoot), StringComparison.OrdinalIgnoreCase),
+        target.DataDir);
+    Check("apply clears an explicit database path",
+        string.IsNullOrEmpty(Environment.GetEnvironmentVariable(DataDirectoryPreference.DatabasePathVariable)));
+
+    DataDirectoryPreference.ResetEnvironment();
+    Check("reset clears the data-dir override",
+        string.IsNullOrEmpty(Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable)));
+}
+finally
+{
+    Environment.SetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable, savedDataDir);
+    Environment.SetEnvironmentVariable(DataDirectoryPreference.DatabasePathVariable, savedDbPath);
+    try
+    {
+        Directory.Delete(preferenceRoot, recursive: true);
+    }
+    catch (IOException)
+    {
+        // best effort
+    }
+}
+
+if (status.IsReady)
+{
+    var sourcesAvailable = false;
+    try
+    {
+        var sources = client.GetLiteratureSources();
+        sourcesAvailable = true;
+        Check("literature.sources returns at least one source", sources.Sources.Count > 0, $"{sources.Sources.Count} sources");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented")
+    {
+        Check("core without M2 degrades literature.sources to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+
+        try
+        {
+            client.SearchLiterature("microplastic sedimentation", limit: 1);
+            Check("core without M2 degrades literature.search", false, "search unexpectedly succeeded");
+        }
+        catch (NativeCoreException searchError)
+        {
+            Check("core without M2 degrades literature.search",
+                searchError.Code is "unknown_method" or "method_not_found" or "not_implemented",
+                $"code={searchError.Code} message='{searchError.Message}' type={searchError.GetType().Name}");
+        }
+    }
+    catch (Exception ex)
+    {
+        Check("literature.sources does not crash the probe", false, ex.Message);
+    }
+
+    if (sourcesAvailable)
+    {
+        Console.WriteLine("  NOTE  M2 literature methods are present; live network search is exercised by the WinUI app, not this probe.");
     }
 }
 

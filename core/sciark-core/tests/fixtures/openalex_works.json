@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "id": "https://openalex.org/W1",
+      "title": "Hydrothermal vent ecology",
+      "doi": "https://doi.org/10.1000/ABC",
+      "publication_year": 2024,
+      "authorships": [
+        { "author": { "display_name": "Ada Lovelace" } }
+      ],
+      "primary_location": {
+        "landing_page_url": "https://example.org/oa/1",
+        "source": { "display_name": "Deep Sea Letters" }
+      },
+      "abstract_inverted_index": {
+        "life.": [3],
+        "Vents": [0],
+        "host": [1],
+        "microbial": [2]
+      }
+    },
+    {
+      "id": "https://openalex.org/W2",
+      "display_name": "Attention Is All You Need",
+      "publication_year": 2017,
+      "authorships": [
+        { "author": { "display_name": "Ashish Vaswani" } }
+      ],
+      "primary_location": {
+        "landing_page_url": "https://arxiv.org/abs/1706.03762",
+        "source": { "display_name": "NeurIPS" }
+      }
+    }
+  ]
+}

@@ -1,17 +1,21 @@
-# SciArk GTK 4 客户端（Linux，M1）
+# SciArk GTK 4 客户端（Linux，M2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
-当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M1 原生启动器**：
+当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2 文献雷达**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
-- 工作区：课题侧栏 + 11 个模块入口，M1 接通「研究工作台」，其余模块为
-  M2–M5 占位页；
+- 工作区：课题侧栏 + 11 个模块入口，M1 接通「研究工作台」，M2 接通「文献雷达」
+  （Crossref / OpenAlex 检索、按来源显示状态、勾选后经 `papers.import` 收入课题），
+  其余模块为 M3–M5 占位页；
+- 存储恢复：core 返回 `storage_error` 时显示真实数据目录 / 数据库路径 / 失败类型，
+  并允许另选一个可写数据目录，而不是静默空列表；
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
   `protocol/native-core-v1.md` 的 JSON envelope；
-- 也可用 `--fixture` 或 `--no-default-features` 以本地 JSON 样例独立运行。
+- 也可用 `--fixture` 或 `--no-default-features` 以本地 JSON 样例独立运行
+  （样例不联网，文献检索会明确提示改用 native core）。
 
 ![启动器](screenshots/launch.png)
 
@@ -19,11 +23,20 @@
 | --- | --- |
 | ![新建课题](screenshots/create-project.png) | ![工作区](screenshots/workspace.png) |
 
-> 截图使用样例数据（`--fixture`），以便展示多条课题；默认启动为真实 core 的空库。
+文献雷达（native core，真实 `literature.search`：Crossref / OpenAlex 各 20 条，去重后 10 条）：
 
-Native core 实际启动（空课题库，`sciark.db` 由 core 创建）：
+![文献雷达](screenshots/literature.png)
 
-![native core 启动器](screenshots/launch-native.png)
+勾选一条结果后经 `papers.import` 收入课题，界面显示 core 返回的入库/去重计数：
+
+![文献入库](screenshots/literature-imported.png)
+
+core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_missing）：
+
+![存储恢复](screenshots/storage-error.png)
+
+> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m2`），
+> 不是样例数据；`sciark.db` 由 core 创建，文献检索使用的是真实网络请求。
 
 ## Fedora 依赖
 
@@ -60,26 +73,35 @@ cargo build --release              # 发布
 cargo run                          # 启动图形界面
 ```
 
-仅用内嵌样例、完全不依赖 `core/`（例如 core 尚未落地的干净检出）：
+仓库位于 Windows 盘（WSL 的 `/mnt/d`，9p 挂载）时，建议把编译产物放到 Linux
+文件系统，可显著缩短增量构建时间，也避免 cargo 的 “performance hint”：
 
 ```bash
-cargo build --no-default-features
-cargo run   --no-default-features
+CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target \
+  cargo build --offline
+```
+
+首次构建会下载 core 的依赖（reqwest/rustls/rusqlite 等）；依赖就绪后
+`--offline` 即可完成构建与测试。仅用内嵌样例、完全不依赖 `core/`：
+
+```bash
+CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target \
+  cargo build --no-default-features --offline
 ```
 
 在 WSL 里从 Windows 终端构建（仓库挂载在 `/mnt/d`）：
 
 ```bash
 wsl -d FedoraLinux-43 -- bash -lc \
-  'cd /mnt/d/Users/wenyu/Documents/Dev/SciArk/platforms/linux/sciark-gtk && cargo build'
+  'cd /mnt/d/Users/wenyu/Documents/Dev/SciArk/platforms/linux/sciark-gtk && \
+   CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo build --offline'
 ```
-
-无网络时可加 `--offline`（依赖已在 `~/.cargo/registry` 缓存）。
 
 ### 验证
 
 ```bash
-cargo test --offline     # 21 passed：envelope / fixture / native core 往返
+CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
+# 27 passed：envelope / fixture / native core 往返 / M2 契约参数 / storage_error 解析
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
@@ -91,13 +113,20 @@ cargo test --offline     # 21 passed：envelope / fixture / native core 往返
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png` 后退出 |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
 
 截图模式使用 GTK 自身的 `GskRenderer::render_texture`，不依赖 `grim`、
-`gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证：
+`gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证。文献页会真的发起一次
+`literature.search`（等待最多 16 秒）并尝试导入第一条结果，因此需要网络：
+
+```bash
+SCIARK_DATA_DIR=/tmp/sciark-m2 cargo run -- --capture /tmp/sciark-capture
+```
+
+用样例后端截图（不联网，文献检索会显示 “unavailable” 错误条）：
 
 ```bash
 cargo run -- --fixture ../shared/linux/bootstrap.fixture.json \
@@ -112,11 +141,18 @@ native core 从环境变量解析数据库位置（与 Windows/Android 客户端
 2. `SCIARK_DATA_DIR` / `SCIARK_USER_DATA`（目录下的 `sciark.db` 与 `settings.json`）；
 3. 默认平台数据目录。
 
+存储恢复窗口中选择的新目录会写入用户配置（`$XDG_CONFIG_HOME/sciark-gtk/data-dir.txt`
+或 `~/.config/sciark-gtk/data-dir.txt`），下次启动自动生效；显式设置的环境变量
+仍然优先。
+
 冒烟测试可以用临时目录，避免污染真实课题库：
 
 ```bash
 SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 ```
+
+`--capture` 在空课题库上会通过新建表单真实创建一个课题再截图，因此全新数据目录
+也能得到完整的启动器 / 工作区 / 文献页证据。
 
 ### WSLg
 
@@ -139,7 +175,17 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 两种后端使用相同的 `Protocol v1` 信封与方法表：
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
-`projects.create`、`settings.get`。
+`projects.create`、`settings.get`、`literature.sources`、`literature.search`、
+`papers.import`。
+
+`literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
+仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
+`papers.import` 只发送用户勾选的归一化记录，入库与去重同样由 core 完成。
+
+core 打开数据库失败时返回 `storage_error`，`error.data` 带
+`{dataDir, dbPath, storage:{kind,writable,dbExists}, projects}`。客户端据此显示
+存储恢复窗口，可另选可写目录（写入用户配置的 `sciark-gtk/data-dir.txt`，并设置
+`SCIARK_DATA_DIR` 后重试），不会静默展示空列表。
 
 ## 代码结构
 
@@ -158,12 +204,17 @@ src/
     launch.rs          启动器：最近课题 + 新建/打开
     create_dialog.rs   新建课题表单
     workspace.rs       工作区：模块侧栏 + 研究工作台
+    literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
+    storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
 
 ## 已知限制
 
-- 模块 01–09、11 为 M2–M5 占位，点击只展示里程碑说明。
-- 打开本地 `.sciark` 工程文件：M1 启动器只接受课题库中已登记 `filePath`
+- 模块 01、03–09、11 为 M3–M5 占位，点击只展示里程碑说明。
+- M2 只开放 Crossref / OpenAlex 两个来源；Europe PMC、校园/知网等来源由 core
+  标记为不可用，界面只显示原因，不伪造结果。
+- 文献检索不下载 PDF、不需要账号或密钥；结果只取元数据。
+- 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。

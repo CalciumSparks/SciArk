@@ -75,11 +75,11 @@ pub struct ModuleInfo {
     pub live: bool,
 }
 
-/// 与 Electron 版侧栏一致的模块目录；只有研究工作台在 M1 可用。
+/// 与 Electron 版侧栏一致的模块目录；M1 研究工作台、M2 文献雷达已接入。
 pub const MODULES: [ModuleInfo; 11] = [
     ModuleInfo { code: "00", name: "研究工作台", name_en: "Workbench", desc: "课题概况、今日待办与最近动作", milestone: "M1", live: true },
     ModuleInfo { code: "01", name: "研究航图", name_en: "Route map", desc: "从选题到成稿的路线、里程碑与卡点", milestone: "M2", live: false },
-    ModuleInfo { code: "02", name: "文献雷达", name_en: "Literature radar", desc: "检索、筛读、证据卡片与引用关系", milestone: "M2", live: false },
+    ModuleInfo { code: "02", name: "文献雷达", name_en: "Literature radar", desc: "检索 Crossref / OpenAlex，筛选并收入课题", milestone: "M2", live: true },
     ModuleInfo { code: "03", name: "方案设计", name_en: "Design", desc: "研究假设、方法路线与检验计划", milestone: "M2", live: false },
     ModuleInfo { code: "04", name: "数据工作台", name_en: "Data bench", desc: "原始数据、清洗记录与变量表", milestone: "M3", live: false },
     ModuleInfo { code: "05", name: "图表工坊", name_en: "Figure studio", desc: "结果图表、配色与版式导出", milestone: "M3", live: false },

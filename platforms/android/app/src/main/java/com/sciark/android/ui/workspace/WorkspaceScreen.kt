@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
+import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.WorkspaceState
 import com.sciark.android.ui.components.BackButton
 import com.sciark.android.ui.components.DetailRow
@@ -66,8 +67,17 @@ fun WorkspaceScreen(
     coreLabel: String,
     settings: Settings,
     dataDir: String,
+    literature: LiteratureUiState,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
+    onLiteratureQueryChange: (String) -> Unit,
+    onToggleLiteratureSource: (String) -> Unit,
+    onLiteratureLimitChange: (Int) -> Unit,
+    onSearchLiterature: () -> Unit,
+    onToggleLiteraturePaper: (Int) -> Unit,
+    onToggleAllLiteraturePapers: () -> Unit,
+    onImportSelectedPapers: () -> Unit,
+    onRetryLiteratureSources: () -> Unit,
 ) {
     val project = workspace.project
     val module = WorkModules.find(workspace.moduleId)
@@ -99,6 +109,15 @@ fun WorkspaceScreen(
                 coreLabel = coreLabel,
                 settings = settings,
                 dataDir = dataDir,
+                literature = literature,
+                onLiteratureQueryChange = onLiteratureQueryChange,
+                onToggleLiteratureSource = onToggleLiteratureSource,
+                onLiteratureLimitChange = onLiteratureLimitChange,
+                onSearchLiterature = onSearchLiterature,
+                onToggleLiteraturePaper = onToggleLiteraturePaper,
+                onToggleAllLiteraturePapers = onToggleAllLiteraturePapers,
+                onImportSelectedPapers = onImportSelectedPapers,
+                onRetryLiteratureSources = onRetryLiteratureSources,
             )
         }
     }
@@ -195,10 +214,33 @@ private fun ModuleBody(
     coreLabel: String,
     settings: Settings,
     dataDir: String,
+    literature: LiteratureUiState,
+    onLiteratureQueryChange: (String) -> Unit,
+    onToggleLiteratureSource: (String) -> Unit,
+    onLiteratureLimitChange: (Int) -> Unit,
+    onSearchLiterature: () -> Unit,
+    onToggleLiteraturePaper: (Int) -> Unit,
+    onToggleAllLiteraturePapers: () -> Unit,
+    onImportSelectedPapers: () -> Unit,
+    onRetryLiteratureSources: () -> Unit,
 ) {
     when (module.id) {
         WorkModules.overview.id -> OverviewModule(project, coreLabel)
         WorkModules.settings.id -> SettingsModule(project, coreLabel, settings, dataDir)
+        WorkModules.literature.id -> LiteratureRadarScreen(
+            project = project,
+            literature = literature,
+            coreLabel = coreLabel,
+            onQueryChange = onLiteratureQueryChange,
+            onToggleSource = onToggleLiteratureSource,
+            onLimitChange = onLiteratureLimitChange,
+            onSearch = onSearchLiterature,
+            onTogglePaper = onToggleLiteraturePaper,
+            onToggleAll = onToggleAllLiteraturePapers,
+            onImport = onImportSelectedPapers,
+            onRetrySources = onRetryLiteratureSources,
+        )
+
         else -> PlannedModule(module)
     }
 }
@@ -241,12 +283,12 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
     }
 
     Spacer(Modifier.height(22.dp))
-    SectionHeader(index = "04", title = "M1 能力", description = "Android 原生客户端当前提供的范围")
+    SectionHeader(index = "04", title = "M2 能力", description = "Android 原生客户端当前提供的范围")
     Spacer(Modifier.height(10.dp))
     SectionCard {
-        Bullet("启动页最近项目与本地项目文件导入")
-        Bullet("新建项目：标题 / 领域 / 问题 / 类型 / 阶段")
-        Bullet("工作区模块导航壳；M2–M4 能力随内核接入")
+        Bullet("启动页最近项目、本地项目文件导入与新建项目")
+        Bullet("文献雷达：数据源目录、跨源检索、逐源报告、收入当前课题")
+        Bullet("工作区模块导航；写作 / 计算 / AI / 协作随内核接入")
         Spacer(Modifier.height(10.dp))
         Text(
             text = "当前内核来源：$coreLabel",
@@ -331,7 +373,7 @@ private fun SettingsModule(
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.1.0 · M1 里程碑",
+            text = "SciArk Android 0.2.0 · M2 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )

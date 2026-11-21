@@ -46,10 +46,14 @@ impl fmt::Display for ErrorCode {
 ///
 /// Messages are English, intended for logs/telemetry, and never contain API keys,
 /// cookies, tokens, or other credentials. SQLite messages may include file paths.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Optional structured `data` is part of the transport for errors that clients can act
+/// on (currently only `storage_error`); see `protocol/native-core-v1.md`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct CoreError {
     code: ErrorCode,
     message: String,
+    data: Option<serde_json::Value>,
 }
 
 impl CoreError {
@@ -57,6 +61,7 @@ impl CoreError {
         Self {
             code,
             message: message.into(),
+            data: None,
         }
     }
 
@@ -84,12 +89,23 @@ impl CoreError {
         Self::new(ErrorCode::InternalError, message)
     }
 
+    /// Attach structured transport data. Only `storage_error` uses this today.
+    pub fn with_data(mut self, data: serde_json::Value) -> Self {
+        self.data = Some(data);
+        self
+    }
+
     pub fn code(&self) -> ErrorCode {
         self.code
     }
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// Structured transport data, if any (serialized next to `error.message`).
+    pub fn data(&self) -> Option<&serde_json::Value> {
+        self.data.as_ref()
     }
 }
 

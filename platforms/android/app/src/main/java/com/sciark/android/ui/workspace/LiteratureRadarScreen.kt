@@ -1,0 +1,506 @@
+package com.sciark.android.ui.workspace
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.sciark.android.data.LiteratureSearchResult
+import com.sciark.android.data.LiteratureSource
+import com.sciark.android.data.PaperRecord
+import com.sciark.android.ui.LiteratureUiState
+import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.SourceReport
+import com.sciark.android.ui.components.DemoCoreNotice
+import com.sciark.android.ui.components.ErrorNotice
+import com.sciark.android.ui.components.EyebrowLabel
+import com.sciark.android.ui.components.NoteLine
+import com.sciark.android.ui.components.Pill
+import com.sciark.android.ui.components.PrimaryActionButton
+import com.sciark.android.ui.components.SectionCard
+import com.sciark.android.ui.components.SectionHeader
+import com.sciark.android.ui.components.SelectChip
+import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.theme.GoldSoft
+import com.sciark.android.ui.theme.Ink
+import com.sciark.android.ui.theme.InkFaint
+import com.sciark.android.ui.theme.InkSoft
+import com.sciark.android.ui.theme.Line
+import com.sciark.android.ui.theme.LineSoft
+import com.sciark.android.ui.theme.LineStrong
+import com.sciark.android.ui.theme.Muted
+import com.sciark.android.ui.theme.PaperDeep
+import com.sciark.android.ui.theme.PaperRaised
+import com.sciark.android.ui.theme.PaperWhite
+import com.sciark.android.ui.theme.Pine
+import com.sciark.android.ui.theme.PineDeep
+import com.sciark.android.ui.theme.PineSoft
+import com.sciark.android.ui.theme.Rust
+import com.sciark.android.ui.theme.RustSoft
+import com.sciark.android.ui.theme.SkyDeep
+import com.sciark.android.ui.theme.SkySoft
+import com.sciark.android.ui.theme.Gold
+
+/**
+ * M2 文献雷达。所有结果都来自共享内核的 `literature.search` 响应；
+ * `literature.sources` 决定可勾选的数据源，`papers.import` 把选中条目收入当前课题。
+ * DemoCore 没有联网检索能力，会返回 unsupported 错误，界面如实展示而不是伪造结果。
+ */
+@Composable
+fun LiteratureRadarScreen(
+    project: ProjectSummary,
+    literature: LiteratureUiState,
+    coreLabel: String,
+    onQueryChange: (String) -> Unit,
+    onToggleSource: (String) -> Unit,
+    onLimitChange: (Int) -> Unit,
+    onSearch: () -> Unit,
+    onTogglePaper: (Int) -> Unit,
+    onToggleAll: () -> Unit,
+    onImport: () -> Unit,
+    onRetrySources: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SectionHeader(
+            index = "M2",
+            title = "文献雷达",
+            description = "跨源检索后逐条核验，再把可信条目收入「${project.title}」。",
+        )
+        DemoCoreNotice(coreLabel)
+
+        SourceDirectory(
+            sources = literature.sources,
+            selectedIds = literature.selectedSourceIds,
+            loading = literature.sourcesLoading,
+            error = literature.sourcesError,
+            onToggleSource = onToggleSource,
+            onRetry = onRetrySources,
+        )
+
+        QueryPanel(
+            query = literature.query,
+            limit = literature.limit,
+            searching = literature.searching,
+            onQueryChange = onQueryChange,
+            onLimitChange = onLimitChange,
+            onSearch = onSearch,
+        )
+
+        literature.error?.let { message ->
+            ErrorNotice(message = message, title = "检索失败")
+        }
+
+        val result = literature.result
+        if (result != null) {
+            SearchOutcome(
+                result = result,
+                sources = literature.sources,
+                selectedIndexes = literature.selectedIndexes,
+                importing = literature.importing,
+                importError = literature.importError,
+                onTogglePaper = onTogglePaper,
+                onToggleAll = onToggleAll,
+                onImport = onImport,
+            )
+        }
+
+        NoteLine(
+            "检索请求由共享内核发起，需要设备网络；结果去重与来源报告均由内核返回。" +
+                "收入课题前请核对题录信息，Android 端不直接写入数据库。",
+        )
+    }
+}
+
+@Composable
+private fun SourceDirectory(
+    sources: List<LiteratureSource>,
+    selectedIds: Set<String>,
+    loading: Boolean,
+    error: String?,
+    onToggleSource: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    SectionCard {
+        EyebrowLabel("数据源")
+        when {
+            loading -> Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Pine,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("正在读取数据源目录…", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+
+            sources.isNotEmpty() -> {
+                sources.forEach { source ->
+                    SourceRow(
+                        source = source,
+                        checked = source.id in selectedIds,
+                        onToggle = { onToggleSource(source.id) },
+                    )
+                }
+            }
+
+            error != null -> ErrorNotice(
+                message = error,
+                onRetry = onRetry,
+                title = "数据源不可用",
+            )
+
+            else -> Text(
+                "尚未读取数据源目录。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(source: LiteratureSource, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+            enabled = source.enabled,
+            colors = CheckboxDefaults.colors(
+                checkedColor = Pine,
+                uncheckedColor = LineStrong,
+                checkmarkColor = PaperWhite,
+                disabledCheckedColor = Pine.copy(alpha = 0.35f),
+                disabledUncheckedColor = LineSoft,
+            ),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = source.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (source.enabled) Ink else Muted,
+            )
+            if (!source.enabled && !source.reason.isNullOrBlank()) {
+                Text(
+                    text = source.reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+        }
+        Pill(
+            text = source.id,
+            container = if (source.enabled) PineSoft else PaperDeep,
+            contentColor = if (source.enabled) PineDeep else InkFaint,
+        )
+    }
+}
+
+@Composable
+private fun QueryPanel(
+    query: String,
+    limit: Int,
+    searching: Boolean,
+    onQueryChange: (String) -> Unit,
+    onLimitChange: (Int) -> Unit,
+    onSearch: () -> Unit,
+) {
+    SectionCard {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("检索词") },
+            placeholder = { Text("例如 urban heat island ventilation") },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Ink,
+                unfocusedTextColor = Ink,
+                focusedContainerColor = PaperRaised,
+                unfocusedContainerColor = PaperRaised,
+                cursorColor = Pine,
+                focusedBorderColor = Pine,
+                unfocusedBorderColor = Line,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        )
+        Text(
+            "至少 2 个字符 · 返回条数",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(10, 20, 30, 50).forEach { option ->
+                SelectChip(
+                    selected = limit == option,
+                    label = option.toString(),
+                    onClick = { onLimitChange(option) },
+                )
+            }
+        }
+        PrimaryActionButton(
+            text = if (searching) "正在检索…" else "检索文献",
+            onClick = onSearch,
+            enabled = !searching,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun SearchOutcome(
+    result: LiteratureSearchResult,
+    sources: List<LiteratureSource>,
+    selectedIndexes: Set<Int>,
+    importing: Boolean,
+    importError: String?,
+    onTogglePaper: (Int) -> Unit,
+    onToggleAll: () -> Unit,
+    onImport: () -> Unit,
+) {
+    val sourceNames = sources.associate { it.id to it.name }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "检索结果",
+            style = MaterialTheme.typography.titleMedium,
+            color = Ink,
+            modifier = Modifier.weight(1f),
+        )
+        Pill(
+            text = "${result.results.size} 条 · 去重 ${result.duplicatesRemoved}",
+            container = GoldSoft,
+            contentColor = Gold,
+        )
+    }
+
+    if (result.reports.isNotEmpty()) {
+        SectionCard {
+            EyebrowLabel("逐源报告")
+            result.reports.forEach { report ->
+                SourceReportRow(report = report, displayName = sourceNames[report.source] ?: report.source)
+            }
+        }
+    }
+
+    if (result.results.isEmpty()) {
+        TintedNote(
+            text = "没有检索到可展示的文献。可以更换检索词或调整数据源后重试。",
+            container = PaperDeep,
+            contentColor = InkFaint,
+        )
+    } else {
+        result.results.forEachIndexed { index, paper ->
+            PaperCard(
+                paper = paper,
+                selected = index in selectedIndexes,
+                onToggle = { onTogglePaper(index) },
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onToggleAll) {
+                Text(
+                    text = if (selectedIndexes.size >= result.results.size) "取消全选" else "全选",
+                    color = Pine,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Text(
+                text = "已选 ${selectedIndexes.size} / ${result.results.size}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        importError?.let { message ->
+            ErrorNotice(message = message, title = "导入失败")
+        }
+
+        PrimaryActionButton(
+            text = if (importing) "正在收入…" else "收入当前课题",
+            onClick = onImport,
+            enabled = !importing && selectedIndexes.isNotEmpty(),
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun SourceReportRow(report: SourceReport, displayName: String) {
+    val (container, content) = when (report.status) {
+        "ok" -> PineSoft to PineDeep
+        "empty" -> PaperDeep to InkFaint
+        else -> RustSoft to Rust
+    }
+    val label = when (report.status) {
+        "ok" -> "已返回"
+        "empty" -> "无结果"
+        else -> "失败"
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "$displayName · ${report.count} 条 · ${report.ms} ms",
+                style = MaterialTheme.typography.bodyMedium,
+                color = InkSoft,
+            )
+            if (!report.message.isNullOrBlank()) {
+                Text(
+                    text = report.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+        }
+        Pill(text = label, container = container, contentColor = content)
+    }
+}
+
+@Composable
+private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) PineSoft else PaperRaised, MaterialTheme.shapes.large)
+            .border(
+                width = 1.dp,
+                color = if (selected) Pine.copy(alpha = 0.55f) else LineSoft,
+                shape = MaterialTheme.shapes.large,
+            )
+            .clickable(onClick = onToggle)
+            .padding(14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Checkbox(
+            checked = selected,
+            onCheckedChange = { onToggle() },
+            colors = CheckboxDefaults.colors(
+                checkedColor = Pine,
+                uncheckedColor = LineStrong,
+                checkmarkColor = PaperWhite,
+            ),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pill(
+                    text = paper.source.ifBlank { "web" },
+                    container = SkySoft,
+                    contentColor = SkyDeep,
+                )
+                paper.year?.let { year ->
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = year.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Muted,
+                    )
+                }
+            }
+            Text(
+                text = paper.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Ink,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            if (paper.authors.isNotEmpty()) {
+                Text(
+                    text = paper.authors.joinToString("、"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            val meta = buildList {
+                if (paper.venue.isNotBlank()) add(paper.venue)
+                paper.doi?.takeIf { it.isNotBlank() }?.let { add("DOI $it") }
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            if (paper.abstractText.isNotBlank()) {
+                Text(
+                    text = paper.abstractText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            paper.url?.takeIf { it.isNotBlank() }?.let { url ->
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Pine,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}

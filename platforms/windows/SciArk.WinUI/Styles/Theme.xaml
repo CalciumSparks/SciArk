@@ -158,6 +158,27 @@
             <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#BFB6A4" />
             <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#5F6E63" />
             <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#33443B" />
+
+            <!-- Check boxes: stock WinUI resolves the system accent (blue/violet) through accent
+                 fill brushes; pin them to pine so the radar source toggles match the paper theme. -->
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#244D40" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#2E6353" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#18372D" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#244D40" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#2E6353" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" Color="#18372D" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#FFFDF7" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#BFB6A4" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#244D40" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" Color="#18372D" />
+            <SolidColorBrush x:Key="CheckBoxForegroundUnchecked" Color="#17201C" />
+            <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPointerOver" Color="#17201C" />
+            <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPressed" Color="#17201C" />
+            <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="#17201C" />
+            <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="#17201C" />
+            <SolidColorBrush x:Key="CheckBoxForegroundCheckedPressed" Color="#17201C" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="TextControlBackground" Color="#FFFDF7" />
@@ -171,6 +192,9 @@
             <SolidColorBrush x:Key="ComboBoxForeground" Color="#17201C" />
             <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#E3EBE4" />
             <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#244D40" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#244D40" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#244D40" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFDF7" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 

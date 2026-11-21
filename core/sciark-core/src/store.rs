@@ -249,7 +249,7 @@ fn map_project(row: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     })
 }
 
-fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, CoreError> {
+pub(crate) fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, CoreError> {
     // `table` is a compile-time constant from this module; no caller input is interpolated.
     let mut stmt = conn
         .prepare(&format!("PRAGMA table_info({table})"))

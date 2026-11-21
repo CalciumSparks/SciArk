@@ -27,6 +27,7 @@ pub fn present<F: Fn(ProjectSummary) + 'static>(
 
     let submit = gtk::Button::with_label("创建课题");
     submit.add_css_class("primary");
+    submit.set_widget_name("create-submit");
 
     let header = gtk::HeaderBar::new();
     header.set_show_title_buttons(false);
@@ -56,6 +57,7 @@ pub fn present<F: Fn(ProjectSummary) + 'static>(
     let title_entry = gtk::Entry::new();
     title_entry.set_placeholder_text(Some("例如：城市热岛与夜间降温的耦合机制"));
     title_entry.set_max_length(120);
+    title_entry.set_widget_name("create-title");
     form.append(&field("课题标题  *", "创建后显示在最近课题列表。", &title_entry));
 
     let field_entry = gtk::Entry::new();

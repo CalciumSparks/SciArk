@@ -49,8 +49,17 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 coreLabel = state.coreLabel,
                 settings = state.settings,
                 dataDir = state.dataDir,
+                literature = state.literature,
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,
+                onLiteratureQueryChange = viewModel::setLiteratureQuery,
+                onToggleLiteratureSource = viewModel::toggleLiteratureSource,
+                onLiteratureLimitChange = viewModel::setLiteratureLimit,
+                onSearchLiterature = viewModel::searchLiterature,
+                onToggleLiteraturePaper = viewModel::toggleLiteraturePaper,
+                onToggleAllLiteraturePapers = viewModel::toggleAllLiteraturePapers,
+                onImportSelectedPapers = viewModel::importSelectedPapers,
+                onRetryLiteratureSources = viewModel::loadLiteratureSources,
             )
 
             else -> LaunchScreen(

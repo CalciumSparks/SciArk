@@ -17,6 +17,8 @@ public partial class App : Application
 
     public App()
     {
+        // Must happen before the first core call: the core reads SCIARK_DATA_DIR per invocation.
+        DataDirectoryPreference.ApplySaved();
         InitializeComponent();
         UnhandledException += OnUnhandledException;
     }

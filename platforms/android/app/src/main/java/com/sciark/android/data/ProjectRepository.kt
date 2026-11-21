@@ -46,6 +46,33 @@ class ProjectRepository(
         serializer = Settings.serializer(),
     )
 
+    /** M2：可用数据源目录（crossref / openalex 等，含不可用原因）。 */
+    fun literatureSources(): LiteratureSourcesResult = call(
+        method = "literature.sources",
+        serializer = LiteratureSourcesResult.serializer(),
+    )
+
+    /** M2：跨源检索。sources 为空时由内核使用默认数据源。 */
+    fun searchLiterature(
+        query: String,
+        sources: List<String>,
+        limit: Int,
+    ): LiteratureSearchResult = call(
+        method = "literature.search",
+        params = CoreContract.literatureSearchParams(query, sources, limit),
+        serializer = LiteratureSearchResult.serializer(),
+    )
+
+    /** M2：把选中的规范化记录写入当前项目（由内核负责去重与 SQLite 落库）。 */
+    fun importPapers(
+        projectId: String,
+        records: List<PaperRecord>,
+    ): ImportResult = call(
+        method = "papers.import",
+        params = CoreContract.importPapersParams(projectId, records),
+        serializer = ImportResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
@@ -54,6 +81,9 @@ class ProjectRepository(
         val request = CoreContract.encodeRequest(newRequestId(), method, params)
         val raw = try {
             core.invoke(request)
+        } catch (e: CoreException) {
+            // 内核实现（例如 DemoCore 的 unsupported）可以直接抛带 code 的错误，保留原语义。
+            throw e
         } catch (t: Throwable) {
             throw CoreException(
                 code = "transport_error",

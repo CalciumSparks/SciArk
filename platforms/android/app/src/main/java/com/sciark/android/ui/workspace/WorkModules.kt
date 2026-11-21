@@ -12,6 +12,7 @@ data class WorkModule(
 
 enum class ModuleStatus(val label: String) {
     ACTIVE("M1 可用"),
+    M2_ACTIVE("M2 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -29,10 +30,10 @@ object WorkModules {
     val literature = WorkModule(
         id = "literature",
         code = "M2",
-        title = "文献工作台",
+        title = "文献雷达",
         shortTitle = "文献",
-        description = "检索、阅读、证据矩阵与综述草稿",
-        status = ModuleStatus.PLANNED,
+        description = "跨源检索文献并收入当前课题",
+        status = ModuleStatus.M2_ACTIVE,
     )
 
     val writing = WorkModule(

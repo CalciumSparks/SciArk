@@ -123,6 +123,127 @@ class CoreContractTest {
         assertEquals("projects.open", request.method)
         assertEquals("p-42", (request.params["id"] as JsonPrimitive).content)
     }
+
+    @Test
+    fun `parses literature search result with reports and nullable metadata`() {
+        val raw = """
+            {
+              "id": "req-11",
+              "ok": true,
+              "result": {
+                "query": "urban heat",
+                "results": [
+                  {
+                    "title": "Urban heat islands and ventilation corridors",
+                    "authors": ["A. Researcher", "B. Writer"],
+                    "year": 2024,
+                    "venue": "Journal of Urban Climate",
+                    "doi": null,
+                    "abstract": "A cross-city comparison.",
+                    "url": null,
+                    "source": "crossref"
+                  }
+                ],
+                "reports": [
+                  { "source": "crossref", "status": "ok", "count": 1, "ms": 120 },
+                  { "source": "openalex", "status": "error", "count": 0, "ms": 900, "message": "timeout" }
+                ],
+                "totalBeforeDedupe": 3,
+                "duplicatesRemoved": 2
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            LiteratureSearchResult.serializer(),
+        )
+
+        assertEquals("urban heat", result.query)
+        assertEquals(1, result.results.size)
+        val paper = result.results.single()
+        assertEquals("Urban heat islands and ventilation corridors", paper.title)
+        assertEquals(listOf("A. Researcher", "B. Writer"), paper.authors)
+        assertEquals(2024L, paper.year)
+        assertEquals(null, paper.doi)
+        assertEquals("crossref", paper.source)
+        assertEquals(2, result.reports.size)
+        assertEquals("error", result.reports[1].status)
+        assertEquals("timeout", result.reports[1].message)
+        assertEquals(3, result.totalBeforeDedupe)
+        assertEquals(2, result.duplicatesRemoved)
+    }
+
+    @Test
+    fun `encodes literature search params with trimmed query and distinct sources`() {
+        val params = CoreContract.literatureSearchParams(
+            query = "  urban heat  ",
+            sources = listOf("crossref", "openalex", "crossref", ""),
+            limit = 25,
+        )
+
+        assertEquals("urban heat", (params["query"] as JsonPrimitive).content)
+        assertEquals(25, (params["limit"] as JsonPrimitive).content.toInt())
+        val sources = (params["sources"] as kotlinx.serialization.json.JsonArray)
+            .map { (it as JsonPrimitive).content }
+        assertEquals(listOf("crossref", "openalex"), sources)
+    }
+
+    @Test
+    fun `encodes papers import params with camelCase envelope fields`() {
+        val params = CoreContract.importPapersParams(
+            projectId = "p-7",
+            records = listOf(
+                PaperRecord(
+                    title = "Paper",
+                    authors = listOf("Author"),
+                    year = 2020,
+                    venue = "Venue",
+                    doi = "10.1000/x",
+                    abstractText = "Abstract",
+                    url = "https://example.org/p",
+                    source = "crossref",
+                ),
+            ),
+        )
+
+        assertEquals("p-7", (params["projectId"] as JsonPrimitive).content)
+        val record = (params["records"] as kotlinx.serialization.json.JsonArray).single()
+            as kotlinx.serialization.json.JsonObject
+        assertEquals("Paper", (record["title"] as JsonPrimitive).content)
+        assertEquals("Abstract", (record["abstract"] as JsonPrimitive).content)
+        assertEquals("crossref", (record["source"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `storage error keeps structured data for the ui`() {
+        val raw = """
+            {
+              "id": "req-12",
+              "ok": false,
+              "error": {
+                "code": "storage_error",
+                "message": "database is not writable",
+                "data": {
+                  "dataDir": "/data/user/0/com.sciark.android/files/core",
+                  "dbPath": "/data/user/0/com.sciark.android/files/core/sciark.db",
+                  "storage": { "kind": "permission_denied", "writable": false, "dbExists": false }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val failure = coreFailure {
+            CoreContract.requireResult(CoreContract.parseResponse(raw), BootstrapResult.serializer())
+        }
+        assertEquals("storage_error", failure.code)
+        assertEquals(
+            "/data/user/0/com.sciark.android/files/core",
+            (failure.data?.get("dataDir") as JsonPrimitive).content,
+        )
+        val storage = failure.data?.get("storage") as kotlinx.serialization.json.JsonObject
+        assertEquals("permission_denied", (storage["kind"] as JsonPrimitive).content)
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

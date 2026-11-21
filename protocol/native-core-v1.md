@@ -137,3 +137,136 @@ never read.
   backed by the JNI function `Java_com_sciark_core_NativeCore_invoke` in
   `core/sciark-jni`.
 - **Linux / GTK 4**: Rust `gtk4-rs` client linking `sciark-core` as a crate.
+
+## M2 additions (`core.version` 0.2.0, contract still 1)
+
+The contract version stays `1`: the methods below are additive and existing payloads do
+not change shape. `core.version` now reports `{"version":"0.2.0","contract":1}`.
+
+### Launcher fallback: read-only `recent-projects.json`
+
+A profile migrated by the Electron app keeps its project documents in per-project
+folders and `recent-projects.json`; its SQLite `projects` table may be empty or the old
+`userData/sciark.db` was renamed to `sciark.legacy-<ts>.db`. `projects.list` and
+`app.bootstrap` therefore merge the database with the Electron index:
+
+1. The database is authoritative while it can be opened and has rows.
+2. Entries of `<dataDir>/recent-projects.json` fill projects the database does not know.
+   The descriptor at `entry.filePath` is read when present and contributes the richer
+   fields (title, field, stage, researchType); a missing descriptor degrades to the index
+   stub.
+3. Rows are de-duplicated by id (case-insensitive) and then by normalized path.
+4. The index and the descriptors are **never** written, moved, or created by the core.
+5. A database that exists but cannot be read is a `storage_error`, never a silent empty
+   list.
+
+`projects.open` also finds index-only projects by id (case-insensitive), so the launcher
+can open a library even when no database row exists.
+
+### `literature.sources`
+
+Result: `{ "sources": [ { "id", "name", "enabled", "campus", "reason"? } ] }`.
+
+All ids known to the Electron client are listed so the UI can show them disabled with a
+reason. Native M2 enables only the two free, keyless providers:
+
+| id | enabled | notes |
+| --- | --- | --- |
+| `crossref` | yes | Crossref REST API |
+| `openalex` | yes | OpenAlex API |
+| `europepmc`, `arxiv`, `pubmed`, `doaj` | no | planned for a later phase |
+| `semanticscholar`, `google-scholar`, `google-research` | no | require keys/scraping; not supported |
+| `campus-cnki`, `campus-wanfang`, `campus-scholar` | no, `campus: true` | require an institutional network |
+
+`reason` is a short English string on disabled entries.
+
+### `literature.search`
+
+Params: `{ "query": string, "sources"?: string[], "limit"?: number }`.
+
+- `query` must contain at least 2 and at most 500 characters, else `invalid_params`.
+- `sources` defaults to `["crossref","openalex"]`; only enabled providers are accepted,
+  and an unknown or disabled id is `invalid_params`.
+- `limit` defaults to 10 and must be an integer in `1..=50`, else `invalid_params`.
+- Validation happens before any network I/O.
+- Requests use a 15 s timeout and a descriptive `User-Agent`; no credentials, cookies,
+  or API keys are sent or stored.
+
+Result:
+
+```json
+{
+  "query": "hydrothermal vent",
+  "results": [
+    {
+      "title": "Hydrothermal vent ecology",
+      "authors": ["Ada Lovelace"],
+      "year": 2024,
+      "venue": "Deep Sea Letters",
+      "doi": "10.1000/abc",
+      "abstract": "Vents host microbial life.",
+      "url": "https://doi.org/10.1000/abc",
+      "source": "crossref"
+    }
+  ],
+  "reports": [
+    { "source": "crossref", "status": "ok", "count": 8, "ms": 412 },
+    { "source": "openalex", "status": "error", "count": 0, "ms": 15002, "message": "…" }
+  ],
+  "totalBeforeDedupe": 12,
+  "duplicatesRemoved": 4
+}
+```
+
+- `results` are normalized: markup removed, DOI lowercased and bare (no `https://doi.org/`
+  prefix), abstracts rebuilt from OpenAlex's inverted index and capped at 8000 characters.
+- De-duplication is by DOI first and then by a normalized title key; duplicates merge
+  missing fields and keep the longer abstract.
+- `reports[].status` is `"ok"`, `"empty"`, or `"error"`; `message` is only present for
+  errors (sanitized, at most 300 characters).
+- Provider failures do not fail the method: the response is still `ok: true` with the
+  successful sources, so a partial result is usable offline-ish.
+- `papers.import` accepts exactly these `results` records.
+
+### `papers.import`
+
+Params: `{ "projectId": string, "records": [SearchRecord...] }` (1..=500 records).
+
+- The project must exist in the native database, else `not_found`.
+- Each record's `title` must be non-empty; `year` is optional but must be `0..=3000`
+  when present; `authors` must be an array of strings. Any violation is `invalid_params`.
+- The core creates its own `papers` table additively when absent. If an Electron-shaped
+  `papers` table already exists, missing native columns are added and both the native
+  (`authors_json`, `created_at`) and Electron-compatible (`authors`, `added_at`,
+  `updated_at`) columns are filled when present. No column is dropped or altered and no
+  other table is touched.
+- De-duplication is scoped to the project and checks an existing normalized DOI first,
+  then the normalized title key.
+
+Result: `{ "imported": number, "duplicates": number }`.
+
+### `storage_error` details
+
+Storage failures carry structured data so a native host can show an actionable message
+and offer the recoverable project list:
+
+```json
+{
+  "code": "storage_error",
+  "message": "unable to open database file",
+  "data": {
+    "dataDir": "C:\\Users\\me\\AppData\\Roaming\\SciArk",
+    "dbPath": "C:\\Users\\me\\AppData\\Roaming\\SciArk\\sciark.db",
+    "storage": { "kind": "permission_denied", "writable": false, "dbExists": true },
+    "projects": []
+  }
+}
+```
+
+`storage.kind` is one of `open_failed`, `permission_denied`, `schema_missing`, or
+`query_failed`. `writable` reports whether the data directory accepts a probe file.
+`projects` is the best-effort read-only index list, so the launcher can still show the
+library. Hosts must not retry silently and must not delete or recreate the database.
+
+Reference payloads: `platforms/shared/native-bootstrap.sample.json` (M1) and
+`platforms/shared/native-m2.sample.json` (M2 literature/import).

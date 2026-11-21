@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No INTERNET / storage permissions: M1 talks to the local shared core only. -->
+    <!--
+        M2 文献雷达的 Crossref / OpenAlex 请求由共享内核发起，因此需要 INTERNET；
+        客户端自身不直连网络，也不申请存储权限：项目文件通过系统文件选择器导入。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

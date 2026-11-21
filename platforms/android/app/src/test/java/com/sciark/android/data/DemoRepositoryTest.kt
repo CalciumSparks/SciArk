@@ -121,6 +121,50 @@ class DemoRepositoryTest {
         assertEquals(1, version.contract)
         assertEquals("0.1.0-demo", version.version)
     }
+
+    @Test
+    fun `demo core reports literature methods as unsupported instead of faking results`() {
+        val repository = repository()
+        val sources = coreFailure { repository.literatureSources() }
+        assertEquals("unsupported", sources.code)
+        assertTrue(sources.message.orEmpty().contains("DemoCore"))
+
+        val search = coreFailure { repository.searchLiterature("urban heat", emptyList(), 10) }
+        assertEquals("unsupported", search.code)
+        assertEquals(true, search.message.orEmpty().contains("libsciark_jni.so"))
+    }
+
+    @Test
+    fun `repository encodes literature search in the native envelope`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-lit","ok":true,"result":{"query":"heat","results":[],
+                        "reports":[],"totalBeforeDedupe":0,"duplicatesRemoved":0}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-lit" },
+        )
+
+        val result = repository.searchLiterature("  heat  ", listOf("crossref"), 10)
+        assertEquals(0, result.results.size)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("req-lit", request.id)
+        assertEquals("literature.search", request.method)
+        assertEquals(
+            "heat",
+            (request.params["query"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            10,
+            (request.params["limit"] as kotlinx.serialization.json.JsonPrimitive).content.toInt(),
+        )
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

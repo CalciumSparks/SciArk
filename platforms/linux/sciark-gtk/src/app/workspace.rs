@@ -59,6 +59,7 @@ pub fn open(
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::Single);
     list.add_css_class("sidebar-list");
+    list.set_widget_name("module-list");
     let mut first_row = None;
     for info in format::MODULES {
         let row = module_row(&info);
@@ -280,7 +281,9 @@ fn module_page(
     inner.append(&head);
     inner.append(&hairline());
 
-    if info.live {
+    if info.code == "02" {
+        super::literature::build(state, project, window, &inner);
+    } else if info.live {
         build_workbench(state, project, window, &inner);
     } else {
         build_placeholder(&info, &inner);

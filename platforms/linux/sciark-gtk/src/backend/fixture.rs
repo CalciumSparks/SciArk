@@ -137,6 +137,11 @@ impl FixtureTransport {
                 let state = self.state.borrow();
                 envelope::response_ok(&id, json!(state.settings))
             }
+            "literature.search" | "papers.import" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端不联网：文献检索与入库需要 native core（去掉 --fixture 启动）。",
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",
@@ -148,7 +153,9 @@ impl FixtureTransport {
     fn respond(&self, id: &str, result: Result<Value, CoreError>) -> String {
         match result {
             Ok(value) => envelope::response_ok(id, value),
-            Err(CoreError::Rejected { code, message }) => envelope::response_error(id, &code, &message),
+            Err(CoreError::Rejected { code, message, .. }) => {
+                envelope::response_error(id, &code, &message)
+            }
             Err(other) => envelope::response_error(id, "internal_error", &other.to_string()),
         }
     }
@@ -248,6 +255,7 @@ fn rejected(code: &str, message: &str) -> CoreError {
     CoreError::Rejected {
         code: code.to_string(),
         message: message.to_string(),
+        detail: Value::Null,
     }
 }
 

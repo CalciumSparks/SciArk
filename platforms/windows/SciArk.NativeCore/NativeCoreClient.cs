@@ -165,6 +165,44 @@ public sealed class NativeCoreClient
 
     public CoreSettings GetSettings() => Invoke<CoreSettings>("settings.get");
 
+    /// <summary>Known literature connectors and whether native M2 can use them.</summary>
+    public LiteratureSourceList GetLiteratureSources() => Invoke<LiteratureSourceList>("literature.sources");
+
+    /// <summary>
+    /// Searches public literature metadata through the core. The method returns <c>ok:true</c> even
+    /// when individual sources fail; inspect <see cref="LiteratureSearchResult.Reports"/>.
+    /// </summary>
+    public LiteratureSearchResult SearchLiterature(string query, IReadOnlyList<string>? sources = null, int limit = 10)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+
+        var parameters = new Dictionary<string, object?>
+        {
+            ["query"] = query,
+            ["limit"] = limit
+        };
+
+        if (sources is { Count: > 0 })
+        {
+            parameters["sources"] = sources.ToArray();
+        }
+
+        return Invoke<LiteratureSearchResult>("literature.search", parameters);
+    }
+
+    /// <summary>Imports normalized records into the project's native <c>papers</c> table.</summary>
+    public PapersImportResult ImportPapers(string projectId, IReadOnlyList<PaperRecord> records)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(records);
+
+        return Invoke<PapersImportResult>("papers.import", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["records"] = records.ToArray()
+        });
+    }
+
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
     public static string? ReadNativeVersionString()
     {
@@ -272,6 +310,7 @@ public sealed class NativeCoreClient
             {
                 var code = "unknown";
                 var message = "核心未提供错误说明。";
+                JsonElement? errorData = null;
                 if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
                 {
                     if (error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
@@ -283,9 +322,15 @@ public sealed class NativeCoreClient
                     {
                         message = messageElement.GetString() ?? message;
                     }
+
+                    // M2 storage errors carry dataDir/dbPath/storage/projects in error.data.
+                    if (error.TryGetProperty("data", out var dataElement))
+                    {
+                        errorData = dataElement.Clone();
+                    }
                 }
 
-                throw new NativeCoreException(code, message, method);
+                throw new NativeCoreException(code, message, method, errorData);
             }
 
             if (!root.TryGetProperty("result", out var result))

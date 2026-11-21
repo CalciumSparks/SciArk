@@ -501,6 +501,99 @@ paned > separator {
 paned > separator:hover {
   background-color: #bfb6a4;
 }
+
+/* ---- M2 文献雷达 ---- */
+.lit-search-row {
+  background-color: #f8f5ec;
+  border: 1px solid #d6cfbf;
+  border-radius: 14px;
+  padding: 8px;
+}
+.lit-search-row entry {
+  min-height: 30px;
+}
+.lit-source-row {
+  padding: 0 4px;
+}
+.lit-source-row checkbutton {
+  min-height: 24px;
+}
+.lit-reports {
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+.lit-report-ok {
+  background-color: #e3ebe4;
+  color: #18372d;
+}
+.lit-report-empty {
+  background-color: #ede7d7;
+  color: #5f6e63;
+}
+.lit-report-error {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+}
+.lit-results {
+  background-color: #f8f5ec;
+  border: 1px solid #e2dccd;
+  border-radius: 14px;
+}
+.lit-result {
+  padding: 10px 12px;
+  border-bottom: 1px solid #ede7d7;
+}
+.lit-result:last-child {
+  border-bottom: none;
+}
+.lit-result:hover {
+  background-color: #f2efe6;
+}
+.lit-result-title {
+  color: #17201c;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lit-result-meta {
+  color: #5f6e63;
+  font-size: 12px;
+}
+.lit-result-doi {
+  color: #6c8fa3;
+  font-size: 11px;
+}
+.lit-source-chip {
+  background-color: #e3ebe4;
+  color: #244d40;
+}
+.lit-empty {
+  padding: 40px 24px;
+}
+.lit-empty .empty-title {
+  font-size: 16px;
+}
+
+/* ---- 存储恢复 ---- */
+.storage-panel {
+  background-color: #f8f5ec;
+  border: 1px solid #d6cfbf;
+}
+.storage-warning {
+  color: #8f2f1d;
+  font-weight: 600;
+}
+.storage-path {
+  color: #33443b;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+.storage-status {
+  color: #5f6e63;
+  font-size: 12px;
+}
+.storage-actions {
+  margin-top: 4px;
+}
 "#;
 
 /// 载入主题。返回 false 表示没有可用的 display（无图形环境）。
