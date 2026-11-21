@@ -11,8 +11,10 @@ core/
 ├── sciark-core/          the core (rlib + cdylib)
 │   ├── src/              dispatch, store, models, paths, settings, C ABI,
 │   │                     index (Electron recent-projects fallback), papers,
-│   │                     drafts, literature (Crossref/OpenAlex), storage errors
-│   ├── tests/            contract, C ABI, M2 and M3 integration tests + fixtures
+│   │                     drafts, latex (optional Tectonic), literature
+│   │                     (Crossref/OpenAlex), storage errors
+│   ├── tests/            contract, C ABI, M2/M3 integration tests + fixtures;
+│   │                     M3.1 latex tests use a stub Tectonic executable
 ├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m3.ps1 (Windows C ABI round-trips)
 ├── sciark-cli/           `sciark-cli` harness for smoke tests
 └── sciark-jni/           `sciark_jni` cdylib for Android
@@ -30,6 +32,10 @@ Requirements:
   - Linux/macOS: `cc` (gcc/clang) — usually already present.
   - Windows: build from Fedora/WSL and cross-compile with MinGW-w64 (below); a native
     Windows Rust toolchain is not required.
+
+Tectonic is optional at runtime for M3.1 typesetting; it is not needed to build or test
+the core. If it is absent, `latex.status` reports `available:false` with a reason and
+`latex.compile` returns `engine_unavailable`, while the rest of the core keeps working.
 
 On this machine the toolchain lives in the `FedoraLinux-43` WSL distribution:
 
@@ -85,6 +91,12 @@ The CLI exits with the C ABI status: `0` transported response (including `ok:fal
 
 ```sh
 cargo run -p sciark-cli -- literature.sources --pretty
+```
+
+`latex.status` is also offline and never opens the database:
+
+```sh
+cargo run -p sciark-cli -- latex.status --pretty
 ```
 
 ## M2: launcher fallback, literature and papers
@@ -144,8 +156,8 @@ project's paper library without writing or migrating anything:
 
 ## M3: `drafts.list`, `drafts.get` and `drafts.save`
 
-`core.version` is now `0.4.0` (contract still `1`). M3 adds the writing-cabin surface for
-the native clients; every earlier payload keeps its shape:
+M3 shipped `core.version` `0.4.0` (contract still `1`). It adds the writing-cabin surface
+for the native clients; every earlier payload keeps its shape:
 
 - **`drafts.list`** — `{ "projectId": string }` → `{ "drafts": DraftSummary[] }`, where
   every summary is `{id,title,updatedAt,templateId?,wordCount,sectionCount}`. Ordering is
@@ -182,6 +194,46 @@ the native clients; every earlier payload keeps its shape:
 `platforms/shared/native-m3.sample.json` holds reference request/response payloads, and
 `core/scripts/smoke-m3.ps1` exercises them through the C ABI.
 
+## M3.1: `latex.status` and `latex.compile`
+
+M3.1 shipped `core.version` `0.4.1` (contract still `1`). Typesetting is optional and
+desktop-only; the draft remains the source of truth and compilation never mutates it:
+
+- **`latex.status`** — `{}` → `{available,engine,binary,cacheDir,reason}`. `engine` is
+  always `"tectonic"`. The binary comes from `SCIARK_TECTONIC` (must be an absolute,
+  executable path) or `tectonic`/`tectonic.exe` on `PATH`; the cache directory comes from
+  `SCIARK_TECTONIC_CACHE`, else `<dataDir>/tectonic-cache`. Missing or unusable engines
+  return `available:false` with a human-readable `reason` and `binary:null`. The method
+  never opens the database and has no side effects.
+- **`latex.compile`** — `{source:string, documentId?:string}` → `LatexCompileResult`.
+  `source` is required, must not be empty and is capped at 1,500,000 characters;
+  `documentId` is accepted for correlation and ignored. Compilation spawns Tectonic
+  directly (argv, never a shell) with `--keep-logs --outdir <tempdir> <tempdir>/main.tex`
+  in a fresh `sciark-latex-<uuid>` directory, sets `TECTONIC_CACHE_DIR`, and removes the
+  directory afterwards. It is serialized per process and times out after 75 seconds.
+- **Success/failure.** A successful run returns `compiled:true`, a standard-base64
+  `pdfBase64`, the combined stdout/stderr/`main.log` tail (30,000 characters), parsed
+  `errors` and `durationMs`. A LaTeX error is still a successful transport:
+  `ok:true, compiled:false` with the log and `{line?,message}` entries parsed from
+  `main.tex:<line>:` and `! ...` lines (warnings filtered, deduped, ≤500 characters,
+  ≤12 entries). `pdfBase64` is omitted when no PDF was produced.
+- **Transport errors.** A missing/unusable binary is `engine_unavailable` with
+  `data.reason`; exceeding the timeout is `compile_timeout`. Invalid source (empty or too
+  long) is `invalid_params` before the engine is touched.
+- **Android.** The target is hard-disabled at compile time via
+  `cfg!(target_os = "android")` in addition to `SCIARK_NO_TECTONIC`; it reports
+  `available:false, reason:"typesetting is desktop-only in M3.1"`, so clients keep the
+  source editor usable instead of faking a preview.
+- **No new C ABI or database surface.** Both methods travel through `sciark_core_invoke`
+  like every other request; nothing is written to `sciark.db`, the project folder or the
+  draft.
+
+`platforms/shared/native-m3_1.sample.json` holds reference request/response payloads for
+available/unavailable status, Android, compile success/failure and the two transport
+errors. `sciark-core/tests/m3_1_latex.rs` exercises the real dispatcher with a stub
+Tectonic executable, including success, parsed failure and timeout; the Rust test suite
+does not require a real Tectonic installation.
+
 ## Storage and environment
 
 Resolution order for the database:
@@ -197,6 +249,15 @@ Resolution order for the database:
 `settings.json` is read from the data directory; only `ui.theme`, `locale` and
 `onboarded` are used. Unknown themes fall back to `voyage`, unknown locales to
 `zh-CN`. Secrets (`secrets.bin`, OS keychain) are never opened.
+
+Typesetting has its own environment, independent of the database:
+
+- `SCIARK_TECTONIC` — optional absolute path to the Tectonic executable. Without it, the
+  core looks for `tectonic` (`tectonic.exe` on Windows) on `PATH`.
+- `SCIARK_TECTONIC_CACHE` — optional cache directory; defaults to
+  `<dataDir>/tectonic-cache`. The directory is created on the first compile.
+- `SCIARK_NO_TECTONIC` — build-time switch that disables typesetting; Android is disabled
+  even without it.
 
 Schema policy (additive only):
 
@@ -239,6 +300,9 @@ checks `sciark_core_version()`, then dispatches `projects.create`, `projects.lis
 the typed `storage_error` payload. `core/scripts/smoke-m3.ps1` adds the M3 surface:
 schema-tolerant empty reads, a blank draft, a CJK draft with computed section counts,
 update round-trips, ordering, `get` with and without `draftId`, and invalid payloads.
+M3.1 adds no new C ABI export: `latex.status`/`latex.compile` are exercised by
+`sciark-core/tests/m3_1_latex.rs` through the same dispatcher, with a stub Tectonic
+executable so the suite does not depend on a real installation.
 
 ```powershell
 pwsh core/scripts/smoke-abi.ps1
@@ -307,7 +371,10 @@ object NativeCore {
 Build the cdylib for the device ABI and package it as `libsciark_jni.so` (for example
 under `app/src/main/jniLibs/arm64-v8a/`). The JNI entry point is
 `cargo build --release -p sciark-jni --target aarch64-linux-android`; see
-`core/sciark-jni/src/lib.rs` for the NDK linker notes.
+`core/sciark-jni/src/lib.rs` for the NDK linker notes. M3.1 typesetting is disabled for
+Android both by `SCIARK_NO_TECTONIC=1` and by the `target_os = "android"` cfg:
+`latex.status` returns `available:false` with the exact desktop-only reason, and the JNI
+ABI is unchanged.
 
 ### Linux (GTK 4)
 
@@ -317,13 +384,14 @@ the JSON envelope stays identical so payload handling is shared with the other c
 
 ## Verification
 
-Last verified on 2026-11-21 on Windows against the Fedora 43 WSL cross build (Rust 1.96):
+Last verified on 2026-11-21 (M3.1) on Windows against the Fedora 43 WSL cross build
+(Rust 1.96):
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 94 passed, 0 failed (31 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage, 13 `drafts`) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,761,026 B, M3), `sciark-cli.exe` (11,832,811 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `DE48E926DAD967A7EB57A3C7FED568C5768ABB35162975AB2DD07B213A7B8F3F` |
-| `pwsh core/scripts/smoke-abi.ps1` | all ABI checks pass (version 0.4.0; status 0 round-trip; malformed request → status 1) |
+| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 108 passed, 0 failed (40 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`) |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,820,822 B, M3.1), `sciark-cli.exe` (11,893,628 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `2DDC5D61121B1BF8B8A7E2996EDF5007710A6F536D8985B400223D21B125EF90` |
+| `pwsh core/scripts/smoke-abi.ps1` | all 12 ABI checks pass (version 0.4.1; status 0 round-trip; malformed request → status 1) |
 | `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe, `papers.list` mapping/paging and typed `storage_error` checks pass through P/Invoke |
 | `pwsh core/scripts/smoke-m3.ps1` | draft list/get/save, blank and CJK drafts, update/createdAt, ordering and invalid payloads pass through P/Invoke (35 checks) |
 | WinUI `NativeCore` probe (M2 build) | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |

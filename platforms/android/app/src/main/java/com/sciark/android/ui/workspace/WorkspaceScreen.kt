@@ -313,6 +313,7 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
         Bullet("文献雷达：数据源目录、跨源检索、逐源报告、收入当前课题")
         Bullet("本地文献库：收入后由 papers.list 读回总篇数与已存题录")
         Bullet("写作舱：草稿列表与读取、章节正文和 LaTeX 源码编辑、drafts.save 保存")
+        Bullet("排版状态：读取 latex.status 并明确标注 Android 为桌面端专属，不伪造 PDF")
         Bullet("工作区模块导航；计算 / AI / 协作随后续内核接入")
         Spacer(Modifier.height(10.dp))
         Text(
@@ -364,7 +365,7 @@ private fun PlannedModule(module: WorkModule) {
 
 private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.literature.id -> "M2 将提供文献检索、阅读笔记与证据矩阵；当前只保留导航入口。"
-    WorkModules.writing.id -> "写作舱已在 M3 基础中接入 drafts.*；编译与排版预览计划在 M3.1。"
+    WorkModules.writing.id -> "写作舱已接入 drafts.* 与 latex.status；Android M3.1 不编译、不渲染 PDF。"
     WorkModules.compute.id -> "M4 将提供分析脚本与结果登记；当前只保留导航入口。"
     WorkModules.assistant.id -> "研究助理需要用户自备凭据并由共享设置管理；Android 端不存储任何密钥。"
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
@@ -391,6 +392,7 @@ private fun SettingsModule(
         DetailRow("语言", settings.locale)
         DetailRow("契约", "native-core-v1 · phase 1")
         DetailRow("写作舱", "LaTeX 源码 + 章节正文 · drafts.*")
+        DetailRow("排版", "latex.status · Android 桌面端专属")
         DetailRow("项目文件", project.filePath ?: "未关联")
     }
 
@@ -399,7 +401,7 @@ private fun SettingsModule(
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.4.0 · M3 里程碑",
+            text = "SciArk Android 0.4.1 · M3.1 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )

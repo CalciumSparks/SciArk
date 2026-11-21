@@ -342,6 +342,51 @@ pub struct DraftList {
     pub drafts: Vec<DraftSummary>,
 }
 
+/// `latex.status` 的返回体（M3.1）。`available=false` 时 `reason` 说明原因。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LatexStatus {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub binary: Option<String>,
+    #[serde(default)]
+    pub cache_dir: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// 编译器按 `main.tex:<line>:` 解析出的错误行。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LatexCompileError {
+    #[serde(default, deserialize_with = "deserialize_optional_u64")]
+    pub line: Option<u64>,
+    #[serde(default)]
+    pub message: String,
+}
+
+/// `latex.compile` 的返回体。失败是成功传输：`compiled=false`，日志照常返回。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatexCompileResult {
+    #[serde(default)]
+    pub compiled: bool,
+    #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub pdf_base64: Option<String>,
+    #[serde(default)]
+    pub log: String,
+    #[serde(default)]
+    pub errors: Vec<LatexCompileError>,
+    #[serde(default, deserialize_with = "deserialize_optional_u64")]
+    pub duration_ms: Option<u64>,
+}
+
+
 /// `authors` 契约是字符串数组；容错接收单个字符串和对象数组，避免旧 core 直接崩掉。
 fn deserialize_authors<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
@@ -711,6 +756,25 @@ impl<T: Transport> CoreClient<T> {
             "drafts.save",
             json!({ "projectId": project_id, "draft": draft }),
         )?)
+    }
+    /// M3.1：查询本机排版引擎（Tectonic）是否可用。返回 `available=false` 是正常状态，
+    /// 界面保留 LaTeX 源码编辑器并禁用「编译预览」。
+    pub fn latex_status(&self) -> Result<LatexStatus, CoreError> {
+        decode(self.call("latex.status", json!({}))?)
+    }
+
+    /// M3.1：把 LaTeX 源码编译为 PDF。只读源码，不写草稿；失败通过 `compiled=false`
+    /// 与编译器日志返回，只有引擎缺失/超时才走错误通道。
+    pub fn latex_compile(
+        &self,
+        source: &str,
+        document_id: Option<&str>,
+    ) -> Result<LatexCompileResult, CoreError> {
+        let mut params = json!({ "source": source });
+        if let Some(id) = document_id.filter(|id| !id.trim().is_empty()) {
+            params["documentId"] = json!(id);
+        }
+        decode(self.call("latex.compile", params)?)
     }
 }
 
@@ -1107,5 +1171,90 @@ mod tests {
         let section = serde_json::to_value(&input.sections[0]).expect("章节应可序列化");
         assert_eq!(section["title"], "引言");
         assert!(section.get("wordCount").is_none());
+    }
+
+    #[test]
+    fn latex_status_parses_available_and_unavailable_payloads() {
+        let (client, request) = capturing_client(json!({
+            "available": true,
+            "engine": "tectonic",
+            "binary": "/home/blueice/.local/bin/tectonic",
+            "cacheDir": "/tmp/sciark-data/tectonic-cache",
+            "reason": null
+        }));
+        let status = client.latex_status().expect("应解析排版引擎状态");
+        assert!(status.available);
+        assert_eq!(status.engine.as_deref(), Some("tectonic"));
+        assert_eq!(
+            status.binary.as_deref(),
+            Some("/home/blueice/.local/bin/tectonic")
+        );
+        assert!(status.reason.is_none());
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "latex.status");
+        assert_eq!(sent["params"], json!({}));
+
+        let status: LatexStatus = serde_json::from_value(json!({
+            "available": false,
+            "engine": "tectonic",
+            "binary": null,
+            "cacheDir": "/tmp/sciark-data/tectonic-cache",
+            "reason": "SCIARK_TECTONIC 指向的文件不可执行"
+        }))
+        .expect("不可用状态也应可解析");
+        assert!(!status.available);
+        assert_eq!(
+            status.reason.as_deref(),
+            Some("SCIARK_TECTONIC 指向的文件不可执行")
+        );
+    }
+
+    #[test]
+    fn latex_compile_parses_result_and_omits_blank_document_id() {
+        let (client, request) = capturing_client(json!({
+            "compiled": true,
+            "engine": "tectonic",
+            "pdfBase64": "JVBERi0xLjQK",
+            "log": "note: Running TeX …",
+            "errors": [
+                { "line": 12, "message": "Undefined control sequence." },
+                { "message": "! Emergency stop." }
+            ],
+            "durationMs": 1234
+        }));
+        let result = client
+            .latex_compile("\\documentclass{article}", None)
+            .expect("应解析编译结果");
+        assert!(result.compiled);
+        assert_eq!(result.pdf_base64.as_deref(), Some("JVBERi0xLjQK"));
+        assert_eq!(result.errors.len(), 2);
+        assert_eq!(result.errors[0].line, Some(12));
+        assert_eq!(result.errors[1].line, None);
+        assert_eq!(result.duration_ms, Some(1234));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "latex.compile");
+        assert_eq!(sent["params"]["source"], "\\documentclass{article}");
+        assert!(
+            sent["params"].get("documentId").is_none(),
+            "没有草稿时不发空的 documentId"
+        );
+
+        // 失败编译是成功传输：compiled=false，没有 pdfBase64。
+        let (client, request) = capturing_client(json!({
+            "compiled": false,
+            "engine": "tectonic",
+            "log": "error: main.tex:3: Undefined control sequence.",
+            "errors": [{ "line": 3, "message": "Undefined control sequence." }],
+            "durationMs": 800
+        }));
+        let result = client
+            .latex_compile("\\begin{document}", Some("d-1"))
+            .expect("编译失败也应返回结构化结果");
+        assert!(!result.compiled);
+        assert!(result.pdf_base64.is_none());
+        assert_eq!(result.errors[0].line, Some(3));
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"]["documentId"], "d-1");
     }
 }

@@ -41,6 +41,8 @@ data class WritingUiState(
     val saving: Boolean = false,
     val saveError: String? = null,
     val lastSavedAt: String = "",
+    /** M3.1 桌面端排版能力；来自 `latex.status`，绝不伪造可用状态。 */
+    val typeset: TypesetUiState = TypesetUiState(),
 )
 
 /**

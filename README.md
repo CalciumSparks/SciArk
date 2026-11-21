@@ -19,16 +19,16 @@
   <code>Pi Agent SDK</code> · <code>ECharts</code> · <code>Three.js</code> · <code>pdf.js</code>
 </p>
 
-> **原生迁移（M3 Foundation，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。
+> **原生迁移（M3.1，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。
 >
 > - 架构与迁移门：[`docs/platform-migration/ARCHITECTURE.md`](./docs/platform-migration/ARCHITECTURE.md)
 > - 真实 parity 台账：[`docs/platform-migration/PARITY.md`](./docs/platform-migration/PARITY.md)
 > - 核心契约：[`protocol/native-core-v1.md`](./protocol/native-core-v1.md) · [`core/`](./core/) · [`platforms/`](./platforms/)
 >
-> <img src="./docs/screenshots/native/winui-writing.png" width="49%" alt="WinUI 3 原生写作舱">
-> <img src="./docs/screenshots/native/gtk-writing.png" width="49%" alt="GTK 4 原生写作舱">
+> <img src="./docs/screenshots/native/winui-writing-compile.png" width="49%" alt="WinUI 3 原生 LaTeX 编译预览">
+> <img src="./docs/screenshots/native/gtk-writing-compile.png" width="49%" alt="GTK 4 原生 LaTeX 编译预览">
 >
-> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.4.0 / contract 1`，LaTeX 源码、章节正文与草稿保存；右：Linux GTK 4 同一契约实现。M3 Foundation 覆盖 `drafts.list/get/save`、源码编辑与保存回读；编译排版/PDF 预览、版本与模板在 M3.1。</sub>
+> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.4.1 / contract 1`，本机 Tectonic 编译后由 WebView2 渲染 PDF；右：Linux GTK 4 同一契约编译，生成临时 PDF 后交系统查看器（外部预览）。M3.1 覆盖 `latex.status/compile`、真实编译日志/错误、保留上次成功预览与引擎不可用状态；Android 明确显示“桌面端排版”，不伪造预览。</sub>
 
 ![研究工作台](./docs/screenshots/v2/workbench-research.png)
 

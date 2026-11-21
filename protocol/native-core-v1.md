@@ -104,6 +104,8 @@ credentials).
 | `unknown_method` | `method` is not part of contract v1. |
 | `not_found` | The requested project or draft does not exist. |
 | `storage_error` | The SQLite database could not be opened, migrated, or queried. |
+| `engine_unavailable` | `latex.compile` was called but no usable Tectonic binary was found. |
+| `compile_timeout` | `latex.compile` exceeded its 75-second limit. |
 | `internal_error` | Unexpected core failure; also used when a panic crosses the C ABI. |
 
 ## C ABI status values
@@ -510,3 +512,58 @@ Reference payloads: `platforms/shared/native-bootstrap.sample.json` (M1) and
 `platforms/shared/native-m2.sample.json` (M2 literature/import); M2.1 payloads are in
 `platforms/shared/native-m2_1.sample.json`; M3 draft payloads are in
 `platforms/shared/native-m3.sample.json`.
+
+## M3.1 additions (contract still 1)
+
+M3.1 adds optional desktop typesetting. The source of truth stays `DraftDocument.latexSource`;
+compilation never mutates the draft. Android does not bundle Tectonic in M3.1, so
+`latex.status.available` is `false` there and clients must keep the LaTeX source editor
+usable instead of faking a preview.
+
+| method | params | result |
+| --- | --- | --- |
+| `latex.status` | `{}` | `LatexStatus` |
+| `latex.compile` | `{ "source": string, "documentId"?: string }` | `LatexCompileResult` |
+
+`LatexStatus`:
+
+```json
+{
+  "available": true,
+  "engine": "tectonic",
+  "binary": "/path/to/tectonic",
+  "cacheDir": "/path/to/tectonic-cache",
+  "reason": null
+}
+```
+
+- Binary resolution order: `SCIARK_TECTONIC` (absolute path), then `tectonic` on `PATH`.
+  The Android build is compiled with `SCIARK_NO_TECTONIC`, so it reports
+  `available:false, reason:"typesetting is desktop-only in M3.1"`.
+- Cache directory: `SCIARK_TECTONIC_CACHE`, else `<dataDir>/tectonic-cache`.
+- The core spawns the binary directly (argv, never a shell), in a fresh temporary
+  directory, with `TECTONIC_CACHE_DIR` set, and removes the directory afterwards.
+
+`LatexCompileResult`:
+
+```json
+{
+  "compiled": true,
+  "engine": "tectonic",
+  "pdfBase64": "JVBERi0...",
+  "log": "note: ...\n",
+  "errors": [{ "line": 12, "message": "Undefined control sequence." }],
+  "durationMs": 3421
+}
+```
+
+- `source` is required and capped at 1,500,000 characters; an empty source is
+  `invalid_params`.
+- `pdfBase64` is present only when `compiled` is `true`. It can be several megabytes;
+  clients should stream/save it to a temporary file rather than keeping it in UI state.
+- A LaTeX failure is a successful transport with `compiled:false`, the compiler log and
+  parsed `main.tex:<line>:` errors. Clients show the log and keep the last good preview.
+- A missing/unexecutable Tectonic binary is `error.code = "engine_unavailable"` with
+  `data.reason`. A 75-second timeout is `error.code = "compile_timeout"`.
+- Compilation is serialized per process. The method does not write the draft, does not
+  touch the project folder, and must never log credentials or paper contents.

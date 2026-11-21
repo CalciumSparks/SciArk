@@ -24,8 +24,8 @@ use crate::backend::fixture::FixtureTransport;
 #[cfg(feature = "native-core")]
 use crate::backend::native::NativeTransport;
 use crate::backend::{
-    Bootstrap, CoreClient, CoreError, CoreVersion, LiteratureSearch, ProjectSummary, Settings,
-    Transport,
+    Bootstrap, CoreClient, CoreError, CoreVersion, LatexCompileResult, LiteratureSearch,
+    ProjectSummary, Settings, Transport,
 };
 use crate::theme;
 
@@ -357,6 +357,58 @@ pub fn search_literature(
     }
 
     done(state.client.literature_search(&query, &sources, limit));
+}
+
+/// 在后台线程调用 `latex.compile`（Tectonic 最长 75 秒），避免冻结 GTK 主循环。
+///
+/// 与文献检索相同，native 后端在工作线程新建一条 core 连接；样例后端直接同步
+/// 返回诚实的 `engine_unavailable`。成功/失败都在主线程回调。
+pub fn compile_latex(
+    state: &Rc<AppState>,
+    source: String,
+    document_id: Option<String>,
+    done: impl FnOnce(Result<LatexCompileResult, CoreError>) + 'static,
+) {
+    #[cfg(feature = "native-core")]
+    let native = matches!(state.client.transport(), Backend::Native(_));
+    #[cfg(not(feature = "native-core"))]
+    let native = false;
+    #[cfg(not(feature = "native-core"))]
+    let _ = native;
+
+    #[cfg(feature = "native-core")]
+    if native {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let transport = NativeTransport::from_env();
+            let client = CoreClient::new(transport);
+            let _ = sender.send(client.latex_compile(&source, document_id.as_deref()));
+        });
+
+        let done = Rc::new(RefCell::new(Some(done)));
+        glib::timeout_add_local(Duration::from_millis(120), move || {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if let Some(done) = done.borrow_mut().take() {
+                        done(result);
+                    }
+                    glib::ControlFlow::Break
+                }
+                Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(done) = done.borrow_mut().take() {
+                        done(Err(CoreError::Transport(
+                            "编译线程意外结束，请重试。".to_string(),
+                        )));
+                    }
+                    glib::ControlFlow::Break
+                }
+            }
+        });
+        return;
+    }
+
+    done(state.client.latex_compile(&source, document_id.as_deref()));
 }
 
 /// 后端起不来时的兜底窗口：说明原因并允许退出。

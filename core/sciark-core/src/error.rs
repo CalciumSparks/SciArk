@@ -20,6 +20,10 @@ pub enum ErrorCode {
     StorageError,
     /// The core panicked or hit an unexpected internal failure.
     InternalError,
+    /// M3.1: Tectonic is absent, not executable, or cannot be started.
+    EngineUnavailable,
+    /// M3.1: a Tectonic compilation exceeded the 75 second contract limit.
+    CompileTimeout,
 }
 
 impl ErrorCode {
@@ -32,6 +36,8 @@ impl ErrorCode {
             ErrorCode::NotFound => "not_found",
             ErrorCode::StorageError => "storage_error",
             ErrorCode::InternalError => "internal_error",
+            ErrorCode::EngineUnavailable => "engine_unavailable",
+            ErrorCode::CompileTimeout => "compile_timeout",
         }
     }
 }
@@ -48,7 +54,7 @@ impl fmt::Display for ErrorCode {
 /// cookies, tokens, or other credentials. SQLite messages may include file paths.
 ///
 /// Optional structured `data` is part of the transport for errors that clients can act
-/// on (currently only `storage_error`); see `protocol/native-core-v1.md`.
+/// on (`storage_error` and `engine_unavailable`); see `protocol/native-core-v1.md`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CoreError {
     code: ErrorCode,
@@ -89,7 +95,15 @@ impl CoreError {
         Self::new(ErrorCode::InternalError, message)
     }
 
-    /// Attach structured transport data. Only `storage_error` uses this today.
+    pub fn engine_unavailable(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::EngineUnavailable, message)
+    }
+
+    pub fn compile_timeout(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::CompileTimeout, message)
+    }
+
+    /// Attach structured transport data (`storage_error`, `engine_unavailable`).
     pub fn with_data(mut self, data: serde_json::Value) -> Self {
         self.data = Some(data);
         self

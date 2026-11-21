@@ -5,12 +5,14 @@
     xmlns:models="using:SciArk.WinUI.Models">
 
     <!--
-        Module 06 写作舱 (M3 foundation).
+        Module 06 写作舱: drafts (M3 foundation) + Tectonic typesetting (M3.1).
 
         The page edits the native draft record through drafts.list / drafts.get / drafts.save.
-        It deliberately does not compile LaTeX or render a PDF: the LaTeX source and the structured
-        section bodies are two stored representations, and the only promise this build makes is the
-        one printed in the header ("LaTeX 源码模式，排版预览 M3.1").
+        M3.1 adds a real, local compile preview: NativeCore latex.status reports whether a Tectonic
+        binary exists, latex.compile streams back a PDF that this view writes to a temp file and
+        shows in WebView2. Compilation never mutates the saved draft, never uploads the source, and
+        when the engine or the core is unavailable the source editor stays usable with an explicit
+        setup hint — there is no fake PDF anywhere in this view.
     -->
     <StackPanel x:Name="CabinPanel" Spacing="16">
 
@@ -21,10 +23,13 @@
             <TextBlock Style="{StaticResource BodyTextStyle}"
                        MaxWidth="760"
                        HorizontalAlignment="Left"
-                       Text="草稿通过 NativeCore 的 drafts 契约保存在当前课题里：左侧是草稿，右侧是章节与 LaTeX 源码。这里只做源码与结构化草稿，不伪造编译或 PDF 预览。" />
+                       Text="草稿通过 NativeCore 的 drafts 契约保存在当前课题里：左侧是草稿，右侧是 LaTeX 源码、结构化章节与编译预览。排版由本机 Tectonic 完成，源码不会上传；引擎缺失时只显示明确的不可用状态，不会伪造 PDF。" />
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <Border Style="{StaticResource ChipBorderStyle}" Padding="9,3">
                     <TextBlock Text="drafts.list · get · save" Style="{StaticResource ChipTextStyle}" />
+                </Border>
+                <Border Style="{StaticResource ChipBorderStyle}" Padding="9,3">
+                    <TextBlock Text="latex.status · compile" Style="{StaticResource ChipTextStyle}" />
                 </Border>
                 <Border Style="{StaticResource SignalChipBorderStyle}" Padding="9,3">
                     <TextBlock Text="LaTeX 源码模式，排版预览 M3.1" Style="{StaticResource SignalChipTextStyle}" />
@@ -162,6 +167,10 @@
                                 Style="{StaticResource GhostButtonStyle}"
                                 Content="章节内容"
                                 Click="OnSectionTabClick" />
+                        <Button x:Name="PreviewTabButton"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="编译预览"
+                                Click="OnPreviewTabClick" />
                         <TextBlock x:Name="DirtyText"
                                    Style="{StaticResource CaptionTextStyle}"
                                    VerticalAlignment="Center" />
@@ -169,7 +178,7 @@
 
                     <TextBlock x:Name="ModeNoteText"
                                Style="{StaticResource CaptionTextStyle}"
-                               Text="LaTeX 源码模式，排版预览 M3.1；不会在这里编译或生成 PDF。" />
+                               Text="LaTeX 源码模式，排版预览 M3.1：编译由本机 Tectonic 完成，不会上传源码，也不会改动已保存的草稿。" />
 
                     <!-- primary tab: LaTeX source -->
                     <Grid x:Name="LatexEditorPanel">
@@ -237,6 +246,134 @@
                                      PlaceholderText="选中一个章节后在这里写正文。"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      TextChanged="OnSectionContentChanged" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- tertiary tab: real Tectonic compile preview (M3.1) -->
+                    <Grid x:Name="PreviewPanel" Visibility="Collapsed">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3">
+                                    <TextBlock x:Name="PreviewStatusText"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource InkBrush}"
+                                               TextWrapping="Wrap"
+                                               Text="排版预览" />
+                                    <TextBlock x:Name="PreviewDetailText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Text="正在检测排版引擎…" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            Spacing="8"
+                                            VerticalAlignment="Center">
+                                    <Button x:Name="DetectEngineButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Content="重新检测引擎"
+                                            Click="OnDetectEngineClick" />
+                                    <Button x:Name="CompileButton"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Content="开始编译"
+                                            Click="OnCompileClick" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Border x:Name="PreviewSetupBorder"
+                                    Visibility="Collapsed"
+                                    Background="{StaticResource GoldSoftBrush}"
+                                    BorderBrush="{StaticResource GoldBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="12,10">
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Name="PreviewSetupTitle"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap"
+                                               Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock x:Name="PreviewSetupText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="2">
+                                <Grid>
+                                    <WebView2 x:Name="PreviewWebView"
+                                              Height="430"
+                                              Visibility="Collapsed" />
+                                    <StackPanel x:Name="PreviewEmptyPanel"
+                                                Spacing="6"
+                                                MaxWidth="460"
+                                                VerticalAlignment="Center"
+                                                HorizontalAlignment="Center"
+                                                Padding="20,40">
+                                        <TextBlock Style="{StaticResource BodyTextStyle}"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap"
+                                                   Text="还没有可显示的 PDF。" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap"
+                                                   Text="点击「开始编译」把当前 LaTeX 源码交给本机 Tectonic；成功后会在这里显示真实 PDF。" />
+                                    </StackPanel>
+                                    <ProgressRing x:Name="CompileProgress"
+                                                  Width="28"
+                                                  Height="28"
+                                                  IsActive="False"
+                                                  Visibility="Collapsed"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="ToggleLogButton"
+                                        Grid.Column="0"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="查看编译日志"
+                                        Visibility="Collapsed"
+                                        Click="OnToggleLogClick" />
+                                <TextBlock x:Name="PreviewErrorText"
+                                           Grid.Column="1"
+                                           Foreground="{StaticResource RedBrush}"
+                                           FontSize="12.5"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border x:Name="LogPanel"
+                                    Visibility="Collapsed"
+                                    Style="{StaticResource SunkCardBorderStyle}"
+                                    Padding="8">
+                                <TextBox x:Name="CompileLogBox"
+                                         IsReadOnly="True"
+                                         AcceptsReturn="True"
+                                         TextWrapping="NoWrap"
+                                         IsSpellCheckEnabled="False"
+                                         IsTextPredictionEnabled="False"
+                                         FontFamily="{StaticResource MonoFontFamily}"
+                                         FontSize="12"
+                                         Height="150"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                            </Border>
+
+                            <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Text="PDF 会写入本机应用临时目录，替换预览或离开页面时清理旧文件；排版失败会保留上一次成功预览。" />
                         </StackPanel>
                     </Grid>
 

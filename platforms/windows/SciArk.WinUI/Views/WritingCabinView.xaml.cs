@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,10 +14,12 @@ namespace SciArk.WinUI.Views;
 /// Module 06 写作舱. Reads and writes the current project's drafts through the native
 /// <c>drafts.list</c> / <c>drafts.get</c> / <c>drafts.save</c> contract (core 0.4.0).
 ///
-/// This view intentionally does not compile LaTeX or render a PDF; the LaTeX source and the
-/// structured sections are two stored representations, and the page says so in its header. When the
-/// loaded core predates 0.4 the view shows an explicit "core not supported" notice and disables
-/// saving instead of pretending an edit was persisted.
+/// M3.1 adds a real compile preview: <c>latex.status</c> decides whether a local Tectonic binary is
+/// available and <c>latex.compile</c> returns the PDF as base64. The view writes that PDF to a temp
+/// file and lets WebView2's built-in viewer render it; it never uploads the source, never fakes a
+/// PDF, and keeps the last successful preview when a later compile fails. When the loaded core
+/// predates 0.4/0.4.1 the view shows an explicit "core not supported" notice and disables the
+/// corresponding action instead of pretending an edit or a compile succeeded.
 /// </summary>
 public sealed partial class WritingCabinView : UserControl
 {
@@ -26,6 +29,13 @@ public sealed partial class WritingCabinView : UserControl
         Empty,
         Editor,
         Notice
+    }
+
+    private enum CabinTab
+    {
+        Latex,
+        Sections,
+        Preview
     }
 
     private enum NoticeCommand
@@ -51,8 +61,19 @@ public sealed partial class WritingCabinView : UserControl
     private bool _suppressEditors;
     private bool _suppressDraftSelection;
     private bool _suppressSectionSelection;
-    private bool _latexTab = true;
+    private CabinTab _tab = CabinTab.Latex;
     private NoticeCommand _noticeCommand = NoticeCommand.None;
+
+    // M3.1 typesetting state. The preview is ephemeral: it lives in a temp file for this view only.
+    private bool _latexStatusChecked;
+    private bool _latexStatusChecking;
+    private bool _latexAvailable;
+    private bool _previewCompiling;
+    private bool _hasGoodPreview;
+    private string? _previewTempPath;
+    private string? _lastGoodPreviewAt;
+    private bool _logVisible;
+    private readonly List<string> _previewTempFiles = new();
 
     public WritingCabinView()
     {
@@ -60,8 +81,23 @@ public sealed partial class WritingCabinView : UserControl
 
         DraftList.ItemsSource = _drafts;
         SectionList.ItemsSource = _sections;
-        ApplyTab(latex: true);
+        ApplyTab(CabinTab.Latex);
         ShowState(CabinState.Loading);
+
+        // WebView2 initialization is asynchronous; a missing Evergreen runtime is reported here and
+        // turns into an explicit inline message instead of a crash or a blank panel.
+        PreviewWebView.CoreWebView2Initialized += (_, args) =>
+        {
+            if (args.Exception is not null)
+            {
+                _hasGoodPreview = false;
+                PreviewWebView.Visibility = Visibility.Collapsed;
+                PreviewEmptyPanel.Visibility = Visibility.Visible;
+                PreviewDetailText.Text = "WebView2 运行时不可用：" + Shorten(args.Exception.Message, 200);
+            }
+        };
+
+        Unloaded += OnWritingCabinUnloaded;
     }
 
     /// <summary>
@@ -87,6 +123,14 @@ public sealed partial class WritingCabinView : UserControl
         _document = null;
         _drafts.Clear();
         _sections.Clear();
+        CleanupStalePreviewFiles();
+        ResetPreview();
+        _latexStatusChecked = false;
+        _latexAvailable = false;
+        PreviewStatusText.Text = "排版预览";
+        PreviewDetailText.Text = "打开草稿后可以检测并调用本机 Tectonic。";
+        PreviewSetupBorder.Visibility = Visibility.Collapsed;
+        CompileButton.IsEnabled = false;
 
         await LoadDraftListAsync(preferredDraftId: null);
         _loaded = true;
@@ -222,8 +266,15 @@ public sealed partial class WritingCabinView : UserControl
         _suppressEditors = true;
         try
         {
+            var previousDraftId = _draftId;
             _document = document;
             _draftId = document.Id;
+
+            if (!string.Equals(previousDraftId, document.Id, StringComparison.Ordinal))
+            {
+                // A preview belongs to one draft's source; never show it under another draft.
+                ResetPreview();
+            }
 
             DraftTitleBox.Text = document.Title;
             LatexSourceBox.Text = document.LatexSource;
@@ -625,13 +676,15 @@ public sealed partial class WritingCabinView : UserControl
         return false;
     }
 
-    private void ApplyTab(bool latex)
+    private void ApplyTab(CabinTab tab)
     {
-        _latexTab = latex;
-        LatexEditorPanel.Visibility = latex ? Visibility.Visible : Visibility.Collapsed;
-        SectionEditorPanel.Visibility = latex ? Visibility.Collapsed : Visibility.Visible;
-        StyleTab(LatexTabButton, latex);
-        StyleTab(SectionTabButton, !latex);
+        _tab = tab;
+        LatexEditorPanel.Visibility = tab == CabinTab.Latex ? Visibility.Visible : Visibility.Collapsed;
+        SectionEditorPanel.Visibility = tab == CabinTab.Sections ? Visibility.Visible : Visibility.Collapsed;
+        PreviewPanel.Visibility = tab == CabinTab.Preview ? Visibility.Visible : Visibility.Collapsed;
+        StyleTab(LatexTabButton, tab == CabinTab.Latex);
+        StyleTab(SectionTabButton, tab == CabinTab.Sections);
+        StyleTab(PreviewTabButton, tab == CabinTab.Preview);
     }
 
     private static void StyleTab(Button button, bool active)
@@ -656,6 +709,13 @@ public sealed partial class WritingCabinView : UserControl
         SectionContentBox.IsReadOnly = _busy;
         DraftList.IsEnabled = !_busy;
         SectionList.IsEnabled = !_busy;
+
+        // Typesetting deliberately stays usable while the draft is being edited: the preview is a
+        // snapshot of the source at compile time, not a live rendering of unsaved edits.
+        CompileButton.IsEnabled = !_busy && !_previewCompiling && _document is not null && _latexAvailable;
+        DetectEngineButton.IsEnabled = !_busy && !_previewCompiling;
+        CompileProgress.IsActive = _previewCompiling;
+        CompileProgress.Visibility = _previewCompiling ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------------------------------
@@ -759,9 +819,18 @@ public sealed partial class WritingCabinView : UserControl
         MarkDirty();
     }
 
-    private void OnLatexTabClick(object sender, RoutedEventArgs e) => ApplyTab(latex: true);
+    private void OnLatexTabClick(object sender, RoutedEventArgs e) => ApplyTab(CabinTab.Latex);
 
-    private void OnSectionTabClick(object sender, RoutedEventArgs e) => ApplyTab(latex: false);
+    private void OnSectionTabClick(object sender, RoutedEventArgs e) => ApplyTab(CabinTab.Sections);
+
+    private async void OnPreviewTabClick(object sender, RoutedEventArgs e)
+    {
+        ApplyTab(CabinTab.Preview);
+        if (!_latexStatusChecked && !_latexStatusChecking)
+        {
+            await RefreshLatexStatusAsync();
+        }
+    }
 
     private async void OnReloadClick(object sender, RoutedEventArgs e)
     {
@@ -801,6 +870,475 @@ public sealed partial class WritingCabinView : UserControl
         _dirty = false;
         await LoadDraftListAsync(_draftId);
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Typesetting preview (M3.1: latex.status / latex.compile, local Tectonic)
+    // ---------------------------------------------------------------------------------------
+
+    private async Task RefreshLatexStatusAsync()
+    {
+        if (_latexStatusChecking)
+        {
+            return;
+        }
+
+        _latexStatusChecking = true;
+        PreviewStatusText.Text = "正在检测排版引擎…";
+        PreviewDetailText.Text = "查询 NativeCore 是否能在本机找到 Tectonic。";
+        PreviewSetupBorder.Visibility = Visibility.Collapsed;
+        CompileButton.IsEnabled = false;
+
+        try
+        {
+            var status = await Task.Run(() => App.Core.GetLatexStatus());
+            _latexStatusChecked = true;
+            _latexAvailable = status.Available;
+
+            if (status.Available)
+            {
+                PreviewStatusText.Text = "排版引擎可用";
+                var parts = new List<string> { status.Engine ?? "tectonic" };
+                if (!string.IsNullOrWhiteSpace(status.Binary))
+                {
+                    parts.Add(status.Binary);
+                }
+
+                if (!string.IsNullOrWhiteSpace(status.CacheDir))
+                {
+                    parts.Add("缓存 " + status.CacheDir);
+                }
+
+                PreviewDetailText.Text = string.Join(" · ", parts) +
+                                         (_hasGoodPreview ? string.Empty : "。点击「编译预览」生成 PDF。");
+            }
+            else
+            {
+                PreviewStatusText.Text = "排版引擎不可用";
+                PreviewDetailText.Text = "LaTeX 源码仍可编辑和保存；这里不会生成伪造的 PDF 预览。";
+                var reason = string.IsNullOrWhiteSpace(status.Reason)
+                    ? "核心没有找到可用的 Tectonic 二进制。"
+                    : status.Reason;
+                ShowEngineSetup(
+                    "排版引擎不可用",
+                    reason + " 开发环境可设置 SCIARK_TECTONIC（tectonic.exe 绝对路径）与 " +
+                    "SCIARK_TECTONIC_CACHE（缓存目录），然后点「重新检测引擎」。核心按 " +
+                    "SCIARK_TECTONIC → PATH 的顺序查找 tectonic。",
+                    isError: false);
+            }
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl")
+        {
+            _latexStatusChecked = true;
+            _latexAvailable = false;
+            var version = NativeCoreClient.ReadNativeVersionString() ?? "未知版本";
+            PreviewStatusText.Text = "当前核心还不支持 latex.status";
+            PreviewDetailText.Text = "源码仍可编辑和保存；需要包含 M3.1 排版接口的核心。";
+            ShowEngineSetup(
+                "当前核心还没有排版接口",
+                $"本机 NativeCore（{version}）不认识 latex.status / latex.compile。换成 M3.1 核心后" +
+                "即可使用真实编译预览；本页不会伪造 PDF。",
+                isError: false);
+        }
+        catch (NativeCoreUnavailableException ex)
+        {
+            _latexStatusChecked = true;
+            _latexAvailable = false;
+            PreviewStatusText.Text = "NativeCore 未部署";
+            PreviewDetailText.Text = "找不到原生核心，无法调用排版接口。";
+            ShowEngineSetup("NativeCore 未部署", Shorten(ex.Message, 360), isError: true);
+        }
+        catch (Exception ex)
+        {
+            _latexStatusChecked = true;
+            _latexAvailable = false;
+            PreviewStatusText.Text = "无法检测排版引擎";
+            PreviewDetailText.Text = "源码仍可编辑和保存；检测错误：" + Shorten(ex.Message, 240);
+            ShowEngineSetup("无法检测排版引擎", Shorten(ex.Message, 420), isError: true);
+        }
+        finally
+        {
+            _latexStatusChecking = false;
+            SetBusyUi();
+        }
+    }
+
+    private async Task CompilePreviewAsync()
+    {
+        if (_busy || _previewCompiling || _projectId is null || _document is null)
+        {
+            return;
+        }
+
+        if (!_latexStatusChecked)
+        {
+            await RefreshLatexStatusAsync();
+        }
+
+        if (!_latexAvailable)
+        {
+            PreviewStatusText.Text = "排版引擎不可用";
+            PreviewDetailText.Text = "先按上面的提示配置本机 Tectonic，再点「重新检测引擎」；草稿仍可正常保存。";
+            return;
+        }
+
+        var source = LatexSourceBox.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            PreviewStatusText.Text = "无法编译";
+            PreviewDetailText.Text = "LaTeX 源码为空。先写一些内容再编译；没有生成任何 PDF。";
+            return;
+        }
+
+        _previewCompiling = true;
+        SetBusyUi();
+        PreviewErrorText.Text = string.Empty;
+        PreviewStatusText.Text = "正在排版…";
+        PreviewDetailText.Text = "本机 Tectonic 正在编译；源码不会离开这台机器。";
+
+        try
+        {
+            var result = await Task.Run(() => CompileWithWritableTemp(source, _draftId));
+            var duration = result.DurationMs is long ms ? $"{ms / 1000.0:0.0} 秒" : "未知耗时";
+
+            if (result.Compiled && !string.IsNullOrWhiteSpace(result.PdfBase64))
+            {
+                byte[] pdf;
+                try
+                {
+                    pdf = Convert.FromBase64String(result.PdfBase64);
+                }
+                catch (FormatException ex)
+                {
+                    throw new NativeCoreInvocationException(0, "核心返回的 PDF 不是有效的 base64。", string.Empty, ex);
+                }
+
+                var path = WritePreviewTempFile(pdf);
+                _hasGoodPreview = true;
+                _lastGoodPreviewAt = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                ShowPreviewFile(path, result.Engine);
+                PreviewStatusText.Text = "排版成功";
+                PreviewDetailText.Text = $"引擎 {result.Engine ?? "tectonic"} · {duration} · PDF " +
+                                         $"{FormatBytes(pdf.Length)} · 编译于 {_lastGoodPreviewAt}";
+                UpdateLog(result, autoOpen: false);
+            }
+            else
+            {
+                ShowCompileFailure(result, duration);
+            }
+        }
+        catch (NativeCoreException ex) when (ex.Code == "engine_unavailable")
+        {
+            _latexAvailable = false;
+            _latexStatusChecked = true;
+            var reason = ex.ErrorData is { ValueKind: System.Text.Json.JsonValueKind.Object } data &&
+                         data.TryGetProperty("reason", out var reasonElement) &&
+                         reasonElement.ValueKind == System.Text.Json.JsonValueKind.String
+                ? reasonElement.GetString()
+                : null;
+            PreviewStatusText.Text = "排版引擎不可用";
+            PreviewDetailText.Text = _hasGoodPreview
+                ? $"引擎问题导致本次没有生成 PDF；仍显示上次成功预览（{_lastGoodPreviewAt}）。"
+                : "引擎问题导致本次没有生成 PDF；还没有可显示的预览。";
+            ShowEngineSetup(
+                "排版引擎不可用",
+                (string.IsNullOrWhiteSpace(reason) ? ex.Message : reason) +
+                " 源码仍可编辑和保存；配置 Tectonic 后点「重新检测引擎」。",
+                isError: false);
+        }
+        catch (NativeCoreException ex) when (ex.Code == "compile_timeout")
+        {
+            PreviewStatusText.Text = "排版超时";
+            PreviewDetailText.Text = _hasGoodPreview
+                ? $"核心在 75 秒内没有完成编译；仍显示上次成功预览（{_lastGoodPreviewAt}）。"
+                : "核心在 75 秒内没有完成编译；还没有可显示的预览。可以简化文档后重试。";
+            PreviewErrorText.Text = Shorten(ex.Message, 240);
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl")
+        {
+            _latexAvailable = false;
+            _latexStatusChecked = true;
+            PreviewStatusText.Text = "当前核心还不支持 latex.compile";
+            PreviewDetailText.Text = "源码仍可编辑和保存；需要包含 M3.1 排版接口的核心。";
+            ShowEngineSetup(
+                "当前核心还没有排版接口",
+                "latex.compile 不在这个核心的方法表里；本页不会伪造 PDF。",
+                isError: false);
+        }
+        catch (Exception ex)
+        {
+            PreviewStatusText.Text = "排版失败";
+            PreviewDetailText.Text = _hasGoodPreview
+                ? $"本次编译出错；仍显示上次成功预览（{_lastGoodPreviewAt}）。"
+                : "本次编译出错；还没有可显示的预览。";
+            PreviewErrorText.Text = Shorten(ex.Message, 360);
+        }
+        finally
+        {
+            _previewCompiling = false;
+            SetBusyUi();
+        }
+    }
+
+    // The shared core creates its Tectonic output directory below the process temp directory.
+    // Some Windows security setups deny fresh directories outside the app's own data area to
+    // desktop binaries, so the P/Invoke call is made with TMP/TEMP pointed at a writable
+    // per-app scratch directory and restored immediately after. Candidates are tried from the
+    // most data-local to the most general; the first writable one wins.
+    private static string ResolveCompileTempRoot()
+    {
+        var candidates = new List<string>();
+        var dataDir = Environment.GetEnvironmentVariable("SCIARK_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(dataDir))
+        {
+            candidates.Add(Path.Combine(dataDir, "native-temp"));
+        }
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "native-temp"));
+        candidates.Add(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SciArk",
+            "native-temp"));
+
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                Directory.CreateDirectory(candidate);
+                return candidate;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Try the next candidate; the final failure below carries the real hint.
+            }
+        }
+
+        throw new IOException(
+            "找不到可写的排版临时目录。请设置 SCIARK_DATA_DIR 指向可写目录后重试。");
+    }
+
+    private static LatexCompileResult CompileWithWritableTemp(string source, string? draftId)
+    {
+        string? previousTmp = null;
+        string? previousTemp = null;
+        try
+        {
+            var tempRoot = ResolveCompileTempRoot();
+            previousTmp = Environment.GetEnvironmentVariable("TMP");
+            previousTemp = Environment.GetEnvironmentVariable("TEMP");
+            Environment.SetEnvironmentVariable("TMP", tempRoot);
+            Environment.SetEnvironmentVariable("TEMP", tempRoot);
+            return App.Core.CompileLatex(source, draftId);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TMP", previousTmp);
+            Environment.SetEnvironmentVariable("TEMP", previousTemp);
+        }
+    }
+
+    private void ShowCompileFailure(LatexCompileResult result, string duration)
+    {
+        var errors = result.Errors ?? [];
+        var errorText = errors.Count == 0
+            ? "核心没有解析出带行号的错误；展开编译日志查看完整输出。"
+            : string.Join(Environment.NewLine, errors.Take(8).Select(error => "• " + error.DisplayLine));
+        if (errors.Count > 8)
+        {
+            errorText += Environment.NewLine + $"…另有 {errors.Count - 8} 个错误，见完整日志。";
+        }
+
+        PreviewStatusText.Text = "排版失败";
+        PreviewDetailText.Text = _hasGoodPreview
+            ? $"本次没有生成 PDF；仍显示上次成功预览（{_lastGoodPreviewAt}）。耗时 {duration}。"
+            : $"本次没有生成 PDF；还没有可显示的预览。耗时 {duration}。";
+        PreviewErrorText.Text = errorText;
+        UpdateLog(result, autoOpen: true);
+    }
+
+    private void UpdateLog(LatexCompileResult result, bool autoOpen)
+    {
+        var log = result.Log ?? string.Empty;
+        var hasLog = !string.IsNullOrWhiteSpace(log);
+        ToggleLogButton.Visibility = hasLog ? Visibility.Visible : Visibility.Collapsed;
+        CompileLogBox.Text = hasLog ? log : "（核心没有返回编译日志）";
+
+        if (hasLog && autoOpen && !_logVisible)
+        {
+            SetLogVisibility(true);
+        }
+        else if (!hasLog)
+        {
+            SetLogVisibility(false);
+        }
+    }
+
+    private void SetLogVisibility(bool visible)
+    {
+        _logVisible = visible;
+        LogPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        ToggleLogButton.Content = visible ? "收起编译日志" : "查看编译日志";
+    }
+
+    private void ShowEngineSetup(string title, string text, bool isError)
+    {
+        PreviewSetupBorder.Background = ResourceBrush(isError ? "RedSoftBrush" : "GoldSoftBrush");
+        PreviewSetupBorder.BorderBrush = ResourceBrush(isError ? "RedBrush" : "GoldBrush");
+        PreviewSetupTitle.Text = title;
+        PreviewSetupText.Text = text;
+        PreviewSetupBorder.Visibility = Visibility.Visible;
+    }
+
+    private string WritePreviewTempFile(byte[] bytes)
+    {
+        // %TEMP% is not always writable for desktop binaries on hardened Windows setups, so the
+        // preview PDF lives next to the compilation scratch space and is still cleaned on unload.
+        var directory = Path.Combine(ResolveCompileTempRoot(), "preview");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(
+            directory,
+            $"sciark-preview-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.pdf");
+        File.WriteAllBytes(path, bytes);
+        _previewTempFiles.Add(path);
+        return path;
+    }
+
+    private void ShowPreviewFile(string path, string? engine)
+    {
+        var previous = _previewTempPath;
+        _previewTempPath = path;
+        PreviewEmptyPanel.Visibility = Visibility.Collapsed;
+        PreviewWebView.Visibility = Visibility.Visible;
+
+        try
+        {
+            // WebView2's built-in PDF viewer needs a file URI, not a data: URL; very large PDFs also
+            // stay out of the UI state this way.
+            PreviewWebView.Source = new Uri(path);
+        }
+        catch (Exception ex)
+        {
+            _hasGoodPreview = false;
+            PreviewWebView.Visibility = Visibility.Collapsed;
+            PreviewEmptyPanel.Visibility = Visibility.Visible;
+            PreviewDetailText.Text = "无法把 PDF 交给 WebView2：" + Shorten(ex.Message, 180);
+            PreviewErrorText.Text = engine is null ? string.Empty : $"引擎 {engine} 已生成 PDF，但预览控件不可用。";
+        }
+
+        if (previous is not null && !string.Equals(previous, path, StringComparison.OrdinalIgnoreCase))
+        {
+            // The WebView2 PDF viewer may still hold the previous file; a failed delete is retried
+            // in OnWritingCabinUnloaded and never breaks the current preview.
+            TryDeletePreviewFile(previous);
+        }
+    }
+
+    private void ResetPreview()
+    {
+        TryDeletePreviewFile(_previewTempPath);
+        _previewTempPath = null;
+        _hasGoodPreview = false;
+        _lastGoodPreviewAt = null;
+        _previewTempFiles.RemoveAll(path => !File.Exists(path));
+
+        PreviewWebView.Visibility = Visibility.Collapsed;
+        try
+        {
+            PreviewWebView.CoreWebView2?.Navigate("about:blank");
+        }
+        catch
+        {
+            // A failing navigation while resetting is not worth surfacing.
+        }
+
+        PreviewEmptyPanel.Visibility = Visibility.Visible;
+        PreviewStatusText.Text = "排版预览";
+        PreviewDetailText.Text = _latexStatusChecked && _latexAvailable
+            ? "尚未编译；点击「编译预览」生成 PDF。"
+            : "尚未编译。";
+        PreviewErrorText.Text = string.Empty;
+        ToggleLogButton.Visibility = Visibility.Collapsed;
+        CompileLogBox.Text = string.Empty;
+        SetLogVisibility(false);
+    }
+
+    private static void TryDeletePreviewFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Best effort: the PDF viewer may still have the file open.
+        }
+    }
+
+    private void CleanupStalePreviewFiles()
+    {
+        try
+        {
+            var directory = Path.Combine(ResolveCompileTempRoot(), "preview");
+            if (!Directory.Exists(directory))
+            {
+                return;
+            }
+            foreach (var file in Directory.EnumerateFiles(directory, "sciark-preview-*.pdf"))
+            {
+                if (!string.Equals(file, _previewTempPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeletePreviewFile(file);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // A preview left behind by a killed session is harmless; never block the cabin.
+        }
+    }
+
+    private void OnWritingCabinUnloaded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            PreviewWebView.CoreWebView2?.Navigate("about:blank");
+        }
+        catch
+        {
+            // Ignore teardown races.
+        }
+
+        foreach (var path in _previewTempFiles)
+        {
+            TryDeletePreviewFile(path);
+        }
+
+        _previewTempFiles.Clear();
+        _previewTempPath = null;
+        _hasGoodPreview = false;
+    }
+
+    private static string FormatBytes(long bytes) =>
+        bytes >= 1024 * 1024
+            ? $"{bytes / 1024.0 / 1024.0:0.0} MB"
+            : $"{bytes / 1024.0:0} KB";
+
+    private async void OnCompileClick(object sender, RoutedEventArgs e) => await CompilePreviewAsync();
+
+    private async void OnDetectEngineClick(object sender, RoutedEventArgs e)
+    {
+        _latexStatusChecked = false;
+        _latexAvailable = false;
+        await RefreshLatexStatusAsync();
+    }
+
+    private void OnToggleLogClick(object sender, RoutedEventArgs e) => SetLogVisibility(!_logVisible);
 
     // ---------------------------------------------------------------------------------------
     // Formatting helpers

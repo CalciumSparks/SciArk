@@ -29,6 +29,8 @@ import com.sciark.android.data.DraftEditorMode
 import com.sciark.android.data.DraftEditorState
 import com.sciark.android.data.DraftSummary
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.TypesetUiState
+import com.sciark.android.data.Typesetting
 import com.sciark.android.data.WritingDrafts
 import com.sciark.android.data.WritingText
 import com.sciark.android.data.WritingUiState
@@ -74,13 +76,14 @@ data class WritingCallbacks(
     val onSectionContentChange: (String) -> Unit,
     val onAddSection: () -> Unit,
     val onSave: () -> Unit,
+    val onRetryTypeset: () -> Unit,
 )
 
 /**
- * 模块 06 写作舱（M3 基础）。
+ * 模块 06 写作舱（M3 基础 / M3.1）。
  *
  * LaTeX 源码是主编辑模式；章节正文编辑器与源码共用同一份草稿。
- * 本版本只做源码编辑与 `drafts.*` 持久化，编译 / PDF 排版预览留到 M3.1。
+ * M3.1 读取 `latex.status` 并展示“桌面端排版”禁用状态：Android 端不编译、不渲染 PDF。
  */
 @Composable
 fun WritingScreen(
@@ -142,6 +145,7 @@ fun WritingScreen(
             saving = writing.saving,
             saveError = writing.saveError,
             lastSavedAt = writing.lastSavedAt,
+            typeset = writing.typeset,
             callbacks = callbacks,
         )
 
@@ -278,6 +282,7 @@ private fun DraftEditorCard(
     saving: Boolean,
     saveError: String?,
     lastSavedAt: String,
+    typeset: TypesetUiState,
     callbacks: WritingCallbacks,
 ) {
     SectionCard {
@@ -340,6 +345,12 @@ private fun DraftEditorCard(
         )
 
         Spacer(Modifier.height(16.dp))
+        TypesetCard(
+            typeset = typeset,
+            onRetry = callbacks.onRetryTypeset,
+        )
+
+        Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DraftEditorMode.entries.forEach { mode ->
                 SelectChip(
@@ -353,6 +364,60 @@ private fun DraftEditorCard(
         when (editor.mode) {
             DraftEditorMode.LATEX -> LatexEditor(editor, callbacks.onLatexChange)
             DraftEditorMode.SECTION -> SectionEditor(editor, callbacks)
+        }
+    }
+}
+
+@Composable
+private fun TypesetCard(
+    typeset: TypesetUiState,
+    onRetry: () -> Unit,
+) {
+    val (badgeContainer, badgeColor) = when {
+        typeset.loading -> SignalSoft to SignalDark
+        typeset.error != null -> RustSoft to Rust
+        typeset.available -> PineSoft to PineDeep
+        else -> GoldSoft to InkSoft
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PaperRaised, MaterialTheme.shapes.medium)
+            .border(1.dp, LineSoft, MaterialTheme.shapes.medium)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel(Typesetting.TITLE)
+            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f))
+            Pill(Typesetting.badge(typeset), badgeContainer, badgeColor)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = Typesetting.headline(typeset),
+            style = MaterialTheme.typography.titleSmall,
+            color = Ink,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = Typesetting.detail(typeset),
+            style = MaterialTheme.typography.bodySmall,
+            color = InkFaint,
+        )
+        Spacer(Modifier.height(10.dp))
+        PrimaryActionButton(
+            text = Typesetting.actionLabel(typeset),
+            onClick = {},
+            // M3.1 Android 没有 PDF 编译/预览实现：无论内核是否报告可用都保持禁用，不伪造预览。
+            enabled = Typesetting.canCompile(typeset),
+        )
+        if (Typesetting.canRetry(typeset)) {
+            Spacer(Modifier.height(6.dp))
+            SelectChip(
+                selected = false,
+                label = if (typeset.loaded) "重新检查排版状态" else "检查排版状态",
+                onClick = onRetry,
+            )
         }
     }
 }

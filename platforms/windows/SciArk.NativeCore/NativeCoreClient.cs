@@ -358,6 +358,73 @@ public sealed class NativeCoreClient
         return draft;
     }
 
+    /// <summary>
+    /// Reports whether the core can typeset with a local Tectonic binary (<c>latex.status</c>,
+    /// core 0.4.1 / M3.1). When <see cref="LatexStatus.Available"/> is false the client must keep the
+    /// LaTeX source editable and show <see cref="LatexStatus.Reason"/> instead of a fake preview.
+    /// </summary>
+    public LatexStatus GetLatexStatus()
+    {
+        var result = Invoke("latex.status");
+
+        try
+        {
+            return result.Deserialize<LatexStatus>(JsonOptions)
+                   ?? throw new NativeCoreInvocationException(0, "latex.status 返回了空结果。", result.GetRawText());
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 latex.status 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Typesets the supplied LaTeX through the core's Tectonic integration (<c>latex.compile</c>,
+    /// M3.1). A LaTeX failure is a normal result with <see cref="LatexCompileResult.Compiled"/>
+    /// false, a log and parsed errors; only a missing engine, a timeout or invalid parameters are
+    /// transport errors. The PDF is returned as base64 so callers can stream it to a temp file.
+    /// </summary>
+    public LatexCompileResult CompileLatex(string source, string? documentId = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var parameters = new Dictionary<string, object?>
+        {
+            ["source"] = source
+        };
+
+        if (!string.IsNullOrWhiteSpace(documentId))
+        {
+            parameters["documentId"] = documentId;
+        }
+
+        var result = Invoke("latex.compile", parameters);
+        LatexCompileResult? compiled;
+        try
+        {
+            compiled = result.Deserialize<LatexCompileResult>(JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 latex.compile 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+
+        if (compiled is null)
+        {
+            throw new NativeCoreInvocationException(0, "latex.compile 返回了空结果。", result.GetRawText());
+        }
+
+        compiled.Log ??= string.Empty;
+        compiled.Errors ??= [];
+
+        if (compiled.Compiled && string.IsNullOrWhiteSpace(compiled.PdfBase64))
+        {
+            throw new NativeCoreInvocationException(0, "latex.compile 声称编译成功，但没有返回 pdfBase64。", result.GetRawText());
+        }
+
+        return compiled;
+    }
+
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
     public static string? ReadNativeVersionString()
     {

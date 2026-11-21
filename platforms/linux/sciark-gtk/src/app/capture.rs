@@ -314,9 +314,34 @@ pub fn orchestrate(
                                                             )
                                                             .map(|()| path),
                                                         );
-                                                        maybe_quit(
-                                                            &app_writing,
-                                                            quit_after,
+                                                        // M3.1：切到「编译预览」，调用 core 的 latex.compile，
+                                                        // 等终态后截第二张图；失败也照实截图。
+                                                        select_editor_tab(&window_writing, 2);
+                                                        let window_compile = window_writing.clone();
+                                                        let dir_compile = dir_writing.clone();
+                                                        glib::timeout_add_local_once(
+                                                            Duration::from_millis(500),
+                                                            move || {
+                                                                eprintln!(
+                                                                    "写作舱排版引擎状态：{}",
+                                                                    widget_text(
+                                                                        &window_compile,
+                                                                        "latex-status"
+                                                                    )
+                                                                    .unwrap_or_else(|| "（未找到）".into())
+                                                                );
+                                                                click_button(
+                                                                    &window_compile,
+                                                                    "latex-compile",
+                                                                );
+                                                                wait_for_compile(
+                                                                    &window_compile,
+                                                                    &dir_compile,
+                                                                    &app_writing,
+                                                                    quit_after,
+                                                                    0,
+                                                                );
+                                                            },
                                                         );
                                                     },
                                                 );
@@ -382,6 +407,102 @@ fn widget_list_count(window: &gtk::ApplicationWindow, name: &str) -> Option<u32>
     find_widget(window.upcast_ref(), name)
         .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
         .map(|list| list.observe_children().n_items())
+}
+
+/// 截图自动化：切换写作舱编辑器标签页（0 源码 / 1 章节 / 2 编译预览）。
+fn select_editor_tab(window: &gtk::ApplicationWindow, page: u32) {
+    if let Some(notebook) = find_widget(window.upcast_ref(), "draft-editor-tabs")
+        .and_then(|widget| widget.downcast::<gtk::Notebook>().ok())
+    {
+        notebook.set_current_page(Some(page));
+    }
+}
+
+/// 截图自动化：触发指定按钮的 clicked 信号。
+fn click_button(window: &gtk::ApplicationWindow, name: &str) {
+    if let Some(button) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+    {
+        button.emit_clicked();
+    }
+}
+
+fn widget_text_view_text(window: &gtk::ApplicationWindow, name: &str) -> Option<String> {
+    find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::TextView>().ok())
+        .map(|view| {
+            let buffer = view.buffer();
+            buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .to_string()
+        })
+}
+
+fn expand_widget(window: &gtk::ApplicationWindow, name: &str) {
+    if let Some(expander) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::Expander>().ok())
+    {
+        expander.set_expanded(true);
+    }
+}
+
+/// 轮询编译状态，直到 core 返回终态（成功/失败/引擎不可用）或超时；
+/// 然后记录真实状态、错误与 PDF 路径，并截 `writing-compile.png`。
+fn wait_for_compile(
+    window: &gtk::ApplicationWindow,
+    dir: &PathBuf,
+    app: &gtk::Application,
+    quit_after: bool,
+    ticks: u32,
+) {
+    let status = widget_text(window, "latex-status").unwrap_or_default();
+    let terminal = ["已编译", "编译失败", "排版引擎不可用", "排版服务不可用", "未编译"]
+        .iter()
+        .any(|prefix| status.starts_with(prefix));
+    if terminal || ticks >= 200 {
+        if ticks >= 200 {
+            eprintln!("写作舱编译等待超时：{status}");
+        }
+        // 展开日志以便截图中能看到 Tectonic 原始输出；正常使用时默认折叠。
+        expand_widget(window, "latex-log-expander");
+        eprintln!("写作舱编译状态：{status}");
+        eprintln!(
+            "写作舱编译错误：{}",
+            widget_text(window, "latex-error").unwrap_or_else(|| "（无）".into())
+        );
+        eprintln!(
+            "写作舱 PDF 路径：{}",
+            widget_text(window, "latex-pdf-path").unwrap_or_else(|| "（无）".into())
+        );
+        eprintln!(
+            "写作舱编译错误明细：{}",
+            widget_text(window, "latex-errors").unwrap_or_else(|| "（无）".into())
+        );
+        eprintln!(
+            "写作舱编译日志：{}",
+            widget_text_view_text(window, "latex-log")
+                .map(|text| text.chars().take(600).collect::<String>())
+                .unwrap_or_else(|| "（无）".into())
+        );
+        let path = dir.join("writing-compile.png");
+        let window_capture = window.clone();
+        let app_capture = app.clone();
+        // 展开日志后布局会变化，等一帧再截图，避免 WidgetPaintable 抓到空快照。
+        glib::timeout_add_local_once(Duration::from_millis(500), move || {
+            report(
+                "写作舱编译预览",
+                capture_window(&window_capture, &path).map(|()| path),
+            );
+            maybe_quit(&app_capture, quit_after);
+        });
+        return;
+    }
+    let window = window.clone();
+    let dir = dir.clone();
+    let app = app.clone();
+    glib::timeout_add_local_once(Duration::from_millis(500), move || {
+        wait_for_compile(&window, &dir, &app, quit_after, ticks + 1);
+    });
 }
 
 /// 存储错误截图：用 core 返回的真实 `storage_error` 数据渲染恢复窗口。

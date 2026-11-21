@@ -590,6 +590,157 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 6. Typesetting (`latex.*`, core 0.4.1 / M3.1). An unavailable engine is a normal answer, not
+//    a failure; only a missing contract method is reported as a degraded core.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("Typesetting");
+
+var parsedLatexStatus = JsonSerializer.Deserialize<LatexStatus>(
+    """{"available":false,"engine":"tectonic","binary":null,"cacheDir":"C:\\tmp\\tectonic-cache","reason":"tectonic was not found"}""",
+    draftJsonOptions);
+Check("LatexStatus parses an unavailable engine with a reason",
+    parsedLatexStatus is { Available: false, Engine: "tectonic" }
+        && !string.IsNullOrWhiteSpace(parsedLatexStatus.CacheDir)
+        && parsedLatexStatus.Reason?.Contains("not found") == true,
+    $"reason={parsedLatexStatus?.Reason}");
+
+var parsedLatexFailure = JsonSerializer.Deserialize<LatexCompileResult>(
+    """{"compiled":false,"engine":"tectonic","log":"main.tex:7: Undefined control sequence.","errors":[{"line":7,"message":"Undefined control sequence."}],"durationMs":1234}""",
+    draftJsonOptions);
+Check("LatexCompileResult parses a failed compile with location and log",
+    parsedLatexFailure is { Compiled: false, DurationMs: 1234, Errors: { Count: 1 } failureErrors }
+        && failureErrors[0].Line == 7
+        && parsedLatexFailure.Log?.Contains("main.tex:7") == true,
+    $"errors={parsedLatexFailure?.Errors?.Count} log={parsedLatexFailure?.Log?.Length}");
+
+var parsedLatexSuccess = JsonSerializer.Deserialize<LatexCompileResult>(
+    """{"compiled":true,"engine":"tectonic","pdfBase64":"JVBERi0=","log":"","errors":[],"durationMs":900}""",
+    draftJsonOptions);
+Check("LatexCompileResult exposes the PDF only when compiled",
+    parsedLatexSuccess is { Compiled: true, PdfBase64: "JVBERi0=" }
+        && parsedLatexFailure!.PdfBase64 is null,
+    $"compiled={parsedLatexSuccess?.Compiled} pdf={(parsedLatexSuccess?.PdfBase64 is null ? "null" : "present")}");
+
+var latexSupported = false;
+var latexAvailable = false;
+if (status.IsReady)
+{
+    try
+    {
+        var latexStatus = client.GetLatexStatus();
+        latexSupported = true;
+        latexAvailable = latexStatus.Available;
+        Check("latex.status reports the tectonic engine",
+            latexStatus.Engine == "tectonic" && !string.IsNullOrWhiteSpace(latexStatus.CacheDir),
+            $"engine={latexStatus.Engine} cache={latexStatus.CacheDir}");
+        Check("latex.status exposes a binary exactly when it is available",
+            latexStatus.Available ? !string.IsNullOrWhiteSpace(latexStatus.Binary) : string.IsNullOrWhiteSpace(latexStatus.Binary),
+            $"available={latexStatus.Available} binary={latexStatus.Binary}");
+        Check("latex.status explains an unavailable engine",
+            latexStatus.Available || !string.IsNullOrWhiteSpace(latexStatus.Reason),
+            latexStatus.Reason);
+
+        if (latexStatus.Available)
+        {
+            Console.WriteLine($"  NOTE  tectonic available: {latexStatus.Binary}");
+        }
+        else
+        {
+            Console.WriteLine($"  NOTE  tectonic unavailable: {latexStatus.Reason}");
+        }
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+    {
+        Check("core without a typesetting contract degrades to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+        Console.WriteLine("  NOTE  deploy core 0.4.1 (M3.1) to verify latex.status/latex.compile end to end.");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("latex.status does not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+    }
+
+    if (latexSupported)
+    {
+        try
+        {
+            client.CompileLatex(string.Empty);
+            Check("latex.compile rejects an empty source", false, "empty source was accepted");
+        }
+        catch (NativeCoreException ex) when (ex.Code == "invalid_params")
+        {
+            Check("latex.compile rejects an empty source", true);
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("latex.compile rejects an empty source", false, $"code={ex.Code} message={ex.Message}");
+        }
+
+        // A real compile needs a Tectonic bundle; the first run may download it, so it stays
+        // opt-in and only runs when the caller has both a scratch core and network/cache ready.
+        if (latexAvailable && Environment.GetEnvironmentVariable("SCIARK_PROBE_LATEX") == "1")
+        {
+            var sample = "\\documentclass{article}\\begin{document}SciArk probe.\\end{document}";
+            var compiled = client.CompileLatex(sample, "probe");
+            Check("latex.compile produces a PDF for a minimal article",
+                compiled.Compiled
+                    && !string.IsNullOrWhiteSpace(compiled.PdfBase64)
+                    && compiled.PdfBase64.Length > 100,
+                $"compiled={compiled.Compiled} duration={compiled.DurationMs}ms pdfChars={compiled.PdfBase64?.Length ?? 0}");
+            Check("latex.compile reports the engine and no errors on success",
+                compiled.Engine == "tectonic" && compiled.Errors is { Count: 0 },
+                $"engine={compiled.Engine} errors={compiled.Errors?.Count}");
+        }
+
+        // CJK coverage needs the ctex bundle, which is a larger download than the article
+        // class; keep it behind its own switch and print the log on failure for diagnosis.
+        if (latexAvailable && Environment.GetEnvironmentVariable("SCIARK_PROBE_LATEX_CTEX") == "1")
+        {
+            var sample = "\\documentclass[UTF8]{ctexart}\\begin{document}SciArk 中文排版探针。\\end{document}";
+            var sourceFile = Environment.GetEnvironmentVariable("SCIARK_PROBE_LATEX_SOURCE");
+            if (!string.IsNullOrWhiteSpace(sourceFile) && File.Exists(sourceFile))
+            {
+                sample = File.ReadAllText(sourceFile);
+            }
+            // The desktop host points TMP/TEMP at a writable scratch directory right before
+            // the P/Invoke call; this switch reproduces that for the probe process.
+            var tempOverride = Environment.GetEnvironmentVariable("SCIARK_PROBE_LATEX_TMP");
+            var previousTmp = Environment.GetEnvironmentVariable("TMP");
+            var previousTemp = Environment.GetEnvironmentVariable("TEMP");
+            LatexCompileResult compiled;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(tempOverride))
+                {
+                    Directory.CreateDirectory(tempOverride);
+                    Environment.SetEnvironmentVariable("TMP", tempOverride);
+                    Environment.SetEnvironmentVariable("TEMP", tempOverride);
+                }
+                compiled = client.CompileLatex(sample, "probe-ctex");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("TMP", previousTmp);
+                Environment.SetEnvironmentVariable("TEMP", previousTemp);
+            }
+            Check("latex.compile produces a PDF for a CJK ctexart document",
+                compiled.Compiled
+                    && !string.IsNullOrWhiteSpace(compiled.PdfBase64)
+                    && compiled.PdfBase64.Length > 100,
+                $"compiled={compiled.Compiled} duration={compiled.DurationMs}ms pdfChars={compiled.PdfBase64?.Length ?? 0}");
+            if (!compiled.Compiled)
+            {
+                Console.WriteLine("  LOG  " + (compiled.Log ?? "(no log)").Replace("\n", "\n  LOG  "));
+            }
+        }
+        else if (latexAvailable)
+        {
+            Console.WriteLine("  NOTE  set SCIARK_PROBE_LATEX=1 to run a real Tectonic compile (bundle may download).");
+        }
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

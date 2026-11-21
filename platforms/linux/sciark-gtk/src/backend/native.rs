@@ -201,6 +201,24 @@ mod tests {
         assert_eq!(updated.sections[0].word_count, Some(4));
         assert_eq!(updated.created_at, saved.created_at, "更新保留 createdAt");
 
+        // M3.1：latex.status 只探测本机 Tectonic，不编译、不写草稿；
+        // 0.4.0 还没有该方法时跳过，0.4.1 起自动覆盖真实探测。
+        match client.latex_status() {
+            Ok(status) => {
+                assert!(!status.engine.as_deref().unwrap_or_default().is_empty());
+                if !status.available {
+                    assert!(
+                        status.reason.as_deref().is_some_and(|reason| !reason.is_empty()),
+                        "不可用状态必须说明原因：{status:?}"
+                    );
+                }
+            }
+            Err(error) if error.code() == Some("method_not_found") => {
+                eprintln!("sciark-core 尚未实现 latex.status；GTK 界面会显示明确的不可用状态。");
+            }
+            Err(error) => panic!("latex.status 失败：{error:?}"),
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

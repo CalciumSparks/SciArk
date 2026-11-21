@@ -5,7 +5,8 @@
 //!
 //! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
 //!   `projects.list/open/create`, `settings.get`, `literature.sources/search`,
-//!   `papers.import/list`, `drafts.list/get/save`) against a local SQLite database.
+//!   `papers.import/list`, `drafts.list/get/save`, `latex.status/compile`) against a
+//!   local SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
 //!   `sciark_core_version`) used by the WinUI 3 client.
 //! - [`store`] owns the only database writer; migrations are additive.
@@ -17,6 +18,7 @@ pub mod drafts;
 pub mod error;
 pub mod ffi;
 pub mod index;
+pub mod latex;
 pub mod literature;
 pub mod model;
 pub mod papers;
@@ -32,6 +34,7 @@ pub use drafts::{
 };
 pub use error::{CoreError, ErrorCode};
 pub use index::{merge_with_database, projects_from_index};
+pub use latex::{LatexCompileError, LatexCompileResult, LatexParams, LatexStatus};
 pub use literature::{sources as literature_sources, SearchRecord, SourcesResult};
 pub use model::{
     Bootstrap, CreateProjectParams, ProjectSummary, ResearchType, Settings, Stage, Theme,

@@ -1,0 +1,76 @@
+{
+  "contract": 1,
+  "version": "0.4.1",
+  "note": "Reference payloads for latex.status and latex.compile (M3.1). Each examples entry is the result object of an ok:true response. A LaTeX failure is still ok:true with compiled:false; only engine_unavailable and compile_timeout are transport errors (shown under errors). pdfBase64 is illustrative and truncated in real responses only by the client, never by the core.",
+  "requests": [
+    {
+      "id": "latex-status-1",
+      "method": "latex.status",
+      "params": {}
+    },
+    {
+      "id": "latex-compile-1",
+      "method": "latex.compile",
+      "params": {
+        "source": "\\documentclass{article}\n\\begin{document}\nHello, SciArk.\n\\end{document}\n",
+        "documentId": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c"
+      }
+    }
+  ],
+  "examples": {
+    "latex.status.available": {
+      "available": true,
+      "engine": "tectonic",
+      "binary": "/usr/local/bin/tectonic",
+      "cacheDir": "/home/ada/.config/SciArk/tectonic-cache",
+      "reason": null
+    },
+    "latex.status.unavailable": {
+      "available": false,
+      "engine": "tectonic",
+      "binary": null,
+      "cacheDir": "/home/ada/.config/SciArk/tectonic-cache",
+      "reason": "tectonic was not found; set SCIARK_TECTONIC to an absolute path or add it to PATH"
+    },
+    "latex.status.android": {
+      "available": false,
+      "engine": "tectonic",
+      "binary": null,
+      "cacheDir": "/data/user/0/com.sciark.app/files/tectonic-cache",
+      "reason": "typesetting is desktop-only in M3.1"
+    },
+    "latex.compile.success": {
+      "compiled": true,
+      "engine": "tectonic",
+      "pdfBase64": "JVBERi0xLjQKJUVPRgo=",
+      "log": "note: using cached resource bundle\n",
+      "errors": [],
+      "durationMs": 1843
+    },
+    "latex.compile.failure": {
+      "compiled": false,
+      "engine": "tectonic",
+      "log": "note: using cached resource bundle\nerror: main.tex:12: Undefined control sequence.\n",
+      "errors": [
+        {
+          "line": 12,
+          "message": "Undefined control sequence."
+        }
+      ],
+      "durationMs": 921
+    }
+  },
+  "errors": {
+    "engine_unavailable": {
+      "code": "engine_unavailable",
+      "message": "Tectonic is not available: tectonic was not found; set SCIARK_TECTONIC to an absolute path or add it to PATH",
+      "data": {
+        "reason": "tectonic was not found; set SCIARK_TECTONIC to an absolute path or add it to PATH"
+      }
+    },
+    "compile_timeout": {
+      "code": "compile_timeout",
+      "message": "Tectonic compilation timed out after 75 seconds"
+    }
+  }
+}

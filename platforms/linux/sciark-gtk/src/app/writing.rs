@@ -1,13 +1,16 @@
-//! 写作舱（M3）：经 native core 的 `drafts.list/get/save` 读写课题草稿。
+//! 写作舱（M3 / M3.1）：经 native core 的 `drafts.list/get/save` 读写课题草稿，
+//! 并经 `latex.status` / `latex.compile` 调用本机 Tectonic 编译 PDF。
 //!
-//! M3 只做基础编辑器：草稿标题与列表、章节列表、LaTeX 源码（主编辑面）
-//! 与章节正文各一个 TextBuffer。所有内容都真实落在 core 的 drafts 表里，
-//! 不编译 PDF、不渲染排版预览，也不伪造「已编译」状态；排版预览留给 M3.1。
+//! 基础编辑器包含草稿标题与列表、章节列表、LaTeX 源码（主编辑面）与章节正文
+//! 各一个 TextBuffer。M3.1 的编译预览只读 LaTeX 源码，不修改草稿，也不在应用内
+//! 渲染 PDF：生成成功时把字节写入临时文件，由系统默认查看器打开，并明确标注
+//! 「外部预览」。引擎缺失、超时或编译器报错都原样展示，不伪造「已编译」。
 //!
 //! 课题打开时立即读一次草稿；列表为空则经 `drafts.save` 创建一份空白骨架草稿，
 //! 这样界面上没有「假草稿」，也没有无法编辑的空状态。
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -15,7 +18,8 @@ use gtk::pango;
 
 use super::AppState;
 use crate::backend::{
-    CoreError, Draft, DraftSaveInput, DraftSection, DraftSummary, ProjectSummary,
+    CoreError, Draft, DraftSaveInput, DraftSection, DraftSummary, LatexCompileError,
+    LatexCompileResult, ProjectSummary,
 };
 use crate::format;
 
@@ -56,6 +60,21 @@ struct Page {
     error: gtk::Label,
     new_button: gtk::Button,
     save_button: gtk::Button,
+    compile_button: gtk::Button,
+    open_pdf_button: gtk::Button,
+    compile_status: gtk::Label,
+    compile_error: gtk::Label,
+    engine_reason: gtk::Label,
+    pdf_path: gtk::Label,
+    compile_errors: gtk::Label,
+    log_view: gtk::TextView,
+    log_expander: gtk::Expander,
+    /// 最近一次成功编译写出的临时 PDF；失败时保留，供「外部预览」继续打开。
+    last_pdf: RefCell<Option<std::path::PathBuf>>,
+    /// 是否检测到可用的 Tectonic；`false` 时编译按钮禁用，但源码编辑不受影响。
+    engine_available: Cell<bool>,
+    /// 编译进行中（最多 75 秒），防止重复点击。
+    compile_busy: Cell<bool>,
     model: RefCell<Model>,
     /// 程序化更新控件时置位，避免 TextBuffer / Entry / ListBox 信号回写模型。
     syncing: Cell<bool>,
@@ -70,8 +89,9 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     mode.set_xalign(0.0);
     mode.set_widget_name("writing-mode-title");
     let mode_body = gtk::Label::new(Some(
-        "M3 基础写作舱把草稿标题、章节正文与 LaTeX 源码写进 native core。\
-         PDF 编译、模板排版与版面预览在 M3.1，这里不会伪造编译或预览结果。",
+        "M3 基础写作舱把草稿标题、章节正文与 LaTeX 源码写进 native core；M3.1 增加编译预览：\
+         由 core 调用本机 Tectonic 生成 PDF，写入临时文件后用系统查看器打开。\
+         这里不做模板排版或应用内预览，也不伪造编译结果。",
     ));
     mode_body.add_css_class("writing-mode-body");
     mode_body.set_xalign(0.0);
@@ -285,17 +305,146 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     section_view_scroll.set_has_frame(false);
     section_page.append(&section_view_scroll);
     let section_hint = gtk::Label::new(Some(
-        "段落按纯文本保存；M3 不提供引用流、模板或编译，`\\cite` 等命令请写在 LaTeX 源码里。",
+        "段落按纯文本保存；M3.1 的「编译预览」页只编译 LaTeX 源码，不修改草稿。\
+         `\\cite` 等命令请写在 LaTeX 源码里。",
     ));
     section_hint.add_css_class("faint");
     section_hint.set_xalign(0.0);
     section_hint.set_wrap(true);
     section_page.append(&section_hint);
 
+    // 编译预览：只读 LaTeX 源码，经 core 调 Tectonic；PDF 写临时文件并在外部查看器打开。
+    let compile_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    compile_page.set_margin_top(10);
+    compile_page.set_margin_bottom(10);
+    compile_page.set_margin_start(10);
+    compile_page.set_margin_end(10);
+
+    let compile_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let compile_caption = gtk::Label::new(Some("编译预览"));
+    compile_caption.add_css_class("writing-editor-caption");
+    compile_caption.set_xalign(0.0);
+    compile_head.append(&compile_caption);
+    let compile_status = gtk::Label::new(Some("正在检测排版引擎…"));
+    compile_status.add_css_class("chip");
+    compile_status.add_css_class("writing-compile-status");
+    compile_status.set_widget_name("latex-status");
+    compile_status.set_xalign(0.0);
+    compile_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    compile_status.set_max_width_chars(30);
+    compile_head.append(&compile_status);
+    let compile_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    compile_spacer.set_hexpand(true);
+    compile_head.append(&compile_spacer);
+    let compile_button = gtk::Button::with_label("编译 PDF");
+    compile_button.add_css_class("primary");
+    compile_button.set_widget_name("latex-compile");
+    compile_button.set_sensitive(false);
+    compile_button.set_tooltip_text(Some(
+        "把当前 LaTeX 源码交给 core 调用 Tectonic 编译；不会自动保存草稿。",
+    ));
+    compile_head.append(&compile_button);
+    let open_pdf_button = gtk::Button::with_label("打开 PDF");
+    open_pdf_button.add_css_class("quiet");
+    open_pdf_button.set_widget_name("latex-open-pdf");
+    open_pdf_button.set_sensitive(false);
+    open_pdf_button.set_tooltip_text(Some(
+        "用系统默认 PDF 查看器打开最近一次成功编译的临时文件（外部预览，不在应用内渲染）。",
+    ));
+    compile_head.append(&open_pdf_button);
+    compile_page.append(&compile_head);
+
+    let compile_note = gtk::Label::new(Some(
+        "M3.1 不在应用内渲染 PDF：编译成功后 PDF 字节写入临时文件，\
+         用系统默认浏览器/查看器打开，并在下方显示路径与引擎信息。",
+    ));
+    compile_note.add_css_class("faint");
+    compile_note.set_xalign(0.0);
+    compile_note.set_wrap(true);
+    compile_page.append(&compile_note);
+
+    let engine_reason = gtk::Label::new(None);
+    engine_reason.add_css_class("writing-engine-reason");
+    engine_reason.set_xalign(0.0);
+    engine_reason.set_wrap(true);
+    engine_reason.set_visible(false);
+    engine_reason.set_widget_name("latex-engine-reason");
+    compile_page.append(&engine_reason);
+
+    let compile_error = gtk::Label::new(None);
+    compile_error.add_css_class("writing-error");
+    compile_error.set_xalign(0.0);
+    compile_error.set_wrap(true);
+    compile_error.set_visible(false);
+    compile_error.set_widget_name("latex-error");
+    compile_page.append(&compile_error);
+
+    let pdf_path = gtk::Label::new(Some(
+        "尚未生成 PDF。编译成功后临时文件路径会显示在这里。",
+    ));
+    pdf_path.add_css_class("faint");
+    pdf_path.add_css_class("writing-pdf-path");
+    pdf_path.set_xalign(0.0);
+    pdf_path.set_wrap(true);
+    pdf_path.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    pdf_path.set_width_chars(1);
+    pdf_path.set_max_width_chars(70);
+    pdf_path.set_hexpand(true);
+    pdf_path.set_selectable(true);
+    pdf_path.set_widget_name("latex-pdf-path");
+    compile_page.append(&pdf_path);
+
+    let compile_errors = gtk::Label::new(None);
+    compile_errors.add_css_class("writing-compile-errors");
+    compile_errors.set_xalign(0.0);
+    compile_errors.set_wrap(true);
+    compile_errors.set_selectable(true);
+    compile_errors.set_visible(false);
+    compile_errors.set_widget_name("latex-errors");
+    compile_page.append(&compile_errors);
+
+    let log_view = gtk::TextView::new();
+    log_view.add_css_class("writing-log");
+    log_view.set_monospace(true);
+    log_view.set_editable(false);
+    log_view.set_cursor_visible(false);
+    log_view.set_wrap_mode(gtk::WrapMode::WordChar);
+    log_view.set_left_margin(10);
+    log_view.set_right_margin(10);
+    log_view.set_top_margin(8);
+    log_view.set_bottom_margin(8);
+    log_view.set_widget_name("latex-log");
+    log_view
+        .buffer()
+        .set_text("尚未编译。点击「编译 PDF」后会在这里显示 core 返回的 Tectonic 日志。");
+    let log_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(110)
+        .max_content_height(160)
+        .child(&log_view)
+        .build();
+    log_scroll.set_has_frame(false);
+    let log_expander = gtk::Expander::new(Some("编译日志（Tectonic 原样输出）"));
+    log_expander.add_css_class("writing-log-expander");
+    log_expander.set_expanded(false);
+    log_expander.set_widget_name("latex-log-expander");
+    log_expander.set_child(Some(&log_scroll));
+    compile_page.append(&log_expander);
+
+    let compile_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .child(&compile_page)
+        .build();
+    compile_scroll.set_has_frame(false);
+    compile_scroll.set_widget_name("compile-preview-scroll");
+    let compile_tab: gtk::Widget = gtk::Label::new(Some("编译预览")).upcast();
     let latex_tab: gtk::Widget = gtk::Label::new(Some("LaTeX 源码（主）")).upcast();
     let section_tab: gtk::Widget = gtk::Label::new(Some("章节内容")).upcast();
     tabs.append_page(&latex_page, Some(&latex_tab));
     tabs.append_page(&section_page, Some(&section_tab));
+    tabs.append_page(&compile_scroll, Some(&compile_tab));
     let _ = tabs.set_current_page(Some(0));
     right.append(&tabs);
 
@@ -327,6 +476,18 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
         error,
         new_button,
         save_button,
+        compile_button,
+        open_pdf_button,
+        compile_status,
+        compile_error,
+        engine_reason,
+        pdf_path,
+        compile_errors,
+        log_view,
+        log_expander,
+        last_pdf: RefCell::new(None),
+        engine_available: Cell::new(false),
+        compile_busy: Cell::new(false),
         model: RefCell::new(Model {
             summaries: Vec::new(),
             draft: None,
@@ -340,7 +501,8 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
 
     wire_signals(&page);
     load(&page);
-}
+    let page_for_status = page.clone();
+    gtk::glib::idle_add_local_once(move || refresh_engine_status(&page_for_status));}
 
 fn draft_editable(page: &Rc<Page>) -> bool {
     !page.syncing.get() && page.model.borrow().draft.is_some()
@@ -487,6 +649,28 @@ fn wire_signals(page: &Rc<Page>) {
                     show_error(&page, &error_text(&error));
                     set_status(&page, "新建草稿失败", Some("writing-status-error"));
                 }
+            }
+        });
+    }
+
+    let compile_button = page.compile_button.clone();
+    {
+        let page = page.clone();
+        compile_button.connect_clicked(move |_| compile_current(&page));
+    }
+
+    let open_pdf_button = page.open_pdf_button.clone();
+    {
+        let page = page.clone();
+        open_pdf_button.connect_clicked(move |_| open_last_pdf(&page));
+    }
+
+    let tabs = page.tabs.clone();
+    {
+        let page = page.clone();
+        tabs.connect_switch_page(move |_, _, index| {
+            if index == 2 {
+                refresh_engine_status(&page);
             }
         });
     }
@@ -981,6 +1165,384 @@ fn set_enabled(page: &Rc<Page>, enabled: bool) {
     page.section_list.set_sensitive(enabled);
 }
 
+const TECTONIC_HINT: &str = "安装 Tectonic 后设置 SCIARK_TECTONIC 指向可执行文件（或加入 PATH）再重启应用；LaTeX 源码编辑与草稿保存不受影响。";
+
+fn set_compile_status(page: &Rc<Page>, text: &str, css: Option<&str>) {
+    page.compile_status.set_text(text);
+    page.compile_status.set_tooltip_text(Some(text));
+    page.compile_status.add_css_class("chip");
+    for class in [
+        "writing-status-dirty",
+        "writing-status-saved",
+        "writing-status-error",
+    ] {
+        page.compile_status.remove_css_class(class);
+    }
+    if let Some(css) = css {
+        page.compile_status.add_css_class(css);
+    }
+}
+
+/// 查询 `latex.status`；只在引擎可用时启用「编译 PDF」，原因原样展示。
+fn refresh_engine_status(page: &Rc<Page>) {
+    if page.compile_busy.get() {
+        return;
+    }
+    match page.state.client.latex_status() {
+        Ok(status) if status.available => {
+            page.engine_available.set(true);
+            page.compile_button.set_sensitive(true);
+            page.engine_reason.set_visible(false);
+            let engine = status.engine.as_deref().unwrap_or("tectonic");
+            set_compile_status(
+                page,
+                &format!("排版引擎可用 · {engine}"),
+                Some("writing-status-saved"),
+            );
+            let mut tip = format!("引擎：{engine}");
+            if let Some(binary) = status.binary.as_deref().filter(|path| !path.trim().is_empty()) {
+                tip.push_str(&format!(" · 可执行文件：{binary}"));
+            }
+            if let Some(cache) = status.cache_dir.as_deref().filter(|path| !path.trim().is_empty()) {
+                tip.push_str(&format!(" · 缓存目录：{cache}"));
+            }
+            page.compile_button.set_tooltip_text(Some(&tip));
+        }
+        Ok(status) => {
+            page.engine_available.set(false);
+            page.compile_button.set_sensitive(false);
+            set_compile_status(page, "排版引擎不可用", Some("writing-status-dirty"));
+            let reason = status
+                .reason
+                .as_deref()
+                .filter(|reason| !reason.trim().is_empty())
+                .unwrap_or("core 未找到可执行的 Tectonic。");
+            page.engine_reason
+                .set_text(&format!("原因：{reason}\n{TECTONIC_HINT}"));
+            page.engine_reason.set_visible(true);
+        }
+        Err(error) => {
+            page.engine_available.set(false);
+            page.compile_button.set_sensitive(false);
+            set_compile_status(page, "排版服务不可用", Some("writing-status-error"));
+            page.engine_reason
+                .set_text(&format!("{}\n{TECTONIC_HINT}", error_text_latex(&error)));
+            page.engine_reason.set_visible(true);
+        }
+    }
+}
+
+fn compile_current(page: &Rc<Page>) {
+    if page.compile_busy.get() {
+        return;
+    }
+    if !page.engine_available.get() {
+        refresh_engine_status(page);
+        return;
+    }
+    let source = buffer_text(&page.latex_view.buffer());
+    if source.trim().is_empty() {
+        show_compile_error(
+            page,
+            "LaTeX 源码为空，无法编译；请先在「LaTeX 源码（主）」页填写内容。",
+        );
+        set_compile_status(page, "未编译 · 源码为空", Some("writing-status-error"));
+        return;
+    }
+
+    let document_id = page
+        .model
+        .borrow()
+        .draft
+        .as_ref()
+        .map(|draft| draft.id.clone());
+    page.compile_busy.set(true);
+    page.compile_button.set_sensitive(false);
+    page.compile_button.set_label("编译中…");
+    hide_compile_error(page);
+    page.compile_errors.set_visible(false);
+    page.log_expander.set_expanded(false);
+    set_compile_status(
+        page,
+        "正在编译 PDF…（Tectonic 最长 75 秒）",
+        Some("writing-status-dirty"),
+    );
+    page.log_view
+        .buffer()
+        .set_text("正在调用 core 的 latex.compile…");
+
+    let state = page.state.clone();
+    let page = page.clone();
+    super::compile_latex(&state, source, document_id, move |result| {
+        on_compile_done(&page, result);
+    });
+}
+
+fn on_compile_done(page: &Rc<Page>, result: Result<LatexCompileResult, CoreError>) {
+    page.compile_busy.set(false);
+    page.compile_button.set_label("编译 PDF");
+    page.compile_button.set_sensitive(page.engine_available.get());
+
+    let output = match result {
+        Ok(output) => output,
+        Err(error) => {
+            handle_compile_error(page, &error);
+            return;
+        }
+    };
+
+    let log = if output.log.trim().is_empty() {
+        "（Tectonic 没有返回日志）".to_string()
+    } else {
+        output.log.clone()
+    };
+    page.log_view.buffer().set_text(&log);
+    render_compile_errors(page, &output.errors);
+
+    if !output.compiled {
+        let kept = page.last_pdf.borrow().is_some();
+        let status = if kept {
+            "编译失败 · 已保留上次成功 PDF"
+        } else {
+            "编译失败 · 请查看编译器日志"
+        };
+        set_compile_status(page, status, Some("writing-status-error"));
+        show_compile_error(
+            page,
+            "Tectonic 未能生成 PDF。请查看下方错误行与编译日志；草稿内容和上次成功预览均未改变。",
+        );
+        page.log_expander.set_expanded(true);
+        return;
+    }
+
+    page.engine_available.set(true);
+    page.compile_button.set_sensitive(true);
+    let Some(encoded) = output
+        .pdf_base64
+        .as_deref()
+        .filter(|encoded| !encoded.trim().is_empty())
+    else {
+        set_compile_status(page, "编译失败 · core 未返回 PDF", Some("writing-status-error"));
+        show_compile_error(
+            page,
+            "core 报告 compiled=true，但没有返回 pdfBase64；无法生成预览文件。",
+        );
+        return;
+    };
+    let bytes = match decode_base64(encoded) {
+        Ok(bytes) => bytes,
+        Err(message) => {
+            set_compile_status(page, "编译失败 · PDF 数据无效", Some("writing-status-error"));
+            show_compile_error(page, &message);
+            return;
+        }
+    };
+    if !bytes.starts_with(b"%PDF") {
+        set_compile_status(page, "编译失败 · PDF 数据无效", Some("writing-status-error"));
+        show_compile_error(page, "core 返回的数据不是 PDF（缺少 %PDF 文件头），已拒绝写出预览文件。");
+        return;
+    }
+    write_preview(page, &bytes, output.duration_ms, output.engine.as_deref());
+}
+
+fn handle_compile_error(page: &Rc<Page>, error: &CoreError) {
+    page.compile_button.set_sensitive(page.engine_available.get());
+    if error.code() == Some("engine_unavailable") {
+        page.engine_available.set(false);
+        page.compile_button.set_sensitive(false);
+    }
+    let kept = page.last_pdf.borrow().is_some();
+    let status = if kept {
+        "编译失败 · 已保留上次成功 PDF"
+    } else {
+        "编译失败 · 请查看错误信息"
+    };
+    set_compile_status(page, status, Some("writing-status-error"));
+    show_compile_error(page, &error_text_latex(error));
+    page.log_view.buffer().set_text(&format!(
+        "core 在返回 PDF 之前失败（{}），没有收到 Tectonic 日志。\n{}",
+        error.code().unwrap_or("unknown"),
+        error.user_message()
+    ));
+    page.log_expander.set_expanded(true);
+}
+
+fn render_compile_errors(page: &Rc<Page>, errors: &[LatexCompileError]) {
+    if errors.is_empty() {
+        page.compile_errors.set_text("");
+        page.compile_errors.set_visible(false);
+        return;
+    }
+    let mut lines = Vec::with_capacity(errors.len());
+    for error in errors.iter().take(12) {
+        let message: String = error.message.chars().take(500).collect();
+        if let Some(line) = error.line {
+            lines.push(format!("• 第 {line} 行：{message}"));
+        } else {
+            lines.push(format!("• 编译器：{message}"));
+        }
+    }
+    page.compile_errors.set_text(&lines.join("\n"));
+    page.compile_errors.set_visible(true);
+}
+
+fn write_preview(
+    page: &Rc<Page>,
+    bytes: &[u8],
+    duration_ms: Option<u64>,
+    engine: Option<&str>,
+) -> bool {
+    let path = preview_pdf_path(page);
+    if let Err(error) = std::fs::write(&path, bytes) {
+        set_compile_status(page, "编译成功 · 写入预览失败", Some("writing-status-error"));
+        show_compile_error(
+            page,
+            &format!(
+                "PDF 已生成（{} 字节），但写入临时文件失败：{error}。请检查临时目录权限后重试。",
+                bytes.len()
+            ),
+        );
+        return false;
+    }
+    *page.last_pdf.borrow_mut() = Some(path.clone());
+    page.open_pdf_button.set_sensitive(true);
+    page.pdf_path.set_text(&format!(
+        "PDF：{} · {} 字节（外部预览，不在应用内渲染）",
+        path.display(),
+        bytes.len()
+    ));
+    hide_compile_error(page);
+    let duration = duration_ms.map(|ms| format!(" · {ms} ms")).unwrap_or_default();
+    let engine = engine.unwrap_or("tectonic");
+    set_compile_status(
+        page,
+        &format!("已编译 · {engine}{duration} · 临时 PDF 已生成"),
+        Some("writing-status-saved"),
+    );
+    page.log_expander.set_expanded(false);
+    true
+}
+
+fn preview_pdf_path(page: &Rc<Page>) -> PathBuf {
+    let id = page
+        .model
+        .borrow()
+        .draft
+        .as_ref()
+        .map(|draft| draft.id.clone())
+        .unwrap_or_else(|| "draft".to_string());
+    let safe: String = id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    std::env::temp_dir().join(format!("sciark-preview-{}-{safe}.pdf", std::process::id()))
+}
+
+fn open_last_pdf(page: &Rc<Page>) {
+    let Some(path) = page.last_pdf.borrow().clone() else {
+        return;
+    };
+    if !path.is_file() {
+        *page.last_pdf.borrow_mut() = None;
+        page.open_pdf_button.set_sensitive(false);
+        page.pdf_path.set_text("临时 PDF 已不存在；请重新编译。");
+        show_compile_error(page, "临时 PDF 已被清理或删除，请重新点「编译 PDF」。");
+        return;
+    }
+    let uri = match gtk::glib::filename_to_uri(&path, None) {
+        Ok(uri) => uri,
+        Err(error) => {
+            show_compile_error(page, &format!("无法把临时 PDF 路径转换为 URI：{error}"));
+            return;
+        }
+    };
+    match gtk::gio::AppInfo::launch_default_for_uri(
+        uri.as_str(),
+        None::<&gtk::gio::AppLaunchContext>,
+    ) {
+        Ok(()) => set_compile_status(
+            page,
+            "已交给系统默认查看器 · 外部预览",
+            Some("writing-status-saved"),
+        ),
+        Err(error) => show_compile_error(
+            page,
+            &format!(
+                "系统默认查看器未能打开 PDF：{error}。可手动打开：{}",
+                path.display()
+            ),
+        ),
+    }
+}
+
+fn show_compile_error(page: &Rc<Page>, message: &str) {
+    page.compile_error.set_text(message);
+    page.compile_error.set_visible(true);
+}
+
+fn hide_compile_error(page: &Rc<Page>) {
+    page.compile_error.set_text("");
+    page.compile_error.set_visible(false);
+}
+
+fn error_text_latex(error: &CoreError) -> String {
+    match error.code() {
+        Some("engine_unavailable") => {
+            let reason = error
+                .detail()
+                .and_then(|detail| {
+                    detail
+                        .get("data")
+                        .and_then(|data| data.get("reason"))
+                        .or_else(|| detail.get("reason"))
+                })
+                .and_then(|reason| reason.as_str())
+                .unwrap_or("core 未找到可执行的 Tectonic。");
+            format!("排版引擎不可用：{reason}")
+        }
+        Some("compile_timeout") => "编译超过 75 秒，core 已终止 Tectonic；草稿内容和上次成功生成的 PDF 均未受影响。".to_string(),
+        Some("method_not_found") => "当前 native core 尚未实现 latex.status / latex.compile（M3.1 需要更新的 core）；编译预览暂不可用，草稿编辑与保存不受影响。".to_string(),
+        Some("invalid_params") => format!("core 拒绝了编译请求：{}", error.user_message()),
+        Some("storage_error") => format!(
+            "排版服务读写临时文件失败：{}。请检查数据目录与临时目录权限。",
+            error.user_message()
+        ),
+        _ => format!("编译失败：{}", error.user_message()),
+    }
+}
+
+/// 标准 base64（core 使用带 padding 的标准字母表）；只用于解码 `pdfBase64`。
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4 + 3);
+    let mut accumulator: u32 = 0;
+    let mut bits: u32 = 0;
+    for byte in input.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => (byte - b'A') as u32,
+            b'a'..=b'z' => (byte - b'a' + 26) as u32,
+            b'0'..=b'9' => (byte - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return Err(format!("PDF 数据含非法 base64 字节 0x{byte:02x}，已拒绝写出预览。")),
+        };
+        accumulator = (accumulator << 6) | value;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((accumulator >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
 fn blank_input() -> DraftSaveInput {
     DraftSaveInput {
         id: None,
@@ -1153,5 +1715,43 @@ mod tests {
         let message = error_text(&error);
         assert!(message.contains("存储不可用"), "{message}");
         assert!(message.contains("存储恢复"), "{message}");
+    }
+
+    #[test]
+    fn base64_preview_decoder_accepts_pdf_and_rejects_garbage() {
+        assert_eq!(decode_base64("JVBERi0=").unwrap(), b"%PDF-");
+        assert_eq!(decode_base64("JVBE\nRi0=").unwrap(), b"%PDF-");
+        assert!(decode_base64("not-base64!").is_err());
+        assert!(decode_base64("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn compile_error_copy_is_honest() {
+        let engine = CoreError::Rejected {
+            code: "engine_unavailable".into(),
+            message: "tectonic not found".into(),
+            detail: serde_json::json!({ "data": { "reason": "SCIARK_TECTONIC 未设置" } }),
+        };
+        let message = error_text_latex(&engine);
+        assert!(message.contains("引擎不可用"), "{message}");
+        assert!(message.contains("SCIARK_TECTONIC"), "{message}");
+
+        let missing = CoreError::Rejected {
+            code: "method_not_found".into(),
+            message: "未知方法 latex.compile".into(),
+            detail: serde_json::Value::Null,
+        };
+        let message = error_text_latex(&missing);
+        assert!(message.contains("latex.compile"), "{message}");
+        assert!(message.contains("草稿编辑与保存不受影响"), "{message}");
+
+        let timeout = CoreError::Rejected {
+            code: "compile_timeout".into(),
+            message: "编译超时".into(),
+            detail: serde_json::Value::Null,
+        };
+        let message = error_text_latex(&timeout);
+        assert!(message.contains("75 秒"), "{message}");
+        assert!(!message.contains("已编译"), "{message}");
     }
 }

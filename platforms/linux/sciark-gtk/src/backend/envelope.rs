@@ -54,6 +54,16 @@ pub fn response_error(id: &str, code: &str, message: &str) -> String {
     .to_string()
 }
 
+/// 构造带 `data` 的错误响应（样例后端使用；例如 `engine_unavailable` 的 `data.reason`）。
+pub fn response_error_with_data(id: &str, code: &str, message: &str, data: Value) -> String {
+    json!({
+        "id": id,
+        "ok": false,
+        "error": { "code": code, "message": message, "data": data }
+    })
+    .to_string()
+}
+
 /// 解析响应文本，校验 `id` 回显并解出 `result`。
 pub fn parse_response(raw: &str, expected_id: &str) -> Result<Value, CoreError> {
     let envelope: Envelope = serde_json::from_str(raw)

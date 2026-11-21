@@ -15,6 +15,7 @@ import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
 import com.sciark.android.data.StoredPaper
+import com.sciark.android.data.Typesetting
 import com.sciark.android.data.WritingDrafts
 import com.sciark.android.data.WritingUiState
 import com.sciark.android.ui.workspace.WorkModules
@@ -46,6 +47,9 @@ class AppViewModel(
     /** 草稿列表与草稿读取共用令牌：切换项目/草稿后忽略过期响应。 */
     private var writingLoadToken: Int = 0
 
+    /** `latex.status` 是全局能力探测；重试后忽略旧响应。 */
+    private var typesetLoadToken: Int = 0
+
     init {
         refresh()
     }
@@ -70,6 +74,8 @@ class AppViewModel(
     }
 
     fun openProject(project: ProjectSummary) {
+        // 排版能力是内核级状态，换项目时沿用已有结果，避免重复探测与状态闪烁。
+        val typeset = _state.value.writing.typeset
         _state.value = _state.value.copy(
             workspace = WorkspaceState(
                 project = project,
@@ -83,10 +89,11 @@ class AppViewModel(
                 importError = null,
             ),
             library = PapersLibraryUiState(projectId = project.id),
-            writing = WritingUiState(projectId = project.id),
+            writing = WritingUiState(projectId = project.id, typeset = typeset),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
+        loadTypesetStatus()
     }
 
     fun openProjectById(id: String, fallback: ProjectSummary? = null) {
@@ -136,6 +143,7 @@ class AppViewModel(
                 val projects = (_state.value.launch.projects + project)
                     .distinctBy { it.id }
                     .sortedByDescending { it.updatedAt }
+                val typeset = _state.value.writing.typeset
                 _state.value = _state.value.copy(
                     creating = false,
                     launch = _state.value.launch.copy(projects = projects),
@@ -144,12 +152,13 @@ class AppViewModel(
                         moduleId = WorkModules.overview.id,
                     ),
                     library = PapersLibraryUiState(projectId = project.id),
-                    writing = WritingUiState(projectId = project.id),
+                    writing = WritingUiState(projectId = project.id, typeset = typeset),
                     notice = "项目「${project.title}」已创建",
                 )
                 // 新课题理论上没有文献与草稿，仍向内核读取一次，保持“真实数据、不臆造”的约定。
                 loadStoredPapers(project.id)
                 loadDrafts(project.id)
+                loadTypesetStatus()
             }.onFailure { failure ->
                 _state.value = _state.value.copy(
                     creating = false,
@@ -189,6 +198,9 @@ class AppViewModel(
             val writing = _state.value.writing
             if (!writing.listLoaded && !writing.listLoading) {
                 loadDrafts(workspace.project.id)
+            }
+            if (!writing.typeset.loaded && !writing.typeset.loading) {
+                loadTypesetStatus()
             }
         }
     }
@@ -415,7 +427,11 @@ class AppViewModel(
 
         val token = ++writingLoadToken
         _state.value = _state.value.copy(
-            writing = WritingUiState(projectId = projectId, listLoading = true),
+            writing = WritingUiState(
+                projectId = projectId,
+                listLoading = true,
+                typeset = current.typeset,
+            ),
         )
         viewModelScope.launch {
             runCatching {
@@ -459,6 +475,46 @@ class AppViewModel(
     fun retryDrafts() {
         val projectId = _state.value.workspace?.project?.id ?: return
         loadDrafts(projectId, force = true)
+    }
+
+    /**
+     * M3.1：读取 `latex.status`，只展示内核真实能力。
+     * 旧 JNI/核心没有该方法时进入“无法读取排版状态”，按钮保持禁用，不生成 PDF。
+     */
+    fun loadTypesetStatus(force: Boolean = false) {
+        val current = _state.value.writing
+        if (current.typeset.loading) return
+        if (!force && current.typeset.loaded) return
+
+        val token = ++typesetLoadToken
+        _state.value = _state.value.copy(
+            writing = current.copy(
+                typeset = current.typeset.copy(loading = true, error = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.latexStatus() }
+            }.onSuccess { status ->
+                if (token != typesetLoadToken) return@onSuccess
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        typeset = Typesetting.fromStatus(status),
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != typesetLoadToken) return@onFailure
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        typeset = Typesetting.failure(describe(failure)),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryTypesetStatus() {
+        loadTypesetStatus(force = true)
     }
 
     /** 重新读取当前草稿；空白草稿没有 id，只能新建。 */

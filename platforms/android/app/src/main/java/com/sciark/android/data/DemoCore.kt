@@ -88,6 +88,14 @@ class DemoCore(
                             "的原生构建",
                     )
 
+                // M3.1 排版状态也必须来自真实内核；DemoCore 不编造 available=true。
+                "latex.status", "latex.compile" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供 LaTeX 排版；Android M3.1 仅编辑源码，" +
+                            "排版预览请使用桌面端",
+                    )
+
                 else -> throw CoreException(
                     code = "unsupported_method",
                     message = "DemoCore 尚未实现方法 ${parsed.method}",

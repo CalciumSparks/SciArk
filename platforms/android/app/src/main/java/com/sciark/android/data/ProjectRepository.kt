@@ -105,6 +105,15 @@ class ProjectRepository(
         serializer = DraftDocument.serializer(),
     )
 
+    /**
+     * M3.1 排版能力探测；Android 内核固定报告桌面端专属。
+     * 旧版内核没有该方法时仓库会抛出 unknown_method，由 UI 如实显示“状态未知”。
+     */
+    fun latexStatus(): LatexStatus = call(
+        method = "latex.status",
+        serializer = LatexStatus.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

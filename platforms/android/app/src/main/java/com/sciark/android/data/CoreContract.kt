@@ -253,6 +253,23 @@ data class DraftSaveRequest(
     val templateId: String? = null,
 )
 
+/**
+ * `latex.status` 的能力描述（native-core-v1 M3.1）。
+ *
+ * Android 构建以 `SCIARK_NO_TECTONIC` 编译内核，正常情况下返回
+ * `available=false` 与 `reason="typesetting is desktop-only in M3.1"`。
+ * 客户端只展示这份事实，不自行推断或假装可以编译 PDF。
+ */
+@Serializable
+data class LatexStatus(
+    val available: Boolean = false,
+    val engine: String = "",
+    /** 内核在不可用/Android 构建下返回 null。 */
+    val binary: String? = null,
+    val cacheDir: String = "",
+    val reason: String? = null,
+)
+
 /** 契约层错误：code 来自内核，message 可直接展示给用户。 */
 class CoreException(
     val code: String,

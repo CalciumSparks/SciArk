@@ -484,6 +484,52 @@ class CoreContractTest {
         assertFalse(draft.containsKey("templateId"))
         assertEquals("未命名文稿", (draft["title"] as JsonPrimitive).content)
     }
+
+    @Test
+    fun `parses latex status reporting desktop only typesetting`() {
+        val raw = """
+            {
+              "id": "req-15",
+              "ok": true,
+              "result": {
+                "available": false,
+                "engine": "tectonic",
+                "binary": null,
+                "cacheDir": "/data/user/0/com.sciark.android/files/core/tectonic-cache",
+                "reason": "typesetting is desktop-only in M3.1",
+                "futureField": 1
+              }
+            }
+        """.trimIndent()
+
+        val status = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            LatexStatus.serializer(),
+        )
+        assertFalse(status.available)
+        assertEquals("tectonic", status.engine)
+        assertEquals(null, status.binary)
+        assertEquals(
+            "/data/user/0/com.sciark.android/files/core/tectonic-cache",
+            status.cacheDir,
+        )
+        assertEquals("typesetting is desktop-only in M3.1", status.reason)
+    }
+
+    @Test
+    fun `parses latex status with tolerant defaults`() {
+        val status = CoreContract.requireResult(
+            CoreContract.parseResponse(
+                """{"id":"req-16","ok":true,"result":{"available":true,"engine":"tectonic"}}""",
+            ),
+            LatexStatus.serializer(),
+        )
+        assertTrue(status.available)
+        assertEquals("tectonic", status.engine)
+        assertEquals(null, status.binary)
+        assertEquals("", status.cacheDir)
+        assertEquals(null, status.reason)
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

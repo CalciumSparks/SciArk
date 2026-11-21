@@ -311,6 +311,42 @@ class DemoRepositoryTest {
     }
 
     @Test
+    fun `demo core reports latex typesetting as unsupported`() {
+        val failure = coreFailure { repository().latexStatus() }
+        assertEquals("unsupported", failure.code)
+        assertTrue(failure.message.orEmpty().contains("DemoCore"))
+        assertTrue(failure.message.orEmpty().contains("排版"))
+    }
+
+    @Test
+    fun `repository encodes latex status and parses desktop only capability`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-latex","ok":true,"result":{"available":false,
+                         "engine":"tectonic","binary":"","cacheDir":"",
+                         "reason":"typesetting is desktop-only in M3.1"}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-latex" },
+        )
+
+        val status = repository.latexStatus()
+        assertEquals(false, status.available)
+        assertEquals("tectonic", status.engine)
+        assertEquals("typesetting is desktop-only in M3.1", status.reason)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("req-latex", request.id)
+        assertEquals("latex.status", request.method)
+        assertTrue(request.params.isEmpty())
+    }
+
+    @Test
     fun `repository saves draft preserving body and latex whitespace`() {
         val captured = java.util.concurrent.atomic.AtomicReference<String>()
         val repository = ProjectRepository(

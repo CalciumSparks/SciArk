@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
+use crate::latex::{self, LatexParams};
 use crate::literature::{self, parse_search_params};
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
 use crate::papers::{self, ImportPapersParams};
@@ -150,6 +151,19 @@ impl Core {
             "settings.get" => {
                 let settings: Settings = load_settings(&self.paths.data_dir);
                 to_value(&settings, "settings")
+            }
+            "latex.status" => {
+                let status = latex::status(&self.paths.data_dir);
+                to_value(&status, "latex status")
+            }
+            "latex.compile" => {
+                let params: LatexParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid latex.compile params: {err}"))
+                })?;
+                let source = latex::validate(params)?;
+                let status = latex::status(&self.paths.data_dir);
+                let result = latex::compile(&status, &source)?;
+                to_value(&result, "latex compile result")
             }
             "literature.sources" => to_value(&literature::sources(), "literature sources"),
             "literature.search" => {

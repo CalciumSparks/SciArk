@@ -65,6 +65,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onSectionContentChange = viewModel::updateDraftSectionContent,
                     onAddSection = viewModel::addDraftSection,
                     onSave = viewModel::saveDraft,
+                    onRetryTypeset = viewModel::retryTypesetStatus,
                 ),
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,

@@ -1,9 +1,10 @@
-# SciArk GTK 4 客户端（Linux，M3）
+# SciArk GTK 4 客户端（Linux，M3.1）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
-当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M3 写作舱基础**：
+当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M3 写作舱基础 +
+M3.1 编译预览**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -16,7 +17,12 @@
 - 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
   与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
   LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
-  「LaTeX 源码模式，排版预览 M3.1」：M3 不做 PDF 编译、不做模板排版，也不伪造预览；
+  「LaTeX 源码模式，排版预览 M3.1」；
+- 编译预览（M3.1）：第三个页签调用 core 的 `latex.status` 检测本机 Tectonic，调用
+  `latex.compile` 把当前 LaTeX 原文编译为临时 PDF；界面显示引擎、耗时、PDF 路径与
+  Tectonic 原始日志，LaTeX 报错按 core 返回的行号/消息列出。应用内不做 PDF 渲染，
+  PDF 交给系统默认查看器（明确标注「外部预览」）；引擎不可用、编译失败、超时都显示
+  真实原因，不会伪造成功或预览结果，也不会因编译修改草稿；
 - 存储恢复：core 返回 `storage_error` 时显示真实数据目录 / 数据库路径 / 失败类型，
   并允许另选一个可写数据目录，而不是静默空列表；
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
@@ -48,6 +54,12 @@
 
 ![写作舱](screenshots/writing.png)
 
+编译预览（native core，真实 `latex.status` / `latex.compile` + 本机 Tectonic）：
+显示引擎状态、编译耗时、临时 PDF 路径、Tectonic 原始日志与 LaTeX 错误；PDF 明确
+标注为外部预览，应用内不渲染、不伪造预览：
+
+![编译预览](screenshots/writing-compile.png)
+
 core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_missing）：
 
 ![存储恢复](screenshots/storage-error.png)
@@ -70,6 +82,10 @@ sudo dnf install google-noto-sans-cjk-fonts google-noto-serif-cjk-fonts
 - `gcc` 同时用于 `rusqlite` 的 bundled SQLite（core 依赖），因此无需系统 sqlite-devel。
 - 已验证版本：Fedora 44、GTK 4.22.1、rustc/cargo 1.96、Rust 2021 edition
   （本 crate `rust-version = 1.92`，对应 gtk4 0.11）。
+- 编译预览需要 Tectonic（M3.1 不内置 TeX 引擎）。可用发行版包或 GitHub Release
+  的静态二进制，确保 `tectonic` 在 `PATH` 中；也可用 `SCIARK_TECTONIC` 指向
+  可执行文件，用 `SCIARK_TECTONIC_CACHE` 指定缓存目录。首次编译会下载 TeX 资源，
+  需要网络；GTK 不会因未安装 Tectonic 而阻止草稿编辑与保存，只会禁用编译并显示原因。
 
 检查环境：
 
@@ -118,21 +134,22 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 40 passed：envelope / fixture / native core 往返 / M2 契约参数 / papers.list /
-# M3 drafts 契约参数与草稿信封 / storage_error 解析
+# 45 passed：envelope / fixture / native core 往返 / M2 契约参数 / papers.list /
+# M3 drafts 契约参数与草稿信封 / M3.1 latex.status·latex.compile 契约与错误文案 /
+# storage_error 解析
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
 创建真实 `sciark.db`，走完 `version → bootstrap → create → list → open →
-papers.import → papers.list`，验证客户端序列化与 core 方法表一致（core 尚未实现
-`papers.list` 时该分支会按契约错误跳过，不产生假数据）。
+papers.import → papers.list → drafts.list/get/save → latex.status`，验证客户端序列化与
+core 方法表一致（core 尚未实现某个方法时该分支按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
 
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`writing.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`writing.png`、`writing-compile.png` 后退出 |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
@@ -140,12 +157,18 @@ papers.import → papers.list`，验证客户端序列化与 core 方法表一�
 截图模式使用 GTK 自身的 `GskRenderer::render_texture`，不依赖 `grim`、
 `gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证。文献页会真的发起一次
 `literature.search`（等待最多 16 秒）并尝试导入第一条结果，随后关闭并重开课题，
-验证 `papers.list` 与 `drafts.list/get/save` 在打开课题/保存草稿时的真实读写，
-因此需要网络与可写的 core 数据目录：
+验证 `papers.list` 与 `drafts.list/get/save` 在打开课题/保存草稿时的真实读写；
+写作页最后会真实调用 `latex.compile`，轮询到成功/失败终态后截 `writing-compile.png`
+（最多等 100 秒），因此需要网络、可写的 core 数据目录与本机 Tectonic：
 
 ```bash
-SCIARK_DATA_DIR=/tmp/sciark-m3-data cargo run -- --capture /tmp/sciark-m3-capture
+SCIARK_DATA_DIR=/tmp/sciark-m31-data \
+SCIARK_TECTONIC=$HOME/.local/bin/tectonic \
+  cargo run -- --capture /tmp/sciark-m31-capture
 ```
+
+没有 Tectonic 时程序仍可编译/测试，截图中的编译页会显示真实的引擎不可用状态与
+安装提示，而不会伪造 PDF 或成功状态。
 
 用样例后端截图（不联网，文献检索、文献库与写作舱都会显示 “unavailable” 错误条，
 样例后端不伪造文献或草稿）：
@@ -198,7 +221,8 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
 `projects.create`、`settings.get`、`literature.sources`、`literature.search`、
-`papers.import`、`papers.list`、`drafts.list`、`drafts.get`、`drafts.save`。
+`papers.import`、`papers.list`、`drafts.list`、`drafts.get`、`drafts.save`、
+`latex.status`、`latex.compile`。
 
 `literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
 仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
@@ -219,6 +243,17 @@ M3 写作舱使用 `drafts.list {projectId}`、`drafts.get {projectId, draftId?}
 空课题首次打开写作舱时，客户端会显式调用 `drafts.save` 建一份「引言 / 方法 / 结论」
 空白骨架草稿，再按 core 返回的 id 读取，不伪造本地草稿。样例后端对三个 `drafts.*`
 方法返回 `unavailable`。
+
+M3.1 编译预览使用 `latex.status {}` 与 `latex.compile {source, documentId?}`。前者
+返回 `{available, engine, binary, cacheDir, reason}`：GTK 在进入写作舱和切到
+「编译预览」页时都会读取，`available:false` 时禁用编译按钮并显示 core 给出的原因和
+安装提示。后者把当前 LaTeX 原文（不是磁盘上的草稿副本）交给 core，成功时返回
+`compiled:true` 与标准 base64 的 `pdfBase64`，LaTeX 语法错误时仍返回 `ok:true` 和
+`compiled:false`、`log`、`errors`；只有缺少 Tectonic 才是 `engine_unavailable`，
+超过 75 秒是 `compile_timeout`。GTK 只把 base64 解码成临时 PDF
+（`$TMPDIR/sciark-preview-<pid>-<draft id>.pdf`）并交给系统默认查看器，应用内不渲染
+PDF；编译不会改动草稿或上次成功预览，失败时仍保留上一份 PDF。样例后端对两个
+`latex.*` 方法返回真实的不可用原因，不生成假 PDF。
 
 core 打开数据库失败时返回 `storage_error`，`error.data` 带
 `{dataDir, dbPath, storage:{kind,writable,dbExists}, projects}`。客户端据此显示
@@ -244,7 +279,7 @@ src/
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
     library.rs         M2.1 已收入文献：计数、分页列表、空/错误状态
-    writing.rs         M3 写作舱：草稿列表、章节列表、LaTeX / 章节编辑器、保存状态
+    writing.rs         M3/M3.1 写作舱：草稿、章节、LaTeX 编辑器与编译预览
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
@@ -252,9 +287,10 @@ src/
 ## 已知限制
 
 - 模块 01、03–05、07–09、11 为 M4–M5 占位，点击只展示里程碑说明。
-- 写作舱 M3 只做「LaTeX 源码模式」：保存 LaTeX 原文与章节正文，不做 PDF 编译、
-  不做模板排版或渲染预览（界面已标注「排版预览 M3.1」）；LaTeX 与章节正文是两份
-  独立字段，不自动双向同步。
+- 写作舱 M3 只做「LaTeX 源码模式」：保存 LaTeX 原文与章节正文；LaTeX 与章节正文是
+  两份独立字段，不自动双向同步。M3.1 的编译预览只把 PDF 交给系统外部查看器，应用内
+  不嵌入 PDF 渲染，也不做模板排版或版式预览；Tectonic 缺失或编译失败时明确显示原因，
+  不伪造成功。
 - 写作舱当前只列草稿与章节，不提供草稿删除、重命名模板或版本历史；保存是整稿提交，
   没有自动保存定时器（切换草稿/新建前会先保存未提交修改）。
 - M2 只开放 Crossref / OpenAlex 两个来源；Europe PMC、校园/知网等来源由 core

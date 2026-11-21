@@ -823,6 +823,36 @@ paned > separator:hover {
 .writing-section {
   font-size: 14px;
 }
+.writing-compile-status {
+  background-color: #e9e4d6;
+  color: #5f6e63;
+}
+.writing-engine-reason {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.writing-compile-errors {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.writing-pdf-path {
+  font-size: 12px;
+}
+.writing-log-expander {
+  margin-top: 2px;
+}
+.writing-log {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+  background-color: #fffdf7;
+  color: #17201c;
+}
 "#;
 
 /// 载入主题。返回 false 表示没有可用的 display（无图形环境）。

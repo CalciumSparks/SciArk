@@ -154,6 +154,25 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有写作草稿库：读写草稿需要 native core（去掉 --fixture 启动）。",
             ),
+            // 样例后端没有 Tectonic，也不伪造 PDF：明确报告引擎不可用。
+            "latex.status" => envelope::response_ok(
+                &id,
+                json!({
+                    "available": false,
+                    "engine": "tectonic",
+                    "binary": null,
+                    "cacheDir": null,
+                    "reason": "样例后端不执行 LaTeX 编译：请去掉 --fixture 并使用 native core 与本机 Tectonic。",
+                }),
+            ),
+            "latex.compile" => envelope::response_error_with_data(
+                &id,
+                "engine_unavailable",
+                "fixture backend does not run Tectonic",
+                json!({
+                    "reason": "样例后端没有排版引擎：请去掉 --fixture，并安装 Tectonic 或设置 SCIARK_TECTONIC。",
+                }),
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",
@@ -450,6 +469,40 @@ mod tests {
                 error.user_message()
             );
         }
+    }
+
+    #[test]
+    fn latex_methods_report_fixture_engine_state_honestly() {
+        let fixture = sample();
+        let request = envelope::request("c11", "latex.status", json!({}));
+        let status: crate::backend::LatexStatus =
+            serde_json::from_value(envelope::parse_response(&fixture.handle(&request), "c11").expect("应返回 ok"))
+                .expect("应是 LatexStatus");
+        assert!(!status.available);
+        assert!(
+            status
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("样例后端")),
+            "样例后端必须说明不执行 LaTeX：{:?}",
+            status.reason
+        );
+
+        let request = envelope::request(
+            "c12",
+            "latex.compile",
+            json!({ "source": "\\documentclass{article}" }),
+        );
+        let error = envelope::parse_response(&fixture.handle(&request), "c12")
+            .expect_err("样例后端不应编译");
+        assert_eq!(error.code(), Some("engine_unavailable"));
+        let reason = error
+            .detail()
+            .and_then(|detail| detail.get("data"))
+            .and_then(|data| data.get("reason"))
+            .and_then(|reason| reason.as_str())
+            .unwrap_or_default();
+        assert!(reason.contains("Tectonic"), "{reason}");
     }
 
     #[test]
