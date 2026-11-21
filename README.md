@@ -7,7 +7,7 @@
 <h3 align="center">从问题到成稿，把散落的研究工作收束成一条可回看的航线。</h3>
 
 <p align="center">
-  <strong>2.9.2</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
+  <strong>2.10.0</strong> · Windows / Linux 桌面 · 浏览器与 Android PWA · 无 GUI 的 WSL / 服务器 Web 控制台
 </p>
 
 <p align="center">
@@ -203,11 +203,27 @@ SciArk 的写作舱借鉴 Papilot 的 **PDF-first review** 思路：把当前章
 
 2.4.0 起，写作舱还提供 **LaTeX 源视图**：文稿默认显示整篇 `.tex`，可与结构化章节双向同步，并导出为 `.tex` 文件。内置 26 套期刊模板（Nature / Science / Cell / IEEE / ACM / Elsevier / Springer / ACS / RSC / Wiley / MDPI / PLOS / PNAS / NeurIPS / ICML / CVPR / ACL / APS / MNRAS / A&A 等），每套都带 `documentclass`、常用宏包、章节骨架与参考文献样式。模板是投稿起点，不是出版社官方类文件；投稿前请以期刊最新要求为准。
 
+#### LaTeX 实时排版与 Flowing 写作助手
+
+2.10.0 起，写作舱默认打开 **「排版」** 视图：左侧是整篇 LaTeX 源，右侧用内置 Tectonic 实时编译成 A4 PDF。输入停止约 0.9 秒后自动重编译；右下角显示编译耗时，错误行直接列在源文下方，失败时保留上一次成功的 PDF。编译在临时目录完成，自动补 ctex/Fandol 与 `\emergencystretch`，但不会改写已保存的 `.tex`；文末 References 不依赖外部 `.bib` 也能排版。Tectonic 0.15.0 与预热宏包缓存随安装包分发，离线可用；上游许可见 `resources/tectonic/LICENSE`。
+
+**Flowing 写作助手** 是右侧浮动面板，当前提供三类能力：
+
+- **文献**：按当前段落或输入关键词从本课题文献库检索，插入当前参考文献顺序的编号；不认识的文献不生成。
+- **证据**：把当前段落与最多 5 篇候选文献摘要交给模型，判定“有证据支持 / 部分支持 / 证据不足”，说明理由并给出收缩或补充建议。
+- **续写 / 提问**：围绕当前段落续写一到两句，或就论证、口径、证据边界提问；回答可插入光标处。
+
+这不是把闭源 Flowing 的代码或 prompt 搬进来：SciArk 只借鉴“LaTeX 为真源 + 实时排版 + 段落级证据辅助”的交互，编译与检索都在本地完成。当前边界：尚未实现 Flowing 的逐字 ghost-text 自动补全、富文本 LaTeX 节点编辑和自建引用节点；Flowing 助手是写作辅助，不替代作者核对。
+
 <p align="center">
   <img src="./docs/screenshots/v2/latex-writing.png" width="48%" alt="写作舱默认 LaTeX 源视图">
   <img src="./docs/screenshots/v2/latex-templates.png" width="30%" alt="26 套内置期刊 LaTeX 模板">
   <img src="./docs/screenshots/v2/studio-settings.png" width="20%" alt="写作舱通知、审阅偏好、批注与技能设置">
 </p>
+
+![LaTeX 实时排版：左侧源文，右侧 Tectonic 编译的 A4 页面](./docs/screenshots/v2/latex-typeset.png)
+
+![Flowing 写作助手：文献、证据审查与续写/提问](./docs/screenshots/v2/flowing-assistant.png)
 
 ![Papilot 式三栏审阅与常用批注圆盘](./docs/screenshots/v2/review-studio.png)
 
@@ -767,9 +783,9 @@ SciArk 不预置任何学校入口。请在「设置 → 校园通道」手动�
 
 构建产物位于 `release/`：
 
-- `SciArk-2.9.2-x64.exe`：NSIS 安装包（Windows）；
-- `SciArk-2.9.2-portable.exe`：单文件便携版（Windows）；
-- `SciArk-2.9.2-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
+- `SciArk-2.10.0-x64.exe`：NSIS 安装包（Windows）；
+- `SciArk-2.10.0-portable.exe`：单文件便携版（Windows）；
+- `SciArk-2.10.0-win64-portable.zip`：绿色版 ZIP（解压即用，含说明文件）；
 - `release/win-unpacked/SciArk.exe`：免安装目录版；
 - Linux：`pnpm package:linux` 生成 AppImage 与 deb（在 Linux 或对应构建环境执行）；
 - `SHA256SUMS.txt`：安装包、便携版与绿色 ZIP 的 SHA-256 校验和。
@@ -969,8 +985,17 @@ SciArk/
 
 ## 路线图
 
-2.9.2（当前）：
+2.10.0（当前）：
 
+- **LaTeX 实时排版**：写作舱默认「排版」视图，左侧整篇 LaTeX 源，右侧内置 Tectonic 实时编译 A4 PDF；900ms debounce、错误行、页码/缩放、失败保留上一次成功 PDF。预览自动补 ctex/Fandol 与 `\emergencystretch`，不改写已保存的 `.tex`；References 不依赖外部 `.bib`。
+- **Flowing 写作助手**：右侧浮动面板提供「文献 / 证据 / 续写·提问」三类能力；文献按当前段落或关键词从本课题库检索并插入编号，证据调用 AI 判定 support/partial/unsupported 并给收紧建议，续写/提问可插入光标。它借鉴 Flowing 的交互，不复制闭源代码或 prompt。
+- **离线编译**：随包分发 Tectonic 0.15.0 与预热宏包缓存（约 113MB），离线可编译中英文与公式；上游 MIT 许可见 `resources/tectonic/LICENSE`。
+- **方向1 WOS**：材料项目方向1 的 158 条 WOS 记录经产品导入入库（总 1423 篇）；六方向报告补方向1 热度行、证据段、对比表与检索式。
+- **验证**：typecheck 通过；41 个测试文件、335 项单测通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.10.0-x64.exe`（198,146,082B，SHA256 `5C697C7B8BFE7454F4E4700A3E9334C6B76CCC9F3DEDA3856920076FA0C3D9A3`）、`SciArk-2.10.0-portable.exe`（160,246,690B，SHA256 `34643EAE59161EFB07AB04F1C438E3221DF43EF48494DCF2904D3030BC1800D0`）、`SciArk-2.10.0-win64-portable.zip`（261,043,885B，SHA256 `71B5EA0042CED746866AC2A97168BDFD1CDB483BF47758636757DA13B94A7035`）；`release/SHA256SUMS.txt` 已刷新。
+- **边界**：当前是 LaTeX 源 + 实时 PDF 的双栏所见即所得，不是 PDF 内直接改写；尚未实现逐字 ghost-text 自动补全、富文本 LaTeX 节点编辑与自建引用节点。Flowing 助手是写作辅助，不替代作者核对。
+
+2.9.2（已交付）：
 - **WOS 题录重走产品导入**：方向 4（569 条）与方向 6（OER 557 + HER 255）经 Web of Science 导出 RIS，拆成 8 个批次逐批走「导入题录」UI；去重后 1,245 条全部落库，`source='campus-db-1'`、`tags=['WOS']`、`citations` 与 C3/AD 机构完整。
 - **方向报告写回**：方向评估的「写入写作舱」会把总览 + 分方向 Markdown 写入当前课题 Draft 的 `direction-review` 章节；有则更新、无则创建，写入前不改动其他章节。
 - **Zotero 双向同步**：除只读 SQLite 导入外，新增 connector 状态检测、全库拉取和推送。Zotero 桌面端开启时，对话框显示版本、库内条目数、最近修改时间；「从 Zotero 同步」按 DOI/标题合并，「推送当前课题」通过 `/connector/saveItems` 写入 Zotero。SciArk 不直接改写 `zotero.sqlite`；Local API 未启用时只走 connector。
@@ -1335,6 +1360,8 @@ SciArk/
 - 项目代码：MIT License（见 [LICENSE](./LICENSE)）。
 - 开放文献数据来自 Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research；请遵守各自使用条款与速率限制。
 - 界面设计方法参考 [Oil UI](https://github.com/oil-oil/oil-ui)（MIT）的方向探索、视觉层级与真实画面验收流程。
+- **LaTeX 编译**：[Tectonic](https://tectonic-typesetting.github.io/) 0.15.0（MIT）与预热宏包缓存随安装包分发；`resources/tectonic/LICENSE` 保留上游许可。TeX 宏包、Fandol 字体等各自遵循其上游许可。
+- **写作交互参考**：Flowing 的 LaTeX-first / 实时排版 / 段落级证据辅助交互仅作行为研究；Flowing 为闭源产品，SciArk 未复制其代码或 prompt。
 - 特别致谢所有坚持开放获取、开放元数据与开放基础设施的研究者与维护者。
 
 ---

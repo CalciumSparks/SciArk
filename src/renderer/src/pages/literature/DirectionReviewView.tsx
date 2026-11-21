@@ -24,7 +24,7 @@ interface EvaluatedRow extends DirectionRow {
 }
 
 const DEFAULT_ROWS: DirectionRow[] = [
-  { id: 'd1', name: '方向 1 · 光催化海水薄膜', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
+  { id: 'd1', name: '方向 1 · 光催化海水薄膜', wosCount: 158, avgCitations: 44.1, institutionShare: 32, note: 'WOS 158 条，去重 157；平均被引 44.1；中科院/985 代理 32%' },
   { id: 'd2', name: '方向 2 · NiFe-LDH/IF', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
   { id: 'd3', name: '方向 3 · RuGa 合金', wosCount: 0, avgCitations: 0, institutionShare: 0, note: '本地方向，未做 WOS 机构统计' },
   { id: 'd4', name: '方向 4 · MOFs', wosCount: 569, avgCitations: 50.6, institutionShare: 38, note: 'WOS 569 条，去重 568；平均被引 50.6；中科院/985 38%' },

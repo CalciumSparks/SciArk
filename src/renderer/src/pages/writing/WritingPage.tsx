@@ -38,6 +38,8 @@ import type {
 import { buildDraftMessages, buildPolishMessages, buildReviewerMessages } from '@shared/prompts'
 import { ManuscriptReview } from '@/components/writing/ManuscriptReview'
 import { LongformStudio } from '@/components/writing/LongformStudio'
+import { LatexPreview } from '@/components/writing/LatexPreview'
+import { FlowingAssistant } from '@/components/writing/FlowingAssistant'
 import { citationsToReferenceNumbers, normalizeSectionCitations, stripAbstractCitations } from '@shared/citations'
 import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
 import { defaultLatexSource, latexTemplateById, latexToSections } from '@shared/latexTemplates'
@@ -203,7 +205,7 @@ export function WritingPage(): React.JSX.Element {
   const [sectionIndex, setSectionIndex] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty' | 'error'>('saved')
-  const [view, setView] = useState<'edit' | 'preview' | 'latex'>('latex')
+  const [view, setView] = useState<'edit' | 'preview' | 'latex' | 'typeset'>('typeset')
   const [papers, setPapers] = useState<Paper[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
   const [experiments, setExperiments] = useState<ExperimentPlan[]>([])
@@ -230,8 +232,10 @@ export function WritingPage(): React.JSX.Element {
   const [templateOpen, setTemplateOpen] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
   const [longformOpen, setLongformOpen] = useState(false)
+  const [flowingOpen, setFlowingOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
+  const latexEditorRef = useRef<HTMLTextAreaElement | null>(null)
   const cancelRef = useRef<(() => void) | null>(null)
   const variationKeyRef = useRef('')
   const attemptRef = useRef(0)
@@ -450,6 +454,24 @@ export function WritingPage(): React.JSX.Element {
   const updateLatex = (source: string): void => {
     if (!draft) return
     markDirty({ ...draft, latexSource: source }, false)
+  }
+
+  const insertFlowingText = (fragment: string): void => {
+    const editor = view === 'typeset' || view === 'latex' ? latexEditorRef.current : editorRef.current
+    if (editor) {
+      const start = editor.selectionStart ?? editor.value.length
+      const end = editor.selectionEnd ?? start
+      const next = `${editor.value.slice(0, start)}${fragment}${editor.value.slice(end)}`
+      if (view === 'typeset' || view === 'latex') updateLatex(next)
+      else updateSection(next)
+      requestAnimationFrame(() => {
+        editor.focus()
+        editor.setSelectionRange(start + fragment.length, start + fragment.length)
+      })
+      return
+    }
+    if (view === 'typeset' || view === 'latex') updateLatex(`${latexSource}${fragment}`)
+    else if (activeSection) updateSection(`${activeSection.content}${fragment}`)
   }
 
   const regenerateLatex = (): void => {
@@ -861,7 +883,7 @@ export function WritingPage(): React.JSX.Element {
       dirtyRef.current = false
       setSaveState('saved')
       setSectionIndex(0)
-      setView('latex')
+      setView('typeset')
       if (!['writing', 'done'].includes(project.stage)) {
         const updated = await getAPI().projects.update(project.id, { stage: 'writing' })
         useAppStore.setState({ projects: useAppStore.getState().projects.map((p) => (p.id === updated.id ? updated : p)) })
@@ -1044,7 +1066,7 @@ export function WritingPage(): React.JSX.Element {
         latexSource: result.latexSource,
         updatedAt: new Date().toISOString()
       })
-      setView('latex')
+      setView('typeset')
       toast.success(`已从 Papilot 导入 ${result.sections.length} 节：${result.mainFile}`)
       if (result.warnings.length) toast.info(result.warnings.join('；'))
     } catch (err) {
@@ -1188,6 +1210,9 @@ export function WritingPage(): React.JSX.Element {
             >
               长文架构{draft.longform ? ` · ${draft.longform.chapters.filter((chapter) => chapter.status !== 'planned').length}/${draft.longform.chapters.length}` : ''}
             </Button>
+            <Button variant={flowingOpen ? 'default' : 'ghost'} icon={<Sparkle size={15} />} onClick={() => setFlowingOpen((open) => !open)}>
+              Flowing
+            </Button>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <Button variant="ghost" icon={<ArrowsLeftRight size={15} />}>Papilot</Button>
@@ -1255,7 +1280,7 @@ export function WritingPage(): React.JSX.Element {
         </div>
       ) : null}
 
-      <div className="writing-layout">
+      <div className={view === 'typeset' ? 'writing-layout is-typeset' : 'writing-layout'}>
         <aside className="draft-outline">
           <div className="draft-outline__head">
             <span className="eyebrow">OUTLINE / 章 节</span>
@@ -1332,6 +1357,7 @@ export function WritingPage(): React.JSX.Element {
                 {saveState === 'saved' ? '已落盘' : saveState === 'saving' ? '保存中…' : saveState === 'dirty' ? '未保存' : '保存失败'}
               </span>
               <div className="segmented">
+                <button type="button" className="segmented__item" aria-pressed={view === 'typeset'} onClick={() => setView('typeset')}>排版</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'latex'} onClick={() => setView('latex')}>LaTeX</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'edit'} onClick={() => setView('edit')}>编辑</button>
                 <button type="button" className="segmented__item" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>预览</button>
@@ -1340,7 +1366,7 @@ export function WritingPage(): React.JSX.Element {
               <Button size="sm" variant="ghost" title="立即保存（Ctrl+S）" onClick={() => void saveDraft(draft, false)}>保存</Button>
             </div>
           </div>
-          {view !== 'latex' ? (
+          {view !== 'latex' && view !== 'typeset' ? (
             <div className="paper__section-head">
               <input
                 className="paper__section-title"
@@ -1351,7 +1377,41 @@ export function WritingPage(): React.JSX.Element {
               <span className="paper__wordcount mono">{activeSection?.wordCount.toLocaleString('zh-CN') ?? 0} 字</span>
             </div>
           ) : null}
-          {view === 'latex' ? (
+          {view === 'typeset' ? (
+            <div className="paper__typeset">
+              <div className="paper__typeset-source">
+                <div className="paper__latex-bar">
+                  <div>
+                    <span className="eyebrow">LATEX SOURCE</span>
+                    <b>{activeLatexTemplate.name}</b>
+                    <span className="mono">{activeLatexTemplate.documentClass} · {activeLatexTemplate.bibStyle}</span>
+                  </div>
+                  <div className="paper__latex-actions">
+                    <Button size="sm" variant="ghost" onClick={syncSectionsFromLatex}>同步到章节</Button>
+                    <Button size="sm" variant="ghost" onClick={regenerateLatex}>从章节重生成</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void exportLatex()}>导出 .tex</Button>
+                  </div>
+                </div>
+                <textarea
+                  ref={latexEditorRef}
+                  className="paper__latex-editor"
+                  value={latexSource}
+                  readOnly={aiBusy}
+                  onChange={(event) => updateLatex(event.currentTarget.value)}
+                  onBlur={() => {
+                    if (draft && dirtyRef.current) void saveDraft(draft, true)
+                  }}
+                  spellCheck={false}
+                  aria-label="LaTeX 源"
+                />
+              </div>
+              <LatexPreview
+                projectId={project?.id}
+                documentId={draft?.id}
+                source={latexSource}
+              />
+            </div>
+          ) : view === 'latex' ? (
             <div className="paper__latex">
               <div className="paper__latex-bar">
                 <div>
@@ -1408,7 +1468,11 @@ export function WritingPage(): React.JSX.Element {
           )}
           <div className="paper__foot">
             <span className="mono">
-              {view === 'latex' ? `LATEX / ${activeLatexTemplate.id.toUpperCase()}` : `SECTION ${String(sectionIndex + 1).padStart(2, '0')} / ${view === 'edit' ? 'EDIT' : 'PREVIEW'}`}
+              {view === 'typeset'
+                ? `TYPESET / ${activeLatexTemplate.id.toUpperCase()}`
+                : view === 'latex'
+                  ? `LATEX / ${activeLatexTemplate.id.toUpperCase()}`
+                  : `SECTION ${String(sectionIndex + 1).padStart(2, '0')} / ${view === 'edit' ? 'EDIT' : 'PREVIEW'}`}
             </span>
             <span className="paper__foot-hint">
               {activeSection?.key === 'references' ? '参考文献仅作格式参考，投稿前请按目标期刊核对。' : '保持句子里有具体信息；不确定的内容标为【待补充】。'}
@@ -1645,6 +1709,14 @@ export function WritingPage(): React.JSX.Element {
         </aside>
       </div>
 
+      <FlowingAssistant
+        open={flowingOpen}
+        papers={papers}
+        contextText={activeSection?.content ?? ''}
+        onClose={() => setFlowingOpen(false)}
+        onInsert={insertFlowingText}
+      />
+
       <TemplateModal
         open={templateOpen}
         onOpenChange={setTemplateOpen}
@@ -1731,7 +1803,3 @@ export function WritingPage(): React.JSX.Element {
 function currentTargetSafe(event: React.ChangeEvent<HTMLTextAreaElement>): string {
   return event.currentTarget.value
 }
-
-
-
-

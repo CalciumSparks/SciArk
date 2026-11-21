@@ -46,6 +46,7 @@ import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
 import type { CampusSearchService } from './campusSearch'
 import type { LongformService } from './longform'
+import type { LatexPreviewService } from './latexPreview'
 import type { UsageLedger } from './usage'
 import type { AnnotationsService } from './annotations'
 import type { JobService } from './jobs'
@@ -88,6 +89,7 @@ export interface IpcContext {
   campus: CampusBrowser
   campusSearch?: CampusSearchService | null
   longform?: LongformService | null
+  latexPreview?: LatexPreviewService | null
   usage: UsageLedger
   annotations: AnnotationsService
   jobs: JobService
@@ -219,7 +221,7 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronTransport()): void {
-  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, longform, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
+  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, longform, latexPreview, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
     ctx
   const electron = electronApi()
   const dialog = electron?.dialog ?? ({
@@ -1070,6 +1072,16 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   })
 
   handle(IPC.aiCancel, (requestId) => ai.cancel(asString(requestId, 80)))
+  handle(IPC.latexCompile, (request) => {
+    if (!latexPreview) throw new Error('LaTeX 预览服务尚未接入当前运行方式。')
+    const input = request && typeof request === 'object' ? (request as Record<string, unknown>) : {}
+    return latexPreview.compile({
+      source: asString(input.source, 1_500_000),
+      projectId: typeof input.projectId === 'string' ? asString(input.projectId, 80) : undefined,
+      documentId: typeof input.documentId === 'string' ? asString(input.documentId, 80) : undefined,
+      bibtex: typeof input.bibtex === 'string' ? asString(input.bibtex, 2_000_000) : undefined
+    })
+  })
 
   // ── V2: PDF annotations, compute jobs, usage ledger, research agent ────────
   handle(IPC.papersPdfData, (projectId, paperId) =>

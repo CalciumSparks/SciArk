@@ -1,6 +1,6 @@
 # SciArk 2.x 验收记录
 
-日期：2026-11-21（2.9.2 修订）
+日期：2026-11-21（2.10.0 修订）
 环境：Windows 11 x64 · Node 24 · Electron 45.2.3 · pnpm 12
 课题：`钠电池阳极材料综述`（26 篇文献）与 `现代人工智能是“效率外挂”还是“思维代偿”？`
 
@@ -16,7 +16,7 @@
 | Web 客户端 | `pnpm run build:web` | 通过 |
 | Web 服务端 | `pnpm run build:server` | `out/server/index.cjs` 3.6 MB |
 | Windows 打包 | `pnpm package:win` | NSIS、portable、win-unpacked 均生成 |
-| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.9.2-win64-portable.zip` |
+| 绿色 ZIP | `pnpm package:zip` | `SciArk-2.10.0-win64-portable.zip` |
 
 测试覆盖新增：`tests/rag.test.ts`（11）、`tests/zotero.test.ts`（18）、`tests/runProtocol.test.ts`（19）、`tests/discovery.test.ts`（15）、`tests/molecule.test.ts`（47）、`tests/smiles.test.ts`（7）、`tests/quantumCube.test.ts`（6）、`tests/usage.test.ts`（7）、`tests/promptLayout.test.ts`（6）、`tests/searchStrategy.test.ts`（6）。
 
@@ -322,7 +322,7 @@
 - **项目创建与切换**：新建项目可选“使用同名已有文件夹（保留里面的 PDF 和资料）”；同名文件夹已有 `.sciarkproj` 时拒绝覆盖。`projects.open()` 通过 `projects:opened` 广播同步 renderer store，程序化打开后当前课题、页面标题/localStorage 一致。
 - **WOS RIS**：`parseRis` 兼容 CR/LF/CRLF，读取 `C3/AD` 机构、`AN` accession、`TC/Z9` 被引；方向评估「从文献库补全」读取 `wosCitations`，自动统计 WOS 条数与平均被引，未获取字段留空。
 - **验证**：typecheck 通过；41 文件 334 项测试通过；真实材料项目 WOS 4/6（568/677 条）自动补全得到平均被引 50.7/43.2；项目程序化打开后 UI 同步已实测。
-- **打包**：`SciArk-2.9.1-x64.exe` 151,585,827B SHA256 `E860618387BE5F7D17F6E9DB8E93E17F91EE39C5643927053615CFA4CF14B466`；`SciArk-2.9.1-portable.exe` 134,593,520B SHA256 `79C2C3E0EECBE375B01AD66C03F6DC38951EA9FA20351DC2DE2E0C4330234B77`；`SciArk-2.9.2-win64-portable.zip` 201,681,492B SHA256 `B6C65F1F69A74FB596DD65F7EF0E5B2DF5D929E4E41C9792372E119970E43758`。
+- **打包**：`SciArk-2.9.1-x64.exe` 151,585,827B SHA256 `E860618387BE5F7D17F6E9DB8E93E17F91EE39C5643927053615CFA4CF14B466`；`SciArk-2.9.1-portable.exe` 134,593,520B SHA256 `79C2C3E0EECBE375B01AD66C03F6DC38951EA9FA20351DC2DE2E0C4330234B77`；`SciArk-2.9.1-win64-portable.zip` 201,681,492B SHA256 `B6C65F1F69A74FB596DD65F7EF0E5B2DF5D929E4E41C9792372E119970E43758`。
 
 ## 31. 2.9.2 WOS 产品导入、方向报告写回与 Zotero 双向同步
 
@@ -332,7 +332,23 @@
 - **验证**：typecheck 通过；41 文件 335 项测试通过；build/build:web/build:server 通过。
 - **打包**：`SciArk-2.9.2-x64.exe` 151,589,040B SHA256 `2CF6F64E4B3D9F550C6D02964A22BA20A7019EF4993EFC6978B3D4DEEFC95139`；`SciArk-2.9.2-portable.exe` 134,555,242B SHA256 `75D8842517F53D7EEBB522A6390412D1D394689261F1D0399CF107F8A3906DAA`；`SciArk-2.9.2-win64-portable.zip` 201,686,624B SHA256 `3FDD4D05AB617700923C7A1F6F56836704B115D6BD1199882F73B5CF7798496B`。
 
-## 32. 未完成/已知限制
+## 32. 2.10.0 LaTeX 实时排版与 Flowing 写作助手
+
+- **LaTeX 默认排版视图**：写作舱 view 增加 `typeset` 并设为默认；左侧整篇 LaTeX 源，右侧 Tectonic 编译的 A4 PDF；900ms debounce、页码/缩放/重新编译、失败保留上次成功 PDF；错误行从 Tectonic 日志解析，过滤 Missing character/Overfull 等非阻断 warning。
+- **编译服务**：`LatexPreviewService` 串行队列，75s 超时；临时目录编译；CJK 自动注入 ctex/Fandol 与 `\emergencystretch`，省略 `\bibliographystyle/\bibliography`；源码上限 1.5MB；不改写已保存 `.tex`。
+- **离线 Tectonic**：`resources/tectonic` 内置 Tectonic 0.15.0（约 50MB）与预热宏包缓存（约 62MB）；`electron-builder.yml` 以 extraResources 分发到 `resources/tectonic`；MIT 许可见 `resources/tectonic/LICENSE`。
+- **Flowing 助手**：写作舱右侧浮动面板，三 tab：
+  - 文献：按当前段落/关键词匹配本课题库，插入当前参考文献编号；
+  - 证据：当前段落 + 最多 5 篇候选摘要交模型判定 support/partial/unsupported，给理由与收紧建议；
+  - 续写/提问：围绕当前段落续写或提问，可插入光标。
+  - 实现 `FlowingAssistant.tsx` + `flowing-assistant.css` + `WritingPage.insertFlowingText`；`api.ai.stream` 事件按 requestId 匹配，75s 超时。
+- **实测**：材料项目写作舱「排版」编译 4,092ms、9 页；Tectonic 错误过滤有效；Flowing 面板 3 tabs、8 篇匹配文献；证据审查对方向 4/6 数量陈述判“证据不足”并给出检索凭证建议；提问返回方法学限定建议。
+- **方向1 WOS**：158 条 RIS 经产品导入，去重 1 条后入库 157 条；项目总文献 1423；报告补方向1 热度行、WOS 证据段、对比表与检索式；方向评估 d1 默认 158/44.1/32。
+- **已知边界**：当前是“LaTeX 源 + 实时 PDF”的双栏所见即所得，不是 PDF 内直接改写；尚未实现逐字 ghost-text 自动补全、富文本 LaTeX 节点编辑和自建引用节点。Flowing 助手不替代作者核对。
+- **质量门**：typecheck 通过；41 文件 335 项测试通过；build/build:web/build:server 通过。
+- **打包**：`SciArk-2.10.0-x64.exe` 198,146,082B SHA256 `5C697C7B8BFE7454F4E4700A3E9334C6B76CCC9F3DEDA3856920076FA0C3D9A3`；`SciArk-2.10.0-portable.exe` 160,246,690B SHA256 `34643EAE59161EFB07AB04F1C438E3221DF43EF48494DCF2904D3030BC1800D0`；`SciArk-2.10.0-win64-portable.zip` 261,043,885B SHA256 `71B5EA0042CED746866AC2A97168BDFD1CDB483BF47758636757DA13B94A7035`。
+
+## 33. 未完成/已知限制
 
 - Linux 已配置 AppImage/deb 目标，但未在本机产出安装包；Android 是 PWA，不是原生 APK。
 - 真实双机局域网、真实 Zotero 库、真实 Gaussian/ORCA 计算未验收。

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { LatexCompileRequest, LatexCompileResult } from '../shared/latexPreview'
 import type {
   AIRequest,
   AIStreamEvent,
@@ -96,7 +97,7 @@ const IPC = {
   templatesList: 'templates:list', templatesSave: 'templates:save', templatesRemove: 'templates:remove',
   evolutionSnapshot: 'evolution:snapshot', evolutionLearn: 'evolution:learn', evolutionContext: 'evolution:context',
   evolutionClear: 'evolution:clear', evolutionOpenFolder: 'evolution:open-folder',
-  aiCancel: 'ai:cancel', aiEvent: 'ai:event', campusOpen: 'campus:open', campusClose: 'campus:close',
+  aiCancel: 'ai:cancel', aiEvent: 'ai:event', latexCompile: 'latex:compile', campusOpen: 'campus:open', campusClose: 'campus:close',
   annotationsList: 'annotations:list', annotationsSave: 'annotations:save', annotationsRemove: 'annotations:remove',
   annotationsPaperText: 'annotations:paper-text', annotationsAsk: 'annotations:ask',
   jobsList: 'jobs:list', jobsCreate: 'jobs:create', jobsCancel: 'jobs:cancel', jobsRetry: 'jobs:retry',
@@ -287,6 +288,9 @@ const api: SciArkAPI = {
       ipcRenderer.on(IPC.aiEvent, listener)
       return () => ipcRenderer.removeListener(IPC.aiEvent, listener)
     }
+  },
+  latex: {
+    compile: (request: LatexCompileRequest) => invoke<LatexCompileResult>(IPC.latexCompile, request)
   },
   annotations: {
     list: (projectId: string, paperId?: string) => invoke<PdfAnnotation[]>(IPC.annotationsList, projectId, paperId),

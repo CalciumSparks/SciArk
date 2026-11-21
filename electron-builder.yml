@@ -20,6 +20,8 @@ extraResources:
     to: icon.png
   - from: resources/skills
     to: skills
+  - from: resources/tectonic
+    to: tectonic
 asar: true
 compression: normal
 win:

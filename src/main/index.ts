@@ -22,6 +22,7 @@ import { CapabilityRegistry } from './capabilities'
 import { ClusterService } from './cluster'
 import { ManuscriptService } from './manuscript'
 import { LongformService } from './longform'
+import { LatexPreviewService } from './latexPreview'
 import { ZoteroService } from './zotero'
 import { currentLan, registerIpc } from './ipc'
 import type { SciArkDB } from './db'
@@ -484,6 +485,7 @@ app.whenReady().then(() => {
   const cluster = new ClusterService(db, aiService)
   const manuscript = new ManuscriptService(db, aiService)
   const longform = new LongformService(db, aiService)
+  const latexPreview = new LatexPreviewService()
   const capabilities = new CapabilityRegistry({
     db,
     projects: projectStore,
@@ -525,6 +527,7 @@ app.whenReady().then(() => {
     campus,
     campusSearch,
     longform,
+    latexPreview,
     usage: usageLedger,
     annotations,
     jobs,

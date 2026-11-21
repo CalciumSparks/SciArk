@@ -7,6 +7,7 @@ import type { RagAskResult, RagSearchResult } from './ragApi'
 import type { ResearchCapability, ResearchInvokeResult, ClusterResult, ManuscriptResult } from './research'
 import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from './interop'
 import type { LongformAuditResult, LongformChapterResult, LongformPlanInput, LongformStatus } from './longform'
+import type { LatexCompileRequest, LatexCompileResult } from './latexPreview'
 import type { RunFrame } from './runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
 import type {
@@ -309,6 +310,9 @@ export interface SciArkAPI {
     cancel(requestId: string): Promise<void>
     onEvent(callback: (event: AIStreamEvent) => void): () => void
   }
+  latex: {
+    compile(request: LatexCompileRequest): Promise<LatexCompileResult>
+  }
   annotations: {
     list(projectId: string, paperId?: string): Promise<PdfAnnotation[]>
     save(projectId: string, paperId: string, input: AnnotationInput): Promise<PdfAnnotation>
@@ -494,6 +498,7 @@ export const IPC = {
   aiStream: 'ai:stream',
   aiCancel: 'ai:cancel',
   aiEvent: 'ai:event',
+  latexCompile: 'latex:compile',
   annotationsList: 'annotations:list',
   annotationsSave: 'annotations:save',
   annotationsRemove: 'annotations:remove',
