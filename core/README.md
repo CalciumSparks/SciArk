@@ -11,9 +11,9 @@ core/
 ├── sciark-core/          the core (rlib + cdylib)
 │   ├── src/              dispatch, store, models, paths, settings, C ABI,
 │   │                     index (Electron recent-projects fallback), papers,
-│   │                     literature (Crossref/OpenAlex), storage errors
-│   ├── tests/            contract, C ABI and M2 integration tests + fixtures
-├── scripts/              smoke-abi.ps1, smoke-m2.ps1 (Windows C ABI round-trips)
+│   │                     drafts, literature (Crossref/OpenAlex), storage errors
+│   ├── tests/            contract, C ABI, M2 and M3 integration tests + fixtures
+├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m3.ps1 (Windows C ABI round-trips)
 ├── sciark-cli/           `sciark-cli` harness for smoke tests
 └── sciark-jni/           `sciark_jni` cdylib for Android
 ```
@@ -89,10 +89,10 @@ cargo run -p sciark-cli -- literature.sources --pretty
 
 ## M2: launcher fallback, literature and papers
 
-`core.version` is now `0.3.0` (M2 introduced `0.2.0`; contract stays `1`; the additions
-are new methods and new error detail). See `protocol/native-core-v1.md` for the exact
-shapes and `platforms/shared/native-m2.sample.json` / `native-m2_1.sample.json` for
-reference payloads.
+M2 introduced `core.version` `0.2.0` (contract stays `1`; the additions are new methods
+and new error detail). See `protocol/native-core-v1.md` for the exact shapes and
+`platforms/shared/native-m2.sample.json` / `native-m2_1.sample.json` for reference
+payloads.
 
 - **Read-only launcher fallback.** `projects.list`/`app.bootstrap` merge the SQLite
   `projects` table with the Electron `recent-projects.json` index and each entry's
@@ -120,8 +120,8 @@ against JSON fixtures in `sciark-core/tests/fixtures/`.
 
 ## M2.1: `papers.list`
 
-`core.version` is now `0.3.0` (contract still `1`). `papers.list` reads one project's
-paper library without writing or migrating anything:
+M2.1 shipped `core.version` `0.3.0` (contract still `1`). `papers.list` reads one
+project's paper library without writing or migrating anything:
 
 - Params: `{ "projectId": string, "limit"?: number, "offset"?: number }`. `projectId`
   is required and non-empty; `limit` defaults to `50` and must be `1..=200`; `offset`
@@ -141,6 +141,46 @@ paper library without writing or migrating anything:
   papers yet.
 
 `platforms/shared/native-m2_1.sample.json` holds reference request/response payloads.
+
+## M3: `drafts.list`, `drafts.get` and `drafts.save`
+
+`core.version` is now `0.4.0` (contract still `1`). M3 adds the writing-cabin surface for
+the native clients; every earlier payload keeps its shape:
+
+- **`drafts.list`** — `{ "projectId": string }` → `{ "drafts": DraftSummary[] }`, where
+  every summary is `{id,title,updatedAt,templateId?,wordCount,sectionCount}`. Ordering is
+  `updated_at DESC, id ASC`. A missing database/table or a project without drafts is an
+  empty list (no schema is created); an unknown project is also empty, like
+  `papers.list`, because launcher index-only projects have no native rows. There is no
+  paging in M3: the writing cabin loads one project's drafts.
+- **`drafts.get`** — `{ "projectId": string, "draftId"?: string }` → `DraftDocument`.
+  With no `draftId` (or a blank one) the newest draft is returned; a missing database,
+  table, draft or a draft owned by another project is `not_found`. Malformed stored
+  `sections` JSON reads as `[]`, not an error.
+- **`drafts.save`** — `{ "projectId": string, "draft": {id?,title,sections,latexSource?,templateId?} }`
+  → the stored `DraftDocument`. `sections` is a required array (0..=200); an empty array
+  is a valid blank draft. Section `key`/`title` are non-empty and ≤120/≤300 characters,
+  `content` is ≤1,500,000 characters, `title` is ≤300 and blank becomes `未命名文稿`,
+  `latexSource` is ≤8,000,000 characters, `templateId` is ≤120 and `id` is ≤80. A blank
+  id generates a UUID v4; an id owned by another project is `invalid_params`. The project
+  must exist in the native database, else `not_found`. Validation happens before the
+  database is opened.
+- **Storage.** The first save creates a minimal `drafts` table additively
+  (`id,project_id,title,sections,latex_source,template_id,created_at,updated_at` plus
+  `idx_sciark_drafts_project`); an existing Electron-shaped table is extended with only
+  the columns it lacks. No column or table is dropped. Electron-only
+  `template_name`/`template_plan`/`longform` are preserved untouched, and `created_at`
+  is preserved on update. Omitting `templateId` clears `template_id`, matching Electron
+  `saveDraft`.
+- **Word counts are computed by the core.** A CJK character counts as one, a maximal run
+  of other alphanumeric characters counts as one, and whitespace/punctuation count as
+  zero. Section `wordCount` counts its `content`; the summary `wordCount` is the sum over
+  sections. LaTeX source is not counted, matching the Electron writing page total. This
+  intentionally differs from Electron's renderer character count
+  (`text.replace(/\s+/g, '').length`).
+
+`platforms/shared/native-m3.sample.json` holds reference request/response payloads, and
+`core/scripts/smoke-m3.ps1` exercises them through the C ABI.
 
 ## Storage and environment
 
@@ -165,6 +205,9 @@ Schema policy (additive only):
   `SciArkDB.migrate()` uses (`ALTER TABLE ... ADD COLUMN`). Existing rows, indexes and
   other tables are never dropped, renamed or rewritten.
 - A table without `id`/`title` is reported as `storage_error` instead of being rebuilt.
+- The `drafts` table follows the same policy: created on the first save, extended only
+  with missing columns, never dropped or rewritten. A `drafts` table without
+  `id`/`project_id`/`title` is `storage_error`.
 - `PRAGMA journal_mode` is never changed; a 5 s busy timeout tolerates a running
   Electron instance.
 
@@ -193,12 +236,15 @@ checks `sciark_core_version()`, then dispatches `projects.create`, `projects.lis
 `app.bootstrap` and a malformed request against a throwaway database.
 `core/scripts/smoke-m2.ps1` adds the M2/M2.1 surface: `literature.sources`, a double
 `papers.import` (import then duplicate), `papers.list` (mapping, ordering and paging) and
-the typed `storage_error` payload.
+the typed `storage_error` payload. `core/scripts/smoke-m3.ps1` adds the M3 surface:
+schema-tolerant empty reads, a blank draft, a CJK draft with computed section counts,
+update round-trips, ordering, `get` with and without `draftId`, and invalid payloads.
 
 ```powershell
 pwsh core/scripts/smoke-abi.ps1
 pwsh core/scripts/smoke-abi.ps1 -DllPath C:\build\sciark_core.dll
 pwsh core/scripts/smoke-m2.ps1
+pwsh core/scripts/smoke-m3.ps1
 ```
 
 ### C# (WinUI 3)
@@ -275,10 +321,11 @@ Last verified on 2026-11-21 on Windows against the Fedora 43 WSL cross build (Ru
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test` | 77 passed, 0 failed (27 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,662,994 B, M2.1), `sciark-cli.exe` (11,735,301 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `8435C03B00D2BCC8A12DDB630574B966E7347520B4C297B9809820E5069813DD` |
-| `pwsh core/scripts/smoke-abi.ps1` | all ABI checks pass (status 0 round-trip; malformed request → status 1) |
+| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 94 passed, 0 failed (31 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage, 13 `drafts`) |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,761,026 B, M3), `sciark-cli.exe` (11,832,811 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `DE48E926DAD967A7EB57A3C7FED568C5768ABB35162975AB2DD07B213A7B8F3F` |
+| `pwsh core/scripts/smoke-abi.ps1` | all ABI checks pass (version 0.4.0; status 0 round-trip; malformed request → status 1) |
 | `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe, `papers.list` mapping/paging and typed `storage_error` checks pass through P/Invoke |
+| `pwsh core/scripts/smoke-m3.ps1` | draft list/get/save, blank and CJK drafts, update/createdAt, ordering and invalid payloads pass through P/Invoke (35 checks) |
 | WinUI `NativeCore` probe (M2 build) | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |
 | WinUI M2 client, live run | `literature.search("microplastic sedimentation", 2 sources, limit 10)` → 10 results after merging 5 duplicates, per-source reports Crossref ok/20 hits, OpenAlex ok/20 hits; `papers.import` → `imported:1, duplicates:0`; read-only `%APPDATA%\SciArk` DB → `storage_error` with `dataDir/dbPath/storage{kind,writable,dbExists}` + 5 index projects. Screenshots: `platforms/windows/docs/screenshots/{radar,radar-import,storage-error}.png` |
 

@@ -1,8 +1,9 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 文献雷达 / 文献库）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 + M3 写作舱）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
-并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**和**已收入文献库**。
+并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库**，以及 M3 foundation 的
+**写作舱草稿编辑器**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
 - 工作区壳：左侧 00–09 模块导航 + 课题档案 + 原生核心状态
@@ -12,10 +13,14 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
 - **已收入文献库**（02）：收入后调用 `papers.list`，显示当前课题库总篇数和按时间倒序的
   已收入文献（标题 / 年份 / 期刊 / 来源）；打开课题时自动重读，可手动刷新；空库、分页截断、
   核心未部署、存储不可写都有独立文案
+- **写作舱**（06）：`drafts.list / get / save` 的草稿列表与标题、章节列表、LaTeX 源码编辑器
+  （等宽、主 tab）与章节内容编辑器（次 tab）、保存按钮；打开课题时重读，空课题可创建空白草稿；
+  显示核心返回的保存时间与字数；核心没有 drafts 契约时明确降级，不伪造编译或 PDF
 - 核心缺失 / M2 方法未部署 / 网络失败都有可操作的应用内提示，不崩溃、不伪造数据
 - 浅色纸感 / 松绿配色（对齐 Electron 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
 
 > 平台状态：这不是功能对等版本。01 研究航图、03 方案设计仍是占位页，04–09 等 M3/M4 迁移。
+> 06 写作舱是 M3 foundation：源码与结构化草稿可用，排版预览 / 编译 / `.docx` 导出留待 M3.1+。
 
 ## 构建
 
@@ -140,6 +145,30 @@ M2 的文献雷达和结构化 `storage_error` 需要 `core.version` 0.2.0 的 D
 `papers.list` 需要 **core 0.3.0**。若部署的仍是 0.2.0，文献库卡片会显示「当前核心还没有
 papers.list」，雷达检索和收入本身仍可使用。
 
+## 写作舱（06）
+
+模块 06 的草稿编辑器全部走核心 `drafts.*`，客户端不直接打开 SQLite、不缓存草稿：
+
+- `drafts.list {projectId}`：打开 06 时读取当前课题草稿，按核心返回的更新时间倒序显示标题、
+  字数、章节数和更新时间；再次打开课题或切回 06 会重读，切换草稿会重新 `drafts.get`
+- `drafts.get {projectId, draftId}`：读取标题、`sections[{key,title,content}]` 与 `latexSource`；
+  缺省 `draftId` 时取最新一份，核心返回 `not_found` 时显示「草稿不存在」
+- `drafts.save {projectId, draft}`：保存标题、章节、LaTeX 源码；客户端不发送时间戳与字数，
+  由核心生成 id / 时间戳并重新计算字数。新草稿（空态按钮）也通过一次 `drafts.save` 创建
+- 编辑区有两个 tab：**LaTeX 源码**（主 tab）是等宽 `Cascadia Mono / Consolas` 多行 TextBox，
+  不自动换行、双向滚动；**章节内容**（次 tab）左侧是章节列表，右侧是等宽章节标题与正文编辑器
+- 四种界面状态分离：加载中、空课题（无草稿，可「新建空白草稿」）、编辑器、错误提示；
+  保存成功后在页脚显示「已保存 yyyy-MM-dd HH:mm · N 字（核心）· N 章节」，
+  有未保存修改时显示红色「● 未保存」，此时切换草稿会要求先保存或重新加载
+- 空标题按「未命名草稿」保存；空章节内容保留为空字符串，不编造正文
+- 核心 0.3.0 及更早没有 drafts 方法：界面明确显示「当前核心还不支持 drafts 契约」，
+  禁用新建 / 保存，并提供「重新检测核心」；不会把未知方法显示成空库，也不会伪造保存
+- 界面标注「LaTeX 源码模式，排版预览 M3.1」：本阶段不做编译、PDF 或排版预览，
+  也不会用一张假预览图冒充编译结果
+
+`drafts.*` 需要 **core 0.4.0** 的 DLL。核心未部署 / 存储不可写 / 未知课题等错误分别以红色或
+金色提示呈现，不会吞掉错误，也不会影响 02 文献雷达与文献库。
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -162,18 +191,21 @@ platforms/windows/
 ├─ SciArk.NativeCore/       # 无 UI 依赖的契约 + P/Invoke 客户端（可被探针/其他壳复用）
 │  ├─ NativeCoreClient.cs   #   JSON 信封、DllImportResolver、Probe、类型化方法
 │  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 雷达与文献库类型
+│  ├─ DraftContracts.cs     #   drafts.list/get/save 的草稿、章节、保存请求模型
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
 │  └─ NativeCoreStatus.cs   #   状态模型（Unknown/Ready/MissingLibrary/Failed）
-├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析、papers.list 往返
+├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析、papers/drafts 往返
 └─ SciArk.WinUI/
    ├─ Styles/Theme.xaml     # paper/pine 调色板、字体、Light 主题覆盖
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
    ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
-   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库）
+   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库 + 06 写作舱）
+   ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑器、保存状态与降级
    ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
-   └─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
+   ├─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
+   └─ Models/DraftItems.cs  # 草稿列表行 / 章节行 / 本地字数估算
 ```
 
 ## 验证
@@ -187,6 +219,8 @@ $env:SCIARK_DATA_DIR = '<scratch dir>'
 $env:SCIARK_PROBE_LIBRARY = '1'
 dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 
+# 同一开关还会跑 drafts.save → drafts.list → drafts.get → 再保存的往返
+```
 # 退出码：0 = 全部通过；1 = 断言失败；2 = 核心未部署（其余检查通过，属预期）
 ```
 
@@ -197,6 +231,10 @@ dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 `literature.sources` / `literature.search` 在 M1 核心上的 `unknown_method` 降级（M2 核心上为可用性检查）、
 `PaperSummary` / `PaperListResult` 对缺省字段的容忍，以及 `papers.list` 的参数校验、
 未知课题的空库行为与（设置 `SCIARK_PROBE_LIBRARY=1` 时的）导入 → 列表 → 重复导入 → limit/offset 往返。
+M3 的 drafts 检查：`DraftSaveRequest` 不发送服务端字段（`id` 为空时不发 id、不发时间戳和字数）、
+`DraftListResult` / `DraftDocument` 的 JSON 形状、0.3 核心上的 `unknown_method` 降级，以及
+`SCIARK_PROBE_LIBRARY=1` 时 `drafts.save`（两章 + LaTeX）→ `drafts.list` → `drafts.get` →
+无 id 取最新 → 带 id 原位更新的完整往返。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
@@ -207,23 +245,27 @@ dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 - [文献雷达：Crossref / OpenAlex 真实检索结果](docs/screenshots/radar.png)
 - [文献雷达：勾选后收入当前课题](docs/screenshots/radar-import.png)
 - [已收入文献库：收入后的课题库总数与文献列表](docs/screenshots/library.png)
+- [写作舱：0.4.0 核心下已保存的草稿、LaTeX 源码编辑器与保存状态](docs/screenshots/writing.png)
 
-实测记录（2026-11-21，.NET SDK 9.0.321，`sciark_core.dll` **0.3.0** / contract 1，
-`11,662,994` 字节，SHA256 `8435C03B00D2BCC8A12DDB630574B966E7347520B4C297B9809820E5069813DD`）：
+实测记录（2026-11-21，.NET SDK 9.0.321，`sciark_core.dll` **0.4.0** / contract 1，
+`11,761,026` 字节，SHA256 `DE48E926DAD967A7EB57A3C7FED568C5768ABB35162975AB2DD07B213A7B8F3F`）：
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 项目构建 | `dotnet build SciArk.WinUI\SciArk.WinUI.csproj -p:Platform=x64` | 0 警告 0 错误（全量约 14s，增量 6.5s） |
+| 项目构建 | `dotnet build SciArk.WinUI\SciArk.WinUI.csproj -p:Platform=x64` | 0 警告 0 错误（全量约 14s，增量 5s） |
 | 解决方案构建 | `dotnet build SciArk.Windows.sln -p:Platform=x64` | 0 警告 0 错误 |
-| 探针（core 0.3.0） | `dotnet run --project SciArk.NativeCore.Probe` | 31/31 通过，退出码 0；`papers.list` 未知课题返回空库 |
-| 探针（papers.list 往返） | `$env:SCIARK_DATA_DIR='<可写目录>'; $env:SCIARK_PROBE_LIBRARY='1'; dotnet run ...` | 38/38 通过，退出码 0；导入 2 → 列表 2 → 重复导入 0/2 → limit/offset 切片正确 |
+| 探针（core 0.4.0） | `$env:SCIARK_CORE_DLL=<0.4.0 dll>; $env:SCIARK_DATA_DIR='<可写目录>'; $env:SCIARK_PROBE_LIBRARY='1'; dotnet run --project SciArk.NativeCore.Probe` | **54/54 通过，退出码 0**；含 `drafts.save`（两章 + LaTeX）→ `list` → `get` → 无 id 取最新 → 原位更新，以及 `papers.list` 往返 |
+| 探针（core 0.3.0 降级） | 同上，DLL 换回 0.3.0、`SCIARK_PROBE_LIBRARY=0` | 35/35 通过，退出码 0；`drafts.*` 为 JSON `unknown_method`，界面显示金色降级提示且不伪造保存 |
 | 探针（核心未部署） | 移走 `sciark_core.dll` 后同上 | 降级检查通过，退出码 2（属预期） |
-| 运行（默认目录） | `SciArk.WinUI.exe` | 核心 0.3.0 就绪；`%APPDATA%\SciArk\sciark.db` 只读 → 结构化存储面板 + 最近记录兜底 |
-| 运行（可写目录） | `SCIARK_DATA_DIR=<writable>` | 最近课题 2 个；工作台显示核心 0.3.0 / contract v1 |
-| 文献雷达 | 检索 `microplastic sedimentation` | Crossref 20 条 / OpenAlex 20 条，合并重复 5 条，约 2.4–4.7s |
-| 收入 | 勾选 1 条 → 收入当前课题 | 雷达结果保留；`已收入 1 篇，重复 0 篇；当前课题库中共 1 篇，本次会话累计收入 1 篇。` |
-| 文献库重载 | 重新启动进程 → 打开同一课题 → 02 | 未检索也显示 `共 1 篇` 与已存文献行（`papers.list` 从库重载） |
-| 空文献库 | 新建课题 → 02 | `共 0 篇` + 「还没有收入文献。检索后勾选结果并点击「收入当前课题」…」 |
+| 运行（默认目录） | `SciArk.WinUI.exe` | 核心 0.4.0 就绪；`%APPDATA%\SciArk\sciark.db` 只读 → 结构化存储面板 + 最近记录兜底 |
+| 运行（可写目录） | `SCIARK_DATA_DIR=<writable>` | 最近课题可打开；工作台显示核心 0.4.0 / contract v1 |
+| 写作舱空态 | 新课题 → 06 | 「这个课题还没有草稿」+「新建空白草稿」；`drafts.list` 返回空数组 |
+| 写作舱保存 | 新建空白草稿 → 填标题 / LaTeX / 章节正文 → 保存 | 一次 `drafts.save` 创建并回写；列表显示 `80 字 · 1 章节`，页脚 `已保存 2026-11-21 19:27 · 80 字（核心） · 1 章节`；从未调用编译或 PDF |
+| 写作舱重载 | 重启进程 → 打开同一课题 → 06 | 自动 `drafts.list` + `drafts.get`；1 份草稿、80 字、章节正文可见，未误标「未保存」 |
+| 文献雷达 | 检索 `microplastic sedimentation`（M2 记录，0.3.0 DLL） | Crossref 20 条 / OpenAlex 20 条，合并重复 5 条，约 2.4–4.7s |
+| 收入 | 勾选 1 条 → 收入当前课题（M2 记录，0.3.0 DLL） | 雷达结果保留；`已收入 1 篇，重复 0 篇；当前课题库中共 1 篇，本次会话累计收入 1 篇。` |
+| 文献库重载 | 重新启动进程 → 打开同一课题 → 02（M2 记录，0.3.0 DLL） | 未检索也显示 `共 1 篇` 与已存文献行（`papers.list` 从库重载） |
+| 空文献库 | 新建课题 → 02（M2 记录，0.3.0 DLL） | `共 0 篇` + 「还没有收入文献。检索后勾选结果并点击「收入当前课题」…」 |
 
 > 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
 > `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、
@@ -239,6 +281,7 @@ dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 $env:SCIARK_WINUI_PREVIEW='form'      # 打开新建课题浮层
 $env:SCIARK_WINUI_PREVIEW='workspace' # 用合成课题进入工作区壳
 $env:SCIARK_WINUI_PREVIEW='radar'     # 直接进入 02 文献雷达
+$env:SCIARK_WINUI_PREVIEW='writing'   # 直接进入 06 写作舱
 ```
 
 Release 构建不包含这些分支。
@@ -249,6 +292,9 @@ Release 构建不包含这些分支。
 - `SCIARK_WINUI_PREVIEW` 是 Debug 专用；发布构建不包含
 - 文献库当前一次读取最近 200 篇（`limit=200, offset=0`）；核心的 `papers.list` 已支持分页，
   界面暂未做翻页，超过 200 篇时会明确显示「共 N 篇 · 显示最近 200 篇」
+- 写作舱是 M3 foundation：LaTeX 源码 / 章节内容可编辑并由核心持久化，但不做排版编译、PDF 预览、
+  引用插入或 `.docx` 导出（标注「LaTeX 源码模式，排版预览 M3.1」）；草稿列表一次读取核心返回的
+  全部草稿，暂未分页
 - 01 研究航图 / 03 方案设计仍是占位页（M2/M3）；04–09 等 M3/M4
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储

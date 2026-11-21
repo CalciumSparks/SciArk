@@ -229,6 +229,135 @@ public sealed class NativeCoreClient
         });
     }
 
+    /// <summary>
+    /// Lists the project's drafts, newest first (<c>drafts.list</c>, core 0.4.0). An empty project
+    /// returns an empty list rather than an error. Callers should treat <c>unknown_method</c> as
+    /// "this core predates the writing cabin" instead of a general failure.
+    /// </summary>
+    public DraftListResult ListDrafts(string projectId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+
+        var result = Invoke("drafts.list", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId
+        });
+
+        // The documented shape is {drafts:[…]}; accepting a bare array keeps the client tolerant of
+        // early 0.4 preview builds without inventing data.
+        if (result.ValueKind == JsonValueKind.Array)
+        {
+            return new DraftListResult
+            {
+                Drafts = result.Deserialize<List<DraftSummary>>(JsonOptions) ?? []
+            };
+        }
+
+        try
+        {
+            return result.Deserialize<DraftListResult>(JsonOptions) ?? new DraftListResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.list 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Loads one full draft (<c>drafts.get</c>, core 0.4.0). A missing project draft — the core
+    /// answers <c>not_found</c> when neither an id nor a newest draft exists — returns
+    /// <see langword="null"/> so the page can show its empty state without treating it as an error.
+    /// </summary>
+    public DraftDocument? GetDraft(string projectId, string? draftId = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+
+        var parameters = new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId
+        };
+
+        if (!string.IsNullOrWhiteSpace(draftId))
+        {
+            parameters["draftId"] = draftId;
+        }
+
+        try
+        {
+            var result = Invoke("drafts.get", parameters);
+            return ParseDraft(result, "drafts.get");
+        }
+        catch (NativeCoreException ex) when (ex.Code == "not_found")
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Creates or updates a draft (<c>drafts.save</c>, core 0.4.0). Omitting
+    /// <see cref="DraftSaveRequest.Id"/> creates a new draft and lets the core generate the id; the
+    /// core also stamps timestamps and recomputes the word count.
+    /// </summary>
+    public DraftDocument SaveDraft(string projectId, DraftSaveRequest draft)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(draft);
+
+        var result = Invoke("drafts.save", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draft"] = draft.ToWire()
+        });
+
+        return ParseDraft(result, "drafts.save");
+    }
+
+    /// <summary>
+    /// Reads the draft object out of a <c>drafts.get</c>/<c>drafts.save</c> result. The contract
+    /// returns the draft at the root; <c>{draft:{…}}</c> is accepted as well so a preview build
+    /// that wraps the object does not break the editor.
+    /// </summary>
+    private static DraftDocument ParseDraft(JsonElement result, string method)
+    {
+        if (result.ValueKind == JsonValueKind.Object)
+        {
+            if (result.TryGetProperty("draft", out var nested) && nested.ValueKind == JsonValueKind.Object)
+            {
+                return DeserializeDraft(nested, method);
+            }
+
+            if (result.TryGetProperty("id", out _) || result.TryGetProperty("projectId", out _))
+            {
+                return DeserializeDraft(result, method);
+            }
+        }
+
+        throw new NativeCoreInvocationException(0, $"{method} 返回了无法识别的草稿结构。", result.GetRawText());
+    }
+
+    private static DraftDocument DeserializeDraft(JsonElement payload, string method)
+    {
+        DraftDocument? draft;
+        try
+        {
+            draft = payload.Deserialize<DraftDocument>(JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 {method} 的草稿：{ex.Message}", payload.GetRawText(), ex);
+        }
+
+        if (draft is null || string.IsNullOrWhiteSpace(draft.Id))
+        {
+            throw new NativeCoreInvocationException(0, $"{method} 没有返回草稿 id。", payload.GetRawText());
+        }
+
+        draft.Title = string.IsNullOrWhiteSpace(draft.Title) ? "未命名文稿" : draft.Title;
+        draft.LatexSource ??= string.Empty;
+        draft.Sections ??= [];
+        return draft;
+    }
+
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
     public static string? ReadNativeVersionString()
     {

@@ -5,6 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
 use crate::literature::{self, parse_search_params};
@@ -190,6 +191,58 @@ impl Core {
                     .map_err(|err| self.with_index_storage_data(err))?;
                 to_value(&result, "papers list")
             }
+            "drafts.list" => {
+                let input: ListDraftsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.list params: {err}"))
+                })?;
+                let project_id = drafts::validate_list(input)?;
+                if !self.paths.db_path.exists() {
+                    // A profile that never saved a draft has no database; listing must not
+                    // create one as a side effect.
+                    return to_value(&drafts::ListDraftsResult::default(), "draft list");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = drafts::list_drafts(&conn, &project_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "draft list")
+            }
+            "drafts.get" => {
+                let input: GetDraftParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.get params: {err}"))
+                })?;
+                let (project_id, draft_id) = drafts::validate_get(input)?;
+                if !self.paths.db_path.exists() {
+                    return Err(draft_not_found(&project_id, draft_id.as_deref()));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let draft = drafts::get_draft(&conn, &project_id, draft_id.as_deref())
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                match draft {
+                    Some(draft) => to_value(&draft, "draft"),
+                    None => Err(draft_not_found(&project_id, draft_id.as_deref())),
+                }
+            }
+            "drafts.save" => {
+                let input: SaveDraftParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.save params: {err}"))
+                })?;
+                let (project_id, draft) = drafts::validate_save(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {project_id}"
+                    )));
+                }
+                let saved = drafts::save_draft(&conn, &project_id, draft)?;
+                to_value(&saved, "draft")
+            }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"
             ))),
@@ -311,6 +364,13 @@ fn ok_body(id: Value, result: Value) -> String {
 fn to_value<T: serde::Serialize>(value: &T, what: &str) -> Result<Value, CoreError> {
     serde_json::to_value(value)
         .map_err(|err| CoreError::internal(format!("cannot serialize {what}: {err}")))
+}
+
+fn draft_not_found(project_id: &str, draft_id: Option<&str>) -> CoreError {
+    match draft_id {
+        Some(id) => CoreError::not_found(format!("draft not found: {id}")),
+        None => CoreError::not_found(format!("no drafts found for project: {project_id}")),
+    }
 }
 
 fn required_id(params: &Value) -> Result<String, CoreError> {

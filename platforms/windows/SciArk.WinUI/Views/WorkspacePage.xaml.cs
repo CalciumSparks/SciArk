@@ -166,9 +166,13 @@ public sealed partial class WorkspacePage : Page
 
         var isWorkbench = module.Number == "00";
         var isLiterature = module.Number == "02";
+        var isWriting = module.Number == "06";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature ? Visibility.Collapsed : Visibility.Visible;
+        WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
         HeaderModuleText.Text = isWorkbench ? "研究工作台" : module.Name;
         HeaderMetaText.Text = _args is null
@@ -184,7 +188,14 @@ public sealed partial class WorkspacePage : Page
             }
         }
 
-        if (!isWorkbench && !isLiterature)
+        if (isWriting && _args is not null)
+        {
+            // Loading starts on first selection; reopening the module for the same project keeps
+            // unsaved edits instead of silently reloading over them.
+            _ = WritingPanel.OpenProjectAsync(_args.Project.Id);
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;

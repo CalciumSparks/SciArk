@@ -5,7 +5,7 @@
 //!
 //! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
 //!   `projects.list/open/create`, `settings.get`, `literature.sources/search`,
-//!   `papers.import/list`) against a local SQLite database.
+//!   `papers.import/list`, `drafts.list/get/save`) against a local SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
 //!   `sciark_core_version`) used by the WinUI 3 client.
 //! - [`store`] owns the only database writer; migrations are additive.
@@ -13,6 +13,7 @@
 //! The examples in `tests/` are the executable form of `protocol/native-core-v1.md`.
 
 pub mod dispatch;
+pub mod drafts;
 pub mod error;
 pub mod ffi;
 pub mod index;
@@ -25,6 +26,10 @@ pub mod storage;
 pub mod store;
 
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
+pub use drafts::{
+    DraftDocument, DraftSection, DraftSummary, GetDraftParams, ListDraftsParams, ListDraftsResult,
+    SaveDraftParams,
+};
 pub use error::{CoreError, ErrorCode};
 pub use index::{merge_with_database, projects_from_index};
 pub use literature::{sources as literature_sources, SearchRecord, SourcesResult};

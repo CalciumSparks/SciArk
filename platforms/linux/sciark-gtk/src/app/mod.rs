@@ -7,6 +7,7 @@ mod library;
 mod literature;
 mod storage;
 mod workspace;
+mod writing;
 
 use std::cell::RefCell;
 use std::path::PathBuf;

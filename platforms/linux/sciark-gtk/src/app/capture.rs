@@ -189,7 +189,139 @@ pub fn orchestrate(
                                             capture_window(&library_window, &path)
                                                 .map(|()| path),
                                         );
-                                        maybe_quit(&app_imported, quit_after);
+
+                                        // M3 写作舱：新课题没有草稿，页面打开时会自动
+                                        // 落一份空白骨架草稿；这里填标题/LaTeX/章节正文
+                                        // 并真正走一次 drafts.save，再截保存后的界面。
+                                        select_module(&library_window, "06");
+                                        let app_writing = app_imported.clone();
+                                        let dir_writing = dir_imported.clone();
+                                        let window_writing = library_window.clone();
+                                        glib::timeout_add_local_once(
+                                            Duration::from_millis(600),
+                                            move || {
+                                                eprintln!(
+                                                    "写作舱载入状态：{}",
+                                                    widget_text(&window_writing, "draft-save-status")
+                                                        .unwrap_or_else(|| "（未找到）".into())
+                                                );
+                                                eprintln!(
+                                                    "写作舱载入字数：{}",
+                                                    widget_text(&window_writing, "draft-wordcount")
+                                                        .unwrap_or_else(|| "（未找到）".into())
+                                                );
+                                                eprintln!(
+                                                    "写作舱载入草稿数：{}",
+                                                    widget_list_count(
+                                                        &window_writing,
+                                                        "draft-list"
+                                                    )
+                                                    .map(|count| count.to_string())
+                                                    .unwrap_or_else(|| "（未找到）".into())
+                                                );
+                                                eprintln!(
+                                                    "写作舱载入章节数：{}",
+                                                    widget_list_count(
+                                                        &window_writing,
+                                                        "section-list"
+                                                    )
+                                                    .map(|count| count.to_string())
+                                                    .unwrap_or_else(|| "（未找到）".into())
+                                                );
+                                                set_entry_text(
+                                                    &window_writing,
+                                                    "draft-title",
+                                                    "数字转型与创新生态（初稿）",
+                                                );
+                                                set_text_view_text(
+                                                    &window_writing,
+                                                    "draft-latex",
+                                                    LATEX_SAMPLE,
+                                                );
+                                                set_entry_text(
+                                                    &window_writing,
+                                                    "draft-section-title",
+                                                    "引言",
+                                                );
+                                                set_text_view_text(
+                                                    &window_writing,
+                                                    "draft-section",
+                                                    SECTION_SAMPLE,
+                                                );
+                                                if let Some(button) = find_widget(
+                                                    window_writing.upcast_ref(),
+                                                    "draft-save",
+                                                )
+                                                .and_then(|widget| {
+                                                    widget.downcast::<gtk::Button>().ok()
+                                                })
+                                                {
+                                                    button.emit_clicked();
+                                                }
+                                                glib::timeout_add_local_once(
+                                                    Duration::from_millis(1_200),
+                                                    move || {
+                                                        eprintln!(
+                                                            "写作舱保存状态：{}",
+                                                            widget_text(
+                                                                &window_writing,
+                                                                "draft-save-status"
+                                                            )
+                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                        );
+                                                        eprintln!(
+                                                            "写作舱保存后字数：{}",
+                                                            widget_text(
+                                                                &window_writing,
+                                                                "draft-wordcount"
+                                                            )
+                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                        );
+                                                        eprintln!(
+                                                            "写作舱标题字段：{}",
+                                                            widget_entry_text(
+                                                                &window_writing,
+                                                                "draft-title"
+                                                            )
+                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                        );
+                                                        eprintln!(
+                                                            "写作舱草稿数：{}",
+                                                            widget_list_count(
+                                                                &window_writing,
+                                                                "draft-list"
+                                                            )
+                                                            .map(|count| count.to_string())
+                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                        );
+                                                        eprintln!(
+                                                            "写作舱章节数：{}",
+                                                            widget_list_count(
+                                                                &window_writing,
+                                                                "section-list"
+                                                            )
+                                                            .map(|count| count.to_string())
+                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                        );
+                                                        scroll_module(&window_writing, "06", false);
+                                                        let path =
+                                                            dir_writing.join("writing.png");
+                                                        report(
+                                                            "写作舱",
+                                                            capture_window(
+                                                                &window_writing,
+                                                                &path,
+                                                            )
+                                                            .map(|()| path),
+                                                        );
+                                                        maybe_quit(
+                                                            &app_writing,
+                                                            quit_after,
+                                                        );
+                                                    },
+                                                );
+                                            },
+                                        );
                                     });
                                 });
                             });
@@ -199,6 +331,57 @@ pub fn orchestrate(
             });
         });
     });
+}
+
+/// 写作舱截图用的真实 LaTeX 草稿（含中文标题与三节正文）。
+const LATEX_SAMPLE: &str = r#"\documentclass{article}
+\usepackage{ctex}
+\title{数字转型与创新生态：一个研究框架}
+\author{SciArk}
+\begin{document}
+\maketitle
+\begin{abstract}
+本文讨论数字转型如何重塑企业创新生态，并提出可检验的研究命题。
+\end{abstract}
+\section{引言}
+数字技术改变了组织获取、整合与再利用知识的方式。
+\section{方法}
+采用多案例比较与面板数据回归识别生态协同机制。
+\section{结论}
+数字转型通过生态协同放大创新绩效，但依赖组织吸收能力。
+\end{document}
+"#;
+
+const SECTION_SAMPLE: &str = "数字转型不是单一技术采纳，而是组织能力、数据资产与外部生态的协同演化。本文据此提出三个研究命题，并在后续章节给出识别策略与稳健性检验。";
+
+/// 截图自动化：给 Entry 填入文本。
+fn set_entry_text(window: &gtk::ApplicationWindow, name: &str, text: &str) {
+    if let Some(entry) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+    {
+        entry.set_text(text);
+    }
+}
+
+/// 截图自动化：给 TextView 的 buffer 填入文本。
+fn set_text_view_text(window: &gtk::ApplicationWindow, name: &str, text: &str) {
+    if let Some(view) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::TextView>().ok())
+    {
+        view.buffer().set_text(text);
+    }
+}
+
+fn widget_entry_text(window: &gtk::ApplicationWindow, name: &str) -> Option<String> {
+    find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+        .map(|entry| entry.text().to_string())
+}
+
+fn widget_list_count(window: &gtk::ApplicationWindow, name: &str) -> Option<u32> {
+    find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+        .map(|list| list.observe_children().n_items())
 }
 
 /// 存储错误截图：用 core 返回的真实 `storage_error` 数据渲染恢复窗口。

@@ -56,7 +56,10 @@ mod tests {
     use super::*;
     use sciark_core::CorePaths;
 
-    use crate::backend::{CoreClient, CreateProjectInput, LiteratureRecord, CONTRACT_VERSION};
+    use crate::backend::{
+        CoreClient, CreateProjectInput, DraftSaveInput, DraftSection, LiteratureRecord,
+        CONTRACT_VERSION,
+    };
     /// 端到端校验：客户端序列化 → core 方法表 → SQLite → 读取。
     #[test]
     fn native_core_round_trips_contract_methods() {
@@ -131,6 +134,72 @@ mod tests {
             }
             Err(error) => panic!("papers.list 失败：{error:?}"),
         }
+
+        // M3：草稿是纯读取——项目存在但没有 drafts 表时应返回空列表，
+        // 而不是创建数据库对象或伪造草稿。
+        let drafts = client.list_drafts(&created.id).expect("drafts.list");
+        assert!(drafts.drafts.is_empty(), "新课题不应有草稿");
+        match client.get_draft(&created.id, None) {
+            Err(error) => assert_eq!(error.code(), Some("not_found")),
+            Ok(_) => panic!("没有草稿时 drafts.get 应返回 not_found"),
+        }
+
+        // 写入 → 读取 → 再列出：客户端信封 + core 的 CJK 字数重算。
+        let saved = client
+            .save_draft(
+                &created.id,
+                &DraftSaveInput {
+                    id: None,
+                    title: "GTK 草稿往返".into(),
+                    sections: vec![DraftSection::new(
+                        "intro",
+                        "引言",
+                        "数字转型 changes innovation 2024",
+                    )],
+                    latex_source: "\\documentclass{article}".into(),
+                    template_id: None,
+                },
+            )
+            .expect("drafts.save");
+        assert!(!saved.id.is_empty(), "core 应生成草稿 id");
+        assert_eq!(saved.project_id, created.id);
+        assert_eq!(saved.title, "GTK 草稿往返");
+        assert_eq!(saved.sections.len(), 1);
+        assert_eq!(saved.sections[0].key, "intro");
+        assert_eq!(saved.sections[0].word_count, Some(7));
+        assert_eq!(saved.word_count, None, "DraftDocument 没有顶层 wordCount");
+        assert_eq!(saved.latex_source, "\\documentclass{article}");
+
+        let loaded = client
+            .get_draft(&created.id, Some(&saved.id))
+            .expect("drafts.get 按 id");
+        assert_eq!(loaded.id, saved.id);
+        assert_eq!(loaded.sections[0].word_count, Some(7));
+        let newest = client.get_draft(&created.id, None).expect("drafts.get 最新");
+        assert_eq!(newest.id, saved.id);
+
+        let summaries = client.list_drafts(&created.id).expect("drafts.list 写入后");
+        assert_eq!(summaries.drafts.len(), 1);
+        assert_eq!(summaries.drafts[0].id, saved.id);
+        assert_eq!(summaries.drafts[0].word_count, 7);
+        assert_eq!(summaries.drafts[0].section_count, 1);
+
+        let updated = client
+            .save_draft(
+                &created.id,
+                &DraftSaveInput {
+                    id: Some(saved.id.clone()),
+                    title: "GTK 草稿往返（修订）".into(),
+                    sections: vec![DraftSection::new("intro", "引言", "只有中文")],
+                    latex_source: String::new(),
+                    template_id: None,
+                },
+            )
+            .expect("drafts.save 更新");
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.title, "GTK 草稿往返（修订）");
+        assert_eq!(updated.sections[0].word_count, Some(4));
+        assert_eq!(updated.created_at, saved.created_at, "更新保留 createdAt");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -222,6 +222,126 @@ pub struct PaperList {
     pub papers: Vec<StoredPaper>,
 }
 
+/// `drafts.list` 中的草稿摘要（契约 v1，core 0.4.0 起）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSummary {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default, deserialize_with = "deserialize_optional_string")]
+    pub template_id: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub word_count: u64,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub section_count: u64,
+}
+
+/// 草稿里的一个章节。`wordCount` 是 core 的可选统计值，客户端不把它当作必填。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSection {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_u64"
+    )]
+    pub word_count: Option<u64>,
+}
+
+impl DraftSection {
+    /// 保存时只提交契约字段；标题为空时给一个可读的兜底，避免 core 拒绝空标题。
+    pub fn new(key: &str, title: &str, content: &str) -> Self {
+        Self {
+            key: key.to_string(),
+            title: title.to_string(),
+            content: content.to_string(),
+            word_count: None,
+        }
+    }
+}
+
+/// `drafts.get` / `drafts.save` 返回的完整草稿。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub sections: Vec<DraftSection>,
+    #[serde(default)]
+    pub latex_source: String,
+    #[serde(default, deserialize_with = "deserialize_optional_string")]
+    pub template_id: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    /// 契约的完整草稿形状不强制携带 `wordCount`；有则直接展示 core 口径，
+    /// 没有时界面用本地 CJK 统计并在保存后重新读取 core 的值。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_u64"
+    )]
+    pub word_count: Option<u64>,
+}
+
+/// `drafts.save` 的参数里嵌套的草稿。`id` 缺省表示新建，`templateId` 按需携带。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSaveInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub sections: Vec<DraftSection>,
+    #[serde(default)]
+    pub latex_source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<String>,
+}
+
+impl DraftSaveInput {
+    /// 从当前编辑中的草稿构造保存请求：标题为空时回退到「未命名草稿」。
+    pub fn from_draft(draft: &Draft, title: &str, sections: Vec<DraftSection>, latex_source: &str) -> Self {
+        let title = title.trim();
+        Self {
+            id: Some(draft.id.clone()).filter(|id| !id.trim().is_empty()),
+            title: if title.is_empty() {
+                "未命名草稿".to_string()
+            } else {
+                title.to_string()
+            },
+            sections,
+            latex_source: latex_source.to_string(),
+            template_id: draft.template_id.clone(),
+        }
+    }
+}
+
+/// `drafts.list` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftList {
+    #[serde(default)]
+    pub drafts: Vec<DraftSummary>,
+}
+
 /// `authors` 契约是字符串数组；容错接收单个字符串和对象数组，避免旧 core 直接崩掉。
 fn deserialize_authors<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
@@ -291,6 +411,20 @@ where
         Some(Value::Number(number)) => number.as_u64().unwrap_or(0),
         Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
         Some(_) => 0,
+    })
+}
+
+/// 可选计数：缺字段 / null 表示 core 未提供，而不是 0 字。
+fn deserialize_optional_u64<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => number.as_u64(),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        Some(_) => None,
     })
 }
 
@@ -549,6 +683,35 @@ impl<T: Transport> CoreClient<T> {
             json!({ "projectId": project_id, "limit": limit, "offset": offset }),
         )?)
     }
+
+    /// M3：当前课题的草稿摘要（最新在前）。空列表是合法状态，创建空白草稿由界面用
+    /// `drafts.save` 完成，客户端不伪造草稿。
+    pub fn list_drafts(&self, project_id: &str) -> Result<DraftList, CoreError> {
+        decode(self.call("drafts.list", json!({ "projectId": project_id }))?)
+    }
+
+    /// M3：读取完整草稿。`draft_id` 缺省时由 core 返回最新草稿（没有则 `not_found`）。
+    pub fn get_draft(&self, project_id: &str, draft_id: Option<&str>) -> Result<Draft, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(id) = draft_id.filter(|id| !id.trim().is_empty()) {
+            params["draftId"] = json!(id);
+        }
+        decode(self.call("drafts.get", params)?)
+    }
+
+    /// M3：新建或更新草稿。整个草稿一次提交，core 负责生成 id、时间戳与字数。
+    pub fn save_draft(
+        &self,
+        project_id: &str,
+        draft: &DraftSaveInput,
+    ) -> Result<Draft, CoreError> {
+        let draft = serde_json::to_value(draft)
+            .map_err(|err| CoreError::Decode(format!("无法序列化草稿：{err}")))?;
+        decode(self.call(
+            "drafts.save",
+            json!({ "projectId": project_id, "draft": draft }),
+        )?)
+    }
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
@@ -802,5 +965,147 @@ mod tests {
         .expect("null 计数应退化为 0");
         assert_eq!(list.total, 0);
         assert_eq!(list.papers[0].citation_count, 0);
+    }
+
+    #[test]
+    fn drafts_list_parses_camel_case_summaries() {
+        let (client, request) = capturing_client(json!({
+            "drafts": [
+                {
+                    "id": "d-2",
+                    "title": "数字转型与创新生态：初稿",
+                    "updatedAt": "2026-11-21T10:30:00Z",
+                    "templateId": "empirical-v1",
+                    "wordCount": 1234,
+                    "sectionCount": 3
+                },
+                { "id": "d-1", "title": "旧稿", "updatedAt": "2026-11-20T08:00:00Z" }
+            ]
+        }));
+
+        let list = client.list_drafts("p1").expect("应解析草稿列表");
+        assert_eq!(list.drafts.len(), 2);
+        assert_eq!(list.drafts[0].word_count, 1234);
+        assert_eq!(list.drafts[0].section_count, 3);
+        assert_eq!(list.drafts[0].template_id.as_deref(), Some("empirical-v1"));
+        // 旧/精简 payload 不应让界面崩溃。
+        assert_eq!(list.drafts[1].word_count, 0);
+        assert_eq!(list.drafts[1].section_count, 0);
+        assert!(list.drafts[1].template_id.is_none());
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.list");
+        assert_eq!(sent["params"]["projectId"], "p1");
+    }
+
+    #[test]
+    fn drafts_get_omits_missing_draft_id_and_parses_full_draft() {
+        let (client, request) = capturing_client(json!({
+            "id": "d-1",
+            "projectId": "p1",
+            "title": "初稿",
+            "sections": [
+                { "key": "intro", "title": "引言", "content": "数字转型改变了创新生态。", "wordCount": 12 },
+                { "key": "methods", "title": "方法", "content": "访谈 + 问卷。" }
+            ],
+            "latexSource": "\\documentclass{ctexart}\n\\begin{document}\n...",
+            "createdAt": "2026-11-20T08:00:00Z",
+            "updatedAt": "2026-11-21T09:00:00Z",
+            "wordCount": null
+        }));
+
+        let draft = client.get_draft("p1", None).expect("应解析完整草稿");
+        assert_eq!(draft.id, "d-1");
+        assert_eq!(draft.sections.len(), 2);
+        assert_eq!(draft.sections[0].title, "引言");
+        assert_eq!(draft.sections[0].word_count, Some(12));
+        assert_eq!(draft.sections[1].word_count, None);
+        assert_eq!(draft.word_count, None);
+        assert!(draft.latex_source.contains("ctexart"));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.get");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert!(
+            sent["params"].get("draftId").is_none(),
+            "缺省 draftId 不应发空字符串，由 core 返回最新草稿"
+        );
+
+        // 指定 draftId 时按契约发送。
+        let (client, request) = capturing_client(json!({
+            "id": "d-2", "projectId": "p1", "title": "第二稿",
+            "sections": [], "latexSource": ""
+        }));
+        let draft = client.get_draft("p1", Some("d-2")).expect("应解析草稿");
+        assert_eq!(draft.title, "第二稿");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"]["draftId"], "d-2");
+    }
+
+    #[test]
+    fn drafts_save_nests_draft_and_uses_contract_field_names() {
+        let (client, request) = capturing_client(json!({
+            "id": "d-9",
+            "projectId": "p1",
+            "title": "新的初稿",
+            "sections": [{ "key": "intro", "title": "引言", "content": "", "wordCount": 0 }],
+            "latexSource": "\\section{引言}",
+            "createdAt": "2026-11-21T10:00:00Z",
+            "updatedAt": "2026-11-21T10:00:01Z",
+            "wordCount": 0
+        }));
+
+        let input = DraftSaveInput {
+            id: None,
+            title: "新的初稿".into(),
+            sections: vec![
+                DraftSection::new("intro", "引言", ""),
+                DraftSection::new("methods", "方法", "半结构访谈。"),
+            ],
+            latex_source: "\\section{引言}".into(),
+            template_id: None,
+        };
+        let draft = client.save_draft("p1", &input).expect("应解析保存结果");
+        assert_eq!(draft.id, "d-9");
+        assert_eq!(draft.word_count, Some(0));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.save");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        let payload = &sent["params"]["draft"];
+        assert_eq!(payload["title"], "新的初稿");
+        assert_eq!(payload["latexSource"], "\\section{引言}");
+        assert_eq!(payload["sections"][1]["content"], "半结构访谈。");
+        assert!(
+            payload.get("id").is_none(),
+            "新建草稿不应发 id，core 会生成"
+        );
+        assert!(
+            payload["sections"][0].get("wordCount").is_none(),
+            "客户端不应把本地的空字数写回 core"
+        );
+    }
+
+    #[test]
+    fn draft_save_input_rejects_blank_title_and_keeps_template() {
+        let draft = Draft {
+            id: "d-1".into(),
+            template_id: Some("empirical-v1".into()),
+            ..Draft::default()
+        };
+        let input = DraftSaveInput::from_draft(
+            &draft,
+            "   ",
+            vec![DraftSection::new("intro", "引言", "")],
+            "",
+        );
+        assert_eq!(input.title, "未命名草稿");
+        assert_eq!(input.template_id.as_deref(), Some("empirical-v1"));
+        assert_eq!(input.id.as_deref(), Some("d-1"));
+
+        // 章节的字数只在响应里出现；请求中缺省即省略。
+        let section = serde_json::to_value(&input.sections[0]).expect("章节应可序列化");
+        assert_eq!(section["title"], "引言");
+        assert!(section.get("wordCount").is_none());
     }
 }

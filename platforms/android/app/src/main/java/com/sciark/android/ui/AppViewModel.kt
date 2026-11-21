@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.sciark.android.data.BootstrapResult
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
+import com.sciark.android.data.DraftDocument
+import com.sciark.android.data.DraftEditorMode
+import com.sciark.android.data.DraftEditorState
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.NewProjectDraft
@@ -12,6 +15,8 @@ import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
 import com.sciark.android.data.StoredPaper
+import com.sciark.android.data.WritingDrafts
+import com.sciark.android.data.WritingUiState
 import com.sciark.android.ui.workspace.WorkModules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +42,9 @@ class AppViewModel(
 
     /** 只接受最后一次 `papers.list` 请求的结果，避免切项目时旧响应覆盖新状态。 */
     private var libraryLoadToken: Int = 0
+
+    /** 草稿列表与草稿读取共用令牌：切换项目/草稿后忽略过期响应。 */
+    private var writingLoadToken: Int = 0
 
     init {
         refresh()
@@ -75,8 +83,10 @@ class AppViewModel(
                 importError = null,
             ),
             library = PapersLibraryUiState(projectId = project.id),
+            writing = WritingUiState(projectId = project.id),
         )
         loadStoredPapers(project.id)
+        loadDrafts(project.id)
     }
 
     fun openProjectById(id: String, fallback: ProjectSummary? = null) {
@@ -134,10 +144,12 @@ class AppViewModel(
                         moduleId = WorkModules.overview.id,
                     ),
                     library = PapersLibraryUiState(projectId = project.id),
+                    writing = WritingUiState(projectId = project.id),
                     notice = "项目「${project.title}」已创建",
                 )
-                // 新课题理论上没有文献，仍向内核读取一次，保持“真实数据、不臆造”的约定。
+                // 新课题理论上没有文献与草稿，仍向内核读取一次，保持“真实数据、不臆造”的约定。
                 loadStoredPapers(project.id)
+                loadDrafts(project.id)
             }.onFailure { failure ->
                 _state.value = _state.value.copy(
                     creating = false,
@@ -170,6 +182,13 @@ class AppViewModel(
             val library = _state.value.library
             if (!library.loaded && !library.loading) {
                 loadStoredPapers(workspace.project.id)
+            }
+        }
+        if (moduleId == WorkModules.writing.id) {
+            // 项目打开时已经预取；这里兜底处理“进入工作区后内核才就绪”的旧状态。
+            val writing = _state.value.writing
+            if (!writing.listLoaded && !writing.listLoading) {
+                loadDrafts(workspace.project.id)
             }
         }
     }
@@ -383,6 +402,267 @@ class AppViewModel(
         loadStoredPapers(projectId, force = true)
     }
 
+    /**
+     * M3 写作舱：读取 `drafts.list`，随后打开最新草稿。
+     * 列表为空时在本地创建一份空白草稿（首次保存才落库）；DemoCore/旧 JNI 会返回
+     * unsupported，界面如实显示错误，不生成演示草稿。
+     */
+    fun loadDrafts(projectId: String, force: Boolean = false) {
+        if (projectId.isBlank()) return
+        val current = _state.value.writing
+        if (current.listLoading && !force) return
+        if (!force && current.projectId == projectId && current.listLoaded) return
+
+        val token = ++writingLoadToken
+        _state.value = _state.value.copy(
+            writing = WritingUiState(projectId = projectId, listLoading = true),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.listDrafts(projectId) }
+            }.onSuccess { result ->
+                if (!isCurrentWriting(projectId, token)) return@onSuccess
+                if (result.drafts.isEmpty()) {
+                    _state.value = _state.value.copy(
+                        writing = _state.value.writing.copy(
+                            drafts = emptyList(),
+                            listLoading = false,
+                            listLoaded = true,
+                            editor = WritingDrafts.blankDraft(),
+                        ),
+                    )
+                    return@onSuccess
+                }
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        drafts = result.drafts,
+                        listLoading = false,
+                        listLoaded = true,
+                        documentLoading = true,
+                    ),
+                )
+                loadDocument(projectId, result.drafts.first().id, token)
+            }.onFailure { failure ->
+                if (!isCurrentWriting(projectId, token)) return@onFailure
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        listLoading = false,
+                        listLoaded = true,
+                        listError = "草稿列表读取失败：${describe(failure)}",
+                        editor = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryDrafts() {
+        val projectId = _state.value.workspace?.project?.id ?: return
+        loadDrafts(projectId, force = true)
+    }
+
+    /** 重新读取当前草稿；空白草稿没有 id，只能新建。 */
+    fun retryDraftDocument() {
+        val projectId = _state.value.workspace?.project?.id ?: return
+        val draftId = _state.value.writing.editor?.id
+        if (draftId == null) {
+            startNewDraft()
+            return
+        }
+        openDraft(projectId, draftId)
+    }
+
+    fun selectDraft(draftId: String) {
+        val projectId = _state.value.workspace?.project?.id ?: return
+        val writing = _state.value.writing
+        if (draftId.isBlank() || writing.documentLoading) return
+        if (writing.editor?.id == draftId) return
+        if (writing.editor?.dirty == true) {
+            showNotice("当前草稿有未保存的修改，请先保存，再切换草稿")
+            return
+        }
+        openDraft(projectId, draftId)
+    }
+
+    fun startNewDraft() {
+        val writing = _state.value.writing
+        if (writing.listError != null) {
+            showNotice("当前内核不支持草稿读写，无法新建草稿")
+            return
+        }
+        if (writing.saving || writing.documentLoading) return
+        if (writing.editor?.dirty == true) {
+            showNotice("当前草稿有未保存的修改，请先保存，再新建草稿")
+            return
+        }
+        if (writing.editor != null && writing.editor.id == null && !writing.editor.dirty) return
+        // 使仍在途的列表/草稿响应失效，避免覆盖这份新的空白草稿。
+        writingLoadToken += 1
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                editor = WritingDrafts.blankDraft(),
+                documentLoading = false,
+                documentError = null,
+                saveError = null,
+                lastSavedAt = "",
+            ),
+        )
+    }
+
+    fun updateDraftTitle(title: String) {
+        updateEditor { WritingDrafts.withTitle(it, title) }
+    }
+
+    fun updateDraftLatexSource(source: String) {
+        updateEditor { WritingDrafts.withLatexSource(it, source) }
+    }
+
+    fun selectDraftMode(mode: DraftEditorMode) {
+        updateEditor { WritingDrafts.withMode(it, mode) }
+    }
+
+    fun selectDraftSection(index: Int) {
+        updateEditor { WritingDrafts.withSelectedSection(it, index) }
+    }
+
+    fun updateDraftSectionContent(content: String) {
+        updateEditor { editor ->
+            WritingDrafts.withSectionContent(editor, editor.selectedSection, content)
+        }
+    }
+
+    fun updateDraftSectionTitle(title: String) {
+        updateEditor { editor ->
+            WritingDrafts.withSectionTitle(editor, editor.selectedSection, title)
+        }
+    }
+
+    fun addDraftSection() {
+        updateEditor { WritingDrafts.addSection(it) }
+    }
+
+    /**
+     * M3：`drafts.save`。内核负责生成 id/时间戳并重算字数；成功后把返回文档合并回
+     * 工作副本与列表。若保存期间用户继续输入，则保留新内容并把状态重新标为未保存。
+     */
+    fun saveDraft() {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        if (writing.saving) return
+        if (editor.title.trim().isEmpty()) {
+            _state.value = _state.value.copy(
+                writing = writing.copy(saveError = "草稿保存失败：请先填写标题"),
+            )
+            return
+        }
+        _state.value = _state.value.copy(
+            writing = writing.copy(saving = true, saveError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.saveDraft(
+                        projectId = workspace.project.id,
+                        draft = WritingDrafts.toSaveRequest(editor),
+                    )
+                }
+            }.onSuccess { document ->
+                if (!isCurrentWriting(workspace.project.id, writingLoadToken)) return@onSuccess
+                val current = _state.value.writing
+                val latest = current.editor
+                val editedMeanwhile = latest != null && latest != editor
+                val merged = if (editedMeanwhile) {
+                    latest.copy(
+                        id = document.id.ifBlank { latest.id },
+                        createdAt = document.createdAt.ifBlank { latest.createdAt },
+                        updatedAt = document.updatedAt,
+                        templateId = document.templateId ?: latest.templateId,
+                        dirty = true,
+                    )
+                } else {
+                    WritingDrafts.applySaved(editor, document)
+                }
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        drafts = WritingDrafts.upsertSummary(
+                            current.drafts,
+                            WritingDrafts.summaryOf(document),
+                        ),
+                        listLoaded = true,
+                        listError = null,
+                        editor = merged,
+                        saving = false,
+                        saveError = null,
+                        documentError = null,
+                        lastSavedAt = document.updatedAt,
+                    ),
+                    notice = if (editedMeanwhile) {
+                        "草稿「${document.title}」已保存；保存期间的新修改尚未写入"
+                    } else {
+                        "草稿「${document.title}」已保存"
+                    },
+                )
+            }.onFailure { failure ->
+                if (!isCurrentWriting(workspace.project.id, writingLoadToken)) return@onFailure
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        saving = false,
+                        saveError = "草稿保存失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun openDraft(projectId: String, draftId: String) {
+        val token = ++writingLoadToken
+        _state.value = _state.value.copy(
+            writing = _state.value.writing.copy(
+                documentLoading = true,
+                documentError = null,
+                saveError = null,
+            ),
+        )
+        viewModelScope.launch { loadDocument(projectId, draftId, token) }
+    }
+
+    private suspend fun loadDocument(projectId: String, draftId: String?, token: Int) {
+        runCatching {
+            withContext(Dispatchers.IO) { repository.getDraft(projectId, draftId) }
+        }.onSuccess { document ->
+            if (!isCurrentWriting(projectId, token)) return@onSuccess
+            _state.value = _state.value.copy(
+                writing = _state.value.writing.copy(
+                    editor = WritingDrafts.fromDocument(document),
+                    documentLoading = false,
+                    documentError = null,
+                    saveError = null,
+                    lastSavedAt = document.updatedAt,
+                ),
+            )
+        }.onFailure { failure ->
+            if (!isCurrentWriting(projectId, token)) return@onFailure
+            _state.value = _state.value.copy(
+                writing = _state.value.writing.copy(
+                    documentLoading = false,
+                    documentError = "草稿读取失败：${describe(failure)}",
+                ),
+            )
+        }
+    }
+
+    private fun isCurrentWriting(projectId: String, token: Int): Boolean =
+        token == writingLoadToken && _state.value.workspace?.project?.id == projectId
+
+    private fun updateEditor(transform: (DraftEditorState) -> DraftEditorState) {
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        _state.value = _state.value.copy(
+            writing = writing.copy(editor = transform(editor), saveError = null),
+        )
+    }
+
     fun showNotice(message: String?) {
         _state.value = _state.value.copy(notice = message)
     }
@@ -445,6 +725,7 @@ data class AppUiState(
     val coreLabel: String = "",
     val literature: LiteratureUiState = LiteratureUiState(),
     val library: PapersLibraryUiState = PapersLibraryUiState(),
+    val writing: WritingUiState = WritingUiState(),
 )
 
 data class LaunchUiState(

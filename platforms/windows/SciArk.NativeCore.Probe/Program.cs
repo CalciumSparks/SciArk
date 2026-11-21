@@ -436,6 +436,160 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 5. Drafts (`drafts.*`, core 0.4.0)
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("Drafts");
+
+var draftJsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+var saveWire = new DraftSaveRequest
+{
+    Title = "Wire 检查",
+    Sections = [new DraftSection { Key = "intro", Title = "引言", Content = "正文" }],
+    LatexSource = "\\section{引言}"
+}.ToWire();
+
+Check("drafts.save wire omits server-owned fields",
+    !saveWire.ContainsKey("createdAt") && !saveWire.ContainsKey("updatedAt") && !saveWire.ContainsKey("wordCount"),
+    string.Join(",", saveWire.Keys));
+Check("drafts.save wire includes title/sections/latexSource",
+    saveWire.ContainsKey("title") && saveWire.ContainsKey("sections") && saveWire.ContainsKey("latexSource"));
+Check("drafts.save wire omits an empty id",
+    !saveWire.ContainsKey("id"));
+
+var minimalDraftList = JsonSerializer.Deserialize<DraftListResult>("""{"drafts":[]}""", draftJsonOptions);
+Check("DraftListResult parses an empty draft list", minimalDraftList is { } && minimalDraftList.Drafts.Count == 0);
+
+var parsedDraft = JsonSerializer.Deserialize<DraftDocument>(
+    """
+    {
+      "id": "d1",
+      "projectId": "p1",
+      "title": "示例草稿",
+      "sections": [
+        {"key": "intro", "title": "引言", "content": "微塑料沉降"}
+      ],
+      "latexSource": "\\section{引言}",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-02T00:00:00.000Z",
+      "wordCount": 5
+    }
+    """,
+    draftJsonOptions);
+Check("DraftDocument parses sections and latexSource",
+    parsedDraft is { WordCount: 5 }
+        && parsedDraft.Sections.Count == 1
+        && parsedDraft.Sections[0].Title == "引言"
+        && parsedDraft.LatexSource == "\\section{引言}",
+    $"sections={parsedDraft?.Sections.Count} latex='{parsedDraft?.LatexSource}'");
+
+var draftsSupported = false;
+if (status.IsReady)
+{
+    try
+    {
+        var emptyPage = client.ListDrafts("00000000-0000-0000-0000-000000000000");
+        draftsSupported = true;
+        Check("drafts.list tolerates an unknown project",
+            emptyPage.Drafts.Count == 0,
+            $"{emptyPage.Drafts.Count} drafts");
+    }
+    catch (NativeCoreException ex) when (ex.Code == "not_found")
+    {
+        draftsSupported = true;
+        Console.WriteLine("  NOTE  drafts.list reports not_found for an unknown project (accepted).");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+    {
+        Check("core without a drafts contract degrades to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+        Console.WriteLine("  NOTE  deploy core 0.4.0 to verify drafts.list/get/save end to end.");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("drafts.list does not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+    }
+
+    // Opt-in live round-trip, same scratch-data guard as the library round-trip: it creates a
+    // disposable project and draft, so it must only run against a scratch SCIARK_DATA_DIR.
+    if (draftsSupported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+    {
+        var draftProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe Drafts {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "drafts round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+
+        var createdDraft = client.SaveDraft(draftProject.Id, new DraftSaveRequest
+        {
+            Title = "Probe 草稿",
+            Sections =
+            [
+                new DraftSection { Key = "intro", Title = "引言", Content = "微塑料沉降通量" },
+                new DraftSection { Key = "method", Title = "方法", Content = "降雨前后采样" }
+            ],
+            LatexSource = "\\section{引言}\n微塑料沉降通量"
+        });
+
+        Check("drafts.save generates an id", !string.IsNullOrWhiteSpace(createdDraft.Id), createdDraft.Id);
+        Check("drafts.save stamps timestamps",
+            !string.IsNullOrWhiteSpace(createdDraft.CreatedAt) && !string.IsNullOrWhiteSpace(createdDraft.UpdatedAt),
+            $"created={createdDraft.CreatedAt} updated={createdDraft.UpdatedAt}");
+        Check("drafts.save keeps both sections",
+            createdDraft.Sections.Count == 2 && createdDraft.Sections[1].Title == "方法",
+            $"{createdDraft.Sections.Count} sections");
+        Check("drafts.save recomputes a positive word count",
+            createdDraft.Sections.Count > 0
+                && createdDraft.Sections.All(section => section.WordCount is > 0)
+                && createdDraft.Sections.Sum(section => section.WordCount ?? 0) > 0,
+            $"section wordCounts={string.Join(",", createdDraft.Sections.Select(section => section.WordCount))} document={createdDraft.WordCount}");
+
+        var savedWordCount = createdDraft.Sections.Sum(section => section.WordCount ?? 0);
+
+        var draftList = client.ListDrafts(draftProject.Id);
+        Check("drafts.list shows the saved draft",
+            draftList.Drafts.Count == 1 && draftList.Drafts[0].Id == createdDraft.Id,
+            $"{draftList.Drafts.Count} drafts");
+        Check("drafts.list reports the section count",
+            draftList.Drafts.Count == 1 && draftList.Drafts[0].SectionCount == 2,
+            $"sectionCount={draftList.Drafts.FirstOrDefault()?.SectionCount}");
+        Check("drafts.list reports the sum of section word counts",
+            draftList.Drafts.Count == 1 && draftList.Drafts[0].WordCount == savedWordCount,
+            $"list={draftList.Drafts.FirstOrDefault()?.WordCount} sections={savedWordCount}");
+
+        var fetchedDraft = client.GetDraft(draftProject.Id, createdDraft.Id);
+        Check("drafts.get returns the same id, source and sections",
+            fetchedDraft is not null
+                && fetchedDraft.Id == createdDraft.Id
+                && fetchedDraft.LatexSource == createdDraft.LatexSource
+                && fetchedDraft.Sections.Count == 2,
+            $"id={fetchedDraft?.Id} sections={fetchedDraft?.Sections.Count}");
+
+        var newestDraft = client.GetDraft(draftProject.Id);
+        Check("drafts.get without an id returns the newest draft",
+            newestDraft?.Id == createdDraft.Id,
+            newestDraft?.Id);
+
+        var updatedDraft = client.SaveDraft(draftProject.Id, new DraftSaveRequest
+        {
+            Id = createdDraft.Id,
+            Title = "Probe 草稿（已更新）",
+            Sections = createdDraft.Sections,
+            LatexSource = createdDraft.LatexSource
+        });
+        Check("drafts.save updates the existing draft in place",
+            updatedDraft.Id == createdDraft.Id && updatedDraft.Title == "Probe 草稿（已更新）",
+            $"id={updatedDraft.Id} title='{updatedDraft.Title}'");
+    }
+    else if (draftsSupported)
+    {
+        Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for a drafts save→get→list round-trip.");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

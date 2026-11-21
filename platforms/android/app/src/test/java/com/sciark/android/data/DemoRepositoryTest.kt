@@ -221,6 +221,152 @@ class DemoRepositoryTest {
             (request.params["offset"] as kotlinx.serialization.json.JsonPrimitive).content.toInt(),
         )
     }
+
+    @Test
+    fun `demo core reports drafts as unsupported`() {
+        val listFailure = coreFailure { repository().listDrafts("demo-urban-heat") }
+        val getFailure = coreFailure { repository().getDraft("demo-urban-heat") }
+        val saveFailure = coreFailure {
+            repository().saveDraft(
+                "demo-urban-heat",
+                DraftSaveRequest(title = "未命名文稿", sections = emptyList(), latexSource = ""),
+            )
+        }
+
+        for (failure in listOf(listFailure, getFailure, saveFailure)) {
+            assertEquals("unsupported", failure.code)
+            assertTrue(failure.message.orEmpty().contains("DemoCore"))
+            assertTrue(failure.message.orEmpty().contains("草稿"))
+        }
+    }
+
+    @Test
+    fun `repository encodes drafts list and parses summaries`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-drafts","ok":true,"result":{"drafts":[
+                          {"id":"draft-2","title":"第二章","updatedAt":"2026-02-03T04:05:06Z",
+                           "templateId":null,"wordCount":120,"sectionCount":2},
+                          {"id":"draft-1","title":"第一章","wordCount":30,"sectionCount":1}]}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-drafts" },
+        )
+
+        val result = repository.listDrafts("  p-1  ")
+        assertEquals(2, result.drafts.size)
+        assertEquals("draft-2", result.drafts.first().id)
+        assertEquals(120, result.drafts.first().wordCount)
+        assertEquals(2, result.drafts.first().sectionCount)
+        assertEquals("", result.drafts.last().updatedAt)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("req-drafts", request.id)
+        assertEquals("drafts.list", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+    }
+
+    @Test
+    fun `repository encodes drafts get and parses document`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-draft","ok":true,"result":{"id":"draft-1","projectId":"p-1",
+                         "title":"方法","sections":[{"key":"section-1","title":"第 1 节",
+                         "content":"正文","wordCount":2}],"latexSource":"\\section{方法}",
+                         "createdAt":"2026-02-01T00:00:00Z","updatedAt":"2026-02-03T04:05:06Z"}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-draft" },
+        )
+
+        val document = repository.getDraft(" p-1 ", " draft-1 ")
+        assertEquals("draft-1", document.id)
+        assertEquals("方法", document.title)
+        assertEquals("正文", document.sections.single().content)
+        assertEquals("\\section{方法}", document.latexSource)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("drafts.get", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            "draft-1",
+            (request.params["draftId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+    }
+
+    @Test
+    fun `repository saves draft preserving body and latex whitespace`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-save","ok":true,"result":{"id":"draft-1","projectId":"p-1",
+                         "title":"研究问题","sections":[{"key":"section-1","title":"第 1 节",
+                         "content":"  第一段\n\n第二段  ","wordCount":6}],
+                         "latexSource":"\\section{研究问题}\n  正文",
+                         "createdAt":"2026-02-01T00:00:00Z","updatedAt":"2026-02-03T04:05:06Z"}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-save" },
+        )
+
+        val saved = repository.saveDraft(
+            " p-1 ",
+            DraftSaveRequest(
+                id = "draft-1",
+                title = " 研究问题 ",
+                sections = listOf(
+                    DraftSection("section-1", "第 1 节", "  第一段\n\n第二段  ", wordCount = 99),
+                ),
+                latexSource = "\\section{研究问题}\n  正文",
+            ),
+        )
+        assertEquals("draft-1", saved.id)
+        assertEquals(6, saved.sections.single().wordCount)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("drafts.save", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        val draft = request.params["draft"] as kotlinx.serialization.json.JsonObject
+        assertEquals("draft-1", (draft["id"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("研究问题", (draft["title"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals(
+            "\\section{研究问题}\n  正文",
+            (draft["latexSource"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        val section = (draft["sections"] as kotlinx.serialization.json.JsonArray)
+            .single() as kotlinx.serialization.json.JsonObject
+        assertEquals(
+            "  第一段\n\n第二段  ",
+            (section["content"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            false,
+            section.containsKey("wordCount"),
+        )
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

@@ -84,6 +84,27 @@ class ProjectRepository(
         serializer = StoredPapersResult.serializer(),
     )
 
+    /** M3：课题草稿列表（`drafts.list`），由内核按 updatedAt 倒序返回。 */
+    fun listDrafts(projectId: String): DraftListResult = call(
+        method = "drafts.list",
+        params = CoreContract.draftsListParams(projectId),
+        serializer = DraftListResult.serializer(),
+    )
+
+    /** M3：读取草稿（`drafts.get`）；draftId 为空时由内核返回最新草稿。 */
+    fun getDraft(projectId: String, draftId: String? = null): DraftDocument = call(
+        method = "drafts.get",
+        params = CoreContract.draftGetParams(projectId, draftId),
+        serializer = DraftDocument.serializer(),
+    )
+
+    /** M3：新建或更新草稿（`drafts.save`），返回内核重算字数与时间戳后的完整草稿。 */
+    fun saveDraft(projectId: String, draft: DraftSaveRequest): DraftDocument = call(
+        method = "drafts.save",
+        params = CoreContract.draftSaveParams(projectId, draft),
+        serializer = DraftDocument.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

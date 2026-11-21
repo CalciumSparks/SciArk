@@ -1,24 +1,28 @@
-# SciArk GTK 4 客户端（Linux，M2.1）
+# SciArk GTK 4 客户端（Linux，M3）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
-当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.1 文献雷达与已收入文献库**：
+当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M3 写作舱基础**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
-- 工作区：课题侧栏 + 11 个模块入口，M1 接通「研究工作台」，M2 接通「文献雷达」
-  （Crossref / OpenAlex 检索、按来源显示状态、勾选后经 `papers.import` 收入课题），
-  其余模块为 M3–M5 占位页；
+- 工作区：课题侧栏 + 11 个模块入口，M1 接通「研究工作台」，M2 接通「文献雷达」，
+  M3 接通「写作舱」（草稿标题 / 章节列表 / LaTeX 源码与章节正文编辑，经
+  `drafts.list/get/save` 读写 native core），其余模块为 M4–M5 占位页；
 - 已收入文献库：模块 02 顶部的「已收入文献」卡片经 `papers.list` 显示课题文献总数
   与最近 50 篇（标题 / 年份 / 期刊或会议 / 来源）；打开课题即读取，导入成功后立即刷新，
   空库与读取失败是两种独立状态；
+- 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
+  与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
+  LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
+  「LaTeX 源码模式，排版预览 M3.1」：M3 不做 PDF 编译、不做模板排版，也不伪造预览；
 - 存储恢复：core 返回 `storage_error` 时显示真实数据目录 / 数据库路径 / 失败类型，
   并允许另选一个可写数据目录，而不是静默空列表；
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
   `protocol/native-core-v1.md` 的 JSON envelope；
 - 也可用 `--fixture` 或 `--no-default-features` 以本地 JSON 样例独立运行
-  （样例不联网，文献检索与文献库都会明确提示改用 native core，不伪造数据）。
+  （样例不联网，文献检索、文献库与写作舱都会明确提示改用 native core，不伪造数据）。
 
 ![启动器](screenshots/launch.png)
 
@@ -39,11 +43,16 @@
 
 ![已收入文献](screenshots/library.png)
 
+写作舱（native core，真实 `drafts.list/get/save`）：空白课题自动创建三节骨架草稿，
+填入标题、LaTeX 原文与「引言」正文后保存；状态与字数为 core 返回结果：
+
+![写作舱](screenshots/writing.png)
+
 core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_missing）：
 
 ![存储恢复](screenshots/storage-error.png)
 
-> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m21-data`），
+> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m3-data`），
 > 不是样例数据；`sciark.db` 由 core 创建，文献检索使用的是真实网络请求。
 
 ## Fedora 依赖
@@ -109,7 +118,8 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 30 passed：envelope / fixture / native core 往返 / M2 契约参数 / papers.list / storage_error 解析
+# 40 passed：envelope / fixture / native core 往返 / M2 契约参数 / papers.list /
+# M3 drafts 契约参数与草稿信封 / storage_error 解析
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
@@ -122,7 +132,7 @@ papers.import → papers.list`，验证客户端序列化与 core 方法表一�
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`writing.png` 后退出 |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
@@ -130,14 +140,15 @@ papers.import → papers.list`，验证客户端序列化与 core 方法表一�
 截图模式使用 GTK 自身的 `GskRenderer::render_texture`，不依赖 `grim`、
 `gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证。文献页会真的发起一次
 `literature.search`（等待最多 16 秒）并尝试导入第一条结果，随后关闭并重开课题，
-验证 `papers.list` 在打开课题时的真实读取，因此需要网络：
+验证 `papers.list` 与 `drafts.list/get/save` 在打开课题/保存草稿时的真实读写，
+因此需要网络与可写的 core 数据目录：
 
 ```bash
-SCIARK_DATA_DIR=/tmp/sciark-m21-data cargo run -- --capture /tmp/sciark-m21-capture
+SCIARK_DATA_DIR=/tmp/sciark-m3-data cargo run -- --capture /tmp/sciark-m3-capture
 ```
 
-用样例后端截图（不联网，文献检索与文献库都会显示 “unavailable” 错误条，
-样例后端不伪造文献）：
+用样例后端截图（不联网，文献检索、文献库与写作舱都会显示 “unavailable” 错误条，
+样例后端不伪造文献或草稿）：
 
 ```bash
 cargo run -- --fixture ../../shared/linux/bootstrap.fixture.json \
@@ -187,7 +198,7 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
 `projects.create`、`settings.get`、`literature.sources`、`literature.search`、
-`papers.import`、`papers.list`。
+`papers.import`、`papers.list`、`drafts.list`、`drafts.get`、`drafts.save`。
 
 `literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
 仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
@@ -198,6 +209,16 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 `papers` 表尚不存在时返回空列表而不是错误；客户端只渲染当前页，总数大于已显示
 条数时在卡片底部标注还有更多。样例后端对 `papers.list` 返回 `unavailable`，
 不返回任何编造文献。
+
+M3 写作舱使用 `drafts.list {projectId}`、`drafts.get {projectId, draftId?}` 与
+`drafts.save {projectId, draft}`。`drafts.list` 返回按更新时间倒序的草稿摘要
+（标题、字数、章节数、更新时间）；`drafts.get` 省略 `draftId` 时取最新草稿，
+项目没有草稿返回 `not_found`；`drafts.save` 是 upsert，core 生成 id 与时间戳、
+按 CJK/拉丁词重算字数，并返回落库后的 `DraftDocument`。`DraftDocument` 没有顶层
+`wordCount`，字数在 `sections[].wordCount` 中，写作舱未修改时显示各节字数合计。
+空课题首次打开写作舱时，客户端会显式调用 `drafts.save` 建一份「引言 / 方法 / 结论」
+空白骨架草稿，再按 core 返回的 id 读取，不伪造本地草稿。样例后端对三个 `drafts.*`
+方法返回 `unavailable`。
 
 core 打开数据库失败时返回 `storage_error`，`error.data` 带
 `{dataDir, dbPath, storage:{kind,writable,dbExists}, projects}`。客户端据此显示
@@ -223,13 +244,19 @@ src/
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
     library.rs         M2.1 已收入文献：计数、分页列表、空/错误状态
+    writing.rs         M3 写作舱：草稿列表、章节列表、LaTeX / 章节编辑器、保存状态
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
 
 ## 已知限制
 
-- 模块 01、03–09、11 为 M3–M5 占位，点击只展示里程碑说明。
+- 模块 01、03–05、07–09、11 为 M4–M5 占位，点击只展示里程碑说明。
+- 写作舱 M3 只做「LaTeX 源码模式」：保存 LaTeX 原文与章节正文，不做 PDF 编译、
+  不做模板排版或渲染预览（界面已标注「排版预览 M3.1」）；LaTeX 与章节正文是两份
+  独立字段，不自动双向同步。
+- 写作舱当前只列草稿与章节，不提供草稿删除、重命名模板或版本历史；保存是整稿提交，
+  没有自动保存定时器（切换草稿/新建前会先保存未提交修改）。
 - M2 只开放 Crossref / OpenAlex 两个来源；Europe PMC、校园/知网等来源由 core
   标记为不可用，界面只显示原因，不伪造结果。
 - 文献检索不下载 PDF、不需要账号或密钥；结果只取元数据。

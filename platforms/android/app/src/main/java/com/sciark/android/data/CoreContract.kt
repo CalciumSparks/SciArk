@@ -182,6 +182,77 @@ data class PapersListParams(
     val offset: Int = 0,
 )
 
+/**
+ * 写作舱（native-core-v1 M3，内核 0.4）的数据模型。
+ *
+ * `drafts.save` 接受同一份 [DraftSection]：`wordCount` 由内核按 CJK 规则重算，
+ * 客户端回传时保留 null（序列化时会省略）即可。
+ */
+@Serializable
+data class DraftSection(
+    val key: String = "",
+    val title: String = "",
+    val content: String = "",
+    val wordCount: Int? = null,
+)
+
+/** `drafts.list` 的一条摘要；updatedAt 为 ISO-8601，newest first。 */
+@Serializable
+data class DraftSummary(
+    val id: String = "",
+    val title: String = "",
+    val updatedAt: String = "",
+    val templateId: String? = null,
+    val wordCount: Int = 0,
+    val sectionCount: Int = 0,
+)
+
+@Serializable
+data class DraftListResult(
+    val drafts: List<DraftSummary> = emptyList(),
+)
+
+/** `drafts.get` / `drafts.save` 的完整草稿；缺省字段按宽松解析兼容旧数据。 */
+@Serializable
+data class DraftDocument(
+    val id: String = "",
+    val projectId: String = "",
+    val title: String = "",
+    val sections: List<DraftSection> = emptyList(),
+    val latexSource: String = "",
+    val templateId: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class DraftListParams(
+    val projectId: String,
+)
+
+/** draftId 为空时省略，由内核返回最新草稿（没有则 not_found）。 */
+@Serializable
+data class DraftGetParams(
+    val projectId: String,
+    val draftId: String? = null,
+)
+
+@Serializable
+data class DraftSaveParams(
+    val projectId: String,
+    val draft: DraftSaveRequest,
+)
+
+/** `drafts.save` 的草稿载荷：id 为空表示新建，内核生成 id 与时间戳。 */
+@Serializable
+data class DraftSaveRequest(
+    val id: String? = null,
+    val title: String = "",
+    val sections: List<DraftSection> = emptyList(),
+    val latexSource: String = "",
+    val templateId: String? = null,
+)
+
 /** 契约层错误：code 来自内核，message 可直接展示给用户。 */
 class CoreException(
     val code: String,
@@ -295,6 +366,37 @@ object CoreContract {
             offset = offset,
         ),
     ).jsonObject
+
+    fun draftsListParams(projectId: String): JsonObject = json.encodeToJsonElement(
+        DraftListParams.serializer(),
+        DraftListParams(projectId = projectId.trim()),
+    ).jsonObject
+
+    fun draftGetParams(projectId: String, draftId: String? = null): JsonObject =
+        json.encodeToJsonElement(
+            DraftGetParams.serializer(),
+            DraftGetParams(
+                projectId = projectId.trim(),
+                draftId = draftId?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        ).jsonObject
+
+    fun draftSaveParams(projectId: String, draft: DraftSaveRequest): JsonObject =
+        json.encodeToJsonElement(
+            DraftSaveParams.serializer(),
+            DraftSaveParams(
+                projectId = projectId.trim(),
+                draft = DraftSaveRequest(
+                    id = draft.id?.trim()?.takeIf { it.isNotEmpty() },
+                    title = draft.title.trim(),
+                    // 章节正文与 LaTeX 源码保留原始空白：写作内容不应被客户端改写。
+                    // wordCount 一律交给内核重算，避免回传旧值。
+                    sections = draft.sections.map { it.copy(wordCount = null) },
+                    latexSource = draft.latexSource,
+                    templateId = draft.templateId?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            ),
+        ).jsonObject
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */

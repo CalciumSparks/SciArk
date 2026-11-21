@@ -650,6 +650,179 @@ paned > separator:hover {
 .storage-actions {
   margin-top: 4px;
 }
+
+/* ---- M3 写作舱 ---- */
+.writing-banner {
+  background-color: #f8f5ec;
+  border: 1px solid #e2dccd;
+  border-left: 3px solid #244d40;
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+.writing-mode-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #18372d;
+}
+.writing-mode-body {
+  font-size: 12px;
+  color: #5f6e63;
+}
+.writing-toolbar {
+  background-color: #f8f5ec;
+  border: 1px solid #d6cfbf;
+  border-radius: 12px;
+  padding: 7px 8px;
+}
+.writing-toolbar entry {
+  min-height: 30px;
+}
+.writing-status-row {
+  padding: 0 2px;
+}
+.writing-status {
+  background-color: #e9e4d6;
+  color: #5f6e63;
+}
+.writing-status-saved {
+  background-color: #e3ebe4;
+  color: #18372d;
+}
+.writing-status-dirty {
+  background-color: #f1e7d5;
+  color: #7a5c2e;
+}
+.writing-status-error {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+}
+.writing-wordcount {
+  font-size: 12px;
+}
+.writing-error {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+  border: 1px solid #e6c3b8;
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+.writing-sidebar {
+  padding: 2px 0;
+}
+.writing-count {
+  background-color: #e9e4d6;
+  color: #5f6e63;
+}
+.writing-draft-list,
+.writing-section-list {
+  background-color: #fcfaf4;
+  border: 1px solid #e2dccd;
+  border-radius: 10px;
+}
+.writing-draft-row {
+  border-radius: 8px;
+  border-bottom: 1px solid #ede7d7;
+}
+.writing-draft-row:last-child {
+  border-bottom: none;
+}
+.writing-draft-current {
+  background-color: #e3ebe4;
+}
+.writing-draft-open {
+  background-color: transparent;
+  background-image: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0;
+  box-shadow: none;
+}
+.writing-draft-open:hover {
+  background-color: #f2efe6;
+  border-color: #e2dccd;
+}
+.writing-draft-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #17201c;
+}
+.writing-draft-meta {
+  font-size: 11px;
+  color: #5f6e63;
+}
+.writing-section-row {
+  border-radius: 8px;
+}
+.writing-section-row:selected {
+  background-color: #e3ebe4;
+}
+.writing-section-index {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #a39a86;
+  min-width: 20px;
+}
+.writing-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #17201c;
+}
+.writing-section-key {
+  font-size: 10px;
+  color: #a39a86;
+}
+.writing-section-words {
+  font-size: 10px;
+  color: #5f6e63;
+}
+.writing-hint {
+  font-size: 11px;
+}
+.writing-editor {
+  background-color: #f8f5ec;
+  border: 1px solid #d6cfbf;
+  border-radius: 12px;
+}
+.writing-tabs > header {
+  background-color: transparent;
+  border-bottom: 1px solid #e2dccd;
+  box-shadow: none;
+}
+.writing-tabs > header > tabs > tab {
+  padding: 6px 12px;
+  color: #5f6e63;
+  font-size: 12px;
+  font-weight: 600;
+}
+.writing-tabs > header > tabs > tab:checked {
+  color: #18372d;
+  box-shadow: inset 0 -2px 0 #244d40;
+}
+.writing-editor-caption {
+  font-size: 12px;
+  font-weight: 700;
+  color: #33443b;
+}
+.writing-latex,
+.writing-section {
+  background-color: #fffdf7;
+  border: 1px solid #d6cfbf;
+  border-radius: 9px;
+}
+.writing-latex text,
+.writing-section text {
+  background-color: #fffdf7;
+  color: #17201c;
+}
+.writing-latex {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 13px;
+}
+.writing-section {
+  font-size: 14px;
+}
 "#;
 
 /// 载入主题。返回 false 表示没有可用的 display（无图形环境）。

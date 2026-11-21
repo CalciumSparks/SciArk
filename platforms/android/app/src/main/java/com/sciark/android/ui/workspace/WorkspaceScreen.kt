@@ -33,6 +33,7 @@ import com.sciark.android.data.Settings
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.WorkspaceState
+import com.sciark.android.data.WritingUiState
 import com.sciark.android.ui.components.BackButton
 import com.sciark.android.ui.components.DetailRow
 import com.sciark.android.ui.components.NoteLine
@@ -70,6 +71,8 @@ fun WorkspaceScreen(
     dataDir: String,
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
+    writing: WritingUiState,
+    writingCallbacks: WritingCallbacks,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -114,6 +117,8 @@ fun WorkspaceScreen(
                 dataDir = dataDir,
                 literature = literature,
                 library = library,
+                writing = writing,
+                writingCallbacks = writingCallbacks,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -221,6 +226,8 @@ private fun ModuleBody(
     dataDir: String,
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
+    writing: WritingUiState,
+    writingCallbacks: WritingCallbacks,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -248,6 +255,13 @@ private fun ModuleBody(
             onImport = onImportSelectedPapers,
             onRetryLibrary = onRetryStoredPapers,
             onRetrySources = onRetryLiteratureSources,
+        )
+
+        WorkModules.writing.id -> WritingScreen(
+            project = project,
+            writing = writing,
+            coreLabel = coreLabel,
+            callbacks = writingCallbacks,
         )
 
         else -> PlannedModule(module)
@@ -292,13 +306,14 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
     }
 
     Spacer(Modifier.height(22.dp))
-    SectionHeader(index = "04", title = "M2 能力", description = "Android 原生客户端当前提供的范围")
+    SectionHeader(index = "04", title = "M3 能力", description = "Android 原生客户端当前提供的范围")
     Spacer(Modifier.height(10.dp))
     SectionCard {
         Bullet("启动页最近项目、本地项目文件导入与新建项目")
         Bullet("文献雷达：数据源目录、跨源检索、逐源报告、收入当前课题")
         Bullet("本地文献库：收入后由 papers.list 读回总篇数与已存题录")
-        Bullet("工作区模块导航；写作 / 计算 / AI / 协作随内核接入")
+        Bullet("写作舱：草稿列表与读取、章节正文和 LaTeX 源码编辑、drafts.save 保存")
+        Bullet("工作区模块导航；计算 / AI / 协作随后续内核接入")
         Spacer(Modifier.height(10.dp))
         Text(
             text = "当前内核来源：$coreLabel",
@@ -349,7 +364,7 @@ private fun PlannedModule(module: WorkModule) {
 
 private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.literature.id -> "M2 将提供文献检索、阅读笔记与证据矩阵；当前只保留导航入口。"
-    WorkModules.writing.id -> "M3 将提供章节大纲、引用与草稿版本；当前只保留导航入口。"
+    WorkModules.writing.id -> "写作舱已在 M3 基础中接入 drafts.*；编译与排版预览计划在 M3.1。"
     WorkModules.compute.id -> "M4 将提供分析脚本与结果登记；当前只保留导航入口。"
     WorkModules.assistant.id -> "研究助理需要用户自备凭据并由共享设置管理；Android 端不存储任何密钥。"
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
@@ -375,6 +390,7 @@ private fun SettingsModule(
         DetailRow("主题", "${settings.theme} · 浅色")
         DetailRow("语言", settings.locale)
         DetailRow("契约", "native-core-v1 · phase 1")
+        DetailRow("写作舱", "LaTeX 源码 + 章节正文 · drafts.*")
         DetailRow("项目文件", project.filePath ?: "未关联")
     }
 
@@ -383,7 +399,7 @@ private fun SettingsModule(
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.3.0 · M2.1 里程碑",
+            text = "SciArk Android 0.4.0 · M3 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )

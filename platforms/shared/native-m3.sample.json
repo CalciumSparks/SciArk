@@ -1,0 +1,147 @@
+{
+  "contract": 1,
+  "version": "0.4.0",
+  "note": "Reference payloads for drafts.list/get/save (M3). `requests` shows the request envelopes; each `examples` entry is the `result` object of a successful response.",
+  "requests": [
+    {
+      "id": "drafts-list-1",
+      "method": "drafts.list",
+      "params": {
+        "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d"
+      }
+    },
+    {
+      "id": "drafts-get-1",
+      "method": "drafts.get",
+      "params": {
+        "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+        "draftId": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c"
+      }
+    },
+    {
+      "id": "drafts-get-latest",
+      "method": "drafts.get",
+      "params": {
+        "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d"
+      }
+    },
+    {
+      "id": "drafts-save-1",
+      "method": "drafts.save",
+      "params": {
+        "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+        "draft": {
+          "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+          "title": "数字转型与创新生态",
+          "sections": [
+            {
+              "key": "introduction",
+              "title": "引言",
+              "content": "数字转型改变了创新生态。"
+            },
+            {
+              "key": "discussion",
+              "title": "讨论",
+              "content": "Hello, AI 驱动的世界！"
+            }
+          ],
+          "latexSource": "",
+          "templateId": "paper-template"
+        }
+      }
+    }
+  ],
+  "examples": {
+    "drafts.list": {
+      "drafts": [
+        {
+          "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+          "title": "数字转型与创新生态",
+          "updatedAt": "2026-03-04T05:06:07.000Z",
+          "templateId": "paper-template",
+          "wordCount": 18,
+          "sectionCount": 2
+        },
+        {
+          "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "title": "未命名文稿",
+          "updatedAt": "2026-03-03T00:00:00.000Z",
+          "wordCount": 0,
+          "sectionCount": 0
+        }
+      ]
+    },
+    "drafts.list.empty": {
+      "drafts": []
+    },
+    "drafts.get": {
+      "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "title": "数字转型与创新生态",
+      "sections": [
+        {
+          "key": "introduction",
+          "title": "引言",
+          "content": "数字转型改变了创新生态。",
+          "wordCount": 11
+        },
+        {
+          "key": "discussion",
+          "title": "讨论",
+          "content": "Hello, AI 驱动的世界！",
+          "wordCount": 7
+        }
+      ],
+      "latexSource": "",
+      "templateId": "paper-template",
+      "createdAt": "2026-03-04T05:06:07.000Z",
+      "updatedAt": "2026-03-04T05:06:07.000Z"
+    },
+    "drafts.get.latest": {
+      "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "title": "数字转型与创新生态",
+      "sections": [
+        {
+          "key": "introduction",
+          "title": "引言",
+          "content": "数字转型改变了创新生态。",
+          "wordCount": 11
+        },
+        {
+          "key": "discussion",
+          "title": "讨论",
+          "content": "Hello, AI 驱动的世界！",
+          "wordCount": 7
+        }
+      ],
+      "latexSource": "",
+      "templateId": "paper-template",
+      "createdAt": "2026-03-04T05:06:07.000Z",
+      "updatedAt": "2026-03-04T05:06:07.000Z"
+    },
+    "drafts.save": {
+      "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "title": "数字转型与创新生态",
+      "sections": [
+        {
+          "key": "introduction",
+          "title": "引言",
+          "content": "数字转型改变了创新生态。",
+          "wordCount": 11
+        },
+        {
+          "key": "discussion",
+          "title": "讨论",
+          "content": "Hello, AI 驱动的世界！",
+          "wordCount": 7
+        }
+      ],
+      "latexSource": "",
+      "templateId": "paper-template",
+      "createdAt": "2026-03-04T05:06:07.000Z",
+      "updatedAt": "2026-03-04T05:06:07.000Z"
+    }
+  }
+}

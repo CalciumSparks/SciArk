@@ -15,6 +15,7 @@ import com.sciark.android.ui.components.PaperBackground
 import com.sciark.android.ui.launch.LaunchScreen
 import com.sciark.android.ui.launch.NewProjectScreen
 import com.sciark.android.ui.workspace.WorkspaceScreen
+import com.sciark.android.ui.workspace.WritingCallbacks
 
 /**
  * 三段式根界面：启动页 / 新建项目 / 工作区。
@@ -51,6 +52,20 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 dataDir = state.dataDir,
                 literature = state.literature,
                 library = state.library,
+                writing = state.writing,
+                writingCallbacks = WritingCallbacks(
+                    onRetryList = viewModel::retryDrafts,
+                    onRetryDocument = viewModel::retryDraftDocument,
+                    onSelectDraft = viewModel::selectDraft,
+                    onNewDraft = viewModel::startNewDraft,
+                    onTitleChange = viewModel::updateDraftTitle,
+                    onModeChange = viewModel::selectDraftMode,
+                    onSelectSection = viewModel::selectDraftSection,
+                    onLatexChange = viewModel::updateDraftLatexSource,
+                    onSectionContentChange = viewModel::updateDraftSectionContent,
+                    onAddSection = viewModel::addDraftSection,
+                    onSave = viewModel::saveDraft,
+                ),
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,
                 onLiteratureQueryChange = viewModel::setLiteratureQuery,

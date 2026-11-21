@@ -331,6 +331,159 @@ class CoreContractTest {
         val storage = failure.data?.get("storage") as kotlinx.serialization.json.JsonObject
         assertEquals("permission_denied", (storage["kind"] as JsonPrimitive).content)
     }
+
+    @Test
+    fun `parses drafts list newest first with legacy defaults`() {
+        val raw = """
+            {
+              "id": "req-13",
+              "ok": true,
+              "result": {
+                "drafts": [
+                  {
+                    "id": "draft-2",
+                    "title": "第一章 研究问题",
+                    "updatedAt": "2026-02-03T04:05:06Z",
+                    "templateId": "tpl-paper",
+                    "wordCount": 128,
+                    "sectionCount": 2,
+                    "futureField": true
+                  },
+                  {
+                    "id": "draft-1",
+                    "title": "旧草稿",
+                    "wordCount": 0,
+                    "sectionCount": 0
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            DraftListResult.serializer(),
+        )
+        assertEquals(2, result.drafts.size)
+        val newest = result.drafts.first()
+        assertEquals("draft-2", newest.id)
+        assertEquals("第一章 研究问题", newest.title)
+        assertEquals("2026-02-03T04:05:06Z", newest.updatedAt)
+        assertEquals("tpl-paper", newest.templateId)
+        assertEquals(128, newest.wordCount)
+        assertEquals(2, newest.sectionCount)
+        assertEquals(null, result.drafts[1].templateId)
+        assertEquals("", result.drafts[1].updatedAt)
+    }
+
+    @Test
+    fun `parses draft document with sections and latex source`() {
+        val raw = """
+            {
+              "id": "req-14",
+              "ok": true,
+              "result": {
+                "id": "draft-1",
+                "projectId": "p-1",
+                "title": "方法",
+                "sections": [
+                  {
+                    "key": "section-1",
+                    "title": "第 1 节",
+                    "content": "高密度城区需要通风廊道。",
+                    "wordCount": 12
+                  },
+                  {
+                    "key": "section-2",
+                    "title": "第 2 节",
+                    "content": "",
+                    "wordCount": 0
+                  }
+                ],
+                "latexSource": "\\section{方法}",
+                "createdAt": "2026-02-01T00:00:00Z",
+                "updatedAt": "2026-02-03T04:05:06Z"
+              }
+            }
+        """.trimIndent()
+
+        val document = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            DraftDocument.serializer(),
+        )
+        assertEquals("draft-1", document.id)
+        assertEquals("p-1", document.projectId)
+        assertEquals("方法", document.title)
+        assertEquals(2, document.sections.size)
+        assertEquals("section-1", document.sections[0].key)
+        assertEquals(12, document.sections[0].wordCount)
+        assertEquals(0, document.sections[1].wordCount)
+        assertEquals("\\section{方法}", document.latexSource)
+        assertEquals(null, document.templateId)
+    }
+
+    @Test
+    fun `encodes drafts list and get params`() {
+        val list = CoreContract.draftsListParams("  p-1  ")
+        assertEquals("p-1", (list["projectId"] as JsonPrimitive).content)
+
+        val withId = CoreContract.draftGetParams(" p-1 ", " d-1 ")
+        assertEquals("p-1", (withId["projectId"] as JsonPrimitive).content)
+        assertEquals("d-1", (withId["draftId"] as JsonPrimitive).content)
+
+        val newest = CoreContract.draftGetParams("p-1", "   ")
+        assertFalse(newest.containsKey("draftId"))
+    }
+
+    @Test
+    fun `encodes drafts save params preserving body and latex whitespace`() {
+        val request = DraftSaveRequest(
+            id = " draft-1 ",
+            title = "  第一章 研究问题  ",
+            sections = listOf(
+                DraftSection(
+                    key = "section-1",
+                    title = "第 1 节",
+                    content = "  第一段\n\n第二段  ",
+                    wordCount = 42,
+                ),
+            ),
+            latexSource = "\\section{研究问题}\n  正文",
+            templateId = " tpl-paper ",
+        )
+
+        val params = CoreContract.draftSaveParams(" p-1 ", request)
+        assertEquals("p-1", (params["projectId"] as JsonPrimitive).content)
+        val draft = params["draft"] as kotlinx.serialization.json.JsonObject
+        assertEquals("draft-1", (draft["id"] as JsonPrimitive).content)
+        assertEquals("第一章 研究问题", (draft["title"] as JsonPrimitive).content)
+        assertEquals("tpl-paper", (draft["templateId"] as JsonPrimitive).content)
+        assertEquals(
+            "\\section{研究问题}\n  正文",
+            (draft["latexSource"] as JsonPrimitive).content,
+        )
+        val section = (draft["sections"] as kotlinx.serialization.json.JsonArray)
+            .single() as kotlinx.serialization.json.JsonObject
+        assertEquals("section-1", (section["key"] as JsonPrimitive).content)
+        assertEquals(
+            "  第一段\n\n第二段  ",
+            (section["content"] as JsonPrimitive).content,
+        )
+        // 字数由内核重算，客户端不得回传本地/旧的字数。
+        assertFalse(section.containsKey("wordCount"))
+    }
+
+    @Test
+    fun `new draft save params omit null id and template`() {
+        val params = CoreContract.draftSaveParams(
+            "p-1",
+            DraftSaveRequest(title = "未命名文稿", sections = emptyList(), latexSource = ""),
+        )
+        val draft = params["draft"] as kotlinx.serialization.json.JsonObject
+        assertFalse(draft.containsKey("id"))
+        assertFalse(draft.containsKey("templateId"))
+        assertEquals("未命名文稿", (draft["title"] as JsonPrimitive).content)
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

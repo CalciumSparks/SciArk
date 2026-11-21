@@ -83,7 +83,7 @@ pub const MODULES: [ModuleInfo; 11] = [
     ModuleInfo { code: "03", name: "方案设计", name_en: "Design", desc: "研究假设、方法路线与检验计划", milestone: "M2", live: false },
     ModuleInfo { code: "04", name: "数据工作台", name_en: "Data bench", desc: "原始数据、清洗记录与变量表", milestone: "M3", live: false },
     ModuleInfo { code: "05", name: "图表工坊", name_en: "Figure studio", desc: "结果图表、配色与版式导出", milestone: "M3", live: false },
-    ModuleInfo { code: "06", name: "写作舱", name_en: "Writing cabin", desc: "章节草稿、引用流与投稿检查", milestone: "M3", live: false },
+    ModuleInfo { code: "06", name: "写作舱", name_en: "Writing cabin", desc: "章节草稿、引用流与投稿检查", milestone: "M3", live: true },
     ModuleInfo { code: "07", name: "知识库", name_en: "Library", desc: "术语、方法卡片与证据沉淀", milestone: "M3", live: false },
     ModuleInfo { code: "08", name: "协作台", name_en: "Collaboration", desc: "评论、评审与消息流", milestone: "M4", live: false },
     ModuleInfo { code: "09", name: "研究代理", name_en: "Research agent", desc: "文献代理与写作代理任务队列", milestone: "M4", live: false },
@@ -227,6 +227,8 @@ mod tests {
         let codes: Vec<_> = MODULES.iter().map(|m| m.code).collect();
         assert_eq!(codes, ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "11"]);
         assert!(module("00").live);
+        assert!(module("06").live, "M3 写作舱已接入 native core");
+        assert_eq!(module("06").name, "写作舱");
         assert_eq!(module("11").name, "分子工作台");
     }
 

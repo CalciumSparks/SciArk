@@ -148,6 +148,12 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有文献库：读取已收入文献需要 native core（去掉 --fixture 启动）。",
             ),
+            // 同理不造草稿：写作舱的读写必须落在 core 的 drafts 表。
+            "drafts.list" | "drafts.get" | "drafts.save" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有写作草稿库：读写草稿需要 native core（去掉 --fixture 启动）。",
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",
@@ -428,6 +434,22 @@ mod tests {
             "错误文案必须说明样例后端不提供文献库：{}",
             error.user_message()
         );
+    }
+
+    #[test]
+    fn drafts_methods_report_unavailable_instead_of_fake_drafts() {
+        let fixture = sample();
+        for method in ["drafts.list", "drafts.get", "drafts.save"] {
+            let request = envelope::request("c10", method, json!({ "projectId": "p1" }));
+            let error = envelope::parse_response(&fixture.handle(&request), "c10")
+                .expect_err("样例后端不应返回草稿");
+            assert_eq!(error.code(), Some("unavailable"), "{method} 应明确不可用");
+            assert!(
+                error.user_message().contains("没有写作草稿库"),
+                "{method} 的错误文案必须说明样例后端不提供草稿：{}",
+                error.user_message()
+            );
+        }
     }
 
     #[test]

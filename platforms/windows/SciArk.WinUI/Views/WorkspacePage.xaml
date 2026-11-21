@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:SciArk.WinUI.Models"
+    xmlns:views="using:SciArk.WinUI.Views"
     Background="{StaticResource PaperBrush}"
     NavigationCacheMode="Disabled">
 
@@ -587,6 +588,9 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
+
+                        <!-- ============================================ writing cabin -->
+                        <views:WritingCabinView x:Name="WritingPanel" Visibility="Collapsed" />
 
                         <!-- ============================================ placeholder -->
                         <StackPanel x:Name="PlaceholderPanel" Spacing="16" Visibility="Collapsed">

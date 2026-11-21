@@ -41,15 +41,19 @@ Error:
 
 | method | params | result |
 | --- | --- | --- |
-| `core.version` | `{}` | `{ "version": "0.3.0", "contract": 1 }` |
+| `core.version` | `{}` | `{ "version": "0.4.0", "contract": 1 }` |
 | `app.bootstrap` | `{}` | `{ "projects": ProjectSummary[], "settings": Settings, "dataDir": string }` |
 | `projects.list` | `{}` | `ProjectSummary[]` |
 | `projects.open` | `{ "id": string }` | `ProjectSummary` |
 | `projects.create` | `{ "title", "field", "question", "summary", "researchType", "stage" }` | `ProjectSummary` |
 | `settings.get` | `{}` | `Settings` |
+| `drafts.list` | `{ "projectId": string }` | `{ "drafts": DraftSummary[] }` |
+| `drafts.get` | `{ "projectId": string, "draftId"?: string }` | `DraftDocument` |
+| `drafts.save` | `{ "projectId": string, "draft": DraftSaveInput }` | `DraftDocument` |
 
 The phase-2 `papers.*` additions landed in M2 (`papers.import`) and M2.1 (`papers.list`);
-`drafts.*`, `chat.*` and `jobs.*` remain future.
+M3 adds `drafts.list`, `drafts.get` and `drafts.save` (see the M3 section). `chat.*` and
+`jobs.*` remain future.
 
 ## Shared types
 
@@ -83,6 +87,7 @@ The phase-2 `papers.*` additions landed in M2 (`papers.import`) and M2.1 (`paper
 
 - The core owns the local SQLite database. The existing Electron schema is the reference;
   phase 1 reads the `projects` table and creates a minimal compatible schema if absent.
+  M3 adds a `drafts` table on the first `drafts.save`; reads never create or migrate it.
 - Never write credentials, API keys, cookies, or WebVPN tokens into the repository or logs.
 - Native clients must not read/write the SQLite file directly.
 
@@ -97,7 +102,7 @@ credentials).
 | `invalid_request` | The envelope is not valid UTF-8 JSON, is not an object, or has no non-empty string `method`. |
 | `invalid_params` | `params` is missing a required member or fails the method schema (for example an unknown `researchType`). |
 | `unknown_method` | `method` is not part of contract v1. |
-| `not_found` | The requested project does not exist. |
+| `not_found` | The requested project or draft does not exist. |
 | `storage_error` | The SQLite database could not be opened, migrated, or queried. |
 | `internal_error` | Unexpected core failure; also used when a panic crosses the C ABI. |
 
@@ -334,6 +339,174 @@ Result:
   `full_text`, `updated_at`, ...) are preserved untouched; this method does not expose
   them.
 
+## M3 additions (`core.version` 0.4.0, contract still 1)
+
+M3 adds the three writing-cabin methods below. The contract version stays `1`; every M2
+and M2.1 payload keeps its shape. `core.version` now reports
+`{"version":"0.4.0","contract":1}`.
+
+### Draft storage
+
+`drafts.save` creates this table additively when it is absent:
+
+```sql
+CREATE TABLE IF NOT EXISTS drafts (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  sections TEXT NOT NULL DEFAULT '[]',
+  latex_source TEXT,
+  template_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sciark_drafts_project
+  ON drafts(project_id, updated_at DESC, id ASC);
+```
+
+- An existing table is extended with only the columns it lacks (`project_id`, `title`,
+  `sections`, `latex_source`, `template_id`, `created_at`, `updated_at`). No column is
+  dropped, renamed or altered and no other table (including `draft_versions`) is touched.
+- `id`, `project_id` and `title` are required. A table missing one of them is
+  `storage_error` (`existing drafts table is missing required column(s): ...`).
+- The Electron table has additional `template_name`, `template_plan` and `longform`
+  columns. They are preserved untouched on update and left `NULL` on insert; this
+  contract does not expose them yet.
+- Reads tolerate legacy tables: a missing `sections` column reads as `[]`, a missing
+  `latex_source` reads as `""`, a missing `template_id` reads as absent, and a missing
+  `updated_at` falls back to `created_at`.
+- `sections` is stored as JSON with the core-computed `wordCount` on every section, so an
+  Electron client reading the same row sees valid counts. Client-supplied `wordCount`
+  values are ignored and recomputed.
+
+### `drafts.list`
+
+Params: `{ "projectId": string }`.
+
+- `projectId` must be a non-empty string, else `invalid_params`.
+- The call is a pure read. A missing database file, a missing `drafts` table, or a
+  project with no drafts is `{ "drafts": [] }`; it never creates the database or table.
+- An unknown `projectId` is also an empty list, matching `papers.list`: an index-only
+  launcher project simply has no native drafts.
+- Ordering is stable: `updated_at DESC, id ASC`. A legacy table without `updated_at`
+  orders by `created_at`; when both are absent the key is empty and ordering is `id ASC`.
+- A database that exists but cannot be queried is `storage_error` with `error.data`.
+
+Result:
+
+```json
+{
+  "drafts": [
+    {
+      "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+      "title": "未命名文稿",
+      "updatedAt": "2026-03-04T05:06:07.000Z",
+      "templateId": "paper-template",
+      "wordCount": 1280,
+      "sectionCount": 4
+    }
+  ]
+}
+```
+
+`templateId` is present only when stored non-empty. `wordCount` is the sum of the
+section word counts (LaTeX source is not counted) and `sectionCount` is the number of
+sections.
+
+### `drafts.get`
+
+Params: `{ "projectId": string, "draftId"?: string }`.
+
+- `projectId` must be a non-empty string; `draftId`, when present, is an optional string
+  of at most 80 characters (blank is treated as absent). Violations are `invalid_params`.
+- With `draftId`, the draft must belong to `projectId`. A missing database file, missing
+  table, unknown draft or draft of another project is `not_found`.
+- Without `draftId` (or with a blank one), the newest draft of the project is returned,
+  using the same ordering as `drafts.list`. A project with no drafts is `not_found`.
+- `sections` is always an array; malformed stored JSON degrades to `[]` instead of
+  failing the read.
+
+Result (and the `drafts.save` result) is a `DraftDocument`:
+
+```json
+{
+  "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "title": "数字转型与创新生态",
+  "sections": [
+    {
+      "key": "introduction",
+      "title": "引言",
+      "content": "数字转型改变了创新生态。",
+      "wordCount": 11
+    }
+  ],
+  "latexSource": "",
+  "templateId": "paper-template",
+  "createdAt": "2026-03-04T05:06:07.000Z",
+  "updatedAt": "2026-03-04T05:06:07.000Z"
+}
+```
+
+- `latexSource` is always a string (`""` when the column is absent or empty).
+- `templateId` is omitted when absent; every other key is always present.
+- There is no top-level `wordCount` on `DraftDocument`; clients may treat one as
+  optional if their own model declares it.
+
+### `drafts.save`
+
+Params:
+
+```json
+{
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "draft": {
+    "id": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+    "title": "数字转型与创新生态",
+    "sections": [
+      { "key": "introduction", "title": "引言", "content": "数字转型改变了创新生态。" }
+    ],
+    "latexSource": "",
+    "templateId": "paper-template"
+  }
+}
+```
+
+- The project must exist in the native database, else `not_found` (an index-only
+  launcher project cannot own a draft). Validation happens before the database is
+  opened; an invalid payload is `invalid_params` even when the project does not exist.
+- `draft` must be an object; `sections` is required and must be an array of 0..=200
+  section objects. An empty array is valid and creates a blank draft.
+- Each section needs a non-empty `key` (<= 120 characters) and `title` (<= 300
+  characters); `content` must be a string of at most 1,500,000 characters. `wordCount`
+  in a section is accepted but ignored and recomputed. Duplicate keys are not rejected.
+- `title` is optional: trimmed, at most 300 characters, and blank becomes the default
+  `未命名文稿`.
+- `latexSource` is optional (default `""`) and at most 8,000,000 characters.
+- `templateId` is optional, trimmed, at most 120 characters; blank is treated as absent.
+- `id` is optional, trimmed and at most 80 characters; blank is treated as absent.
+  Without an id the core generates a UUID v4. An id already owned by a different project
+  is `invalid_params` (`draft id is already used by another project: ...`).
+- Existing drafts keep their `created_at`; `updated_at` is always replaced with the
+  server timestamp (ISO-8601 UTC with milliseconds). Client timestamps are not accepted.
+  Omitting `templateId` on update clears `template_id`, matching Electron `saveDraft`.
+- The result is the stored `DraftDocument` read back from SQLite, not the request echo.
+
+Word counting is CJK-aware and is always computed by the core:
+
+- every CJK character counts as `1` (Han including Extensions A–F, Hiragana, Katakana
+  including halfwidth forms, Hangul Jamo/compatibility/syllables);
+- every maximal run of other alphanumeric characters counts as `1` word
+  (`Hello, AI 驱动的世界!` → `2 + 5 = 7`);
+- whitespace, punctuation and symbols count as `0`;
+- `DraftDocument.sections[].wordCount` counts that section's `content`;
+  `DraftSummary.wordCount` is the sum over sections. LaTeX source is not counted.
+
+This differs from the Electron renderer's character count
+(`text.replace(/\s+/g, '').length`), which is intentionally not reproduced: the native
+cabin reports word counts, not non-whitespace character counts.
+
 Reference payloads: `platforms/shared/native-bootstrap.sample.json` (M1) and
 `platforms/shared/native-m2.sample.json` (M2 literature/import); M2.1 payloads are in
-`platforms/shared/native-m2_1.sample.json`.
+`platforms/shared/native-m2_1.sample.json`; M3 draft payloads are in
+`platforms/shared/native-m3.sample.json`.

@@ -54,6 +54,8 @@ public sealed partial class LaunchPage : Page
                 break;
             case "workspace":
             case "radar":
+            case "writing":
+                var preview = Environment.GetEnvironmentVariable("SCIARK_WINUI_PREVIEW");
                 NavigateToWorkspace(
                     new ProjectSummary
                     {
@@ -66,7 +68,12 @@ public sealed partial class LaunchPage : Page
                         Stage = "data",
                         UpdatedAt = DateTimeOffset.Now.AddHours(-3).ToString("O")
                     },
-                    initialModuleNumber: Environment.GetEnvironmentVariable("SCIARK_WINUI_PREVIEW") == "radar" ? "02" : null);
+                    initialModuleNumber: preview switch
+                    {
+                        "radar" => "02",
+                        "writing" => "06",
+                        _ => null
+                    });
                 break;
         }
     }

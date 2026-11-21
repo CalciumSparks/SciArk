@@ -72,13 +72,20 @@ class DemoCore(
 
                 "settings.get" -> encode(Settings.serializer(), settings)
 
-                // M2 文献检索与 M2.1 文献库读取依赖共享内核的联网实现与 SQLite 存储。
-                // DemoCore 绝不返回编造的检索结果或文献，只给出明确的“未接入”错误。
+                // M2 文献检索、M2.1 文献库与 M3 草稿依赖共享内核的联网实现与 SQLite 存储。
+                // DemoCore 绝不返回编造的检索结果、文献或草稿，只给出明确的“未接入”错误。
                 "literature.sources", "literature.search", "papers.import", "papers.list" ->
                     throw CoreException(
                         code = "unsupported",
                         message = "DemoCore 预览内核不提供文献检索、导入与文献库读取；请安装包含 " +
                             "libsciark_jni.so 的原生构建",
+                    )
+
+                "drafts.list", "drafts.get", "drafts.save" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供草稿读写；请安装包含 libsciark_jni.so " +
+                            "的原生构建",
                     )
 
                 else -> throw CoreException(
