@@ -41,7 +41,7 @@ Error:
 
 | method | params | result |
 | --- | --- | --- |
-| `core.version` | `{}` | `{ "version": "0.4.0", "contract": 1 }` |
+| `core.version` | `{}` | `{ "version": "0.5.0", "contract": 1 }` |
 | `app.bootstrap` | `{}` | `{ "projects": ProjectSummary[], "settings": Settings, "dataDir": string }` |
 | `projects.list` | `{}` | `ProjectSummary[]` |
 | `projects.open` | `{ "id": string }` | `ProjectSummary` |
@@ -50,10 +50,16 @@ Error:
 | `drafts.list` | `{ "projectId": string }` | `{ "drafts": DraftSummary[] }` |
 | `drafts.get` | `{ "projectId": string, "draftId"?: string }` | `DraftDocument` |
 | `drafts.save` | `{ "projectId": string, "draft": DraftSaveInput }` | `DraftDocument` |
+| `drafts.templates` | `{}` | `{ "templates": DraftTemplate[] }` |
+| `drafts.versions` | `{ "projectId": string, "draftId": string }` | `{ "versions": DraftVersionSummary[] }` |
+| `drafts.snapshot` | `{ "projectId": string, "draftId": string, "label"?: string }` | `{ "version": DraftVersionSummary }` |
+| `drafts.restore` | `{ "projectId": string, "draftId": string, "versionId": string }` | `{ "draft": DraftDocument }` |
+| `papers.bibtex` | `{ "projectId": string, "ids": string[] }` | `{ "entries": BibtexEntry[], "thebibliography": string }` |
 
 The phase-2 `papers.*` additions landed in M2 (`papers.import`) and M2.1 (`papers.list`);
-M3 adds `drafts.list`, `drafts.get` and `drafts.save` (see the M3 section). `chat.*` and
-`jobs.*` remain future.
+M3 adds `drafts.list`, `drafts.get` and `drafts.save` (see the M3 section). M3.1 adds
+`latex.status` and `latex.compile`. M3.2 adds templates, draft history and bibliography
+helpers (see the M3.2 section). `chat.*` and `jobs.*` remain future.
 
 ## Shared types
 
@@ -88,6 +94,8 @@ M3 adds `drafts.list`, `drafts.get` and `drafts.save` (see the M3 section). `cha
 - The core owns the local SQLite database. The existing Electron schema is the reference;
   phase 1 reads the `projects` table and creates a minimal compatible schema if absent.
   M3 adds a `drafts` table on the first `drafts.save`; reads never create or migrate it.
+  M3.2 adds a `draft_versions` table on the first `drafts.snapshot`; its reads also never
+  create it, and the native `title` column is added additively to older Electron tables.
 - Never write credentials, API keys, cookies, or WebVPN tokens into the repository or logs.
 - Native clients must not read/write the SQLite file directly.
 
@@ -102,7 +110,7 @@ credentials).
 | `invalid_request` | The envelope is not valid UTF-8 JSON, is not an object, or has no non-empty string `method`. |
 | `invalid_params` | `params` is missing a required member or fails the method schema (for example an unknown `researchType`). |
 | `unknown_method` | `method` is not part of contract v1. |
-| `not_found` | The requested project or draft does not exist. |
+| `not_found` | The requested project, draft, draft version or paper does not exist. |
 | `storage_error` | The SQLite database could not be opened, migrated, or queried. |
 | `engine_unavailable` | `latex.compile` was called but no usable Tectonic binary was found. |
 | `compile_timeout` | `latex.compile` exceeded its 75-second limit. |
@@ -511,7 +519,9 @@ cabin reports word counts, not non-whitespace character counts.
 Reference payloads: `platforms/shared/native-bootstrap.sample.json` (M1) and
 `platforms/shared/native-m2.sample.json` (M2 literature/import); M2.1 payloads are in
 `platforms/shared/native-m2_1.sample.json`; M3 draft payloads are in
-`platforms/shared/native-m3.sample.json`.
+`platforms/shared/native-m3.sample.json`; M3.1 payloads are in
+`platforms/shared/native-m3_1.sample.json`; M3.2 payloads are in
+`platforms/shared/native-m3_2.sample.json`.
 
 ## M3.1 additions (contract still 1)
 
@@ -567,3 +577,165 @@ usable instead of faking a preview.
   `data.reason`. A 75-second timeout is `error.code = "compile_timeout"`.
 - Compilation is serialized per process. The method does not write the draft, does not
   touch the project folder, and must never log credentials or paper contents.
+
+## M3.2 additions (contract still 1)
+
+M3.2 adds writing-cabin helpers without changing the storage policy: templates are
+static, version history is additive and bibliography output is derived from the existing
+`papers` table. None of these methods mutates a project folder or the Electron-only
+`template_name`, `template_plan` and `longform` columns.
+
+### `drafts.templates`
+
+Params: `{}`. Result:
+
+```json
+{
+  "templates": [
+    {
+      "id": "article-en",
+      "name": "English Article",
+      "description": "A compact single-column article for an English journal submission.",
+      "language": "en",
+      "latexSource": "\\documentclass[11pt]{article}\n...",
+      "sectionTitles": ["Abstract", "Introduction", "Methods", "Results", "Discussion", "Conclusion"]
+    }
+  ]
+}
+```
+
+- The result always contains, in this order, `article-en`, `ctexart-zh`, `report` and
+  `ieee`. Every `latexSource` is a complete standalone document and compiles with
+  Tectonic without external `.bib`, `.sty` or image files.
+- `language` is `en` or `zh`; `sectionTitles` is only an initial outline, not a
+  restriction on the draft's sections.
+- The method is pure: no database or file-system access.
+
+### `drafts.versions`
+
+Params:
+
+```json
+{ "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d", "draftId": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c" }
+```
+
+Result:
+
+```json
+{
+  "versions": [
+    {
+      "id": "d8b2d6c4-7c6e-4b7f-9d55-1f0a2b3c4d5e",
+      "draftId": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+      "label": "Before restructuring",
+      "title": "数字转型与创新生态",
+      "wordCount": 18,
+      "createdAt": "2026-03-04T05:06:07.000Z"
+    }
+  ]
+}
+```
+
+- The draft must belong to `projectId`; otherwise `not_found`. A missing
+  `draft_versions` table is an empty history, not an error, and reads do not create it.
+- Ordering is newest first (`created_at DESC`, then `id ASC`) with at most 30 rows.
+- `title` is the title stored with the snapshot when the table has a native `title`
+  column; for older Electron rows it falls back to the draft's current title.
+- `wordCount` is recomputed from the stored sections, never trusted from storage.
+
+### `drafts.snapshot`
+
+Params:
+
+```json
+{
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "draftId": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+  "label": "Before restructuring"
+}
+```
+
+Result: `{ "version": DraftVersionSummary }` (same object as one `drafts.versions` row).
+
+- `label` is optional and trimmed; blank or absent becomes `未命名快照`; the maximum is
+  120 characters. The draft must exist, else `not_found`.
+- The snapshot stores the draft's current `title`, sections JSON (with core-computed
+  section `wordCount`s), `latexSource` and `templateId`, plus a UUID v4 id and a
+  server-side `createdAt`. It does not mutate the draft.
+- The native schema is
+  `draft_versions(id, draft_id, label, title, sections, latex_source, template_id, created_at)`
+  with an index on `(draft_id, created_at DESC, id ASC)`. Older Electron tables already
+  have `draft_id`, `label`, `sections`, `latex_source`, `template_id`, `template_name`,
+  `template_plan`, `longform` and `created_at`; the core only adds the missing native
+  columns and never drops or rewrites the Electron-only ones.
+
+### `drafts.restore`
+
+Params:
+
+```json
+{
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "draftId": "5e2b7c1a-0d4f-4a6e-9b3c-1f2d3e4a5b6c",
+  "versionId": "d8b2d6c4-7c6e-4b7f-9d55-1f0a2b3c4d5e"
+}
+```
+
+Result: `{ "draft": DraftDocument }`.
+
+- Both the draft and the version must exist and belong together; a version owned by a
+  different draft is `not_found`.
+- Restores `title`, `sections` (recomputing section `wordCount`s), `latexSource` and
+  `templateId`. It preserves the draft's `createdAt` and Electron-only columns, replaces
+  `updatedAt` with the server timestamp, and does not delete or truncate history.
+- There is no implicit pre-restore snapshot. Clients that want an undo point must call
+  `drafts.snapshot` first; this keeps the decision visible in the UI.
+
+### `papers.bibtex`
+
+Params:
+
+```json
+{
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "ids": ["paper-id-1", "paper-id-2"]
+}
+```
+
+Result:
+
+```json
+{
+  "entries": [
+    {
+      "paperId": "paper-id-1",
+      "key": "lovelace2024a",
+      "bibtex": "@article{lovelace2024a,\n  title = {A Study of Things},\n...\n}"
+    }
+  ],
+  "thebibliography": "\\begin{thebibliography}{200}\n\\bibitem{lovelace2024a} ...\n\\end{thebibliography}"
+}
+```
+
+- `ids` is required and may contain 0..=200 paper ids. Each id is trimmed, must be
+  non-empty and at most 80 characters; duplicates are removed while preserving the first
+  occurrence. An empty array is valid and returns `{ "entries": [], "thebibliography": "" }`.
+- Papers are read from the existing `papers` table with the same Electron/native column
+  tolerance as `papers.list` (`authors` or `authors_json`, optional year/venue/doi/url/
+  abstract/metadata). Every requested paper must exist for the project, else `not_found`.
+  Request order is preserved.
+- Citation keys are deterministic. The base is the first author's surname + year (or
+  `nd`) + the first title word, lowercased and reduced to `[a-z0-9]`; an empty surname
+  becomes `anon`, an empty title word `untitled`, and collisions get `a`, `b`, ... suffixes
+  in request order. Example: two "Ada Lovelace, 2024, A Study..." papers produce
+  `lovelace2024a` and `lovelace2024aa`.
+- `bibtex` is a complete `@article` or `@inproceedings` entry. Conference detection uses
+  the venue or the paper metadata (`itemType`, `zoteroItemType`, `type`) with the same
+  keywords as the Electron exporter. Fields include title, author (` and ` separated),
+  year, journal/booktitle, metadata volume/number/pages/publisher, doi, url and abstract;
+  all text is single-line and LaTeX-escaped (`\\ & % $ # _ { } ~ ^`).
+- `thebibliography` is a self-contained `thebibliography` block using the same keys,
+  safe for `latex.compile` without external bibliography files. It is `""` when no
+  papers are selected.
+
+Reference payloads for M3.2 are in `platforms/shared/native-m3_2.sample.json`.

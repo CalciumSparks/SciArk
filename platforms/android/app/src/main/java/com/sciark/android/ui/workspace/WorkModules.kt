@@ -42,7 +42,7 @@ object WorkModules {
         code = "M3",
         title = "写作舱",
         shortTitle = "写作",
-        description = "草稿列表、章节正文与 LaTeX 源码编辑；排版预览仅桌面端",
+        description = "草稿模板、自动保存、历史版本、引用插入与 LaTeX 源码编辑；排版预览仅桌面端",
         status = ModuleStatus.M3_ACTIVE,
     )
 

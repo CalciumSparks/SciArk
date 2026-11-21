@@ -1,10 +1,10 @@
-# SciArk GTK 4 客户端（Linux，M3.1）
+# SciArk GTK 4 客户端（Linux，M3.2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
 当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M3 写作舱基础 +
-M3.1 编译预览**：
+M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -17,7 +17,21 @@ M3.1 编译预览**：
 - 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
   与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
   LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
-  「LaTeX 源码模式，排版预览 M3.1」；
+  「LaTeX 源码模式，模板 / 自动保存 / 版本 / 引用 M3.2」；
+- 模板（M3.2）：「从模板新建…」读取 core 的 `drafts.templates`（article-en /
+  ctexart-zh / report / ieee 四个静态目录，不依赖数据库），选定后用模板的
+  `latexSource` 与 `sectionTitles` 调 `drafts.save` 建草稿并写入 `templateId`；
+- 自动保存（M3.2）：编辑器或标题停止输入 1.5 秒后自动调 `drafts.save`，状态 chip 在
+  「未保存 / 保存中… / 已保存」之间切换；恢复快照期间暂停自动保存，避免把旧内容写回；
+- 版本历史（M3.2）：「版本历史」页签把当前草稿存成快照（`drafts.snapshot`，可填标签，
+  留空由 core 命名「未命名快照」），列表来自 `drafts.versions`（最新在前，core 最多
+  保留 30 条）。点「恢复」先弹确认框，确认后先显式调 `drafts.snapshot` 存一份
+  「恢复前自动快照」再调 `drafts.restore`——core 不会隐式建快照，因此这一步由界面补上；
+- 引用（M3.2）：「插入引用…」从 `papers.list` 勾选已入库文献，经 `papers.bibtex`
+  取回稳定 key 与自洽的 `thebibliography` 块，在 LaTeX 源码的光标处插入
+  `\cite{key}`（有选区则替换选区）；参考文献只保留一个
+  `\section*{References}` + `thebibliography` 块，已出现过的 key 跳过，
+  第二次插入时合并进同一块而不是再追加一份；
 - 编译预览（M3.1）：第三个页签调用 core 的 `latex.status` 检测本机 Tectonic，调用
   `latex.compile` 把当前 LaTeX 原文编译为临时 PDF；界面显示引擎、耗时、PDF 路径与
   Tectonic 原始日志，LaTeX 报错按 core 返回的行号/消息列出。应用内不做 PDF 渲染，
@@ -28,7 +42,8 @@ M3.1 编译预览**：
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
   `protocol/native-core-v1.md` 的 JSON envelope；
 - 也可用 `--fixture` 或 `--no-default-features` 以本地 JSON 样例独立运行
-  （样例不联网，文献检索、文献库与写作舱都会明确提示改用 native core，不伪造数据）。
+  （样例不联网：文献检索、文献库、草稿、版本与 BibTeX 都会明确提示改用 native core，
+  模板目录是 core 的静态数据，样例后端照原样返回，不伪造其它数据）。
 
 ![启动器](screenshots/launch.png)
 
@@ -54,9 +69,27 @@ M3.1 编译预览**：
 
 ![写作舱](screenshots/writing.png)
 
+版本历史（M3.2，真实 `drafts.snapshot` / `drafts.versions`）：填入快照标签后点
+「保存快照」，列表显示 core 返回的快照（标签、时间、标题、字数），每行可「恢复」：
+
+![版本历史](screenshots/writing-versions.png)
+
+模板（M3.2，真实 `drafts.templates`）：四个静态模板来自 core，含名称、id、说明与
+章节清单；选定后调 `drafts.save` 写入 LaTeX 源码与 `sectionTitles` 建草稿：
+
+![模板选择](screenshots/writing-template.png)
+
+引用（M3.2，真实 `papers.list` / `papers.bibtex`）：勾选已入库文献后插入
+`\cite{key}`，同时维护唯一的参考文献块；重复 key 跳过，第二次插入合并进同一块：
+
+![插入引用](screenshots/writing-citation.png)
+
 编译预览（native core，真实 `latex.status` / `latex.compile` + 本机 Tectonic）：
 显示引擎状态、编译耗时、临时 PDF 路径、Tectonic 原始日志与 LaTeX 错误；PDF 明确
-标注为外部预览，应用内不渲染、不伪造预览：
+标注为外部预览，应用内不渲染、不伪造预览。下图是 M3.2 界面的真实编译：`已编译 ·
+tectonic · 1831 ms`，PDF 40550 字节（Tectonic 缓存预热后一次成功；冷缓存首次编译
+ctex 需联网取字体与宏包，可能超过 core 的 75 秒上限而返回 `compile_timeout`，
+此时界面照实显示超时原因与日志，不伪造成功）：
 
 ![编译预览](screenshots/writing-compile.png)
 
@@ -64,8 +97,9 @@ core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_
 
 ![存储恢复](screenshots/storage-error.png)
 
-> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m3-data`），
-> 不是样例数据；`sciark.db` 由 core 创建，文献检索使用的是真实网络请求。
+> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m3-data`，
+> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`），不是样例数据；`sciark.db` 由 core 创建，
+> 文献检索使用的是真实网络请求。
 
 ## Fedora 依赖
 
@@ -134,22 +168,31 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 45 passed：envelope / fixture / native core 往返 / M2 契约参数 / papers.list /
-# M3 drafts 契约参数与草稿信封 / M3.1 latex.status·latex.compile 契约与错误文案 /
+# 60 passed：envelope / fixture（含 M3.2 模板目录与版本方法 unavailable）/
+# native core 往返（含 drafts.templates / papers.bibtex / snapshot / restore）/
+# M2 契约参数 / papers.list / M3 drafts 契约参数与草稿信封 /
+# M3.1 latex.status·latex.compile 契约与错误文案 / M3.2 drafts.templates·
+# drafts.versions·drafts.snapshot·drafts.restore·papers.bibtex 契约参数 /
+# 模板章节键、\cite 收集、\bibitem 解析、参考文献块去重与重建、CJK 字符偏移 /
 # storage_error 解析
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
 创建真实 `sciark.db`，走完 `version → bootstrap → create → list → open →
-papers.import → papers.list → drafts.list/get/save → latex.status`，验证客户端序列化与
-core 方法表一致（core 尚未实现某个方法时该分支按契约错误跳过，不产生假数据）。
+papers.import → papers.list → drafts.list/get/save → drafts.templates →
+papers.bibtex（含 not_found）→ drafts.snapshot → drafts.versions →
+drafts.restore（含 not_found）→ latex.status`，验证客户端序列化与 core 方法表一致，
+并核对 M3.2 的真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
+`papers.bibtex` 保持请求顺序且每个条目都有 `\bibitem{key}`、快照标签留空时由 core
+命名为「未命名快照」、恢复不改 `createdAt` 也不会隐式新建快照（core 尚未实现某个
+方法时该分支按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
 
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`writing.png`、`writing-compile.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-compile.png` 后退出 |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
@@ -158,20 +201,26 @@ core 方法表一致（core 尚未实现某个方法时该分支按契约错误�
 `gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证。文献页会真的发起一次
 `literature.search`（等待最多 16 秒）并尝试导入第一条结果，随后关闭并重开课题，
 验证 `papers.list` 与 `drafts.list/get/save` 在打开课题/保存草稿时的真实读写；
-写作页最后会真实调用 `latex.compile`，轮询到成功/失败终态后截 `writing-compile.png`
-（最多等 100 秒），因此需要网络、可写的 core 数据目录与本机 Tectonic：
+写作页会先改一段 LaTeX 但**不点保存**，验证 1.5 秒防抖自动保存（日志里可看到
+`未保存 · 有未保存修改` → `已保存 · 已保存 · <core 时间>`），再真实建快照
+（`drafts.snapshot` → `drafts.versions`），随后打开模板与引用两个独立对话框分别
+截图（对话框是独立 toplevel，按标题截图后关闭，不改变草稿），最后真实调用
+`latex.compile`，轮询到成功/失败终态后截 `writing-compile.png`（最多等 100 秒），
+因此需要网络、可写的 core 数据目录与本机 Tectonic：
 
 ```bash
-SCIARK_DATA_DIR=/tmp/sciark-m31-data \
+SCIARK_DATA_DIR=/tmp/sciark-m32-data \
 SCIARK_TECTONIC=$HOME/.local/bin/tectonic \
-  cargo run -- --capture /tmp/sciark-m31-capture
+  cargo run -- --capture /tmp/sciark-m32-capture
 ```
 
 没有 Tectonic 时程序仍可编译/测试，截图中的编译页会显示真实的引擎不可用状态与
-安装提示，而不会伪造 PDF 或成功状态。
+安装提示，而不会伪造 PDF 或成功状态。冷缓存下 Tectonic 首次编译 ctex 文档需要
+联网下载 bundle，可能超过 core 的 75 秒上限而返回 `compile_timeout`——界面会照实
+显示超时原因与日志，不会把超时当成功。
 
-用样例后端截图（不联网，文献检索、文献库与写作舱都会显示 “unavailable” 错误条，
-样例后端不伪造文献或草稿）：
+用样例后端截图（不联网，文献检索、文献库、草稿与版本都会显示 “unavailable” 错误条，
+样例后端不伪造文献或草稿；模板目录是 core 的静态数据，样例后端照原样返回）：
 
 ```bash
 cargo run -- --fixture ../../shared/linux/bootstrap.fixture.json \
@@ -221,8 +270,9 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
 `projects.create`、`settings.get`、`literature.sources`、`literature.search`、
-`papers.import`、`papers.list`、`drafts.list`、`drafts.get`、`drafts.save`、
-`latex.status`、`latex.compile`。
+`papers.import`、`papers.list`、`papers.bibtex`、`drafts.list`、`drafts.get`、
+`drafts.save`、`drafts.templates`、`drafts.versions`、`drafts.snapshot`、
+`drafts.restore`、`latex.status`、`latex.compile`。
 
 `literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
 仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
@@ -243,6 +293,33 @@ M3 写作舱使用 `drafts.list {projectId}`、`drafts.get {projectId, draftId?}
 空课题首次打开写作舱时，客户端会显式调用 `drafts.save` 建一份「引言 / 方法 / 结论」
 空白骨架草稿，再按 core 返回的 id 读取，不伪造本地草稿。样例后端对三个 `drafts.*`
 方法返回 `unavailable`。
+
+M3.2 模板来自 `drafts.templates {}`：core 返回固定顺序的四个静态模板
+（`article-en`、`ctexart-zh`、`report`、`ieee`），每个含 `id`、`name`、`description`、
+`language`、`latexSource` 与 `sectionTitles`，不读写数据库。客户端点「用此模板新建」
+时把该模板的 `latexSource` 原样作为草稿源码，`sectionTitles` 按顺序转换为章节
+（键为 `section-1`…，标题为空的条目跳过，最多 200 节），并连同 `templateId`
+一起交给 `drafts.save`。样例后端按契约返回同一份模板目录（静态数据，不需要 DB）。
+
+M3.2 版本历史使用 `drafts.versions {projectId, draftId}` → `{versions:[…]}`、
+`drafts.snapshot {projectId, draftId, label?}` → `{version}` 与
+`drafts.restore {projectId, draftId, versionId}` → `{draft}`。`versions` 按
+`createdAt` 倒序（最新在前）、core 最多保留 30 条，表尚未建立时返回空数组而不是错误；
+`snapshot` 的 `label` 留空时由 core 命名为「未命名快照」，上限 120 字，且不会改动
+草稿本身；`restore` 恢复标题、章节、LaTeX 原文与 `templateId`，保留 `createdAt`，
+**不会隐式创建快照**——因此界面在恢复前会先显式调 `drafts.snapshot` 存一份
+「恢复前自动快照」，先弹确认框，且该快照失败时直接取消恢复，不让旧版本覆盖未备份
+的内容。样例后端对这三个方法返回 `unavailable`。
+
+M3.2 引用使用 `papers.bibtex {projectId, ids}` → `{entries:[…], thebibliography}`。
+请求字段名是 `ids`（不是 `paperIds`），一次最多 200 个、去重保序，任一条目不存在则
+整体 `not_found`；返回的 `entries` 保持请求顺序，每条带由 core 生成的稳定 `key`
+与 `bibtex`，`thebibliography` 是可直接编译的自洽块（不依赖外部 `.bib` 文件）。
+客户端在 LaTeX 源码的光标处插入 `\cite{key}`（有选区则替换选区），并把
+`thebibliography` 中的 `\bibitem` 合并进唯一的
+`\section*{References}` + `thebibliography` 块：已引用过的 key 跳过，第二次插入只
+合并新条目、重建同一块，不会出现两份参考文献列表。样例后端对该方法返回
+`unavailable`。
 
 M3.1 编译预览使用 `latex.status {}` 与 `latex.compile {source, documentId?}`。前者
 返回 `{available, engine, binary, cacheDir, reason}`：GTK 在进入写作舱和切到
@@ -279,7 +356,7 @@ src/
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
     library.rs         M2.1 已收入文献：计数、分页列表、空/错误状态
-    writing.rs         M3/M3.1 写作舱：草稿、章节、LaTeX 编辑器与编译预览
+    writing.rs         M3/M3.1/M3.2 写作舱：草稿、章节、模板、自动保存、版本历史、引用、编译预览
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
@@ -287,12 +364,17 @@ src/
 ## 已知限制
 
 - 模块 01、03–05、07–09、11 为 M4–M5 占位，点击只展示里程碑说明。
-- 写作舱 M3 只做「LaTeX 源码模式」：保存 LaTeX 原文与章节正文；LaTeX 与章节正文是
+- 写作舱只做「LaTeX 源码模式」：保存 LaTeX 原文与章节正文；LaTeX 与章节正文是
   两份独立字段，不自动双向同步。M3.1 的编译预览只把 PDF 交给系统外部查看器，应用内
   不嵌入 PDF 渲染，也不做模板排版或版式预览；Tectonic 缺失或编译失败时明确显示原因，
   不伪造成功。
-- 写作舱当前只列草稿与章节，不提供草稿删除、重命名模板或版本历史；保存是整稿提交，
-  没有自动保存定时器（切换草稿/新建前会先保存未提交修改）。
+- M3.2 的自动保存是 1.5 秒防抖后在 UI 线程同步调用 `drafts.save`：大文档保存时界面会
+  短暂阻塞（本项目草稿量级下为毫秒级），恢复快照、切换草稿与新建草稿期间暂停自动保存，
+  避免把旧内容写回。版本快照由 core 落库，最多保留 30 条，客户端不做无限历史。
+- M3.2 的引用是「纯文本文献块」：`thebibliography` 直接写进 LaTeX 源码，不生成
+  `.bib` 文件、不调用 BibTeX/biblatex；已存在的 `\cite`/`\bibitem` 只做去重与合并，
+  不重排编号、不改写用户手写的条目文本。恢复快照会整体覆盖标题、章节与 LaTeX 原文。
+- 写作舱不提供草稿删除与跨草稿复制；保存始终是整稿提交（标题 + 全部章节 + 源码）。
 - M2 只开放 Crossref / OpenAlex 两个来源；Europe PMC、校园/知网等来源由 core
   标记为不可用，界面只显示原因，不伪造结果。
 - 文献检索不下载 PDF、不需要账号或密钥；结果只取元数据。

@@ -114,6 +114,48 @@ class ProjectRepository(
         serializer = LatexStatus.serializer(),
     )
 
+    /** M3.2：内置模板目录（纯数据，不读写项目）。 */
+    fun draftTemplates(): DraftTemplatesResult = call(
+        method = "drafts.templates",
+        serializer = DraftTemplatesResult.serializer(),
+    )
+
+    /** M3.2：某草稿的版本历史（newest first，最多 30 条）。 */
+    fun draftVersions(projectId: String, draftId: String): DraftVersionsResult = call(
+        method = "drafts.versions",
+        params = CoreContract.draftVersionsParams(projectId, draftId),
+        serializer = DraftVersionsResult.serializer(),
+    )
+
+    /** M3.2：为当前草稿创建快照；label 为空时由内核命名为「未命名快照」。 */
+    fun snapshotDraft(
+        projectId: String,
+        draftId: String,
+        label: String? = null,
+    ): DraftSnapshotResult = call(
+        method = "drafts.snapshot",
+        params = CoreContract.draftSnapshotParams(projectId, draftId, label),
+        serializer = DraftSnapshotResult.serializer(),
+    )
+
+    /** M3.2：恢复历史版本，返回恢复后的完整草稿（内核不会隐式生成恢复前快照）。 */
+    fun restoreDraft(
+        projectId: String,
+        draftId: String,
+        versionId: String,
+    ): DraftRestoreResult = call(
+        method = "drafts.restore",
+        params = CoreContract.draftRestoreParams(projectId, draftId, versionId),
+        serializer = DraftRestoreResult.serializer(),
+    )
+
+    /** M3.2：为选中文献生成 BibTeX 条目与唯一的 thebibliography 块。 */
+    fun bibtex(projectId: String, ids: List<String>): BibtexResult = call(
+        method = "papers.bibtex",
+        params = CoreContract.bibtexParams(projectId, ids),
+        serializer = BibtexResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using SciArk.NativeCore;
@@ -48,6 +51,12 @@ public sealed partial class WritingCabinView : UserControl
     private readonly ObservableCollection<DraftListItem> _drafts = new();
     private readonly ObservableCollection<DraftSectionItem> _sections = new();
 
+    // M3.2 drafting tools: templates, snapshots and citations. All three are loaded on demand and
+    // every write still goes through the core — the view never keeps a shadow copy of history.
+    private readonly ObservableCollection<DraftTemplateItem> _templates = new();
+    private readonly ObservableCollection<DraftVersionItem> _versions = new();
+    private readonly ObservableCollection<StoredPaperItem> _citationPapers = new();
+
     private string? _projectId;
     private string? _draftId;
     private DraftDocument? _document;
@@ -56,11 +65,22 @@ public sealed partial class WritingCabinView : UserControl
     private bool _unsupported;
     private bool _dirty;
 
+    // Autosave is a 1.5 s debounce; it never runs while a restore is in flight, while the page is
+    // busy with another operation, or when the core does not understand drafts.save.
+    private DispatcherQueueTimer? _autosaveTimer;
+    private bool _autosaveRunning;
+    private bool _restoring;
+    private bool _templatesLoaded;
+    private bool _templatesLoading;
+    private bool _versionsLoading;
+    private bool _citationLoading;
+
     // TextChanged fires for programmatic assignments too; this flag keeps those from marking the
     // draft dirty or clearing a freshly saved timestamp.
     private bool _suppressEditors;
     private bool _suppressDraftSelection;
     private bool _suppressSectionSelection;
+    private bool _suppressVersionSelection;
     private CabinTab _tab = CabinTab.Latex;
     private NoticeCommand _noticeCommand = NoticeCommand.None;
 
@@ -81,8 +101,15 @@ public sealed partial class WritingCabinView : UserControl
 
         DraftList.ItemsSource = _drafts;
         SectionList.ItemsSource = _sections;
+        VersionList.ItemsSource = _versions;
+        CitationPaperList.ItemsSource = _citationPapers;
         ApplyTab(CabinTab.Latex);
         ShowState(CabinState.Loading);
+
+        _autosaveTimer = DispatcherQueue.CreateTimer();
+        _autosaveTimer.Interval = TimeSpan.FromMilliseconds(1500);
+        _autosaveTimer.IsRepeating = false;
+        _autosaveTimer.Tick += OnAutosaveTick;
 
         // WebView2 initialization is asynchronous; a missing Evergreen runtime is reported here and
         // turns into an explicit inline message instead of a crash or a blank panel.
@@ -123,6 +150,14 @@ public sealed partial class WritingCabinView : UserControl
         _document = null;
         _drafts.Clear();
         _sections.Clear();
+        StopAutosave();
+        _restoring = false;
+        _dirty = false;
+        _versions.Clear();
+        _citationPapers.Clear();
+        VersionStateText.Text = "快照由当前草稿的标题、章节、LaTeX 源码和模板组成。";
+        CitationStateText.Text = "从当前课题的文献库里选择文献，核心会生成 BibTeX 与参考文献块。";
+        ToolStateText.Text = "停止输入 1.5 秒后自动保存；版本与参考文献都由 NativeCore 生成。";
         CleanupStalePreviewFiles();
         ResetPreview();
         _latexStatusChecked = false;
@@ -488,20 +523,13 @@ public sealed partial class WritingCabinView : UserControl
             return Task.CompletedTask;
         }
 
+        StopAutosave();
         _busy = true;
         SetBusyUi();
         ClearNotice();
         SaveStatusText.Text = "正在保存…";
 
-        var title = string.IsNullOrWhiteSpace(DraftTitleBox.Text) ? "未命名文稿" : DraftTitleBox.Text.Trim();
-        var request = new DraftSaveRequest
-        {
-            Id = _document.Id,
-            Title = title,
-            Sections = _sections.Select(section => section.ToSection()).ToList(),
-            LatexSource = LatexSourceBox.Text ?? string.Empty,
-            TemplateId = _document.TemplateId
-        };
+        var request = BuildSaveRequest();
 
         try
         {
@@ -522,6 +550,113 @@ public sealed partial class WritingCabinView : UserControl
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>The live editor contents as a drafts.save payload; shared by manual and auto save.</summary>
+    private DraftSaveRequest BuildSaveRequest()
+    {
+        var title = string.IsNullOrWhiteSpace(DraftTitleBox.Text) ? "未命名文稿" : DraftTitleBox.Text.Trim();
+        return new DraftSaveRequest
+        {
+            Id = _document?.Id,
+            Title = title,
+            Sections = _sections.Select(section => section.ToSection()).ToList(),
+            LatexSource = LatexSourceBox.Text ?? string.Empty,
+            TemplateId = _document?.TemplateId
+        };
+    }
+
+    private void ScheduleAutosave()
+    {
+        if (_autosaveTimer is null || _document is null || _unsupported || _restoring || _busy || _autosaveRunning)
+        {
+            return;
+        }
+
+        _autosaveTimer.Stop();
+        _autosaveTimer.Start();
+    }
+
+    private void StopAutosave() => _autosaveTimer?.Stop();
+
+    private async void OnAutosaveTick(DispatcherQueueTimer sender, object args)
+    {
+        await AutosaveAsync();
+    }
+
+    /// <summary>
+    /// Debounced save. The editor stays interactive: if the user types while the call is in flight
+    /// the returned draft is stored as the new base document without overwriting the newer text,
+    /// and another debounce pass is scheduled.
+    /// </summary>
+    private async Task AutosaveAsync()
+    {
+        if (_projectId is null || _document is null || !_dirty || _busy || _restoring || _unsupported || _autosaveRunning)
+        {
+            return;
+        }
+
+        var request = BuildSaveRequest();
+        _autosaveRunning = true;
+        SetBusyUi();
+        SaveStatusText.Text = "正在自动保存…";
+
+        try
+        {
+            var saved = await Task.Run(() => App.Core.SaveDraft(_projectId, request));
+
+            if (MatchesRequest(request))
+            {
+                ApplyDocument(saved);
+                RefreshDraftList(saved.Id);
+                ShowState(CabinState.Editor);
+                SaveStatusText.Text = BuildSavedLine(saved) + " · 自动保存";
+            }
+            else
+            {
+                // The user kept typing while the core was saving; keep the newer editors and mark
+                // the returned record as the new baseline so HasUnsavedChanges compares correctly.
+                _document = saved;
+                _draftId = saved.Id;
+                RefreshDraftList(saved.Id);
+                SaveStatusText.Text = "已自动保存较早的修改；之后的内容仍未保存，稍后会再保存。";
+                ScheduleAutosave();
+            }
+        }
+        catch (Exception ex)
+        {
+            SaveStatusText.Text = "自动保存失败：" + Shorten(ex.Message, 180) + "；可点击「保存草稿」重试。";
+        }
+        finally
+        {
+            _autosaveRunning = false;
+            _busy = false;
+            SetBusyUi();
+        }
+    }
+
+    private bool MatchesRequest(DraftSaveRequest request)
+    {
+        if (!string.Equals((DraftTitleBox.Text ?? string.Empty).Trim(), request.Title, StringComparison.Ordinal) ||
+            !string.Equals(LatexSourceBox.Text ?? string.Empty, request.LatexSource, StringComparison.Ordinal) ||
+            _sections.Count != request.Sections.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < _sections.Count; i++)
+        {
+            var edited = _sections[i];
+            var sent = request.Sections[i];
+            if (!string.Equals(edited.Key, sent.Key, StringComparison.Ordinal) ||
+                !string.Equals(edited.Title, sent.Title, StringComparison.Ordinal) ||
+                !string.Equals(edited.Content ?? string.Empty, sent.Content ?? string.Empty, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private Task CreateBlankDraftAsync()
@@ -570,9 +705,227 @@ public sealed partial class WritingCabinView : UserControl
     }
 
     /// <summary>
-    /// Re-reads <c>drafts.list</c> so the sidebar shows the core's own counts and timestamps after a
-    /// successful save. A failure here is reported inline only: the save itself already succeeded.
+    /// Opens the template picker. Loading happens before the dialog so a core without
+    /// <c>drafts.templates</c> gets an honest inline message instead of an empty picker.
     /// </summary>
+    private async Task ShowTemplatePickerAsync()
+    {
+        if (_projectId is null || _busy || _unsupported)
+        {
+            return;
+        }
+
+        await EnsureTemplatesAsync();
+        if (_templates.Count == 0)
+        {
+            return;
+        }
+
+        DraftTemplateItem? chosen = null;
+        var panel = new StackPanel { Spacing = 8, Width = 480 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "模板只提供初始 LaTeX 源码和章节结构；创建出的草稿随后可自由编辑。",
+            Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        var dialog = new ContentDialog
+        {
+            Title = "从模板新建草稿",
+            CloseButtonText = "取消",
+            CloseButtonStyle = (Style)Application.Current.Resources["SecondaryButtonStyle"],
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot
+        };
+
+        foreach (var template in _templates)
+        {
+            var info = new StackPanel { Spacing = 3 };
+            info.Children.Add(new TextBlock
+            {
+                Text = template.Name,
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ResourceBrush("InkBrush"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = template.Description + " · " + template.LanguageLabel,
+                Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+                TextWrapping = TextWrapping.Wrap
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = template.SectionsLine,
+                Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+                TextWrapping = TextWrapping.Wrap
+            });
+
+            var useButton = new Button
+            {
+                Content = "使用",
+                Style = (Style)Application.Current.Resources["GhostButtonStyle"],
+                VerticalAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(10, 5, 10, 5)
+            };
+            // The visible label is identical on every card; give assistive tech and UI automation
+            // a unique name so choosing a specific template is possible.
+            AutomationProperties.SetName(useButton, "使用模板 " + template.Name);
+            useButton.Click += (_, _) =>
+            {
+                chosen = template;
+                dialog.Hide();
+            };
+
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(info, 0);
+            Grid.SetColumn(useButton, 1);
+            row.Children.Add(info);
+            row.Children.Add(useButton);
+
+            panel.Children.Add(new Border
+            {
+                Background = ResourceBrush("PaperWhiteBrush"),
+                BorderBrush = ResourceBrush("LineBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10, 10, 10),
+                Child = row
+            });
+        }
+
+        dialog.Content = panel;
+        await dialog.ShowAsync();
+
+        if (chosen is not null)
+        {
+            await CreateFromTemplateAsync(chosen);
+        }
+    }
+
+    private async Task EnsureTemplatesAsync()
+    {
+        if (_templatesLoaded || _templatesLoading)
+        {
+            return;
+        }
+
+        _templatesLoading = true;
+        ToolStateText.Text = "正在读取草稿模板…";
+        try
+        {
+            var list = await Task.Run(() => App.Core.ListDraftTemplates());
+            _templates.Clear();
+            foreach (var template in list.Templates)
+            {
+                _templates.Add(new DraftTemplateItem(template));
+            }
+
+            _templatesLoaded = true;
+            ToolStateText.Text = _templates.Count == 0
+                ? "核心没有返回任何模板。"
+                : $"{_templates.Count} 个模板可用；新建时也可以选择空白草稿。";
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            ToolStateText.Text = "当前核心还不支持 drafts.templates（需要 core 0.5.0）；空白草稿仍可正常使用。";
+        }
+        catch (Exception ex)
+        {
+            ToolStateText.Text = "读取草稿模板失败：" + Shorten(ex.Message, 180);
+        }
+        finally
+        {
+            _templatesLoading = false;
+        }
+    }
+
+    private async Task CreateFromTemplateAsync(DraftTemplateItem template)
+    {
+        if (_projectId is null || _busy || _unsupported)
+        {
+            return;
+        }
+
+        StopAutosave();
+        _busy = true;
+        SetBusyUi();
+        ClearNotice();
+        SaveStatusText.Text = $"正在按「{template.Name}」创建草稿…";
+
+        var sections = new List<DraftSection>();
+        var usedKeys = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < template.Template.SectionTitles.Count; i++)
+        {
+            var title = template.Template.SectionTitles[i];
+            var key = MakeSectionKey(title, i);
+            var suffix = 2;
+            var unique = key;
+            while (!usedKeys.Add(unique))
+            {
+                unique = $"{key}-{suffix++}";
+            }
+
+            sections.Add(new DraftSection
+            {
+                Key = unique,
+                Title = string.IsNullOrWhiteSpace(title) ? $"章节 {i + 1}" : title.Trim(),
+                Content = string.Empty
+            });
+        }
+
+        if (sections.Count == 0)
+        {
+            sections.Add(new DraftSection { Key = "intro", Title = "引言", Content = string.Empty });
+        }
+
+        var request = new DraftSaveRequest
+        {
+            Title = template.Name,
+            Sections = sections,
+            LatexSource = template.Template.LatexSource,
+            TemplateId = template.Id
+        };
+
+        try
+        {
+            var created = await Task.Run(() => App.Core.SaveDraft(_projectId, request));
+            RefreshDraftList(created.Id);
+            ApplyDocument(created);
+            ShowState(CabinState.Editor);
+            SaveStatusText.Text = BuildSavedLine(created) + " · 模板创建";
+            ToolStateText.Text = $"已用「{template.Name}」创建草稿；结构来自模板，内容为空。";
+            DraftTitleBox.Focus(FocusState.Programmatic);
+            DraftTitleBox.SelectAll();
+        }
+        catch (Exception ex)
+        {
+            HandleError(ex, "按模板新建草稿失败", keepEditor: false);
+        }
+        finally
+        {
+            _busy = false;
+            SetBusyUi();
+        }
+    }
+
+    private static string MakeSectionKey(string? title, int index)
+    {
+        var slug = new string((title ?? string.Empty)
+            .ToLowerInvariant()
+            .Where(ch => (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+            .ToArray());
+
+        return slug.Length == 0
+            ? $"section-{index + 1}"
+            : slug[..Math.Min(slug.Length, 40)];
+    }
+
+
     private void RefreshDraftList(string? selectDraftId)
     {
         if (_projectId is null)
@@ -620,23 +973,23 @@ public sealed partial class WritingCabinView : UserControl
 
     private void MarkDirty()
     {
-        if (_dirty)
-        {
-            return;
-        }
-
         // WinUI sometimes raises TextChanged after the editor is re-shown, which would make a
         // freshly loaded draft look edited. Only claim "unsaved" when the editors really differ
         // from the document the core returned.
-        if (!HasUnsavedChanges())
+        if (!_dirty && !HasUnsavedChanges())
         {
             return;
         }
 
-        _dirty = true;
-        DirtyText.Text = "● 未保存";
-        DirtyText.Foreground = ResourceBrush("RedBrush");
-        SaveStatusText.Text = "有未保存修改；保存后由核心重新计算全稿字数。";
+        if (!_dirty)
+        {
+            _dirty = true;
+            DirtyText.Text = "● 未保存";
+            DirtyText.Foreground = ResourceBrush("RedBrush");
+            SaveStatusText.Text = "有未保存修改；停止输入 1.5 秒后自动保存，也可立即保存。";
+        }
+
+        ScheduleAutosave();
     }
 
     private bool HasUnsavedChanges()
@@ -702,13 +1055,21 @@ public sealed partial class WritingCabinView : UserControl
         var editable = !_busy && !_unsupported;
         SaveDraftButton.IsEnabled = editable && _document is not null;
         NewDraftButton.IsEnabled = editable;
+        BlankDraftButton.IsEnabled = editable;
         CreateDraftButton.IsEnabled = editable;
+        CreateFromTemplateButton.IsEnabled = editable;
         ReloadButton.IsEnabled = !_busy;
         DraftTitleBox.IsReadOnly = _busy;
         LatexSourceBox.IsReadOnly = _busy;
         SectionContentBox.IsReadOnly = _busy;
         DraftList.IsEnabled = !_busy;
         SectionList.IsEnabled = !_busy;
+
+        // M3.2 authoring tools: a snapshot/restore must not race an autosave.
+        SnapshotVersionButton.IsEnabled = editable && _document is not null;
+        RestoreVersionButton.IsEnabled = editable && !_restoring && VersionList.SelectedItem is DraftVersionItem;
+        InsertCitationButton.IsEnabled = editable && _document is not null && !_citationLoading;
+        RefreshCitationButton.IsEnabled = !_busy && !_citationLoading;
 
         // Typesetting deliberately stays usable while the draft is being edited: the preview is a
         // snapshot of the source at compile time, not a live rendering of unsaved edits.
@@ -870,6 +1231,452 @@ public sealed partial class WritingCabinView : UserControl
         _dirty = false;
         await LoadDraftListAsync(_draftId);
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Templates, versions and citations (M3.2: drafts.templates/versions/snapshot/restore, papers.bibtex)
+    // ---------------------------------------------------------------------------------------
+
+    private async void OnTemplatePickerClick(object sender, RoutedEventArgs e) => await ShowTemplatePickerAsync();
+
+    private async void OnVersionsFlyoutOpening(object sender, object e)
+    {
+        if (_projectId is null || _document is null)
+        {
+            VersionStateText.Text = "先打开一份草稿，再查看它的版本历史。";
+            return;
+        }
+
+        await LoadVersionsAsync();
+    }
+
+    private async Task LoadVersionsAsync(string? selectVersionId = null)
+    {
+        if (_projectId is null || _document is null || _versionsLoading)
+        {
+            return;
+        }
+
+        _versionsLoading = true;
+        VersionStateText.Text = "正在读取版本历史…";
+        try
+        {
+            var draftId = _document.Id;
+            var list = await Task.Run(() => App.Core.ListDraftVersions(_projectId, draftId));
+            _versions.Clear();
+            foreach (var version in list.Versions)
+            {
+                _versions.Add(new DraftVersionItem(version));
+            }
+
+            _suppressVersionSelection = true;
+            try
+            {
+                var preferred = selectVersionId is null
+                    ? null
+                    : _versions.FirstOrDefault(version => string.Equals(version.Id, selectVersionId, StringComparison.Ordinal));
+                VersionList.SelectedItem = preferred ?? _versions.FirstOrDefault();
+            }
+            finally
+            {
+                _suppressVersionSelection = false;
+            }
+
+            VersionStateText.Text = _versions.Count == 0
+                ? "还没有快照。给当前文字起个说明，再点「为当前草稿创建快照」。"
+                : $"{_versions.Count} 个快照（新的在前，最多保留 30 个）。快照不会自动创建，恢复前除外。";
+            RestoreVersionButton.IsEnabled = VersionList.SelectedItem is DraftVersionItem;
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            VersionStateText.Text = "当前核心还不支持 drafts.versions（需要 core 0.5.0）。";
+        }
+        catch (Exception ex)
+        {
+            VersionStateText.Text = "读取版本历史失败：" + Shorten(ex.Message, 200);
+        }
+        finally
+        {
+            _versionsLoading = false;
+        }
+    }
+
+    private void OnVersionSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressVersionSelection)
+        {
+            return;
+        }
+
+        RestoreVersionButton.IsEnabled = VersionList.SelectedItem is DraftVersionItem && !_busy && !_restoring;
+    }
+
+    private async void OnSnapshotVersionClick(object sender, RoutedEventArgs e)
+    {
+        if (_projectId is null || _document is null || _busy || _unsupported)
+        {
+            return;
+        }
+
+        var label = string.IsNullOrWhiteSpace(VersionLabelBox.Text) ? null : VersionLabelBox.Text.Trim();
+        if (label is { Length: > 120 })
+        {
+            label = label[..120];
+        }
+
+        // A snapshot copies what the core has, not the unsaved editor text.
+        if (_dirty)
+        {
+            await SaveDraftAsync();
+            if (_dirty)
+            {
+                VersionStateText.Text = "当前修改还没有保存，快照未创建。";
+                return;
+            }
+        }
+
+        _busy = true;
+        SetBusyUi();
+        VersionStateText.Text = "正在创建快照…";
+        try
+        {
+            var draftId = _document.Id;
+            var version = await Task.Run(() => App.Core.SnapshotDraft(_projectId, draftId, label));
+            VersionLabelBox.Text = string.Empty;
+            await LoadVersionsAsync(version.Id);
+            ToolStateText.Text = $"已创建快照「{new DraftVersionItem(version).LabelLine}」。";
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            VersionStateText.Text = "当前核心还不支持 drafts.snapshot（需要 core 0.5.0）。";
+        }
+        catch (Exception ex)
+        {
+            VersionStateText.Text = "创建快照失败：" + Shorten(ex.Message, 220);
+        }
+        finally
+        {
+            _busy = false;
+            SetBusyUi();
+        }
+    }
+
+    private async void OnRestoreVersionClick(object sender, RoutedEventArgs e)
+    {
+        if (_projectId is null || _document is null || _busy || _restoring || _unsupported ||
+            VersionList.SelectedItem is not DraftVersionItem item)
+        {
+            return;
+        }
+
+        // The stock ContentDialog primary button is an accent-colored button; the cabin uses its
+        // own pine primary style, so the confirmation body carries the two themed buttons.
+        var confirmed = false;
+        var confirmButton = new Button
+        {
+            Content = "恢复",
+            Style = (Style)Application.Current.Resources["PrimaryButtonStyle"],
+            MinWidth = 120
+        };
+        var cancelButton = new Button
+        {
+            Content = "取消",
+            Style = (Style)Application.Current.Resources["SecondaryButtonStyle"],
+            MinWidth = 120
+        };
+        var buttonRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        buttonRow.Children.Add(cancelButton);
+        buttonRow.Children.Add(confirmButton);
+
+        var confirmBody = new StackPanel { Spacing = 16 };
+        confirmBody.Children.Add(new TextBlock
+        {
+            Text = $"将把当前草稿恢复为「{item.LabelLine}」。\n\n" +
+                   "恢复前会先创建「恢复前自动快照」，所以当前文字不会丢失；恢复也会替换标题、章节、LaTeX 源码与模板。",
+            TextWrapping = TextWrapping.Wrap
+        });
+        confirmBody.Children.Add(buttonRow);
+
+        var confirm = new ContentDialog
+        {
+            Title = "恢复到这个快照？",
+            Content = confirmBody,
+            XamlRoot = XamlRoot
+        };
+        confirmButton.Click += (_, _) =>
+        {
+            confirmed = true;
+            confirm.Hide();
+        };
+        cancelButton.Click += (_, _) => confirm.Hide();
+
+        await confirm.ShowAsync();
+        if (!confirmed)
+        {
+            return;
+        }
+
+        // Unsaved editor text is unrelated to the snapshot; flush it first so the automatic
+        // pre-restore snapshot captures what the user is looking at.
+        if (_dirty)
+        {
+            await SaveDraftAsync();
+            if (_dirty)
+            {
+                VersionStateText.Text = "当前修改还没有保存，恢复已取消。";
+                return;
+            }
+        }
+
+        _restoring = true;
+        StopAutosave();
+        _busy = true;
+        SetBusyUi();
+        VersionStateText.Text = "正在创建恢复前快照并恢复…";
+        try
+        {
+            var projectId = _projectId;
+            var draftId = _document.Id;
+            var backup = await Task.Run(() => App.Core.SnapshotDraft(projectId, draftId, "恢复前自动快照"));
+            var restored = await Task.Run(() => App.Core.RestoreDraft(projectId, draftId, item.Id));
+
+            ApplyDocument(restored);
+            ResetPreview();
+            ShowState(CabinState.Editor);
+            await LoadVersionsAsync(item.Id);
+            SaveStatusText.Text = BuildSavedLine(restored);
+            ToolStateText.Text = $"已恢复到「{item.LabelLine}」；恢复前的文字保存在「{new DraftVersionItem(backup).LabelLine}」。";
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            VersionStateText.Text = "当前核心还不支持 drafts.restore（需要 core 0.5.0）。";
+        }
+        catch (Exception ex)
+        {
+            VersionStateText.Text = "恢复失败：" + Shorten(ex.Message, 240);
+        }
+        finally
+        {
+            _restoring = false;
+            _busy = false;
+            SetBusyUi();
+        }
+    }
+
+    private async void OnCitationFlyoutOpening(object sender, object e)
+    {
+        if (_projectId is null)
+        {
+            CitationStateText.Text = "先打开一个课题，再插入文献引用。";
+            return;
+        }
+
+        if (_citationPapers.Count == 0 && !_citationLoading)
+        {
+            await LoadCitationPapersAsync();
+        }
+    }
+
+    private async void OnRefreshCitationClick(object sender, RoutedEventArgs e) => await LoadCitationPapersAsync();
+
+    private async Task LoadCitationPapersAsync()
+    {
+        if (_projectId is null || _citationLoading)
+        {
+            return;
+        }
+
+        _citationLoading = true;
+        CitationStateText.Text = "正在读取课题文献库…";
+        try
+        {
+            var result = await Task.Run(() => App.Core.ListPapers(_projectId, 200, 0));
+            _citationPapers.Clear();
+            foreach (var paper in result.Papers)
+            {
+                _citationPapers.Add(new StoredPaperItem(paper));
+            }
+
+            CitationStateText.Text = _citationPapers.Count == 0
+                ? "这个课题还没有收入文献。先在 02 文献雷达检索并收入论文，再回来插入引用。"
+                : $"{_citationPapers.Count} 篇文献可选（最多读取 200 篇）。按住 Ctrl 或 Shift 多选。";
+        }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            CitationStateText.Text = "读取文献库失败：本地存储错误。" + Shorten(ex.Message, 180);
+        }
+        catch (Exception ex)
+        {
+            CitationStateText.Text = "读取文献库失败：" + Shorten(ex.Message, 200);
+        }
+        finally
+        {
+            _citationLoading = false;
+        }
+    }
+
+    private async void OnInsertCitationClick(object sender, RoutedEventArgs e)
+    {
+        if (_projectId is null || _document is null || _busy)
+        {
+            return;
+        }
+
+        var selected = CitationPaperList.SelectedItems
+            .OfType<StoredPaperItem>()
+            .Select(paper => paper.Paper.Id)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (selected.Count == 0)
+        {
+            CitationStateText.Text = "先选择至少一篇文献。";
+            return;
+        }
+
+        _busy = true;
+        SetBusyUi();
+        CitationStateText.Text = "正在让 NativeCore 生成 BibTeX…";
+        try
+        {
+            var result = await Task.Run(() => App.Core.GetBibtex(_projectId, selected));
+            if (result.Entries.Count == 0)
+            {
+                CitationStateText.Text = "核心没有为所选文献返回 BibTeX；可能文献已不在课题中。";
+                return;
+            }
+
+            var keys = result.Entries.Select(entry => entry.Key).ToList();
+            var citation = "\\cite{" + string.Join(",", keys) + "} ";
+            var source = LatexSourceBox.Text ?? string.Empty;
+            var caret = Math.Clamp(LatexSourceBox.SelectionStart, 0, source.Length);
+            if (caret == 0 && LatexSourceBox.SelectionLength == 0 && source.Length > 0)
+            {
+                // The editor was not focused, so its caret is still at the start of the preamble.
+                // Put the citation at the end of the document body instead of breaking \documentclass.
+                var bodyEnd = source.LastIndexOf("\\end{document}", StringComparison.Ordinal);
+                caret = bodyEnd >= 0 ? bodyEnd : source.Length;
+            }
+
+            var withCitation = source.Insert(caret, citation);
+            var updated = EnsureBibliography(withCitation, result, out var insertedItems);
+
+            _suppressEditors = true;
+            try
+            {
+                LatexSourceBox.Text = updated;
+                LatexSourceBox.SelectionStart = caret + citation.Length;
+                LatexSourceBox.SelectionLength = 0;
+            }
+            finally
+            {
+                _suppressEditors = false;
+            }
+
+            ApplyTab(CabinTab.Latex);
+            LatexSourceBox.Focus(FocusState.Programmatic);
+            MarkDirty();
+            CitationFlyout.Hide();
+            ToolStateText.Text = insertedItems == 0
+                ? $"已插入 \\cite{{{string.Join(",", keys)}}}；参考文献条目已存在，没有重复插入。"
+                : $"已插入 \\cite{{{string.Join(",", keys)}}}，并补充 {insertedItems} 条参考文献条目。继续编辑后 1.5 秒自动保存。";
+        }
+        catch (NativeCoreException ex) when (ex.Code is "invalid_params" or "not_found")
+        {
+            CitationStateText.Text = "核心拒绝了这次引用请求：" + Shorten(ex.Message, 200);
+        }
+        catch (Exception ex)
+        {
+            CitationStateText.Text = "生成引用失败：" + Shorten(ex.Message, 200);
+        }
+        finally
+        {
+            _busy = false;
+            SetBusyUi();
+        }
+    }
+
+    private static readonly Regex BibitemPattern = new(@"\\bibitem\{([^}]+)\}", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Inserts only bibliography items the source does not already contain, so repeatedly citing
+    /// papers never duplicates <c>\bibitem</c> entries. Existing blocks are appended in place.
+    /// </summary>
+    private static string EnsureBibliography(string source, BibtexResult result, out int insertedItems)
+    {
+        var existingKeys = new HashSet<string>(
+            BibitemPattern.Matches(source).Select(match => match.Groups[1].Value),
+            StringComparer.Ordinal);
+
+        var missing = result.Entries
+            .Where(entry => !existingKeys.Contains(entry.Key))
+            .ToList();
+        insertedItems = missing.Count;
+        if (missing.Count == 0)
+        {
+            return source;
+        }
+
+        var blocks = ParseBibitemBlocks(result.Thebibliography);
+        var missingBlocks = blocks
+            .Where(block => missing.Any(entry => string.Equals(entry.Key, block.Key, StringComparison.Ordinal)))
+            .ToList();
+
+        var text = missingBlocks.Count > 0
+            ? string.Join("\n", missingBlocks.Select(block => block.Text))
+            : BuildBibitemFallback(missing);
+
+        var end = source.LastIndexOf("\\end{thebibliography}", StringComparison.Ordinal);
+        if (end >= 0)
+        {
+            return source.Insert(end, text + "\n");
+        }
+
+        var begin = result.Thebibliography.IndexOf("\\begin{thebibliography}", StringComparison.Ordinal);
+        var block = begin >= 0
+            ? result.Thebibliography[begin..].TrimEnd()
+            : "\\begin{thebibliography}{99}\n" + text + "\n\\end{thebibliography}";
+
+        var hasHeading = source.Contains("\\section*{References}", StringComparison.Ordinal) ||
+                         source.Contains("\\section*{参考文献}", StringComparison.Ordinal);
+        var addition = (hasHeading ? string.Empty : "\\section*{References}\n") + block + "\n\n";
+
+        // Keep the bibliography inside the document body; appending after \end{document} would
+        // produce a file LaTeX cannot compile.
+        var documentEnd = source.LastIndexOf("\\end{document}", StringComparison.Ordinal);
+        return documentEnd >= 0
+            ? source.Insert(documentEnd, addition)
+            : source.TrimEnd() + "\n\n" + addition;
+    }
+
+    private static List<(string Key, string Text)> ParseBibitemBlocks(string bibliography)
+    {
+        var matches = BibitemPattern.Matches(bibliography);
+        var blocks = new List<(string Key, string Text)>();
+        for (var i = 0; i < matches.Count; i++)
+        {
+            var start = matches[i].Index;
+            var end = i + 1 < matches.Count
+                ? matches[i + 1].Index
+                : bibliography.IndexOf("\\end{thebibliography}", start, StringComparison.Ordinal);
+            if (end < 0)
+            {
+                end = bibliography.Length;
+            }
+
+            blocks.Add((matches[i].Groups[1].Value, bibliography[start..end].TrimEnd()));
+        }
+
+        return blocks;
+    }
+
+    private static string BuildBibitemFallback(IEnumerable<BibtexEntry> entries) =>
+        string.Join("\n", entries.Select(entry => $"\\bibitem{{{entry.Key}}}\n{entry.Bibtex}"));
 
     // ---------------------------------------------------------------------------------------
     // Typesetting preview (M3.1: latex.status / latex.compile, local Tectonic)
@@ -1305,6 +2112,7 @@ public sealed partial class WritingCabinView : UserControl
 
     private void OnWritingCabinUnloaded(object sender, RoutedEventArgs e)
     {
+        StopAutosave();
         try
         {
             PreviewWebView.CoreWebView2?.Navigate("about:blank");

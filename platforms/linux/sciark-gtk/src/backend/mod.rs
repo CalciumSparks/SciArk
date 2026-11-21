@@ -342,6 +342,96 @@ pub struct DraftList {
     pub drafts: Vec<DraftSummary>,
 }
 
+/// `drafts.templates` 中的一个空白模板（M3.2，契约 v1）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftTemplate {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub language: String,
+    #[serde(default)]
+    pub latex_source: String,
+    #[serde(default)]
+    pub section_titles: Vec<String>,
+}
+
+/// `drafts.templates` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftTemplateList {
+    #[serde(default)]
+    pub templates: Vec<DraftTemplate>,
+}
+
+/// `drafts.versions` 中一条版本历史（M3.2，契约 v1）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftVersionSummary {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub word_count: u64,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// `drafts.versions` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftVersionList {
+    #[serde(default)]
+    pub versions: Vec<DraftVersionSummary>,
+}
+
+/// `drafts.snapshot` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSnapshot {
+    #[serde(default)]
+    pub version: DraftVersionSummary,
+}
+
+/// `drafts.restore` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftRestore {
+    #[serde(default)]
+    pub draft: Draft,
+}
+
+/// `papers.bibtex` 中的一条 BibTeX 条目（M3.2，契约 v1）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BibtexEntry {
+    #[serde(default)]
+    pub paper_id: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub bibtex: String,
+}
+
+/// `papers.bibtex` 的返回体；`thebibliography` 可直接放进 LaTeX 源码。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BibtexResult {
+    #[serde(default)]
+    pub entries: Vec<BibtexEntry>,
+    #[serde(default)]
+    pub thebibliography: String,
+}
+
 /// `latex.status` 的返回体（M3.1）。`available=false` 时 `reason` 说明原因。
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -757,6 +847,71 @@ impl<T: Transport> CoreClient<T> {
             json!({ "projectId": project_id, "draft": draft }),
         )?)
     }
+    /// M3.2：读取 core 内置的空白草稿模板。纯静态数据，不依赖数据库。
+    pub fn draft_templates(&self) -> Result<Vec<DraftTemplate>, CoreError> {
+        let list: DraftTemplateList = decode(self.call("drafts.templates", json!({}))?)?;
+        Ok(list.templates)
+    }
+
+    /// M3.2：某个草稿的版本历史，core 按创建时间倒序返回（最多 30 条）。
+    pub fn draft_versions(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+    ) -> Result<Vec<DraftVersionSummary>, CoreError> {
+        let list: DraftVersionList = decode(self.call(
+            "drafts.versions",
+            json!({ "projectId": project_id, "draftId": draft_id }),
+        )?)?;
+        Ok(list.versions)
+    }
+
+    /// M3.2：为当前草稿创建快照。空白标签按契约交给 core 生成「未命名快照」。
+    pub fn snapshot_draft(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        label: Option<&str>,
+    ) -> Result<DraftVersionSummary, CoreError> {
+        let mut params = json!({ "projectId": project_id, "draftId": draft_id });
+        if let Some(label) = label.filter(|label| !label.trim().is_empty()) {
+            params["label"] = json!(label.trim());
+        }
+        let snapshot: DraftSnapshot = decode(self.call("drafts.snapshot", params)?)?;
+        Ok(snapshot.version)
+    }
+
+    /// M3.2：把草稿恢复到某个快照。core 不会隐式创建「恢复前快照」，界面负责先显式保存。
+    pub fn restore_draft(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        version_id: &str,
+    ) -> Result<Draft, CoreError> {
+        let restored: DraftRestore = decode(self.call(
+            "drafts.restore",
+            json!({
+                "projectId": project_id,
+                "draftId": draft_id,
+                "versionId": version_id
+            }),
+        )?)?;
+        Ok(restored.draft)
+    }
+
+    /// M3.2：把已入库文献转换为 BibTeX。ids 的顺序就是返回条目的顺序，
+    /// 任何一篇不存在都会让 core 返回 `not_found`。
+    pub fn papers_bibtex(
+        &self,
+        project_id: &str,
+        paper_ids: &[String],
+    ) -> Result<BibtexResult, CoreError> {
+        decode(self.call(
+            "papers.bibtex",
+            json!({ "projectId": project_id, "ids": paper_ids }),
+        )?)
+    }
+
     /// M3.1：查询本机排版引擎（Tectonic）是否可用。返回 `available=false` 是正常状态，
     /// 界面保留 LaTeX 源码编辑器并禁用「编译预览」。
     pub fn latex_status(&self) -> Result<LatexStatus, CoreError> {
@@ -1256,5 +1411,113 @@ mod tests {
         assert_eq!(result.errors[0].line, Some(3));
         let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
         assert_eq!(sent["params"]["documentId"], "d-1");
+    }
+
+    // ---- M3.2 ------------------------------------------------------------
+    //
+    // 这里的 payload 直接取自 platforms/shared/native-m3_2.sample.json：它是
+    // Windows / Android / GTK 三个客户端共用的参考数据，用它核对客户端既能保证
+    // camelCase 字段名，也能保证请求参数（尤其 `papers.bibtex` 的 `ids`）与契约一致。
+
+    /// M3.2 参考 payload（跨平台共享）。
+    const M32_SAMPLE: &str = include_str!("../../../../shared/native-m3_2.sample.json");
+
+    fn sample_example(name: &str) -> Value {
+        let sample: Value = serde_json::from_str(M32_SAMPLE).expect("参考 payload 应是 JSON");
+        let value = &sample["examples"][name];
+        assert!(!value.is_null(), "参考 payload 缺少 examples.{name}");
+        value.clone()
+    }
+
+    #[test]
+    fn draft_templates_parse_the_shared_reference_payload() {
+        let (client, request) = capturing_client(sample_example("templates"));
+        let templates = client.draft_templates().expect("应解析模板列表");
+        assert_eq!(templates.len(), 4);
+        assert_eq!(templates[0].id, "article-en");
+        assert_eq!(templates[1].id, "ctexart-zh");
+        assert_eq!(templates[2].id, "report");
+        assert_eq!(templates[3].id, "ieee");
+        assert_eq!(templates[1].name, "中文期刊论文");
+        assert_eq!(templates[1].language, "zh");
+        assert_eq!(
+            templates[1].section_titles,
+            vec!["摘要", "引言", "方法", "结果", "讨论", "结论"]
+        );
+        assert!(templates[0].latex_source.contains("\\begin{document}"));
+        assert!(!templates[0].description.trim().is_empty());
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.templates");
+        assert_eq!(sent["params"], json!({}));
+    }
+
+    #[test]
+    fn draft_versions_and_snapshot_follow_contract() {
+        let (client, request) = capturing_client(sample_example("versions"));
+        let versions = client.draft_versions("p1", "d-1").expect("应解析版本历史");
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0].label, "结构调整");
+        assert_eq!(versions[0].title, "数字转型与创新生态（修订）");
+        assert_eq!(versions[0].word_count, 20);
+        assert_eq!(versions[1].label, "初稿");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.versions");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["draftId"], "d-1");
+
+        let (client, request) = capturing_client(sample_example("snapshot"));
+        let version = client
+            .snapshot_draft("p1", "d-1", Some("  初稿  "))
+            .expect("应解析快照");
+        assert_eq!(version.label, "初稿");
+        assert_eq!(version.word_count, 18);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.snapshot");
+        assert_eq!(sent["params"]["label"], "初稿", "标签应按契约去掉首尾空白");
+
+        // 空白标签交给 core 生成「未命名快照」：请求里不出现空字符串。
+        let (client, request) = capturing_client(sample_example("snapshot"));
+        let _ = client
+            .snapshot_draft("p1", "d-1", Some("   "))
+            .expect("应解析快照");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert!(sent["params"].get("label").is_none());
+
+        let (client, request) = capturing_client(sample_example("restore"));
+        let draft = client.restore_draft("p1", "d-1", "v-1").expect("应解析恢复结果");
+        assert_eq!(draft.id, "c6e29f1e-2fd4-4784-b081-86f5728448f7");
+        assert_eq!(draft.title, "数字转型与创新生态");
+        assert_eq!(draft.template_id.as_deref(), Some("ctexart-zh"));
+        assert_eq!(draft.sections.len(), 2);
+        assert_eq!(draft.sections[0].word_count, Some(11));
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.restore");
+        assert_eq!(sent["params"]["versionId"], "v-1");
+    }
+
+    #[test]
+    fn papers_bibtex_sends_ids_and_parses_thebibliography() {
+        let (client, request) = capturing_client(sample_example("bibtex"));
+        let result = client
+            .papers_bibtex("p1", &["a".to_string(), "b".to_string()])
+            .expect("应解析 BibTeX");
+        assert_eq!(result.entries.len(), 2);
+        assert_eq!(result.entries[0].paper_id, "88e657ef-945b-4199-8e22-295f445cfb2b");
+        assert_eq!(result.entries[0].key, "lovelace2024a");
+        assert_eq!(result.entries[1].key, "hopper2023conference");
+        assert!(result.entries[0].bibtex.starts_with("@article{lovelace2024a,"));
+        assert!(result
+            .thebibliography
+            .starts_with("\\begin{thebibliography}{200}"));
+        assert!(result.thebibliography.contains("\\bibitem{hopper2023conference}"));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.bibtex");
+        assert_eq!(sent["params"]["ids"], json!(["a", "b"]));
+        assert!(
+            sent["params"].get("paperIds").is_none(),
+            "契约字段是 ids；客户端曾误发 paperIds"
+        );
     }
 }

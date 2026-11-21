@@ -31,6 +31,9 @@
                 <Border Style="{StaticResource ChipBorderStyle}" Padding="9,3">
                     <TextBlock Text="latex.status · compile" Style="{StaticResource ChipTextStyle}" />
                 </Border>
+                <Border Style="{StaticResource ChipBorderStyle}" Padding="9,3">
+                    <TextBlock Text="templates · versions · bibtex" Style="{StaticResource ChipTextStyle}" />
+                </Border>
                 <Border Style="{StaticResource SignalChipBorderStyle}" Padding="9,3">
                     <TextBlock Text="LaTeX 源码模式，排版预览 M3.1" Style="{StaticResource SignalChipTextStyle}" />
                 </Border>
@@ -87,11 +90,16 @@
                            TextAlignment="Center"
                            MaxWidth="560"
                            Text="新建的空白草稿会直接通过 drafts.save 写入原生存储，随后出现在左侧草稿列表。没有示例内容，也没有模拟保存。" />
-                <Button x:Name="CreateDraftButton"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Content="新建空白草稿"
-                        HorizontalAlignment="Center"
-                        Click="OnCreateDraftClick" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <Button x:Name="CreateDraftButton"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Content="新建空白草稿"
+                            Click="OnCreateDraftClick" />
+                    <Button x:Name="CreateFromTemplateButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Content="从模板新建"
+                            Click="OnTemplatePickerClick" />
+                </StackPanel>
             </StackPanel>
         </Border>
 
@@ -109,11 +117,16 @@
                         <TextBlock Text="草稿"
                                    Style="{StaticResource SectionTitleTextStyle}"
                                    VerticalAlignment="Center" />
-                        <Button x:Name="NewDraftButton"
-                                HorizontalAlignment="Right"
-                                Style="{StaticResource GhostButtonStyle}"
-                                Content="新建"
-                                Click="OnCreateDraftClick" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                            <Button x:Name="NewDraftButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="模板"
+                                    Click="OnTemplatePickerClick" />
+                            <Button x:Name="BlankDraftButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="空白"
+                                    Click="OnCreateDraftClick" />
+                        </StackPanel>
                     </Grid>
                     <TextBlock x:Name="DraftListStateText"
                                Style="{StaticResource CaptionTextStyle}"
@@ -175,6 +188,135 @@
                                    Style="{StaticResource CaptionTextStyle}"
                                    VerticalAlignment="Center" />
                     </StackPanel>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="CitationButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="插入引用">
+                                <Button.Flyout>
+                                    <Flyout x:Name="CitationFlyout"
+                                            Placement="Bottom"
+                                            Opening="OnCitationFlyoutOpening">
+                                        <StackPanel Width="400" Spacing="8">
+                                            <TextBlock Text="插入引用"
+                                                       Style="{StaticResource SectionTitleTextStyle}" />
+                                            <TextBlock x:Name="CitationStateText"
+                                                       Style="{StaticResource CaptionTextStyle}"
+                                                       TextWrapping="Wrap"
+                                                       Text="从当前课题的文献库里选择文献，核心会生成 BibTeX 与参考文献块。" />
+                                            <ListView x:Name="CitationPaperList"
+                                                      Height="220"
+                                                      SelectionMode="Multiple">
+                                                <ListView.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:StoredPaperItem">
+                                                        <StackPanel Spacing="2" Padding="2,4">
+                                                            <TextBlock Text="{x:Bind Title}"
+                                                                       FontSize="13"
+                                                                       Foreground="{StaticResource InkBrush}"
+                                                                       TextWrapping="Wrap" />
+                                                            <TextBlock Text="{x:Bind MetaLine}"
+                                                                       Style="{StaticResource CaptionTextStyle}" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListView.ItemTemplate>
+                                            </ListView>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="RefreshCitationButton"
+                                                        Grid.Column="0"
+                                                        Style="{StaticResource GhostButtonStyle}"
+                                                        Content="刷新文献"
+                                                        Click="OnRefreshCitationClick" />
+                                                <Button x:Name="InsertCitationButton"
+                                                        Grid.Column="1"
+                                                        HorizontalAlignment="Right"
+                                                        Style="{StaticResource PrimaryButtonStyle}"
+                                                        Content="插入 \cite{…}"
+                                                        Click="OnInsertCitationClick" />
+                                            </Grid>
+                                            <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                       TextWrapping="Wrap"
+                                                       Text="只插入引用键和参考文献条目；不会改动文献库，也不会重复插入已有的 \bibitem。" />
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button x:Name="VersionsButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="版本历史">
+                                <Button.Flyout>
+                                    <Flyout x:Name="VersionsFlyout"
+                                            Placement="Bottom"
+                                            Opening="OnVersionsFlyoutOpening">
+                                        <StackPanel Width="400" Spacing="8">
+                                            <TextBlock Text="版本历史"
+                                                       Style="{StaticResource SectionTitleTextStyle}" />
+                                            <TextBlock x:Name="VersionStateText"
+                                                       Style="{StaticResource CaptionTextStyle}"
+                                                       TextWrapping="Wrap"
+                                                       Text="快照由当前草稿的标题、章节、LaTeX 源码和模板组成。" />
+                                            <TextBox x:Name="VersionLabelBox"
+                                                     AutomationProperties.AutomationId="VersionLabelBox"
+                                                     Style="{StaticResource FieldTextBoxStyle}"
+                                                     PlaceholderText="快照说明（可选，留空为「未命名快照」）" />
+                                            <Button x:Name="SnapshotVersionButton"
+                                                    HorizontalAlignment="Left"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Content="为当前草稿创建快照"
+                                                    Click="OnSnapshotVersionClick" />
+                                            <ListView x:Name="VersionList"
+                                                      Height="200"
+                                                      SelectionMode="Single"
+                                                      SelectionChanged="OnVersionSelectionChanged">
+                                                <ListView.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:DraftVersionItem">
+                                                        <StackPanel Spacing="2" Padding="2,4">
+                                                            <TextBlock Text="{x:Bind LabelLine}"
+                                                                       FontSize="13"
+                                                                       Foreground="{StaticResource InkBrush}"
+                                                                       TextWrapping="Wrap" />
+                                                            <TextBlock Text="{x:Bind MetaLine}"
+                                                                       Style="{StaticResource CaptionTextStyle}" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListView.ItemTemplate>
+                                            </ListView>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="Wrap"
+                                                           VerticalAlignment="Center"
+                                                           Text="恢复前会先给当前草稿创建「恢复前自动快照」。" />
+                                                <Button x:Name="RestoreVersionButton"
+                                                        Grid.Column="1"
+                                                        Style="{StaticResource GhostButtonStyle}"
+                                                        Content="恢复所选版本"
+                                                        Click="OnRestoreVersionClick" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1"
+                                   x:Name="ToolStateText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   Text="停止输入 1.5 秒后自动保存；版本与参考文献都由 NativeCore 生成。" />
+                    </Grid>
 
                     <TextBlock x:Name="ModeNoteText"
                                Style="{StaticResource CaptionTextStyle}"

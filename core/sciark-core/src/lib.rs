@@ -5,14 +5,15 @@
 //!
 //! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
 //!   `projects.list/open/create`, `settings.get`, `literature.sources/search`,
-//!   `papers.import/list`, `drafts.list/get/save`, `latex.status/compile`) against a
-//!   local SQLite database.
+//!   `papers.import/list/bibtex`, `drafts.list/get/save/templates/versions/snapshot/restore`,
+//!   `latex.status/compile`) against a local SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
 //!   `sciark_core_version`) used by the WinUI 3 client.
 //! - [`store`] owns the only database writer; migrations are additive.
 //!
 //! The examples in `tests/` are the executable form of `protocol/native-core-v1.md`.
 
+pub mod bibtex;
 pub mod dispatch;
 pub mod drafts;
 pub mod error;
@@ -26,7 +27,10 @@ pub mod paths;
 pub mod settings;
 pub mod storage;
 pub mod store;
+pub mod templates;
+pub mod versions;
 
+pub use bibtex::{BibtexEntry, BibtexParams, BibtexResult};
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
 pub use drafts::{
     DraftDocument, DraftSection, DraftSummary, GetDraftParams, ListDraftsParams, ListDraftsResult,
@@ -48,6 +52,11 @@ pub use paths::CorePaths;
 pub use settings::load_settings;
 pub use storage::{probe_writable, StorageKind};
 pub use store::Store;
+pub use templates::{DraftTemplate, TemplatesResult};
+pub use versions::{
+    DraftVersionSummary, ListVersionsParams, ListVersionsResult, RestoreParams, RestoreResult,
+    SnapshotParams, SnapshotResult,
+};
 
 /// Contract version implemented by this crate (also reported by `core.version`).
 pub const CONTRACT: u32 = CONTRACT_VERSION;

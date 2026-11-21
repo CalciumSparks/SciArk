@@ -530,6 +530,150 @@ class CoreContractTest {
         assertEquals("", status.cacheDir)
         assertEquals(null, status.reason)
     }
+
+    @Test
+    fun `parses draft templates preserving section titles`() {
+        val raw = """
+            {
+              "id": "req-17",
+              "ok": true,
+              "result": {
+                "templates": [
+                  {
+                    "id": "ctexart-zh",
+                    "name": "中文论文（ctexart）",
+                    "description": "中文单栏论文骨架",
+                    "language": "zh",
+                    "latexSource": "\\documentclass{ctexart}",
+                    "sectionTitles": ["引言", "方法", "讨论"],
+                    "futureField": true
+                  },
+                  {
+                    "id": "article-en",
+                    "name": "English article",
+                    "description": "Single column",
+                    "language": "en",
+                    "latexSource": "\\documentclass{article}",
+                    "sectionTitles": []
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            DraftTemplatesResult.serializer(),
+        )
+        assertEquals(2, result.templates.size)
+        val chinese = result.templates[0]
+        assertEquals("ctexart-zh", chinese.id)
+        assertEquals("中文论文（ctexart）", chinese.name)
+        assertEquals("zh", chinese.language)
+        assertEquals(listOf("引言", "方法", "讨论"), chinese.sectionTitles)
+        assertEquals("\\documentclass{ctexart}", chinese.latexSource)
+        assertEquals("en", result.templates[1].language)
+        assertTrue(result.templates[1].sectionTitles.isEmpty())
+    }
+
+    @Test
+    fun `parses draft versions newest first`() {
+        val raw = """
+            {
+              "id": "req-18",
+              "ok": true,
+              "result": {
+                "versions": [
+                  {
+                    "id": "v-2",
+                    "draftId": "d-1",
+                    "label": "结构调整",
+                    "title": "第一章",
+                    "wordCount": 120,
+                    "createdAt": "2026-02-03T04:05:06Z"
+                  },
+                  {
+                    "id": "v-1",
+                    "draftId": "d-1",
+                    "label": "初稿",
+                    "title": "第一章",
+                    "wordCount": 80,
+                    "createdAt": "2026-02-02T04:05:06Z"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            DraftVersionsResult.serializer(),
+        )
+        assertEquals(listOf("v-2", "v-1"), result.versions.map { it.id })
+        assertEquals("结构调整", result.versions[0].label)
+        assertEquals(120, result.versions[0].wordCount)
+        assertEquals("2026-02-02T04:05:06Z", result.versions[1].createdAt)
+    }
+
+    @Test
+    fun `encodes versions snapshot and restore params`() {
+        val versions = CoreContract.draftVersionsParams(" p-1 ", " d-1 ")
+        assertEquals("p-1", (versions["projectId"] as JsonPrimitive).content)
+        assertEquals("d-1", (versions["draftId"] as JsonPrimitive).content)
+
+        val noLabel = CoreContract.draftSnapshotParams("p-1", "d-1", "   ")
+        assertFalse(noLabel.containsKey("label"))
+        val labelled = CoreContract.draftSnapshotParams("p-1", "d-1", "  方法重写前  ")
+        assertEquals("方法重写前", (labelled["label"] as JsonPrimitive).content)
+
+        val restore = CoreContract.draftRestoreParams(" p-1 ", " d-1 ", " v-1 ")
+        assertEquals("p-1", (restore["projectId"] as JsonPrimitive).content)
+        assertEquals("d-1", (restore["draftId"] as JsonPrimitive).content)
+        assertEquals("v-1", (restore["versionId"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `encodes bibtex params trimming deduplicating and capping ids`() {
+        val params = CoreContract.bibtexParams(" p-1 ", listOf(" paper-1 ", "", "paper-1", "paper-2"))
+        assertEquals("p-1", (params["projectId"] as JsonPrimitive).content)
+        val ids = (params["ids"] as kotlinx.serialization.json.JsonArray)
+            .map { (it as JsonPrimitive).content }
+        assertEquals(listOf("paper-1", "paper-2"), ids)
+
+        val many = (1..205).map { "p-$it" }
+        val capped = CoreContract.bibtexParams("p-1", many)["ids"]
+            as kotlinx.serialization.json.JsonArray
+        assertEquals(CoreContract.MAX_BIBTEX_IDS, capped.size)
+    }
+
+    @Test
+    fun `parses bibtex entries and thebibliography block`() {
+        val raw = """
+            {
+              "id": "req-19",
+              "ok": true,
+              "result": {
+                "entries": [
+                  {
+                    "paperId": "paper-1",
+                    "key": "lovelace2024a",
+                    "bibtex": "@article{lovelace2024a, title={A Study}}"
+                  }
+                ],
+                "thebibliography": "\\begin{thebibliography}{200}\n\\bibitem{lovelace2024a} Ada. \n\\end{thebibliography}"
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            BibtexResult.serializer(),
+        )
+        assertEquals(1, result.entries.size)
+        assertEquals("lovelace2024a", result.entries[0].key)
+        assertTrue(result.entries[0].bibtex.startsWith("@article{lovelace2024a"))
+        assertTrue(result.thebibliography.startsWith("\\begin{thebibliography}{200}"))
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

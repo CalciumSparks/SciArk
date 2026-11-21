@@ -76,11 +76,11 @@ function Assert([bool]$condition, [string]$message, $detail = $null) {
 
 try {
     $version = [Runtime.InteropServices.Marshal]::PtrToStringUTF8([SciArkCoreM3Smoke]::sciark_core_version())
-    Assert ($version -eq '0.4.0') 'sciark_core_version reports 0.4.0' $version
+    Assert ($version -eq '0.5.0') 'sciark_core_version reports 0.5.0' $version
 
     $initial = Invoke-Core '{"id":1,"method":"core.version"}'
     Assert ($initial.Status -eq 0 -and $initial.Json.ok -eq $true) 'core.version succeeds' $initial.Body
-    Assert ($initial.Json.result.version -eq '0.4.0' -and $initial.Json.result.contract -eq 1) 'core.version is 0.4.0/contract 1' $initial.Body
+    Assert ($initial.Json.result.version -eq '0.5.0' -and $initial.Json.result.contract -eq 1) 'core.version is 0.5.0/contract 1' $initial.Body
 
     $missing = Invoke-Core '{"id":2,"method":"drafts.list","params":{"projectId":"missing-project"}}'
     Assert ($missing.Json.ok -eq $true -and @($missing.Json.result.drafts).Count -eq 0) 'empty profile lists no drafts' $missing.Body

@@ -14,24 +14,44 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CitationText
+import com.sciark.android.data.CitationUiState
 import com.sciark.android.data.DraftEditorMode
 import com.sciark.android.data.DraftEditorState
 import com.sciark.android.data.DraftSummary
+import com.sciark.android.data.DraftTemplate
+import com.sciark.android.data.DraftVersionSummary
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.StoredPaper
+import com.sciark.android.data.TemplatesUiState
 import com.sciark.android.data.TypesetUiState
 import com.sciark.android.data.Typesetting
+import com.sciark.android.data.VersionsUiState
+import com.sciark.android.data.WritingAutosave
 import com.sciark.android.data.WritingDrafts
+import com.sciark.android.data.WritingHistory
+import com.sciark.android.data.WritingTemplates
 import com.sciark.android.data.WritingText
 import com.sciark.android.data.WritingUiState
 import com.sciark.android.ui.components.DemoCoreNotice
@@ -77,13 +97,31 @@ data class WritingCallbacks(
     val onAddSection: () -> Unit,
     val onSave: () -> Unit,
     val onRetryTypeset: () -> Unit,
+    val onLatexSelectionChange: (Int, Int) -> Unit,
+    val onOpenTemplates: () -> Unit,
+    val onCloseTemplates: () -> Unit,
+    val onRetryTemplates: () -> Unit,
+    val onStartFromTemplate: (DraftTemplate) -> Unit,
+    val onOpenVersions: () -> Unit,
+    val onCloseVersions: () -> Unit,
+    val onRetryVersions: () -> Unit,
+    val onVersionLabelChange: (String) -> Unit,
+    val onSnapshotVersion: () -> Unit,
+    val onRestoreVersion: (String) -> Unit,
+    val onOpenCitations: () -> Unit,
+    val onCloseCitations: () -> Unit,
+    val onRetryCitations: () -> Unit,
+    val onCitationQueryChange: (String) -> Unit,
+    val onToggleCitation: (String) -> Unit,
+    val onInsertCitations: () -> Unit,
 )
 
 /**
- * 模块 06 写作舱（M3 基础 / M3.1）。
+ * 模块 06 写作舱（M3 基础 / M3.1 排版状态 / M3.2 模板·自动保存·版本·引用）。
  *
  * LaTeX 源码是主编辑模式；章节正文编辑器与源码共用同一份草稿。
  * M3.1 读取 `latex.status` 并展示“桌面端排版”禁用状态：Android 端不编译、不渲染 PDF。
+ * M3.2 增加模板新建、2 秒防抖自动保存、历史快照/恢复与文献引用插入。
  */
 @Composable
 fun WritingScreen(
@@ -146,6 +184,11 @@ fun WritingScreen(
             saveError = writing.saveError,
             lastSavedAt = writing.lastSavedAt,
             typeset = writing.typeset,
+            autosave = writing.autosave,
+            templates = writing.templates,
+            versions = writing.versions,
+            citations = writing.citations,
+            restoring = writing.restoring,
             callbacks = callbacks,
         )
 
@@ -154,8 +197,28 @@ fun WritingScreen(
 
     Spacer(Modifier.height(16.dp))
     NoteLine(
-        "草稿保存在共享内核的 SQLite 中；Android 端不直接访问数据库，也不做编译或 PDF 预览。",
+        "草稿保存在共享内核的 SQLite 中；Android 端不直接访问数据库，也不做编译或 PDF 预览。" +
+            "自动保存在最后一次编辑 2 秒后触发；恢复历史版本前会先创建快照。",
     )
+
+    if (writing.templates.open) {
+        TemplatePickerDialog(
+            templates = writing.templates,
+            onDismiss = callbacks.onCloseTemplates,
+            onRetry = callbacks.onRetryTemplates,
+            onPick = callbacks.onStartFromTemplate,
+        )
+    }
+    if (writing.versions.open) {
+        VersionHistoryDialog(
+            versions = writing.versions,
+            onDismiss = callbacks.onCloseVersions,
+            onRetry = callbacks.onRetryVersions,
+            onLabelChange = callbacks.onVersionLabelChange,
+            onSnapshot = callbacks.onSnapshotVersion,
+            onRestore = callbacks.onRestoreVersion,
+        )
+    }
 }
 
 @Composable
@@ -197,6 +260,7 @@ private fun DraftLibraryCard(
                 selectedId = writing.editor?.id,
                 onSelectDraft = callbacks.onSelectDraft,
                 onNewDraft = callbacks.onNewDraft,
+                onOpenTemplates = callbacks.onOpenTemplates,
             )
         }
     }
@@ -208,6 +272,7 @@ private fun DraftRail(
     selectedId: String?,
     onSelectDraft: (String) -> Unit,
     onNewDraft: () -> Unit,
+    onOpenTemplates: () -> Unit,
 ) {
     if (drafts.isEmpty()) {
         Text(
@@ -229,6 +294,7 @@ private fun DraftRail(
             )
         }
         SelectChip(selected = false, label = "＋ 新建草稿", onClick = onNewDraft)
+        SelectChip(selected = false, label = "模板…", onClick = onOpenTemplates)
     }
 }
 
@@ -283,6 +349,11 @@ private fun DraftEditorCard(
     saveError: String?,
     lastSavedAt: String,
     typeset: TypesetUiState,
+    autosave: AutosaveUiState,
+    templates: TemplatesUiState,
+    versions: VersionsUiState,
+    citations: CitationUiState,
+    restoring: Boolean,
     callbacks: WritingCallbacks,
 ) {
     SectionCard {
@@ -290,12 +361,15 @@ private fun DraftEditorCard(
             EyebrowLabel(if (editor.id == null) "新草稿" else "当前草稿")
             Spacer(Modifier.width(8.dp))
             Spacer(Modifier.weight(1f))
-            when {
-                saving -> Pill("保存中…", SignalSoft, SignalDark)
-                editor.dirty -> Pill("未保存修改", RustSoft, Rust)
-                editor.id == null -> Pill("未写入内核", GoldSoft, InkSoft)
-                else -> Pill("已保存", PineSoft, PineDeep)
+            val statusLabel = WritingAutosave.statusLabel(editor, saving, autosave, lastSavedAt)
+            val (statusContainer, statusColor) = when {
+                autosave.error != null -> RustSoft to Rust
+                saving || autosave.pending -> SignalSoft to SignalDark
+                editor.dirty -> RustSoft to Rust
+                editor.id == null -> GoldSoft to InkSoft
+                else -> PineSoft to PineDeep
             }
+            Pill(statusLabel, statusContainer, statusColor)
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -303,6 +377,7 @@ private fun DraftEditorCard(
             onValueChange = callbacks.onTitleChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            enabled = !restoring,
             label = { Text("草稿标题") },
             placeholder = { Text("例如：第一章 研究问题") },
             colors = writingFieldColors(),
@@ -312,12 +387,11 @@ private fun DraftEditorCard(
             text = buildString {
                 append("${WritingDrafts.totalWordCount(editor)} 字")
                 append(" · ${editor.sections.size} 节")
-                when {
-                    editor.id == null -> append(" · 尚未保存")
-                    lastSavedAt.isNotBlank() ->
-                        append(" · 上次保存 ${formatUpdatedAt(lastSavedAt)}")
-
-                    else -> Unit
+                append(" · ${WritingTemplates.templateName(editor.templateId, templates.templates)}")
+                if (autosave.lastAutoSavedAt.isNotBlank()) {
+                    append(" · 自动保存 ${formatUpdatedAt(autosave.lastAutoSavedAt)}")
+                } else if (lastSavedAt.isNotBlank()) {
+                    append(" · 上次保存 ${formatUpdatedAt(lastSavedAt)}")
                 }
             },
             style = MaterialTheme.typography.labelSmall,
@@ -325,10 +399,26 @@ private fun DraftEditorCard(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "项目 $projectId · 模板 ${editor.templateId ?: "默认"}",
+            text = "项目 $projectId · 版本 ${versions.versions.size} 条 · 引用 ${citations.selectedIds.size} 篇",
             style = MaterialTheme.typography.labelSmall,
             color = InkFaint,
         )
+        if (restoring) {
+            Spacer(Modifier.height(10.dp))
+            TintedNote(
+                text = "正在恢复历史版本；自动保存已暂停，恢复完成前请勿离开。",
+                container = SignalSoft,
+                contentColor = SignalDark,
+            )
+        }
+        if (autosave.error != null) {
+            Spacer(Modifier.height(10.dp))
+            ErrorNotice(
+                message = autosave.error,
+                onRetry = callbacks.onSave,
+                title = "自动保存失败",
+            )
+        }
         if (saveError != null) {
             Spacer(Modifier.height(10.dp))
             ErrorNotice(
@@ -338,10 +428,35 @@ private fun DraftEditorCard(
             )
         }
         Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SelectChip(
+                selected = versions.open,
+                label = "历史版本",
+                onClick = callbacks.onOpenVersions,
+            )
+            SelectChip(
+                selected = citations.open,
+                label = "插入引用",
+                onClick = callbacks.onOpenCitations,
+            )
+            SelectChip(
+                selected = templates.open,
+                label = "从模板新建",
+                onClick = callbacks.onOpenTemplates,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
         PrimaryActionButton(
-            text = if (saving) "正在保存…" else "保存草稿",
+            text = when {
+                restoring -> "正在恢复…"
+                saving -> "正在保存…"
+                else -> "保存草稿"
+            },
             onClick = callbacks.onSave,
-            enabled = !saving,
+            enabled = !saving && !restoring,
         )
 
         Spacer(Modifier.height(16.dp))
@@ -349,6 +464,18 @@ private fun DraftEditorCard(
             typeset = typeset,
             onRetry = callbacks.onRetryTypeset,
         )
+
+        if (citations.open) {
+            Spacer(Modifier.height(16.dp))
+            CitationPanel(
+                citations = citations,
+                onQueryChange = callbacks.onCitationQueryChange,
+                onToggle = callbacks.onToggleCitation,
+                onInsert = callbacks.onInsertCitations,
+                onClose = callbacks.onCloseCitations,
+                onRetry = callbacks.onRetryCitations,
+            )
+        }
 
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,8 +489,18 @@ private fun DraftEditorCard(
         }
         Spacer(Modifier.height(12.dp))
         when (editor.mode) {
-            DraftEditorMode.LATEX -> LatexEditor(editor, callbacks.onLatexChange)
-            DraftEditorMode.SECTION -> SectionEditor(editor, callbacks)
+            DraftEditorMode.LATEX -> LatexEditor(
+                editor = editor,
+                enabled = !restoring,
+                onLatexChange = callbacks.onLatexChange,
+                onSelectionChange = callbacks.onLatexSelectionChange,
+            )
+
+            DraftEditorMode.SECTION -> SectionEditor(
+                editor = editor,
+                enabled = !restoring,
+                callbacks = callbacks,
+            )
         }
     }
 }
@@ -423,13 +560,25 @@ private fun TypesetCard(
 }
 
 @Composable
-private fun LatexEditor(editor: DraftEditorState, onLatexChange: (String) -> Unit) {
+private fun LatexEditor(
+    editor: DraftEditorState,
+    enabled: Boolean,
+    onLatexChange: (String) -> Unit,
+    onSelectionChange: (Int, Int) -> Unit,
+) {
     OutlinedTextField(
-        value = editor.latexSource,
-        onValueChange = onLatexChange,
+        value = TextFieldValue(
+            text = editor.latexSource,
+            selection = TextRange(editor.latexSelectionStart, editor.latexSelectionEnd),
+        ),
+        onValueChange = { value ->
+            if (value.text != editor.latexSource) onLatexChange(value.text)
+            onSelectionChange(value.selection.start, value.selection.end)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 300.dp),
+        enabled = enabled,
         label = { Text("LaTeX 源码") },
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
         placeholder = { Text(LATEX_PLACEHOLDER) },
@@ -445,7 +594,11 @@ private fun LatexEditor(editor: DraftEditorState, onLatexChange: (String) -> Uni
 }
 
 @Composable
-private fun SectionEditor(editor: DraftEditorState, callbacks: WritingCallbacks) {
+private fun SectionEditor(
+    editor: DraftEditorState,
+    enabled: Boolean,
+    callbacks: WritingCallbacks,
+) {
     val section = WritingDrafts.selectedSection(editor)
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -482,6 +635,7 @@ private fun SectionEditor(editor: DraftEditorState, callbacks: WritingCallbacks)
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 260.dp),
+        enabled = enabled,
         label = { Text("章节正文") },
         textStyle = MaterialTheme.typography.bodyMedium,
         placeholder = { Text("在此撰写本章节内容；段落之间保留空行。") },
@@ -490,6 +644,419 @@ private fun SectionEditor(editor: DraftEditorState, callbacks: WritingCallbacks)
     )
     Spacer(Modifier.height(6.dp))
     NoteLine("章节正文与 LaTeX 源码属于同一份草稿，保存时一起写入内核。")
+}
+
+@Composable
+private fun CitationPanel(
+    citations: CitationUiState,
+    onQueryChange: (String) -> Unit,
+    onToggle: (String) -> Unit,
+    onInsert: () -> Unit,
+    onClose: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel("插入引用")
+            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f))
+            Pill("papers.list + papers.bibtex", PineSoft, PineDeep)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "在 LaTeX 源码光标处插入 \\cite{...}，并把内核生成的 thebibliography 合并进源码。",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkFaint,
+        )
+        Spacer(Modifier.height(10.dp))
+        when {
+            citations.error != null -> ErrorNotice(
+                message = citations.error,
+                onRetry = onRetry,
+                title = "课题文献读取失败",
+            )
+
+            citations.loading -> LoadingLine("正在读取课题文献…")
+
+            else -> {
+                if (citations.papers.isEmpty()) {
+                    Text(
+                        text = "课题文献库为空；请先在文献雷达导入文献，再插入引用。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkFaint,
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = citations.query,
+                        onValueChange = onQueryChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("筛选文献（标题 / 作者 / 期刊 / 年份）") },
+                        colors = writingFieldColors(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val filtered = CitationText.filterPapers(citations.papers, citations.query)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (filtered.isEmpty()) {
+                            Text(
+                                text = "没有匹配的文献。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkFaint,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        filtered.forEach { paper ->
+                            CitationRow(
+                                paper = paper,
+                                selected = paper.id in citations.selectedIds,
+                                onClick = { onToggle(paper.id) },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (citations.selectedIds.isEmpty()) {
+                        "尚未选择文献。"
+                    } else {
+                        "已选 ${citations.selectedIds.size} 篇 · 引用键由 papers.bibtex 生成"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Muted,
+                )
+                if (citations.lastInsertedKeys.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "上次插入：${citations.lastInsertedKeys.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PineDeep,
+                    )
+                }
+                if (citations.insertError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorNotice(
+                        message = citations.insertError,
+                        onRetry = onInsert,
+                        title = "引用插入失败",
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                PrimaryActionButton(
+                    text = when {
+                        citations.inserting -> "正在生成引用…"
+                        citations.selectedIds.isEmpty() -> "选择文献后插入引用"
+                        else -> "插入 ${citations.selectedIds.size} 条引用"
+                    },
+                    onClick = onInsert,
+                    enabled = citations.selectedIds.isNotEmpty() && !citations.inserting,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onClose) {
+            Text("收起引用面板", style = MaterialTheme.typography.labelMedium, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun CitationRow(
+    paper: StoredPaper,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clickable(onClick = onClick)
+            .background(if (selected) PineSoft else PaperWhite, MaterialTheme.shapes.medium)
+            .border(1.dp, if (selected) Pine else LineSoft, MaterialTheme.shapes.medium)
+            .padding(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = paper.title.ifBlank { "未命名文献" },
+                style = MaterialTheme.typography.titleSmall,
+                color = Ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Spacer(Modifier.width(6.dp))
+                Pill("✓ 已选", Pine, PaperWhite)
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = listOf(
+                CitationText.paperLabel(paper),
+                paper.venue,
+                paper.id,
+            ).filter { it.isNotBlank() }.joinToString(" · "),
+            style = MaterialTheme.typography.labelSmall,
+            color = InkFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TemplatePickerDialog(
+    templates: TemplatesUiState,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onPick: (DraftTemplate) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PaperWhite,
+        title = {
+            Text("从模板新建", style = MaterialTheme.typography.titleLarge, color = Ink)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = "模板由共享内核 `drafts.templates` 提供；选中后创建一份尚未落库的草稿，" +
+                        "LaTeX 源码与章节标题来自模板。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkFaint,
+                )
+                Spacer(Modifier.height(10.dp))
+                when {
+                    templates.loading -> LoadingLine("正在读取模板…")
+
+                    templates.error != null -> {
+                        ErrorNotice(
+                            message = templates.error,
+                            onRetry = onRetry,
+                            title = "模板读取失败",
+                        )
+                    }
+
+                    templates.templates.isEmpty() -> Text(
+                        text = "内核未返回模板。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkFaint,
+                    )
+
+                    else -> templates.templates.forEach { template ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable { onPick(template) }
+                                .background(PaperRaised, MaterialTheme.shapes.medium)
+                                .border(1.dp, LineSoft, MaterialTheme.shapes.medium)
+                                .padding(12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = template.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Pill(
+                                    text = WritingTemplates.languageLabel(template.language),
+                                    container = PineSoft,
+                                    contentColor = PineDeep,
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = template.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkFaint,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${template.sectionTitles.size} 个初始章节 · ${WritingText.wordCount(template.latexSource)} 字源码",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Muted,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = Muted)
+            }
+        },
+    )
+}
+
+@Composable
+private fun VersionHistoryDialog(
+    versions: VersionsUiState,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onLabelChange: (String) -> Unit,
+    onSnapshot: () -> Unit,
+    onRestore: (String) -> Unit,
+) {
+    var confirmVersion by remember { mutableStateOf<DraftVersionSummary?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PaperWhite,
+        title = {
+            Text("历史版本", style = MaterialTheme.typography.titleLarge, color = Ink)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = "快照由内核 `drafts.versions/snapshot/restore` 保存；恢复前会先为当前草稿" +
+                        "创建一份「${WritingHistory.PRE_RESTORE_LABEL}」。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkFaint,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = versions.label,
+                    onValueChange = onLabelChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !versions.restoring && !versions.snapshotting,
+                    label = { Text("快照标签（可留空）") },
+                    placeholder = { Text("例如：方法一节重写前") },
+                    colors = writingFieldColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = onSnapshot,
+                    enabled = !versions.snapshotting && !versions.restoring,
+                ) {
+                    Text(
+                        text = if (versions.snapshotting) "正在创建快照…" else "＋ 创建快照",
+                        color = if (versions.snapshotting) Muted else PineDeep,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                if (versions.restoring) {
+                    LoadingLine("正在恢复历史版本…")
+                }
+                if (versions.error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorNotice(
+                        message = versions.error,
+                        onRetry = onRetry,
+                        title = "版本历史读取失败",
+                    )
+                }
+                if (versions.restoreError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorNotice(
+                        message = versions.restoreError,
+                        onRetry = onDismiss,
+                        title = "恢复未完成",
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                when {
+                    versions.loading -> LoadingLine("正在读取版本历史…")
+
+                    versions.versions.isEmpty() && versions.error == null -> Text(
+                        text = "还没有历史快照。手动保存或编辑后，可在此创建快照。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkFaint,
+                    )
+
+                    else -> versions.versions.forEach { version ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .background(PaperRaised, MaterialTheme.shapes.medium)
+                                .border(1.dp, LineSoft, MaterialTheme.shapes.medium)
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                text = WritingHistory.labelOrFallback(version),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Ink,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "${version.title.ifBlank { WritingDrafts.BLANK_TITLE }} · " +
+                                    "${version.wordCount} 字 · ${formatUpdatedAt(version.createdAt)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkFaint,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            TextButton(
+                                onClick = { confirmVersion = version },
+                                enabled = !versions.restoring,
+                            ) {
+                                Text(
+                                    text = if (versions.restoring) "恢复中…" else "恢复到该版本",
+                                    color = if (versions.restoring) Muted else Rust,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭", color = Muted)
+            }
+        },
+    )
+    confirmVersion?.let { version ->
+        AlertDialog(
+            onDismissRequest = { confirmVersion = null },
+            containerColor = PaperWhite,
+            title = {
+                Text("确认恢复？", style = MaterialTheme.typography.titleLarge, color = Ink)
+            },
+            text = {
+                Text(
+                    text = "将先把当前草稿保存为「${WritingHistory.PRE_RESTORE_LABEL}」，再恢复到" +
+                        "「${WritingHistory.labelOrFallback(version)}」。恢复会覆盖当前标题、章节与 LaTeX 源码。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSoft,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmVersion = null
+                        onRestore(version.id)
+                    },
+                ) {
+                    Text("确认恢复", color = Rust)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmVersion = null }) {
+                    Text("取消", color = Muted)
+                }
+            },
+        )
+    }
 }
 
 @Composable

@@ -3,11 +3,14 @@ package com.sciark.android.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sciark.android.data.BootstrapResult
+import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CitationText
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
 import com.sciark.android.data.DraftDocument
 import com.sciark.android.data.DraftEditorMode
 import com.sciark.android.data.DraftEditorState
+import com.sciark.android.data.DraftTemplate
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.NewProjectDraft
@@ -16,10 +19,15 @@ import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
 import com.sciark.android.data.StoredPaper
 import com.sciark.android.data.Typesetting
+import com.sciark.android.data.WritingAutosave
 import com.sciark.android.data.WritingDrafts
+import com.sciark.android.data.WritingHistory
+import com.sciark.android.data.WritingTemplates
 import com.sciark.android.data.WritingUiState
 import com.sciark.android.ui.workspace.WorkModules
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +58,18 @@ class AppViewModel(
     /** `latex.status` 是全局能力探测；重试后忽略旧响应。 */
     private var typesetLoadToken: Int = 0
 
+    /** 2 秒防抖自动保存任务；每次编辑重置，恢复/手动保存/切换草稿时取消。 */
+    private var autosaveJob: Job? = null
+
+    /** 自动保存令牌：取消的旧任务即使已经越过 delay，也不再写入。 */
+    private var autosaveToken: Int = 0
+
+    private var templatesLoadToken: Int = 0
+
+    private var versionsLoadToken: Int = 0
+
+    private var citationsLoadToken: Int = 0
+
     init {
         refresh()
     }
@@ -76,6 +96,9 @@ class AppViewModel(
     fun openProject(project: ProjectSummary) {
         // 排版能力是内核级状态，换项目时沿用已有结果，避免重复探测与状态闪烁。
         val typeset = _state.value.writing.typeset
+        // 模板目录是内核级只读数据，同样跨项目复用；对话框本身关闭。
+        val templates = _state.value.writing.templates.copy(open = false, error = null)
+        cancelAutosave()
         _state.value = _state.value.copy(
             workspace = WorkspaceState(
                 project = project,
@@ -89,7 +112,11 @@ class AppViewModel(
                 importError = null,
             ),
             library = PapersLibraryUiState(projectId = project.id),
-            writing = WritingUiState(projectId = project.id, typeset = typeset),
+            writing = WritingUiState(
+                projectId = project.id,
+                typeset = typeset,
+                templates = templates,
+            ),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -144,6 +171,8 @@ class AppViewModel(
                     .distinctBy { it.id }
                     .sortedByDescending { it.updatedAt }
                 val typeset = _state.value.writing.typeset
+                val templates = _state.value.writing.templates.copy(open = false, error = null)
+                cancelAutosave()
                 _state.value = _state.value.copy(
                     creating = false,
                     launch = _state.value.launch.copy(projects = projects),
@@ -152,7 +181,11 @@ class AppViewModel(
                         moduleId = WorkModules.overview.id,
                     ),
                     library = PapersLibraryUiState(projectId = project.id),
-                    writing = WritingUiState(projectId = project.id, typeset = typeset),
+                    writing = WritingUiState(
+                        projectId = project.id,
+                        typeset = typeset,
+                        templates = templates,
+                    ),
                     notice = "项目「${project.title}」已创建",
                 )
                 // 新课题理论上没有文献与草稿，仍向内核读取一次，保持“真实数据、不臆造”的约定。
@@ -169,6 +202,7 @@ class AppViewModel(
     }
 
     fun backToLaunch() {
+        cancelAutosave()
         _state.value = _state.value.copy(workspace = null, newProjectOpen = false)
     }
 
@@ -426,11 +460,13 @@ class AppViewModel(
         if (!force && current.projectId == projectId && current.listLoaded) return
 
         val token = ++writingLoadToken
+        cancelAutosave()
         _state.value = _state.value.copy(
             writing = WritingUiState(
                 projectId = projectId,
                 listLoading = true,
                 typeset = current.typeset,
+                templates = current.templates.copy(open = false, error = null),
             ),
         )
         viewModelScope.launch {
@@ -532,6 +568,10 @@ class AppViewModel(
         val projectId = _state.value.workspace?.project?.id ?: return
         val writing = _state.value.writing
         if (draftId.isBlank() || writing.documentLoading) return
+        if (writing.restoring) {
+            showNotice("正在恢复历史版本，请稍候")
+            return
+        }
         if (writing.editor?.id == draftId) return
         if (writing.editor?.dirty == true) {
             showNotice("当前草稿有未保存的修改，请先保存，再切换草稿")
@@ -546,7 +586,7 @@ class AppViewModel(
             showNotice("当前内核不支持草稿读写，无法新建草稿")
             return
         }
-        if (writing.saving || writing.documentLoading) return
+        if (writing.saving || writing.documentLoading || writing.restoring) return
         if (writing.editor?.dirty == true) {
             showNotice("当前草稿有未保存的修改，请先保存，再新建草稿")
             return
@@ -554,6 +594,7 @@ class AppViewModel(
         if (writing.editor != null && writing.editor.id == null && !writing.editor.dirty) return
         // 使仍在途的列表/草稿响应失效，避免覆盖这份新的空白草稿。
         writingLoadToken += 1
+        cancelAutosave()
         _state.value = _state.value.copy(
             writing = writing.copy(
                 editor = WritingDrafts.blankDraft(),
@@ -561,8 +602,128 @@ class AppViewModel(
                 documentError = null,
                 saveError = null,
                 lastSavedAt = "",
+                autosave = AutosaveUiState(),
+                citations = writing.citations.copy(
+                    open = false,
+                    selectedIds = emptyList(),
+                    insertError = null,
+                ),
+                versions = writing.versions.copy(
+                    open = false,
+                    loaded = false,
+                    restoreError = null,
+                ),
             ),
         )
+    }
+
+    /**
+     * M3.2：选中内置模板后创建一份尚未落库的草稿。
+     * LaTeX 源码与初始章节标题来自 `drafts.templates`，首次自动/手动保存才写入内核。
+     */
+    fun startNewDraftFromTemplate(template: DraftTemplate) {
+        val writing = _state.value.writing
+        if (writing.listError != null) {
+            showNotice("当前内核不支持草稿读写，无法从模板新建草稿")
+            return
+        }
+        if (writing.saving || writing.documentLoading || writing.restoring) return
+        if (writing.editor?.dirty == true) {
+            showNotice("当前草稿有未保存的修改，请先保存，再新建草稿")
+            return
+        }
+        writingLoadToken += 1
+        cancelAutosave()
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                editor = WritingTemplates.editorFrom(template),
+                templates = writing.templates.copy(open = false),
+                documentLoading = false,
+                documentError = null,
+                saveError = null,
+                lastSavedAt = "",
+                autosave = AutosaveUiState(),
+                citations = writing.citations.copy(
+                    open = false,
+                    selectedIds = emptyList(),
+                    insertError = null,
+                ),
+                versions = writing.versions.copy(
+                    open = false,
+                    loaded = false,
+                    restoreError = null,
+                ),
+            ),
+        )
+        // 模板草稿已 dirty；若用户继续编辑，防抖会重新计时，最终自动保存到内核。
+        scheduleAutosave()
+    }
+
+    fun openTemplates() {
+        val writing = _state.value.writing
+        if (writing.listError != null) {
+            showNotice("当前内核不支持草稿模板")
+            return
+        }
+        _state.value = _state.value.copy(writing = writing.copy(templates = writing.templates.copy(open = true)))
+        if (!writing.templates.loaded && !writing.templates.loading && writing.templates.error == null) {
+            loadTemplates()
+        }
+    }
+
+    fun closeTemplates() {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(templates = writing.templates.copy(open = false)),
+        )
+    }
+
+    fun loadTemplates(force: Boolean = false) {
+        val writing = _state.value.writing
+        if (writing.templates.loading) return
+        if (!force && writing.templates.loaded) return
+        val token = ++templatesLoadToken
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                templates = writing.templates.copy(
+                    open = true,
+                    loading = true,
+                    error = null,
+                ),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.draftTemplates() }
+            }.onSuccess { result ->
+                if (token != templatesLoadToken) return@onSuccess
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        templates = _state.value.writing.templates.copy(
+                            loading = false,
+                            loaded = true,
+                            error = null,
+                            templates = result.templates,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != templatesLoadToken) return@onFailure
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        templates = _state.value.writing.templates.copy(
+                            loading = false,
+                            loaded = true,
+                            error = "模板读取失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryTemplates() {
+        loadTemplates(force = true)
     }
 
     fun updateDraftTitle(title: String) {
@@ -573,12 +734,19 @@ class AppViewModel(
         updateEditor { WritingDrafts.withLatexSource(it, source) }
     }
 
+    /** 同步 Compose TextField 的光标/选区；不修改 dirty，也不重置自动保存计时。 */
+    fun updateDraftLatexSelection(start: Int, end: Int) {
+        updateEditor(scheduleAutosave = false) {
+            WritingDrafts.withLatexSelection(it, start, end)
+        }
+    }
+
     fun selectDraftMode(mode: DraftEditorMode) {
-        updateEditor { WritingDrafts.withMode(it, mode) }
+        updateEditor(scheduleAutosave = false) { WritingDrafts.withMode(it, mode) }
     }
 
     fun selectDraftSection(index: Int) {
-        updateEditor { WritingDrafts.withSelectedSection(it, index) }
+        updateEditor(scheduleAutosave = false) { WritingDrafts.withSelectedSection(it, index) }
     }
 
     fun updateDraftSectionContent(content: String) {
@@ -605,15 +773,21 @@ class AppViewModel(
         val workspace = _state.value.workspace ?: return
         val writing = _state.value.writing
         val editor = writing.editor ?: return
-        if (writing.saving) return
+        if (writing.saving || writing.restoring) return
         if (editor.title.trim().isEmpty()) {
             _state.value = _state.value.copy(
                 writing = writing.copy(saveError = "草稿保存失败：请先填写标题"),
             )
             return
         }
+        // 手动保存优先于仍在防抖中的自动保存；取消旧任务并让其令牌失效。
+        cancelAutosave()
         _state.value = _state.value.copy(
-            writing = writing.copy(saving = true, saveError = null),
+            writing = writing.copy(
+                saving = true,
+                saveError = null,
+                autosave = writing.autosave.copy(pending = false, error = null),
+            ),
         )
         viewModelScope.launch {
             runCatching {
@@ -652,6 +826,11 @@ class AppViewModel(
                         saveError = null,
                         documentError = null,
                         lastSavedAt = document.updatedAt,
+                        autosave = current.autosave.copy(
+                            pending = false,
+                            lastAutoSavedAt = document.updatedAt,
+                            error = null,
+                        ),
                     ),
                     notice = if (editedMeanwhile) {
                         "草稿「${document.title}」已保存；保存期间的新修改尚未写入"
@@ -659,12 +838,548 @@ class AppViewModel(
                         "草稿「${document.title}」已保存"
                     },
                 )
+                if (editedMeanwhile) scheduleAutosave()
             }.onFailure { failure ->
                 if (!isCurrentWriting(workspace.project.id, writingLoadToken)) return@onFailure
                 _state.value = _state.value.copy(
                     writing = _state.value.writing.copy(
                         saving = false,
                         saveError = "草稿保存失败：${describe(failure)}",
+                        autosave = _state.value.writing.autosave.copy(pending = false),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun cancelAutosave() {
+        autosaveToken += 1
+        autosaveJob?.cancel()
+        autosaveJob = null
+    }
+
+    /** 编辑后 2 秒防抖；恢复历史版本、保存中或标题为空时绝不排队。 */
+    private fun scheduleAutosave() {
+        val writing = _state.value.writing
+        val editor = writing.editor
+        if (!WritingAutosave.canSchedule(editor, writing.saving, writing.restoring)) {
+            if (writing.autosave.pending) {
+                cancelAutosave()
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        autosave = _state.value.writing.autosave.copy(pending = false),
+                    ),
+                )
+            }
+            return
+        }
+        cancelAutosave()
+        val token = autosaveToken
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                autosave = writing.autosave.copy(pending = true, error = null),
+            ),
+        )
+        autosaveJob = viewModelScope.launch {
+            delay(WritingAutosave.DEBOUNCE_MS)
+            if (token != autosaveToken) return@launch
+            val projectId = _state.value.workspace?.project?.id ?: return@launch
+            val current = _state.value.writing
+            val latest = current.editor ?: return@launch
+            if (!WritingAutosave.canSchedule(latest, current.saving, current.restoring)) return@launch
+            persistAutosave(projectId, latest, token)
+        }
+    }
+
+    private suspend fun persistAutosave(
+        projectId: String,
+        editor: DraftEditorState,
+        token: Int,
+    ) {
+        val writing = _state.value.writing
+        if (token != autosaveToken) return
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                saving = true,
+                autosave = writing.autosave.copy(pending = false, error = null),
+            ),
+        )
+        runCatching {
+            withContext(Dispatchers.IO) {
+                repository.saveDraft(
+                    projectId = projectId,
+                    draft = WritingDrafts.toSaveRequest(editor),
+                )
+            }
+        }.onSuccess { document ->
+            if (token != autosaveToken || !isCurrentWriting(projectId, writingLoadToken)) {
+                return@onSuccess
+            }
+            val current = _state.value.writing
+            val latest = current.editor
+            val editedMeanwhile = latest != null && latest != editor
+            val merged = if (editedMeanwhile) {
+                latest.copy(
+                    id = document.id.ifBlank { latest.id },
+                    createdAt = document.createdAt.ifBlank { latest.createdAt },
+                    updatedAt = document.updatedAt,
+                    templateId = document.templateId ?: latest.templateId,
+                    dirty = true,
+                )
+            } else {
+                WritingDrafts.applySaved(editor, document)
+            }
+            _state.value = _state.value.copy(
+                writing = current.copy(
+                    drafts = WritingDrafts.upsertSummary(
+                        current.drafts,
+                        WritingDrafts.summaryOf(document),
+                    ),
+                    listLoaded = true,
+                    listError = null,
+                    editor = merged,
+                    saving = false,
+                    saveError = null,
+                    documentError = null,
+                    lastSavedAt = document.updatedAt,
+                    autosave = current.autosave.copy(
+                        pending = false,
+                        lastAutoSavedAt = document.updatedAt,
+                        error = null,
+                    ),
+                ),
+            )
+            // 自动保存期间若又有输入，重新排队下一轮。
+            if (editedMeanwhile) scheduleAutosave()
+        }.onFailure { failure ->
+            if (token != autosaveToken || !isCurrentWriting(projectId, writingLoadToken)) {
+                return@onFailure
+            }
+            _state.value = _state.value.copy(
+                writing = _state.value.writing.copy(
+                    saving = false,
+                    autosave = _state.value.writing.autosave.copy(
+                        pending = false,
+                        error = "自动保存失败：${describe(failure)}",
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun openVersions() {
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        if (editor.id == null) {
+            showNotice("草稿保存后才能查看历史版本")
+            return
+        }
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                versions = writing.versions.copy(open = true, restoreError = null),
+            ),
+        )
+        if (!writing.versions.loaded && !writing.versions.loading && writing.versions.error == null) {
+            loadVersions()
+        }
+    }
+
+    fun closeVersions() {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(versions = writing.versions.copy(open = false)),
+        )
+    }
+
+    fun loadVersions(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val draftId = writing.editor?.id ?: return
+        if (writing.versions.loading) return
+        if (!force && writing.versions.loaded) return
+        val token = ++versionsLoadToken
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                versions = writing.versions.copy(
+                    open = true,
+                    loading = true,
+                    error = null,
+                ),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.draftVersions(workspace.project.id, draftId)
+                }
+            }.onSuccess { result ->
+                if (token != versionsLoadToken) return@onSuccess
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        versions = _state.value.writing.versions.copy(
+                            loading = false,
+                            loaded = true,
+                            error = null,
+                            versions = result.versions,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != versionsLoadToken) return@onFailure
+                _state.value = _state.value.copy(
+                    writing = _state.value.writing.copy(
+                        versions = _state.value.writing.versions.copy(
+                            loading = false,
+                            loaded = true,
+                            error = "版本历史读取失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryVersions() {
+        loadVersions(force = true)
+    }
+
+    fun updateVersionLabel(label: String) {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(versions = writing.versions.copy(label = label)),
+        )
+    }
+
+    fun snapshotVersion() {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        if (!WritingHistory.canSnapshot(editor, writing.versions.snapshotting, writing.restoring)) return
+        val draftId = editor.id ?: return
+        val label = writing.versions.label.trim().ifBlank { null }
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                versions = writing.versions.copy(
+                    snapshotting = true,
+                    error = null,
+                    restoreError = null,
+                ),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.snapshotDraft(workspace.project.id, draftId, label)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.writing
+                val version = result.version
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        versions = current.versions.copy(
+                            snapshotting = false,
+                            loaded = true,
+                            versions = WritingHistory.upsertVersion(current.versions.versions, version),
+                            label = "",
+                        ),
+                    ),
+                    notice = "已创建快照「${WritingHistory.labelOrFallback(version)}」",
+                )
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        versions = current.versions.copy(
+                            snapshotting = false,
+                            error = "快照创建失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * M3.2 恢复历史版本：先 `drafts.snapshot` 保存当前内容（恢复前自动快照），
+     * 成功后才调用 `drafts.restore`；期间禁用自动保存，避免把恢复结果再次覆盖。
+     */
+    fun restoreVersion(versionId: String) {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        val draftId = editor.id ?: return
+        if (writing.restoring || writing.versions.restoring || versionId.isBlank()) return
+        val projectId = workspace.project.id
+        cancelAutosave()
+        val token = ++writingLoadToken
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                restoring = true,
+                saving = false,
+                autosave = writing.autosave.copy(pending = false, error = null),
+                versions = writing.versions.copy(restoring = true, restoreError = null),
+            ),
+        )
+        viewModelScope.launch {
+            val snapshotResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.snapshotDraft(
+                        projectId = projectId,
+                        draftId = draftId,
+                        label = WritingHistory.PRE_RESTORE_LABEL,
+                    )
+                }
+            }
+            if (!isCurrentWriting(projectId, token)) return@launch
+            val snapshot = snapshotResult.getOrNull()
+            if (snapshot == null) {
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        restoring = false,
+                        versions = current.versions.copy(
+                            restoring = false,
+                            restoreError = "恢复前快照创建失败，已取消恢复：${
+                                describe(snapshotResult.exceptionOrNull() ?: IllegalStateException("unknown"))
+                            }",
+                        ),
+                    ),
+                )
+                if (current.editor?.dirty == true) scheduleAutosave()
+                return@launch
+            }
+            // 快照已落库：即使随后恢复失败，也应立即出现在历史列表中。
+            val afterSnapshot = _state.value.writing
+            _state.value = _state.value.copy(
+                writing = afterSnapshot.copy(
+                    versions = afterSnapshot.versions.copy(
+                        versions = WritingHistory.upsertVersion(
+                            afterSnapshot.versions.versions,
+                            snapshot.version,
+                        ),
+                    ),
+                ),
+            )
+            val restoreResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.restoreDraft(projectId, draftId, versionId)
+                }
+            }
+            if (!isCurrentWriting(projectId, token)) return@launch
+            restoreResult.onSuccess { result ->
+                cancelAutosave()
+                val current = _state.value.writing
+                val mode = current.editor?.mode ?: DraftEditorMode.LATEX
+                val section = current.editor?.selectedSection ?: 0
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        editor = WritingDrafts.fromDocument(
+                            document = result.draft,
+                            mode = mode,
+                            selectedSection = section,
+                        ),
+                        drafts = WritingDrafts.upsertSummary(
+                            current.drafts,
+                            WritingDrafts.summaryOf(result.draft),
+                        ),
+                        listLoaded = true,
+                        listError = null,
+                        documentError = null,
+                        saveError = null,
+                        lastSavedAt = result.draft.updatedAt,
+                        restoring = false,
+                        autosave = AutosaveUiState(),
+                        versions = current.versions.copy(
+                            restoring = false,
+                            restoreError = null,
+                            loaded = true,
+                        ),
+                    ),
+                    notice = "已恢复历史版本；恢复前的草稿已自动创建快照",
+                )
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        restoring = false,
+                        versions = current.versions.copy(
+                            restoring = false,
+                            restoreError = "恢复失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+                if (current.editor?.dirty == true) scheduleAutosave()
+            }
+        }
+    }
+
+    fun openCitations() {
+        val writing = _state.value.writing
+        if (writing.editor == null) return
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(open = true, insertError = null),
+            ),
+        )
+        if (!writing.citations.loaded && !writing.citations.loading && writing.citations.error == null) {
+            loadCitations()
+        }
+    }
+
+    fun closeCitations() {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(citations = writing.citations.copy(open = false)),
+        )
+    }
+
+    fun loadCitations(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        if (writing.citations.loading) return
+        if (!force && writing.citations.loaded) return
+        val token = ++citationsLoadToken
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(
+                    open = true,
+                    loading = true,
+                    error = null,
+                ),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.listPapers(
+                        projectId = workspace.project.id,
+                        limit = CoreContract.MAX_PAPERS_LIMIT,
+                    )
+                }
+            }.onSuccess { result ->
+                if (token != citationsLoadToken) return@onSuccess
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            loading = false,
+                            loaded = true,
+                            error = null,
+                            papers = result.papers,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != citationsLoadToken) return@onFailure
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            loading = false,
+                            loaded = true,
+                            error = "文献读取失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryCitations() {
+        loadCitations(force = true)
+    }
+
+    fun setCitationQuery(query: String) {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(citations = writing.citations.copy(query = query)),
+        )
+    }
+
+    fun toggleCitation(paperId: String) {
+        if (paperId.isBlank()) return
+        val writing = _state.value.writing
+        val selected = writing.citations.selectedIds
+        val updated = if (paperId in selected) selected - paperId else selected + paperId
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(
+                    selectedIds = updated,
+                    insertError = null,
+                ),
+            ),
+        )
+    }
+
+    /** 在 LaTeX 光标处插入 `\cite{...}`，并把 thebibliography 合并/追加到源码末尾。 */
+    fun insertSelectedCitations() {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        val ids = writing.citations.selectedIds
+        if (ids.isEmpty() || writing.citations.inserting || writing.restoring) return
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(inserting = true, insertError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.bibtex(workspace.project.id, ids)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.writing
+                val latest = current.editor ?: return@onSuccess
+                val keys = result.entries.map { it.key.trim() }.filter { it.isNotEmpty() }
+                if (keys.isEmpty()) {
+                    _state.value = _state.value.copy(
+                        writing = current.copy(
+                            citations = current.citations.copy(
+                                inserting = false,
+                                insertError = "内核未返回可用的引用键",
+                            ),
+                        ),
+                    )
+                    return@onSuccess
+                }
+                val insertion = CitationText.insertCitation(
+                    source = latest.latexSource,
+                    cursor = latest.latexSelectionStart,
+                    keys = keys,
+                )
+                val mergedSource = CitationText.mergeBibliography(
+                    insertion.text,
+                    result.thebibliography,
+                )
+                val updatedEditor = latest.copy(
+                    latexSource = mergedSource,
+                    latexSelectionStart = insertion.cursor,
+                    latexSelectionEnd = insertion.cursor,
+                    mode = DraftEditorMode.LATEX,
+                    dirty = true,
+                )
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        editor = updatedEditor,
+                        citations = current.citations.copy(
+                            open = false,
+                            inserting = false,
+                            insertError = null,
+                            lastInsertedKeys = keys,
+                        ),
+                    ),
+                    notice = "已在光标处插入 ${keys.size} 条引用并合并参考文献",
+                )
+                scheduleAutosave()
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            inserting = false,
+                            insertError = "引用插入失败：${describe(failure)}",
+                        ),
                     ),
                 )
             }
@@ -673,11 +1388,23 @@ class AppViewModel(
 
     private fun openDraft(projectId: String, draftId: String) {
         val token = ++writingLoadToken
+        cancelAutosave()
         _state.value = _state.value.copy(
             writing = _state.value.writing.copy(
                 documentLoading = true,
                 documentError = null,
                 saveError = null,
+                autosave = AutosaveUiState(),
+                citations = _state.value.writing.citations.copy(
+                    open = false,
+                    selectedIds = emptyList(),
+                    insertError = null,
+                ),
+                versions = _state.value.writing.versions.copy(
+                    open = false,
+                    loaded = false,
+                    restoreError = null,
+                ),
             ),
         )
         viewModelScope.launch { loadDocument(projectId, draftId, token) }
@@ -688,13 +1415,26 @@ class AppViewModel(
             withContext(Dispatchers.IO) { repository.getDraft(projectId, draftId) }
         }.onSuccess { document ->
             if (!isCurrentWriting(projectId, token)) return@onSuccess
+            cancelAutosave()
+            val current = _state.value.writing
             _state.value = _state.value.copy(
-                writing = _state.value.writing.copy(
+                writing = current.copy(
                     editor = WritingDrafts.fromDocument(document),
                     documentLoading = false,
                     documentError = null,
                     saveError = null,
                     lastSavedAt = document.updatedAt,
+                    autosave = AutosaveUiState(),
+                    citations = current.citations.copy(
+                        open = false,
+                        selectedIds = emptyList(),
+                        insertError = null,
+                    ),
+                    versions = current.versions.copy(
+                        open = false,
+                        loaded = false,
+                        restoreError = null,
+                    ),
                 ),
             )
         }.onFailure { failure ->
@@ -711,12 +1451,16 @@ class AppViewModel(
     private fun isCurrentWriting(projectId: String, token: Int): Boolean =
         token == writingLoadToken && _state.value.workspace?.project?.id == projectId
 
-    private fun updateEditor(transform: (DraftEditorState) -> DraftEditorState) {
+    private fun updateEditor(
+        scheduleAutosave: Boolean = true,
+        transform: (DraftEditorState) -> DraftEditorState,
+    ) {
         val writing = _state.value.writing
         val editor = writing.editor ?: return
         _state.value = _state.value.copy(
             writing = writing.copy(editor = transform(editor), saveError = null),
         )
+        if (scheduleAutosave) scheduleAutosave()
     }
 
     fun showNotice(message: String?) {

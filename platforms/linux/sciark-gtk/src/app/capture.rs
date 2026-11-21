@@ -314,34 +314,13 @@ pub fn orchestrate(
                                                             )
                                                             .map(|()| path),
                                                         );
-                                                        // M3.1：切到「编译预览」，调用 core 的 latex.compile，
-                                                        // 等终态后截第二张图；失败也照实截图。
-                                                        select_editor_tab(&window_writing, 2);
-                                                        let window_compile = window_writing.clone();
-                                                        let dir_compile = dir_writing.clone();
-                                                        glib::timeout_add_local_once(
-                                                            Duration::from_millis(500),
-                                                            move || {
-                                                                eprintln!(
-                                                                    "写作舱排版引擎状态：{}",
-                                                                    widget_text(
-                                                                        &window_compile,
-                                                                        "latex-status"
-                                                                    )
-                                                                    .unwrap_or_else(|| "（未找到）".into())
-                                                                );
-                                                                click_button(
-                                                                    &window_compile,
-                                                                    "latex-compile",
-                                                                );
-                                                                wait_for_compile(
-                                                                    &window_compile,
-                                                                    &dir_compile,
-                                                                    &app_writing,
-                                                                    quit_after,
-                                                                    0,
-                                                                );
-                                                            },
+                                                        // M3.2：先截版本历史（真的建一个快照），再截模板与
+                                                        // 引用对话框，最后照旧走 M3.1 的编译预览。
+                                                        capture_writing_m32(
+                                                            window_writing.clone(),
+                                                            (*dir_writing).clone(),
+                                                            app_writing.clone(),
+                                                            quit_after,
                                                         );
                                                     },
                                                 );
@@ -443,6 +422,135 @@ fn expand_widget(window: &gtk::ApplicationWindow, name: &str) {
         .and_then(|widget| widget.downcast::<gtk::Expander>().ok())
     {
         expander.set_expanded(true);
+    }
+}
+
+/// M3.2 截图序列：版本历史（含真实快照）→ 模板对话框 → 引用对话框 →
+/// 交回 M3.1 的编译预览。对话框是独立 toplevel，必须按标题单独截取。
+fn capture_writing_m32(
+    window: gtk::ApplicationWindow,
+    dir: PathBuf,
+    app: gtk::Application,
+    quit_after: bool,
+) {
+    // 自动保存探针：改完不点「保存草稿」，只靠 1.5 秒防抖写回 core，
+    // 把「编辑后 / 防抖后」两个状态都打出来，证明定时器真的生效而不是摆设。
+    select_editor_tab(&window, 0);
+    let current = widget_text_view_text(&window, "draft-latex").unwrap_or_default();
+    let edited = format!(
+        "{current}\n\n自动保存探针：这一段没有点「保存草稿」，只靠 1.5 秒防抖写回 core。"
+    );
+    set_text_view_text(&window, "draft-latex", &edited);
+    eprintln!(
+        "写作舱编辑后自动保存状态：{} · {}",
+        widget_text(&window, "draft-autosave-state").unwrap_or_else(|| "（未找到）".into()),
+        widget_text(&window, "draft-save-status").unwrap_or_else(|| "（未找到）".into())
+    );
+    glib::timeout_add_local_once(Duration::from_millis(2400), move || {
+        eprintln!(
+            "写作舱 1.5 秒防抖后自动保存状态：{} · {}",
+            widget_text(&window, "draft-autosave-state").unwrap_or_else(|| "（未找到）".into()),
+            widget_text(&window, "draft-save-status").unwrap_or_else(|| "（未找到）".into())
+        );
+        eprintln!(
+            "写作舱防抖后字数：{}",
+            widget_text(&window, "draft-wordcount").unwrap_or_else(|| "（未找到）".into())
+        );
+        capture_writing_history(window, dir, app, quit_after);
+    });
+}
+
+/// 版本历史（含真实快照）→ 模板对话框 → 引用对话框 → 交回 M3.1 的编译预览。
+fn capture_writing_history(
+    window: gtk::ApplicationWindow,
+    dir: PathBuf,
+    app: gtk::Application,
+    quit_after: bool,
+) {
+    select_editor_tab(&window, 3);
+    set_entry_text(&window, "draft-snapshot-label", "M3.2 截图快照");
+    glib::timeout_add_local_once(Duration::from_millis(400), move || {
+        // 真的走一次 drafts.snapshot，让截图里是 core 返回的真实版本行。
+        click_button(&window, "draft-snapshot");
+        glib::timeout_add_local_once(Duration::from_millis(900), move || {
+            eprintln!(
+                "写作舱快照状态：{}",
+                widget_text(&window, "draft-save-status").unwrap_or_else(|| "（未找到）".into())
+            );
+            eprintln!(
+                "写作舱版本计数：{}",
+                widget_text(&window, "draft-version-count").unwrap_or_else(|| "（未找到）".into())
+            );
+            eprintln!(
+                "写作舱版本列表条数：{}",
+                widget_list_count(&window, "draft-version-list")
+                    .map(|count| count.to_string())
+                    .unwrap_or_else(|| "（未找到）".into())
+            );
+            capture_window(&window, &dir.join("writing-versions.png")).map_or_else(
+                |error| eprintln!("写作舱版本历史截图失败：{error}"),
+                |()| {
+                    eprintln!(
+                        "写作舱版本历史截图已保存：{}",
+                        dir.join("writing-versions.png").display()
+                    )
+                },
+            );
+
+            click_button(&window, "draft-new-template");
+            glib::timeout_add_local_once(Duration::from_millis(900), move || {
+                capture_titled_window(&dir, "从模板新建草稿", "写作舱模板对话框", "writing-template.png");
+                close_titled_window("从模板新建草稿");
+                glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                    click_button(&window, "draft-cite");
+                    glib::timeout_add_local_once(Duration::from_millis(900), move || {
+                        capture_titled_window(&dir, "插入引用", "写作舱引用对话框", "writing-citation.png");
+                        close_titled_window("插入引用");
+                        glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                            // M3.1：切到「编译预览」，调用 core 的 latex.compile，
+                            // 等终态后截第二张图；失败也照实截图。
+                            select_editor_tab(&window, 2);
+                            glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                                eprintln!(
+                                    "写作舱排版引擎状态：{}",
+                                    widget_text(&window, "latex-status")
+                                        .unwrap_or_else(|| "（未找到）".into())
+                                );
+                                click_button(&window, "latex-compile");
+                                wait_for_compile(&window, &dir, &app, quit_after, 0);
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+/// 按标题找独立 toplevel 窗口（对话框不在主窗口的 widget 树里）。
+fn find_toplevel(title: &str) -> Option<gtk::Window> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .find(|window| window.title().as_deref() == Some(title))
+}
+
+fn capture_titled_window(dir: &PathBuf, title: &str, name: &str, file: &str) {
+    let Some(window) = find_toplevel(title) else {
+        eprintln!("{name}截图失败：没有标题为「{title}」的窗口");
+        return;
+    };
+    let path = dir.join(file);
+    report(name, capture_window(&window, &path).map(|()| path));
+}
+
+fn close_titled_window(title: &str) -> bool {
+    match find_toplevel(title) {
+        Some(window) => {
+            window.close();
+            true
+        }
+        None => false,
     }
 }
 

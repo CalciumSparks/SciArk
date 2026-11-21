@@ -359,6 +359,160 @@ public sealed class NativeCoreClient
     }
 
     /// <summary>
+    /// Lists the core's static draft templates (<c>drafts.templates</c>, core 0.5.0 / M3.2). The
+    /// order is fixed (article-en, ctexart-zh, report, ieee) so the picker is deterministic.
+    /// </summary>
+    public DraftTemplateListResult ListDraftTemplates()
+    {
+        var result = Invoke("drafts.templates");
+
+        try
+        {
+            if (result.ValueKind == JsonValueKind.Array)
+            {
+                return new DraftTemplateListResult
+                {
+                    Templates = result.Deserialize<List<DraftTemplate>>(JsonOptions) ?? []
+                };
+            }
+
+            return result.Deserialize<DraftTemplateListResult>(JsonOptions) ?? new DraftTemplateListResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.templates 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Lists a draft's snapshots, newest first and capped by the core at 30
+    /// (<c>drafts.versions</c>, core 0.5.0 / M3.2). A missing history table is an empty list, not an
+    /// error, so a draft from another client can still open its version panel.
+    /// </summary>
+    public DraftVersionListResult ListDraftVersions(string projectId, string draftId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+
+        var result = Invoke("drafts.versions", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId
+        });
+
+        try
+        {
+            if (result.ValueKind == JsonValueKind.Array)
+            {
+                return new DraftVersionListResult
+                {
+                    Versions = result.Deserialize<List<DraftVersionSummary>>(JsonOptions) ?? []
+                };
+            }
+
+            return result.Deserialize<DraftVersionListResult>(JsonOptions) ?? new DraftVersionListResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.versions 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Stores the draft's current title, sections, LaTeX source and template id as a snapshot
+    /// (<c>drafts.snapshot</c>, M3.2). A blank label becomes the core's "未命名快照"; the draft
+    /// itself is not modified.
+    /// </summary>
+    public DraftVersionSummary SnapshotDraft(string projectId, string draftId, string? label = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+
+        var parameters = new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId
+        };
+
+        if (!string.IsNullOrWhiteSpace(label))
+        {
+            parameters["label"] = label.Trim();
+        }
+
+        var result = Invoke("drafts.snapshot", parameters);
+
+        try
+        {
+            if (result.ValueKind == JsonValueKind.Object &&
+                result.TryGetProperty("version", out var nested) &&
+                nested.ValueKind == JsonValueKind.Object)
+            {
+                return nested.Deserialize<DraftVersionSummary>(JsonOptions)
+                       ?? throw new NativeCoreInvocationException(0, "drafts.snapshot 返回了空版本。", result.GetRawText());
+            }
+
+            return result.Deserialize<DraftVersionSummary>(JsonOptions)
+                   ?? throw new NativeCoreInvocationException(0, "drafts.snapshot 返回了空版本。", result.GetRawText());
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.snapshot 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Restores one snapshot over the draft (<c>drafts.restore</c>, M3.2) and returns the resulting
+    /// draft. The core keeps the history and preserves <c>createdAt</c>; it does not take a safety
+    /// snapshot, so callers that want one must call <see cref="SnapshotDraft"/> first.
+    /// </summary>
+    public DraftDocument RestoreDraft(string projectId, string draftId, string versionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(versionId);
+
+        var result = Invoke("drafts.restore", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId,
+            ["versionId"] = versionId
+        });
+
+        return ParseDraft(result, "drafts.restore");
+    }
+
+    /// <summary>
+    /// Builds BibTeX for the selected papers (<c>papers.bibtex</c>, core 0.5.0 / M3.2). The ids are
+    /// trimmed and de-duplicated by the core, and every id must exist in the project. An empty
+    /// selection is valid and returns empty entries.
+    /// </summary>
+    public BibtexResult GetBibtex(string projectId, IEnumerable<string> paperIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(paperIds);
+
+        var ids = paperIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .ToArray();
+
+        var result = Invoke("papers.bibtex", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["ids"] = ids
+        });
+
+        try
+        {
+            return result.Deserialize<BibtexResult>(JsonOptions) ?? new BibtexResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 papers.bibtex 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
     /// Reports whether the core can typeset with a local Tectonic binary (<c>latex.status</c>,
     /// core 0.4.1 / M3.1). When <see cref="LatexStatus.Available"/> is false the client must keep the
     /// LaTeX source editable and show <see cref="LatexStatus.Reason"/> instead of a fake preview.

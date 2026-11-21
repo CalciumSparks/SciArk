@@ -1,0 +1,187 @@
+{
+  "contract": 1,
+  "version": "0.5.0",
+  "note": "Reference payloads for M3.2 (`drafts.templates`, `drafts.versions`, `drafts.snapshot`, `drafts.restore`, `papers.bibtex`). `requests` shows request envelopes; each `examples` entry is the result object of a successful response.",
+  "requests": [
+    {
+      "id": "drafts-templates-1",
+      "method": "drafts.templates",
+      "params": {}
+    },
+    {
+      "id": "drafts-versions-1",
+      "method": "drafts.versions",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7"
+      }
+    },
+    {
+      "id": "drafts-snapshot-1",
+      "method": "drafts.snapshot",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "label": "初稿"
+      }
+    },
+    {
+      "id": "drafts-restore-1",
+      "method": "drafts.restore",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "versionId": "6cb0b151-36bb-491f-94b1-a2288792967e"
+      }
+    },
+    {
+      "id": "papers-bibtex-1",
+      "method": "papers.bibtex",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "ids": [
+          "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "b2410a01-d276-4cbe-95b1-49940f09d27c"
+        ]
+      }
+    }
+  ],
+  "examples": {
+    "templates": {
+      "templates": [
+        {
+          "description": "A compact single-column article for an English journal submission.",
+          "id": "article-en",
+          "language": "en",
+          "latexSource": "\\documentclass[11pt]{article}\n\\usepackage[margin=2.5cm]{geometry}\n\\usepackage{amsmath,amssymb}\n\\usepackage{graphicx}\n\\title{Untitled Manuscript}\n\\author{Author Name}\n\\date{\\today}\n\\begin{document}\n\\maketitle\n\\begin{abstract}\nWrite your abstract here.\n\\end{abstract}\n\\section{Introduction}\nWrite the introduction.\n\\section{Methods}\nDescribe the methods.\n\\section{Results}\nPresent the results.\n\\section{Discussion}\nDiscuss the findings.\n\\section{Conclusion}\nConclude the paper.\n\\end{document}\n",
+          "name": "English Article",
+          "sectionTitles": [
+            "Abstract",
+            "Introduction",
+            "Methods",
+            "Results",
+            "Discussion",
+            "Conclusion"
+          ]
+        },
+        {
+          "description": "使用 ctexart 的中文单栏论文模板，可直接使用中文标题与正文。",
+          "id": "ctexart-zh",
+          "language": "zh",
+          "latexSource": "\\documentclass[UTF8,11pt]{ctexart}\n\\usepackage[margin=2.5cm]{geometry}\n\\usepackage{amsmath,amssymb}\n\\title{未命名中文文稿}\n\\author{作者}\n\\date{\\today}\n\\begin{document}\n\\maketitle\n\\begin{abstract}\n在此撰写摘要。\n\\end{abstract}\n\\section{引言}\n在此撰写引言。\n\\section{方法}\n在此描述研究方法。\n\\section{结果}\n在此呈现研究结果。\n\\section{讨论}\n在此讨论研究结果。\n\\section{结论}\n在此总结全文。\n\\end{document}\n",
+          "name": "中文期刊论文",
+          "sectionTitles": [
+            "摘要",
+            "引言",
+            "方法",
+            "结果",
+            "讨论",
+            "结论"
+          ]
+        },
+        {
+          "description": "A chapter-based report with a table of contents, for technical or project reports.",
+          "id": "report",
+          "language": "en",
+          "latexSource": "\\documentclass[11pt]{report}\n\\usepackage[margin=2.5cm]{geometry}\n\\usepackage{amsmath,amssymb}\n\\usepackage{graphicx}\n\\title{Untitled Report}\n\\author{Author Name}\n\\date{\\today}\n\\begin{document}\n\\maketitle\n\\tableofcontents\n\\chapter{Introduction}\nWrite the introduction.\n\\chapter{Background}\nProvide the background.\n\\chapter{Methods}\nDescribe the methods.\n\\chapter{Results}\nPresent the results.\n\\chapter{Discussion}\nDiscuss the findings.\n\\chapter{Conclusion}\nConclude the report.\n\\end{document}\n",
+          "name": "Research Report",
+          "sectionTitles": [
+            "Abstract",
+            "Introduction",
+            "Background",
+            "Methods",
+            "Results",
+            "Discussion",
+            "Conclusion"
+          ]
+        },
+        {
+          "description": "A two-column IEEE conference paper using the IEEEtran class.",
+          "id": "ieee",
+          "language": "en",
+          "latexSource": "\\documentclass[conference]{IEEEtran}\n\\usepackage{amsmath,amssymb}\n\\usepackage{graphicx}\n\\title{Untitled IEEE Paper}\n\\author{\\IEEEauthorblockN{Author Name}\\IEEEauthorblockA{Institution\\\\Email}}\n\\begin{document}\n\\maketitle\n\\begin{abstract}\nWrite your abstract here.\n\\end{abstract}\n\\section{Introduction}\nWrite the introduction.\n\\section{Related Work}\nReview related work.\n\\section{Method}\nDescribe the method.\n\\section{Experiments}\nDescribe the experiments.\n\\section{Results}\nPresent the results.\n\\section{Conclusion}\nConclude the paper.\n\\end{document}\n",
+          "name": "IEEE Conference Paper",
+          "sectionTitles": [
+            "Abstract",
+            "Introduction",
+            "Related Work",
+            "Method",
+            "Experiments",
+            "Results",
+            "Conclusion"
+          ]
+        }
+      ]
+    },
+    "versions": {
+      "versions": [
+        {
+          "createdAt": "2026-11-21T13:31:37.505Z",
+          "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+          "id": "70e783d5-04ff-4717-a793-c09e4344dce7",
+          "label": "结构调整",
+          "title": "数字转型与创新生态（修订）",
+          "wordCount": 20
+        },
+        {
+          "createdAt": "2026-11-21T13:31:36.797Z",
+          "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+          "id": "6cb0b151-36bb-491f-94b1-a2288792967e",
+          "label": "初稿",
+          "title": "数字转型与创新生态",
+          "wordCount": 18
+        }
+      ]
+    },
+    "snapshot": {
+      "version": {
+        "createdAt": "2026-11-21T13:31:36.797Z",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "id": "6cb0b151-36bb-491f-94b1-a2288792967e",
+        "label": "初稿",
+        "title": "数字转型与创新生态",
+        "wordCount": 18
+      }
+    },
+    "restore": {
+      "draft": {
+        "createdAt": "2026-11-21T13:31:36.432Z",
+        "id": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "latexSource": "\\documentclass[UTF8]{ctexart}\\begin{document}第一版\\end{document}",
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "sections": [
+          {
+            "content": "数字转型改变了创新生态。",
+            "key": "introduction",
+            "title": "引言",
+            "wordCount": 11
+          },
+          {
+            "content": "Hello, AI 驱动的世界！",
+            "key": "discussion",
+            "title": "讨论",
+            "wordCount": 7
+          }
+        ],
+        "templateId": "ctexart-zh",
+        "title": "数字转型与创新生态",
+        "updatedAt": "2026-11-21T13:31:38.18Z"
+      }
+    },
+    "bibtex": {
+      "entries": [
+        {
+          "bibtex": "@article{lovelace2024a,\n  title = {A Study of Things},\n  author = {Ada Lovelace},\n  year = {2024},\n  journal = {Journal of Tests},\n  doi = {10.1/x},\n  url = {https://example.com/x},\n  abstract = {An abstract with 100\\% correctness \\& more.},\n}",
+          "key": "lovelace2024a",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b"
+        },
+        {
+          "bibtex": "@inproceedings{hopper2023conference,\n  title = {Conference Paper},\n  author = {Grace Hopper and Alan Turing},\n  year = {2023},\n  booktitle = {Proceedings of the Symposium},\n}",
+          "key": "hopper2023conference",
+          "paperId": "b2410a01-d276-4cbe-95b1-49940f09d27c"
+        }
+      ],
+      "thebibliography": "\\begin{thebibliography}{200}\n\\bibitem{lovelace2024a} Ada Lovelace. \\emph{A Study of Things}. \\emph{Journal of Tests}, 2024. doi: 10.1/x. \n\\bibitem{hopper2023conference} Grace Hopper and Alan Turing. \\emph{Conference Paper}. \\emph{Proceedings of the Symposium}, 2023. \n\\end{thebibliography}"
+    }
+  }
+}

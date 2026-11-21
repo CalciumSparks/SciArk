@@ -81,11 +81,19 @@ class DemoCore(
                             "libsciark_jni.so 的原生构建",
                     )
 
-                "drafts.list", "drafts.get", "drafts.save" ->
+                "drafts.list", "drafts.get", "drafts.save",
+                "drafts.templates", "drafts.versions", "drafts.snapshot", "drafts.restore" ->
                     throw CoreException(
                         code = "unsupported",
-                        message = "DemoCore 预览内核不提供草稿读写；请安装包含 libsciark_jni.so " +
-                            "的原生构建",
+                        message = "DemoCore 预览内核不提供草稿模板、历史与读写；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
+                    )
+
+                "papers.bibtex" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供文献引用导出；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
                     )
 
                 // M3.1 排版状态也必须来自真实内核；DemoCore 不编造 available=true。

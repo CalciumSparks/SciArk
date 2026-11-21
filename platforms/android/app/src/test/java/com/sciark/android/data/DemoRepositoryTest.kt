@@ -403,6 +403,161 @@ class DemoRepositoryTest {
             section.containsKey("wordCount"),
         )
     }
+
+    @Test
+    fun `demo core reports draft templates history and citations as unsupported`() {
+        val templates = coreFailure { repository().draftTemplates() }
+        assertEquals("unsupported", templates.code)
+        assertTrue(templates.message.orEmpty().contains("DemoCore"))
+        assertTrue(templates.message.orEmpty().contains("草稿"))
+
+        val versions = coreFailure { repository().draftVersions("p-1", "d-1") }
+        assertEquals("unsupported", versions.code)
+        assertTrue(versions.message.orEmpty().contains("草稿"))
+
+        val bibtex = coreFailure { repository().bibtex("p-1", listOf("paper-1")) }
+        assertEquals("unsupported", bibtex.code)
+        assertTrue(bibtex.message.orEmpty().contains("DemoCore"))
+        assertTrue(bibtex.message.orEmpty().contains("引用"))
+    }
+
+    @Test
+    fun `repository encodes draft templates and parses contract result`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-templates","ok":true,"result":{"templates":[
+                          {"id":"article-en","name":"English article","description":"Single column",
+                           "language":"en","latexSource":"\\documentclass{article}",
+                           "sectionTitles":["Introduction","Methods"]},
+                          {"id":"ctexart-zh","name":"中文论文","description":"中文单栏",
+                           "language":"zh","latexSource":"\\documentclass{ctexart}",
+                           "sectionTitles":[]}
+                        ]}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-templates" },
+        )
+
+        val result = repository.draftTemplates()
+        assertEquals(2, result.templates.size)
+        assertEquals("article-en", result.templates[0].id)
+        assertEquals(listOf("Introduction", "Methods"), result.templates[0].sectionTitles)
+        assertEquals("zh", result.templates[1].language)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("drafts.templates", request.method)
+        assertTrue(request.params.isEmpty())
+    }
+
+    @Test
+    fun `repository encodes draft history snapshot and restore`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    val parsed = CoreContract.json.decodeFromString(CoreRequest.serializer(), request)
+                    return when (parsed.method) {
+                        "drafts.versions" -> """
+                            {"id":"req-versions","ok":true,"result":{"versions":[
+                              {"id":"v-2","draftId":"d-1","label":"结构调整","title":"第一章",
+                               "wordCount":120,"createdAt":"2026-02-03T04:05:06Z"}
+                            ]}}
+                        """.trimIndent()
+
+                        "drafts.snapshot" -> """
+                            {"id":"req-snapshot","ok":true,"result":{"version":
+                              {"id":"v-3","draftId":"d-1","label":"恢复前自动快照","title":"第一章",
+                               "wordCount":6,"createdAt":"2026-02-04T04:05:06Z"}}}
+                        """.trimIndent()
+
+                        else -> """
+                            {"id":"req-restore","ok":true,"result":{"draft":
+                              {"id":"d-1","projectId":"p-1","title":"第一章",
+                               "sections":[{"key":"section-1","title":"第 1 节",
+                               "content":"恢复后的正文","wordCount":5}],
+                               "latexSource":"\\section{第 1 节}",
+                               "createdAt":"2026-02-01T00:00:00Z",
+                               "updatedAt":"2026-02-04T04:05:06Z"}}}
+                        """.trimIndent()
+                    }
+                }
+            },
+            newRequestId = { "req-history" },
+        )
+
+        val versions = repository.draftVersions(" p-1 ", " d-1 ")
+        assertEquals("结构调整", versions.versions.single().label)
+        var request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("drafts.versions", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            "d-1",
+            (request.params["draftId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+
+        val snapshot = repository.snapshotDraft("p-1", "d-1", "  恢复前自动快照  ")
+        assertEquals("v-3", snapshot.version.id)
+        request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("drafts.snapshot", request.method)
+        assertEquals(
+            "恢复前自动快照",
+            (request.params["label"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+
+        val restored = repository.restoreDraft("p-1", "d-1", " v-3 ")
+        assertEquals("恢复后的正文", restored.draft.sections.single().content)
+        request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("drafts.restore", request.method)
+        assertEquals(
+            "v-3",
+            (request.params["versionId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+    }
+
+    @Test
+    fun `repository encodes bibtex and parses entries`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-bibtex","ok":true,"result":{
+                         "entries":[
+                           {"paperId":"paper-1","key":"lovelace2024a",
+                            "bibtex":"@article{lovelace2024a, title={A Study}}"}
+                         ],
+                         "thebibliography":"\\begin{thebibliography}{200}\n\\bibitem{lovelace2024a} Ada.\n\\end{thebibliography}"}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-bibtex" },
+        )
+
+        val result = repository.bibtex(" p-1 ", listOf(" paper-1 ", "", "paper-1"))
+        assertEquals(1, result.entries.size)
+        assertEquals("lovelace2024a", result.entries.single().key)
+        assertTrue(result.thebibliography.startsWith("\\begin{thebibliography}{200}"))
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("papers.bibtex", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        val ids = (request.params["ids"] as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+        assertEquals(listOf("paper-1"), ids)
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

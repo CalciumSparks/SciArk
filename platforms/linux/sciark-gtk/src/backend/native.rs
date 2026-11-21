@@ -201,6 +201,115 @@ mod tests {
         assert_eq!(updated.sections[0].word_count, Some(4));
         assert_eq!(updated.created_at, saved.created_at, "更新保留 createdAt");
 
+        // ---- M3.2 ----------------------------------------------------------
+        // 模板：纯静态目录，不碰数据库，顺序固定。
+        let templates = client.draft_templates().expect("drafts.templates");
+        assert_eq!(
+            templates.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["article-en", "ctexart-zh", "report", "ieee"]
+        );
+        assert!(templates[0].latex_source.contains("\\documentclass"));
+        assert!(templates.iter().all(|t| !t.section_titles.is_empty()));
+
+        // 文献 → BibTeX：真实 SQLite 里的两条记录，返回顺序与请求顺序一致。
+        let second = client
+            .import_papers(
+                &created.id,
+                &[LiteratureRecord {
+                    title: "GTK 第二条文献".into(),
+                    authors: vec!["Alan Turing".into()],
+                    year: Some(1950),
+                    venue: "SciArk Tests".into(),
+                    doi: Some("10.9999/gtk-roundtrip-2".into()),
+                    abstract_text: String::new(),
+                    url: None,
+                    source: "crossref".into(),
+                }],
+            )
+            .expect("papers.import 第二条");
+        assert_eq!(second.imported, 1);
+        let papers = client.list_papers(&created.id, 50, 0).expect("papers.list 两条");
+        assert_eq!(papers.papers.len(), 2);
+        let ids: Vec<String> = papers.papers.iter().map(|paper| paper.id.clone()).collect();
+        let reversed = vec![ids[1].clone(), ids[0].clone()];
+        let bibtex = client
+            .papers_bibtex(&created.id, &reversed)
+            .expect("papers.bibtex");
+        assert_eq!(bibtex.entries.len(), 2);
+        assert_eq!(bibtex.entries[0].paper_id, reversed[0]);
+        assert_eq!(bibtex.entries[1].paper_id, reversed[1]);
+        assert!(bibtex
+            .entries
+            .iter()
+            .all(|entry| !entry.key.is_empty() && !entry.bibtex.is_empty()));
+        assert!(bibtex.thebibliography.contains("\\begin{thebibliography}"));
+        for entry in &bibtex.entries {
+            assert!(
+                bibtex
+                    .thebibliography
+                    .contains(&format!("\\bibitem{{{}}}", entry.key)),
+                "thebibliography 缺少 {}：{}",
+                entry.key,
+                bibtex.thebibliography
+            );
+        }
+        // 不存在的文献必须 not_found，而不是静默少一条。
+        let missing = client.papers_bibtex(&created.id, &["no-such-paper".to_string()]);
+        assert_eq!(missing.unwrap_err().code(), Some("not_found"));
+
+        // 快照 → 列表 → 恢复：全部落在真实 SQLite 的 draft_versions 表。
+        let snapshot = client
+            .snapshot_draft(&created.id, &updated.id, Some("GTK 快照"))
+            .expect("drafts.snapshot");
+        assert_eq!(snapshot.label, "GTK 快照");
+        assert_eq!(snapshot.draft_id, updated.id);
+        assert_eq!(snapshot.title, updated.title);
+        assert_eq!(snapshot.word_count, 4);
+
+        let versions = client
+            .draft_versions(&created.id, &updated.id)
+            .expect("drafts.versions");
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].id, snapshot.id);
+
+        // 改标题后恢复：回到快照内容，createdAt 不变。
+        client
+            .save_draft(
+                &created.id,
+                &DraftSaveInput {
+                    id: Some(updated.id.clone()),
+                    title: "临时标题".into(),
+                    sections: vec![DraftSection::new("intro", "引言", "临时内容")],
+                    latex_source: String::new(),
+                    template_id: None,
+                },
+            )
+            .expect("drafts.save 临时");
+        let restored = client
+            .restore_draft(&created.id, &updated.id, &snapshot.id)
+            .expect("drafts.restore");
+        assert_eq!(restored.title, "GTK 草稿往返（修订）");
+        assert_eq!(restored.created_at, saved.created_at, "恢复保留 createdAt");
+        assert_eq!(restored.id, updated.id);
+
+        // core 不会隐式建「恢复前快照」，所以恢复后仍只有 1 条；空白标签由 core 命名。
+        let versions = client
+            .draft_versions(&created.id, &updated.id)
+            .expect("drafts.versions 恢复后");
+        assert_eq!(versions.len(), 1, "恢复不应隐式新增快照");
+        let unnamed = client
+            .snapshot_draft(&created.id, &updated.id, None)
+            .expect("空白标签快照");
+        assert_eq!(unnamed.label, "未命名快照");
+        let versions = client
+            .draft_versions(&created.id, &updated.id)
+            .expect("drafts.versions 最新");
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0].id, unnamed.id, "最新快照排在最前");
+
+        let bogus = client.restore_draft(&created.id, &updated.id, "no-such-version");
+        assert_eq!(bogus.unwrap_err().code(), Some("not_found"));
+
         // M3.1：latex.status 只探测本机 Tectonic，不编译、不写草稿；
         // 0.4.0 还没有该方法时跳过，0.4.1 起自动覆盖真实探测。
         match client.latex_status() {

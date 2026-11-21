@@ -17,6 +17,11 @@ use super::{CONTRACT_VERSION, RESEARCH_TYPES, STAGES};
 /// 编译期嵌入的样例（跨平台共享，Linux 侧的规范副本）。
 const FIXTURE_JSON: &str = include_str!("../../../../shared/linux/bootstrap.fixture.json");
 
+/// M3.2 参考 payload。`drafts.templates` 在 core 里是纯静态目录（不读数据库），
+/// 样例后端照抄同一份数据，模板选择器因此能在 `--fixture` 下走通界面；
+/// 真正落库的 `drafts.save` 仍然诚实报「没有写作草稿库」。
+const M32_SAMPLE_JSON: &str = include_str!("../../../../shared/native-m3_2.sample.json");
+
 /// 样例文件的说明信息。
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +159,20 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有写作草稿库：读写草稿需要 native core（去掉 --fixture 启动）。",
             ),
+            // 版本历史同样是数据库内容：样例后端不伪造快照。
+            "drafts.versions" | "drafts.snapshot" | "drafts.restore" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有写作草稿库：版本历史与快照需要 native core（去掉 --fixture 启动）。",
+            ),
+            // 模板目录是 core 内置的静态数据，不依赖数据库：照抄 M3.2 参考 payload。
+            "drafts.templates" => envelope::response_ok(&id, templates()),
+            // BibTeX 由已入库文献生成，样例后端没有文献库。
+            "papers.bibtex" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有文献库：生成 BibTeX 需要 native core（去掉 --fixture 启动）。",
+            ),
             // 样例后端没有 Tectonic，也不伪造 PDF：明确报告引擎不可用。
             "latex.status" => envelope::response_ok(
                 &id,
@@ -288,6 +307,18 @@ fn rejected(code: &str, message: &str) -> CoreError {
         message: message.to_string(),
         detail: Value::Null,
     }
+}
+
+/// `drafts.templates` 的静态目录，取自已嵌入的 M3.2 参考 payload。
+/// 解析失败时返回空目录而不是 panic：模板选择器会显示「unavailable」提示。
+fn templates() -> Value {
+    let sample: Value = serde_json::from_str(M32_SAMPLE_JSON).unwrap_or(Value::Null);
+    sample
+        .get("examples")
+        .and_then(|examples| examples.get("templates"))
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({ "templates": Vec::<Value>::new() }))
 }
 
 fn unix_millis() -> u64 {
@@ -510,5 +541,61 @@ mod tests {
         assert_eq!(iso8601_from_unix(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso8601_from_unix(1_700_000_000), "2023-11-14T22:13:20Z");
         assert_eq!(iso8601_from_unix(1_766_000_000), "2025-12-17T19:33:20Z");
+    }
+
+    #[test]
+    fn templates_are_the_static_contract_catalogue() {
+        let fixture = sample();
+        let value = call(&fixture, "c13", "drafts.templates", json!({}));
+        let templates = value["templates"].as_array().expect("应有 templates 数组");
+        assert_eq!(templates.len(), 4);
+        assert_eq!(templates[0]["id"], "article-en");
+        assert_eq!(templates[1]["id"], "ctexart-zh");
+        assert_eq!(templates[2]["id"], "report");
+        assert_eq!(templates[3]["id"], "ieee");
+        assert_eq!(templates[1]["name"], "中文期刊论文");
+        assert!(templates[0]["latexSource"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("\\begin{document}"));
+        assert_eq!(
+            templates[1]["sectionTitles"][0].as_str(),
+            Some("摘要"),
+            "模板的章节标题应原样透传"
+        );
+    }
+
+    #[test]
+    fn m32_draft_history_methods_stay_unavailable_in_fixture_mode() {
+        let fixture = sample();
+        for method in ["drafts.versions", "drafts.snapshot", "drafts.restore"] {
+            let request = envelope::request(
+                "c14",
+                method,
+                json!({ "projectId": "p1", "draftId": "d1", "versionId": "v1" }),
+            );
+            let error = envelope::parse_response(&fixture.handle(&request), "c14")
+                .expect_err("样例后端不应伪造版本历史");
+            assert_eq!(error.code(), Some("unavailable"), "{method}");
+            assert!(
+                error.user_message().contains("版本历史"),
+                "{method} 的错误文案必须说明不提供版本历史：{}",
+                error.user_message()
+            );
+        }
+
+        let request = envelope::request(
+            "c15",
+            "papers.bibtex",
+            json!({ "projectId": "p1", "ids": ["a"] }),
+        );
+        let error = envelope::parse_response(&fixture.handle(&request), "c15")
+            .expect_err("样例后端没有文献库");
+        assert_eq!(error.code(), Some("unavailable"));
+        assert!(
+            error.user_message().contains("没有文献库"),
+            "{}",
+            error.user_message()
+        );
     }
 }

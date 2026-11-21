@@ -5,6 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::bibtex::{self, BibtexParams, BibtexResult};
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
@@ -16,6 +17,8 @@ use crate::paths::{display_path, CorePaths};
 use crate::settings::load_settings;
 use crate::storage::attach_storage_data;
 use crate::store::Store;
+use crate::templates;
+use crate::versions::{self, ListVersionsParams, RestoreParams, SnapshotParams};
 
 /// Crate version reported by `core.version` and `sciark_core_version()`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -256,6 +259,63 @@ impl Core {
                 }
                 let saved = drafts::save_draft(&conn, &project_id, draft)?;
                 to_value(&saved, "draft")
+            }
+            "drafts.templates" => to_value(&templates::templates(), "draft templates"),
+            "drafts.versions" => {
+                let input: ListVersionsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.versions params: {err}"))
+                })?;
+                let (project_id, draft_id) = versions::validate_list(input)?;
+                if !self.paths.db_path.exists() {
+                    return Err(CoreError::not_found(format!("draft not found: {draft_id}")));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = versions::list_versions(&conn, &project_id, &draft_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "draft versions")
+            }
+            "drafts.snapshot" => {
+                let input: SnapshotParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.snapshot params: {err}"))
+                })?;
+                let (project_id, draft_id, label) = versions::validate_snapshot(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = versions::snapshot(&conn, &project_id, &draft_id, &label)?;
+                to_value(&result, "draft snapshot")
+            }
+            "drafts.restore" => {
+                let input: RestoreParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.restore params: {err}"))
+                })?;
+                let (project_id, draft_id, version_id) = versions::validate_restore(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = versions::restore(&conn, &project_id, &draft_id, &version_id)?;
+                to_value(&result, "restored draft")
+            }
+            "papers.bibtex" => {
+                let input: BibtexParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid papers.bibtex params: {err}"))
+                })?;
+                let (project_id, ids) = bibtex::validate(input)?;
+                if !self.paths.db_path.exists() {
+                    if ids.is_empty() {
+                        return to_value(&BibtexResult::default(), "bibtex result");
+                    }
+                    return Err(CoreError::not_found(format!(
+                        "paper not found in the native database: {}",
+                        ids[0]
+                    )));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = bibtex::bibtex(&conn, &project_id, &ids)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "bibtex result")
             }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"

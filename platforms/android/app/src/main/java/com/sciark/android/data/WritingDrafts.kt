@@ -20,6 +20,9 @@ data class DraftEditorState(
     val title: String = "",
     val sections: List<DraftSection> = emptyList(),
     val latexSource: String = "",
+    /** LaTeX 编辑器的当前选区；引用插入严格使用这份位置。 */
+    val latexSelectionStart: Int = 0,
+    val latexSelectionEnd: Int = 0,
     val templateId: String? = null,
     val createdAt: String = "",
     val updatedAt: String = "",
@@ -41,6 +44,16 @@ data class WritingUiState(
     val saving: Boolean = false,
     val saveError: String? = null,
     val lastSavedAt: String = "",
+    /** M3.2：2 秒防抖自动保存的待处理/最近一次成功状态。 */
+    val autosave: AutosaveUiState = AutosaveUiState(),
+    /** M3.2：`drafts.templates` 的内置模板目录与选择器开关。 */
+    val templates: TemplatesUiState = TemplatesUiState(),
+    /** M3.2：`drafts.versions/snapshot/restore` 的版本历史对话框状态。 */
+    val versions: VersionsUiState = VersionsUiState(),
+    /** M3.2：`papers.list` + `papers.bibtex` 的引用插入面板。 */
+    val citations: CitationUiState = CitationUiState(),
+    /** 恢复历史版本期间禁止自动保存、保存与切换，避免覆盖恢复结果。 */
+    val restoring: Boolean = false,
     /** M3.1 桌面端排版能力；来自 `latex.status`，绝不伪造可用状态。 */
     val typeset: TypesetUiState = TypesetUiState(),
 )
@@ -103,11 +116,15 @@ object WritingDrafts {
         document: DraftDocument,
         mode: DraftEditorMode = DraftEditorMode.LATEX,
         selectedSection: Int = 0,
+        latexSelectionStart: Int = 0,
+        latexSelectionEnd: Int = 0,
     ): DraftEditorState = DraftEditorState(
         id = document.id.ifBlank { null },
         title = document.title,
         sections = document.sections,
         latexSource = document.latexSource,
+        latexSelectionStart = latexSelectionStart.coerceIn(0, document.latexSource.length),
+        latexSelectionEnd = latexSelectionEnd.coerceIn(0, document.latexSource.length),
         templateId = document.templateId,
         createdAt = document.createdAt,
         updatedAt = document.updatedAt,
@@ -123,7 +140,21 @@ object WritingDrafts {
         editor.copy(title = title, dirty = true)
 
     fun withLatexSource(editor: DraftEditorState, source: String): DraftEditorState =
-        editor.copy(latexSource = source, dirty = true)
+        editor.copy(
+            latexSource = source,
+            latexSelectionStart = editor.latexSelectionStart.coerceIn(0, source.length),
+            latexSelectionEnd = editor.latexSelectionEnd.coerceIn(0, source.length),
+            dirty = true,
+        )
+
+    fun withLatexSelection(
+        editor: DraftEditorState,
+        start: Int,
+        end: Int,
+    ): DraftEditorState = editor.copy(
+        latexSelectionStart = start.coerceIn(0, editor.latexSource.length),
+        latexSelectionEnd = end.coerceIn(0, editor.latexSource.length),
+    )
 
     fun withMode(editor: DraftEditorState, mode: DraftEditorMode): DraftEditorState =
         editor.copy(mode = mode)
@@ -222,11 +253,13 @@ object WritingDrafts {
         return listOf(summary) + drafts.filterNot { it.id == summary.id }
     }
 
-    /** 保存后把内核返回的时间戳/字数合并回工作副本，保留编辑模式与选中节。 */
+    /** 保存后把内核返回的时间戳/字数合并回工作副本，保留编辑模式、选中节与光标。 */
     fun applySaved(editor: DraftEditorState, document: DraftDocument): DraftEditorState =
         fromDocument(
             document = document,
             mode = editor.mode,
             selectedSection = editor.selectedSection,
+            latexSelectionStart = editor.latexSelectionStart,
+            latexSelectionEnd = editor.latexSelectionEnd,
         )
 }

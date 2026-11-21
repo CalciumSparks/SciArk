@@ -741,6 +741,195 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 7. Draft templates, history and citations (`drafts.templates/versions/snapshot/restore`,
+//    `papers.bibtex`, core 0.5.0 / M3.2). A core without these methods is reported as a degraded
+//    contract, never as a failed check.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("Drafting tools");
+
+var parsedTemplates = JsonSerializer.Deserialize<DraftTemplateListResult>(
+    """
+    {"templates":[{"id":"ctexart-zh","name":"中文 ctexart","description":"中文论文结构","language":"zh","latexSource":"\\documentclass[UTF8]{ctexart}","sectionTitles":["引言","方法","结果"]}]}
+    """,
+    draftJsonOptions);
+Check("DraftTemplateListResult parses name/language/section titles",
+    parsedTemplates is { Templates.Count: 1 }
+        && parsedTemplates.Templates[0].SectionTitles.Count == 3
+        && parsedTemplates.Templates[0].Language == "zh",
+    $"templates={parsedTemplates?.Templates.Count} sections={parsedTemplates?.Templates.FirstOrDefault()?.SectionTitles.Count}");
+
+var parsedVersions = JsonSerializer.Deserialize<DraftVersionListResult>(
+    """{"versions":[{"id":"v1","draftId":"d1","label":"投稿前","title":"示例","wordCount":42,"createdAt":"2026-01-01T00:00:00.000Z"}]}""",
+    draftJsonOptions);
+Check("DraftVersionListResult parses label and word count",
+    parsedVersions is { Versions.Count: 1 } && parsedVersions.Versions[0] is { Label: "投稿前", WordCount: 42 },
+    $"versions={parsedVersions?.Versions.Count}");
+
+var parsedBibtex = JsonSerializer.Deserialize<BibtexResult>(
+    """{"entries":[{"paperId":"p1","key":"li2024river","bibtex":"@article{li2024river, title={River}}"}],"thebibliography":"\\begin{thebibliography}{1}\\bibitem{li2024river} Li. River.\\end{thebibliography}"}""",
+    draftJsonOptions);
+Check("BibtexResult parses entries and the bibliography block",
+    parsedBibtex is { Entries.Count: 1 }
+        && parsedBibtex.Entries[0].Key == "li2024river"
+        && parsedBibtex.Thebibliography.Contains("\\bibitem{li2024river}"),
+    $"entries={parsedBibtex?.Entries.Count}");
+
+var draftingSupported = false;
+if (status.IsReady)
+{
+    try
+    {
+        var templates = client.ListDraftTemplates();
+        draftingSupported = true;
+        Check("drafts.templates returns the four static templates in contract order",
+            templates.Templates.Select(template => template.Id).SequenceEqual(["article-en", "ctexart-zh", "report", "ieee"]),
+            string.Join(",", templates.Templates.Select(template => template.Id)));
+        Check("every template carries a name, language and source",
+            templates.Templates.All(template =>
+                !string.IsNullOrWhiteSpace(template.Name)
+                && !string.IsNullOrWhiteSpace(template.Language)
+                && !string.IsNullOrWhiteSpace(template.LatexSource)),
+            $"{templates.Templates.Count} templates");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+    {
+        Check("core without an M3.2 drafting contract degrades to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+        Console.WriteLine("  NOTE  deploy core 0.5.0 to verify templates/versions/snapshot/restore/bibtex end to end.");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("drafts.templates does not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+    }
+
+    if (draftingSupported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+    {
+        var toolProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe Draft Tools {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "M3.2 drafting round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+
+        var toolDraft = client.SaveDraft(toolProject.Id, new DraftSaveRequest
+        {
+            Title = "Probe 模板草稿",
+            Sections = [new DraftSection { Key = "intro", Title = "引言", Content = "版本一" }],
+            LatexSource = "\\section{引言}\n版本一",
+            TemplateId = "ctexart-zh"
+        });
+
+        var snapshot = client.SnapshotDraft(toolProject.Id, toolDraft.Id, "探针快照");
+        Check("drafts.snapshot returns a labelled version",
+            !string.IsNullOrWhiteSpace(snapshot.Id) && snapshot.Label == "探针快照" && snapshot.DraftId == toolDraft.Id,
+            $"id={snapshot.Id} label={snapshot.Label}");
+
+        var versions = client.ListDraftVersions(toolProject.Id, toolDraft.Id);
+        Check("drafts.versions lists the snapshot newest first",
+            versions.Versions.Count == 1 && versions.Versions[0].Id == snapshot.Id,
+            $"{versions.Versions.Count} versions");
+
+        var changedDraft = client.SaveDraft(toolProject.Id, new DraftSaveRequest
+        {
+            Id = toolDraft.Id,
+            Title = "Probe 模板草稿（已改）",
+            Sections = [new DraftSection { Key = "intro", Title = "引言", Content = "版本二" }],
+            LatexSource = "\\section{引言}\n版本二",
+            TemplateId = "ctexart-zh"
+        });
+        Check("drafts.save moves the draft past the snapshot", changedDraft.Title.Contains("已改"), changedDraft.Title);
+
+        var restored = client.RestoreDraft(toolProject.Id, toolDraft.Id, snapshot.Id);
+        Check("drafts.restore brings back the snapshot content",
+            restored.Title == "Probe 模板草稿"
+                && restored.Sections.Count == 1
+                && restored.Sections[0].Content == "版本一"
+                && restored.TemplateId == "ctexart-zh",
+            $"title='{restored.Title}' content='{restored.Sections.FirstOrDefault()?.Content}'");
+        Check("drafts.restore keeps the version history",
+            client.ListDraftVersions(toolProject.Id, toolDraft.Id).Versions.Count == 1);
+
+        client.ImportPapers(toolProject.Id,
+        [
+            new PaperRecord
+            {
+                Title = "River microplastics",
+                Authors = ["Li Wei"],
+                Year = 2024,
+                Venue = "Water Research",
+                Doi = "10.5555/m32-river"
+            },
+            new PaperRecord
+            {
+                Title = "Sediment traps",
+                Authors = ["Ana Silva"],
+                Year = 2022,
+                Venue = "Limnology",
+                Doi = "10.5555/m32-trap"
+            }
+        ]);
+
+        var toolPapers = client.ListPapers(toolProject.Id).Papers;
+        Check("papers.import stored the two citation records", toolPapers.Count == 2, $"{toolPapers.Count} papers");
+
+        var emptyBibtex = client.GetBibtex(toolProject.Id, []);
+        Check("papers.bibtex accepts an empty selection", emptyBibtex.Entries.Count == 0 && emptyBibtex.Thebibliography == string.Empty);
+
+        var cited = client.GetBibtex(toolProject.Id, toolPapers.Select(paper => paper.Id));
+        Check("papers.bibtex returns one deterministic entry per paper",
+            cited.Entries.Count == 2
+                && cited.Entries.All(entry => !string.IsNullOrWhiteSpace(entry.Key))
+                && cited.Entries.Select(entry => entry.Key).Distinct().Count() == 2,
+            $"keys={string.Join(",", cited.Entries.Select(entry => entry.Key))}");
+        Check("papers.bibtex returns a usable thebibliography block",
+            cited.Thebibliography.Contains("\\begin{thebibliography}")
+                && cited.Entries.All(entry => entry.Bibtex.Contains("@")),
+            $"chars={cited.Thebibliography.Length}");
+
+        // Optional deterministic project for screen-capture evidence. The app UI needs a project
+        // with imported papers to exercise papers.list -> papers.bibtex without a live network call.
+        if (Environment.GetEnvironmentVariable("SCIARK_PROBE_DEMO") == "1")
+        {
+            var demoProject = client.CreateProject(new CreateProjectRequest
+            {
+                Title = "城市河流微塑料的沉降通量",
+                Field = "环境科学",
+                Question = "M3.2 写作舱演示数据",
+                Summary = "Project seeded by SciArk.NativeCore.Probe for UI evidence screenshots."
+            });
+            client.ImportPapers(demoProject.Id,
+            [
+                new PaperRecord
+                {
+                    Title = "River microplastics: settling fluxes in urban channels",
+                    Authors = ["Li Wei", "Chen Yu"],
+                    Year = 2024,
+                    Venue = "Water Research",
+                    Doi = "10.5555/m32-river"
+                },
+                new PaperRecord
+                {
+                    Title = "Sediment traps for microplastic flux measurements",
+                    Authors = ["Ana Silva"],
+                    Year = 2022,
+                    Venue = "Limnology and Oceanography",
+                    Doi = "10.5555/m32-trap"
+                }
+            ]);
+            var demoPapers = client.ListPapers(demoProject.Id).Papers;
+            Check("demo project for UI evidence carries both citation records",
+                demoPapers.Count == 2,
+                $"project='{demoProject.Title}' papers={demoPapers.Count}");
+        }
+    }
+    else if (draftingSupported)
+    {
+        Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for a template/version/bibtex round-trip.");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

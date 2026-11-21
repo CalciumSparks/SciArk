@@ -253,6 +253,90 @@ data class DraftSaveRequest(
     val templateId: String? = null,
 )
 
+/** M3.2 `drafts.templates` 的一份内置模板；latexSource 是完整可编译文档。 */
+@Serializable
+data class DraftTemplate(
+    val id: String = "",
+    val name: String = "",
+    val description: String = "",
+    /** en | zh */
+    val language: String = "en",
+    val latexSource: String = "",
+    val sectionTitles: List<String> = emptyList(),
+)
+
+@Serializable
+data class DraftTemplatesResult(
+    val templates: List<DraftTemplate> = emptyList(),
+)
+
+/** M3.2 `drafts.versions` / `drafts.snapshot` 的一条历史摘要。 */
+@Serializable
+data class DraftVersionSummary(
+    val id: String = "",
+    val draftId: String = "",
+    val label: String = "",
+    val title: String = "",
+    val wordCount: Int = 0,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class DraftVersionsResult(
+    val versions: List<DraftVersionSummary> = emptyList(),
+)
+
+@Serializable
+data class DraftVersionsParams(
+    val projectId: String,
+    val draftId: String,
+)
+
+@Serializable
+data class DraftSnapshotParams(
+    val projectId: String,
+    val draftId: String,
+    val label: String? = null,
+)
+
+@Serializable
+data class DraftSnapshotResult(
+    val version: DraftVersionSummary = DraftVersionSummary(),
+)
+
+@Serializable
+data class DraftRestoreParams(
+    val projectId: String,
+    val draftId: String,
+    val versionId: String,
+)
+
+/** `drafts.restore` 返回恢复后的完整草稿。 */
+@Serializable
+data class DraftRestoreResult(
+    val draft: DraftDocument = DraftDocument(),
+)
+
+/** M3.2 `papers.bibtex` 的一条条目与内核生成的 BibTeX 文本。 */
+@Serializable
+data class BibtexEntry(
+    val paperId: String = "",
+    val key: String = "",
+    val bibtex: String = "",
+)
+
+@Serializable
+data class BibtexResult(
+    val entries: List<BibtexEntry> = emptyList(),
+    val thebibliography: String = "",
+)
+
+@Serializable
+data class BibtexParams(
+    val projectId: String,
+    val ids: List<String> = emptyList(),
+)
+
 /**
  * `latex.status` 的能力描述（native-core-v1 M3.1）。
  *
@@ -414,6 +498,60 @@ object CoreContract {
                 ),
             ),
         ).jsonObject
+
+    fun draftVersionsParams(projectId: String, draftId: String): JsonObject =
+        json.encodeToJsonElement(
+            DraftVersionsParams.serializer(),
+            DraftVersionsParams(
+                projectId = projectId.trim(),
+                draftId = draftId.trim(),
+            ),
+        ).jsonObject
+
+    /** 空白 label 不发送，由内核保存为「未命名快照」。 */
+    fun draftSnapshotParams(
+        projectId: String,
+        draftId: String,
+        label: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        DraftSnapshotParams.serializer(),
+        DraftSnapshotParams(
+            projectId = projectId.trim(),
+            draftId = draftId.trim(),
+            label = label?.trim()?.takeIf { it.isNotEmpty() },
+        ),
+    ).jsonObject
+
+    fun draftRestoreParams(
+        projectId: String,
+        draftId: String,
+        versionId: String,
+    ): JsonObject = json.encodeToJsonElement(
+        DraftRestoreParams.serializer(),
+        DraftRestoreParams(
+            projectId = projectId.trim(),
+            draftId = draftId.trim(),
+            versionId = versionId.trim(),
+        ),
+    ).jsonObject
+
+    /**
+     * `papers.bibtex` 参数：保持用户选择顺序、去掉空值与重复 id。
+     * 内核单次最多接受 200 个 id；界面最多加载 200 篇，这里仍做一次防御性截断。
+     */
+    fun bibtexParams(projectId: String, ids: List<String>): JsonObject =
+        json.encodeToJsonElement(
+            BibtexParams.serializer(),
+            BibtexParams(
+                projectId = projectId.trim(),
+                ids = ids.map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(MAX_BIBTEX_IDS),
+            ),
+        ).jsonObject
+
+    const val MAX_BIBTEX_IDS: Int = 200
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */

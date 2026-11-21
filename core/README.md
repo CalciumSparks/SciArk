@@ -11,11 +11,14 @@ core/
 ├── sciark-core/          the core (rlib + cdylib)
 │   ├── src/              dispatch, store, models, paths, settings, C ABI,
 │   │                     index (Electron recent-projects fallback), papers,
-│   │                     drafts, latex (optional Tectonic), literature
-│   │                     (Crossref/OpenAlex), storage errors
+│   │                     drafts, versions, templates, bibtex, latex
+│   │                     (optional Tectonic), literature (Crossref/OpenAlex),
+│   │                     storage errors
 │   ├── tests/            contract, C ABI, M2/M3 integration tests + fixtures;
-│   │                     M3.1 latex tests use a stub Tectonic executable
-├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m3.ps1 (Windows C ABI round-trips)
+│   │                     M3.1 latex tests use a stub Tectonic executable;
+│   │                     M3.2 tests cover templates, versions and BibTeX
+├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m3.ps1, smoke-m3_2.ps1
+│                         (Windows C ABI round-trips)
 ├── sciark-cli/           `sciark-cli` harness for smoke tests
 └── sciark-jni/           `sciark_jni` cdylib for Android
 ```
@@ -234,6 +237,41 @@ errors. `sciark-core/tests/m3_1_latex.rs` exercises the real dispatcher with a s
 Tectonic executable, including success, parsed failure and timeout; the Rust test suite
 does not require a real Tectonic installation.
 
+## M3.2: templates, draft history and bibliography
+
+M3.2 shipped `core.version` `0.5.0` (contract still `1`). The additions are read helpers
+plus one additive table for history:
+
+- **`drafts.templates`** — `{}` → `{templates:[DraftTemplate]}`. Always contains
+  `article-en`, `ctexart-zh`, `report` and `ieee`, in that order, with complete static
+  `latexSource` strings, `language` `en`/`zh` and an initial `sectionTitles` outline. No
+  database or file-system access; all four compile with Tectonic without external files.
+- **`drafts.versions`** — `{projectId,draftId}` → `{versions:DraftVersionSummary[]}`.
+  Requires the draft to exist; a missing `draft_versions` table is an empty history.
+  Newest first, at most 30 rows, with core-recomputed `wordCount`. Older Electron rows
+  (which have no `title`) fall back to the draft's current title.
+- **`drafts.snapshot`** — `{projectId,draftId,label?}` → `{version}`. Stores the current
+  title, sections JSON, `latexSource` and `templateId` under a UUID v4 id. The label is
+  trimmed (≤120 characters, blank → `未命名快照`). It never mutates the draft.
+- **`drafts.restore`** — `{projectId,draftId,versionId}` → `{draft}`. The version must
+  belong to the draft. Restores title/sections/LaTeX/template id, recomputes section
+  word counts, preserves `createdAt` and Electron-only columns, refreshes `updatedAt`,
+  and never deletes history. There is no implicit pre-restore snapshot; clients create
+  one when they want an undo point.
+- **`papers.bibtex`** — `{projectId,ids}` → `{entries:[{paperId,key,bibtex}],
+  thebibliography}`. Accepts 0–200 ids (trimmed, deduped, order preserved), reads the
+  existing `papers` table with Electron/native tolerance, and returns deterministic
+  keys (first-author surname + year + first title word, `a`/`b`/... on collision),
+  complete `@article`/`@inproceedings` entries and a self-contained
+  `thebibliography` block for `latex.compile`. All strings are LaTeX-escaped.
+
+Schema additions are additive: `draft_versions` gets the native `title` column when an
+older Electron table lacks it, plus an index; existing Electron columns
+(`template_name`, `template_plan`, `longform`) are never dropped or rewritten. Reference
+payloads are in `platforms/shared/native-m3_2.sample.json`; tests are in
+`sciark-core/tests/m3_2.rs`. A cold Tectonic bundle download can exceed the 75-second
+compile budget; pre-warm `SCIARK_TECTONIC_CACHE` before the first in-app compile.
+
 ## Storage and environment
 
 Resolution order for the database:
@@ -269,6 +307,10 @@ Schema policy (additive only):
 - The `drafts` table follows the same policy: created on the first save, extended only
   with missing columns, never dropped or rewritten. A `drafts` table without
   `id`/`project_id`/`title` is `storage_error`.
+- `draft_versions` follows the same policy: created on the first snapshot, extended with
+  the native `title` column when needed, and never rebuilt. Electron-only columns
+  (`template_name`, `template_plan`, `longform`) are preserved. A `draft_versions` table
+  without `id`/`draft_id`/`label` is `storage_error`.
 - `PRAGMA journal_mode` is never changed; a 5 s busy timeout tolerates a running
   Electron instance.
 
@@ -303,12 +345,16 @@ update round-trips, ordering, `get` with and without `draftId`, and invalid payl
 M3.1 adds no new C ABI export: `latex.status`/`latex.compile` are exercised by
 `sciark-core/tests/m3_1_latex.rs` through the same dispatcher, with a stub Tectonic
 executable so the suite does not depend on a real installation.
+`core/scripts/smoke-m3_2.ps1` adds the M3.2 surface through the same C ABI: the static
+template catalogue, a draft snapshot, version listing, a restore that preserves
+`createdAt`, import/list of papers and deterministic BibTeX output.
 
 ```powershell
 pwsh core/scripts/smoke-abi.ps1
 pwsh core/scripts/smoke-abi.ps1 -DllPath C:\build\sciark_core.dll
 pwsh core/scripts/smoke-m2.ps1
 pwsh core/scripts/smoke-m3.ps1
+pwsh core/scripts/smoke-m3_2.ps1
 ```
 
 ### C# (WinUI 3)
@@ -384,16 +430,17 @@ the JSON envelope stays identical so payload handling is shared with the other c
 
 ## Verification
 
-Last verified on 2026-11-21 (M3.1) on Windows against the Fedora 43 WSL cross build
+Last verified on 2026-11-21 (M3.2) on Windows against the Fedora 43 WSL cross build
 (Rust 1.96):
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 108 passed, 0 failed (40 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,820,822 B, M3.1), `sciark-cli.exe` (11,893,628 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `2DDC5D61121B1BF8B8A7E2996EDF5007710A6F536D8985B400223D21B125EF90` |
-| `pwsh core/scripts/smoke-abi.ps1` | all 12 ABI checks pass (version 0.4.1; status 0 round-trip; malformed request → status 1) |
+| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 130 passed, 0 failed (49 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`) |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,996,465 B, M3.2), `sciark-cli.exe` (12,068,772 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `8177A25D3860C481357552B147F9EA396BDE28CB453257D6E1D167F61D56934F` |
+| `pwsh core/scripts/smoke-abi.ps1` | all 12 ABI checks pass (version 0.5.0; status 0 round-trip; malformed request → status 1) |
 | `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe, `papers.list` mapping/paging and typed `storage_error` checks pass through P/Invoke |
 | `pwsh core/scripts/smoke-m3.ps1` | draft list/get/save, blank and CJK drafts, update/createdAt, ordering and invalid payloads pass through P/Invoke (35 checks) |
+| `pwsh core/scripts/smoke-m3_2.ps1` | template catalogue, snapshot/versions/restore, identity preservation, BibTeX keys/ordering/escaping and invalid payloads pass through P/Invoke (48 checks) |
 | WinUI `NativeCore` probe (M2 build) | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |
 | WinUI M2 client, live run | `literature.search("microplastic sedimentation", 2 sources, limit 10)` → 10 results after merging 5 duplicates, per-source reports Crossref ok/20 hits, OpenAlex ok/20 hits; `papers.import` → `imported:1, duplicates:0`; read-only `%APPDATA%\SciArk` DB → `storage_error` with `dataDir/dbPath/storage{kind,writable,dbExists}` + 5 index projects. Screenshots: `platforms/windows/docs/screenshots/{radar,radar-import,storage-error}.png` |
 

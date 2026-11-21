@@ -853,6 +853,59 @@ paned > separator:hover {
   background-color: #fffdf7;
   color: #17201c;
 }
+/* M3.2：自动保存状态、模板/版本/引用对话框。 */
+.writing-autosave {
+  background-color: #e9e4d6;
+  color: #5f6e63;
+}
+.writing-autosave-unsaved {
+  background-color: #f1e7d5;
+  color: #7a5c2e;
+}
+.writing-autosave-saving {
+  background-color: #e6ecec;
+  color: #2f5350;
+}
+.writing-autosave-saved {
+  background-color: #e3ebe4;
+  color: #18372d;
+}
+.writing-cite-status {
+  font-size: 11px;
+}
+.writing-dialog {
+  background-color: #fbf8f1;
+}
+.writing-template-list,
+.writing-version-list {
+  background-color: #fcfaf4;
+  border: 1px solid #e2dccd;
+  border-radius: 10px;
+}
+.writing-template-list row,
+.writing-version-list row {
+  border-bottom: 1px solid #ede7d7;
+  padding: 2px 4px;
+}
+.writing-template-list row:last-child,
+.writing-version-list row:last-child {
+  border-bottom: none;
+}
+.writing-template-list row:selected {
+  background-color: #e3ebe4;
+}
+.writing-version-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #17201c;
+}
+.writing-version-status {
+  font-size: 11px;
+}
+.writing-version-empty {
+  font-size: 12px;
+  padding: 14px 12px;
+}
 "#;
 
 /// 载入主题。返回 false 表示没有可用的 display（无图形环境）。

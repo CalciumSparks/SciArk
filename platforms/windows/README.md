@@ -1,9 +1,9 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 + M3 / M3.1 写作舱）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 + M3 / M3.1 / M3.2 写作舱）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
-并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库**，以及 M3 / M3.1 的
-**写作舱草稿编辑器与本机 LaTeX 排版预览**。
+并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库**，以及 M3 / M3.1 / M3.2 的
+**写作舱草稿编辑器、本机 LaTeX 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
 - 工作区壳：左侧 00–09 模块导航 + 课题档案 + 原生核心状态
@@ -19,11 +19,15 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
 - **编译预览**（06，M3.1）：`latex.status` 检测本机 Tectonic，`latex.compile` 编译当前 LaTeX 源码，
   WebView2 显示真实 PDF；显示引擎、耗时、PDF 大小与编译时间，编译失败保留上一次成功预览并给出
   行列错误与完整日志；引擎缺失 / 不支持 / 超时都有独立提示，不伪造 PDF
+- **结构化工具体验**（06，M3.2）：`drafts.templates` 提供 article-en / ctexart-zh / report / ieee
+  四套模板；停止输入 1.5 秒后自动保存并显示状态；`drafts.snapshot / versions / restore` 创建、
+  浏览与恢复版本（恢复前自动再快照一次）；`papers.list` 选文献 + `papers.bibtex` 在光标处插入
+  `\cite{…}` 与唯一的 `\section*{References}` / `thebibliography`，重复引用不会重复条目
 - 核心缺失 / M2 / M3.1 方法未部署 / 网络失败都有可操作的应用内提示，不崩溃、不伪造数据
 - 浅色纸感 / 松绿配色（对齐 Electron 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
 
 > 平台状态：这不是功能对等版本。01 研究航图、03 方案设计仍是占位页，04–09 等 M3/M4 迁移。
-> 06 写作舱已接通 M3.1 的本机排版预览；引用插入、`.docx` 导出、协作等仍留待后续里程碑。
+> 06 写作舱已接通 M3.2 的模板、自动保存、版本历史与本机引用插入；`.docx` 导出、协作等仍留待后续里程碑。
 
 ## 构建
 
@@ -196,6 +200,32 @@ papers.list」，雷达检索和收入本身仍可使用。
 `latex.*` 需要 **core 0.4.1** 的 DLL；0.4.0 上会显示「当前核心还不支持 latex.status」并禁用编译，
 写作舱的草稿编辑与保存仍可用。
 
+### 模板、自动保存、版本与引用（M3.2）
+
+写作舱的日常写作流程由四个核心能力支撑，全部走 `drafts.*` / `papers.*`：
+
+- **模板选择器**：`drafts.templates {}` 返回固定顺序的四套模板（`article-en`、`ctexart-zh`、
+  `report`、`ieee`）；空态「从模板新建」与左栏「模板」按钮打开同一条对话框，逐项显示名称、语言、
+  章节结构与用途。创建时客户端把模板的 `sectionTitles` 转成空 `sections`，带上模板 `latexSource`
+  与 `templateId` 调一次 `drafts.save`；核心没有模板契约时提示需要 0.5.0，空白草稿仍可使用
+- **自动保存**：标题 / LaTeX / 章节内容停止输入 1.5 秒后触发一次 `drafts.save`（`DispatcherQueueTimer`），
+  保存期间继续输入会在本次完成后重新排期，页脚与工具行显示「正在保存」「已保存」或「已自动保存
+  较早的修改」；手动「保存草稿」会取消待执行的自动保存。自动保存失败只更新状态文字，不弹错误框
+- **版本历史**：`drafts.snapshot {projectId, draftId, label?}` 保存当前标题、章节、LaTeX 与模板，
+  可选说明留空为「未命名快照」；`drafts.versions` 按核心返回的最新在前显示最多 30 条
+  （说明、字数、相对时间、短 id）。恢复前先用 `drafts.snapshot` 写一条「恢复前自动快照」，
+  再 `drafts.restore` 应用所选版本，因此当前文字不会丢失；恢复会替换标题 / 章节 / LaTeX / 模板，
+  历史本身不会被删除。恢复前有确认对话框
+- **引用插入**：打开「插入引用」读取当前课题 `papers.list`（limit 200）供多选，点「插入 \cite{…}」
+  调 `papers.bibtex {projectId, ids}`，在 LaTeX 源码光标处插入 `\cite{key1,key2} `，并只用核心
+  返回的 `bibtex` 建唯一的 `\section*{References}` + `thebibliography`：已有 `\bibitem` 会跳过，
+  已有 `thebibliography` 则插在 `\end{thebibliography}` 前，否则整块插在 `\end{document}` 前；
+  重复插入不会重复条目。文献库为空时提示先去 02 收入文献
+
+`drafts.templates / versions / snapshot / restore` 与 `papers.bibtex` 需要 **core 0.5.0** 的 DLL；
+旧核心上这些工具会显示金色「当前核心还不支持 …」提示，草稿编辑、自动保存与编译预览不受影响。
+
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -220,6 +250,7 @@ platforms/windows/
 │  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 雷达与文献库类型
 │  ├─ DraftContracts.cs     #   drafts.list/get/save 的草稿、章节、保存请求模型
 │  ├─ LatexContracts.cs     #   latex.status / latex.compile 的状态、错误与编译结果模型
+│  ├─ DraftM32Contracts.cs  #   模板、版本快照、恢复与 BibTeX 结果模型
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
@@ -230,10 +261,11 @@ platforms/windows/
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
    ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
    ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库 + 06 写作舱）
-   ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑、编译预览、保存与降级
+   ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑、模板、自动保存、版本、引用、编译预览
    ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
    ├─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
-   └─ Models/DraftItems.cs  # 草稿列表行 / 章节行 / 本地字数估算
+   ├─ Models/DraftItems.cs  # 草稿列表行 / 章节行 / 本地字数估算
+   └─ Models/DraftM32Items.cs # 模板行 / 版本行模型
 ```
 
 ## 验证
@@ -249,6 +281,7 @@ $env:SCIARK_PROBE_LIBRARY = '1'
 $env:SCIARK_PROBE_LATEX = '1'
 $env:SCIARK_PROBE_LATEX_CTEX = '1'
 $env:SCIARK_PROBE_LATEX_TMP = '<scratch dir>\native-temp'
+$env:SCIARK_PROBE_DEMO = '1'   # 额外造一个带两篇文献的演示课题，供写作舱截图使用
 $env:SCIARK_TECTONIC = '<repo>\resources\tectonic\tectonic.exe'
 $env:SCIARK_TECTONIC_CACHE = '<repo>\resources\tectonic\cache'
 dotnet run --project platforms\windows\SciArk.NativeCore.Probe
@@ -272,6 +305,13 @@ M3.1 的排版检查：`LatexStatus` / `LatexCompileResult` 的 JSON 形状（�
 空 source 的 `invalid_params`、0.4.0 核心上的 `unknown_method` 降级；设置
 `SCIARK_PROBE_LATEX=1` 时用本机 Tectonic 真实编译最小 article，设置 `SCIARK_PROBE_LATEX_CTEX=1`
 时再编译一份 ctexart 中文文档；`SCIARK_PROBE_LATEX_TMP` 可模拟应用运行时覆盖 `TMP` / `TEMP`。
+M3.2 的写作工具检查：`DraftTemplateListResult` / `DraftVersionListResult` / `BibtexResult` 的 JSON
+形状、`drafts.templates` 固定顺序与字段、0.4.1 核心上的 `unknown_method` 降级；设置
+`SCIARK_PROBE_LIBRARY=1` 时创建一次性课题 → 按 `ctexart-zh` 保存草稿 → `drafts.snapshot` →
+`drafts.versions` → 修改后用 `drafts.restore` 恢复标题 / 章节 / 模板、再确认历史仍保留 →
+导入两篇文献 → `papers.bibtex` 空 ids 与两篇 ids 的键唯一性与 `thebibliography` 形状。设置
+`SCIARK_PROBE_DEMO=1` 时再创建一个带两篇文献的「城市河流微塑料的沉降通量」课题，供
+`artifacts/capture-writing-m32.ps1` 截取模板 / 引用 / 版本 / 恢复界面。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
@@ -284,10 +324,15 @@ M3.1 的排版检查：`LatexStatus` / `LatexCompileResult` 的 JSON 形状（�
 - [已收入文献库：收入后的课题库总数与文献列表](docs/screenshots/library.png)
 - [写作舱：0.4.0 核心下已保存的草稿、LaTeX 源码编辑器与保存状态](docs/screenshots/writing.png)
 - [写作舱排版预览：0.4.1 核心 + 本机 Tectonic 编译出的真实中文 PDF](docs/screenshots/writing-compile.png)
+- [写作舱模板选择器（M3.2）：四套 `drafts.templates` 模板](docs/screenshots/native/winui-writing-m32-templates.png)
+- [写作舱引用插入（M3.2）：`papers.bibtex` 生成的 `\cite` 与唯一参考文献块](docs/screenshots/native/winui-writing-m32-citation.png)
+- [写作舱版本历史（M3.2）：带说明的快照、字数与时间](docs/screenshots/native/winui-writing-m32-versions.png)
+- [写作舱恢复确认（M3.2）：说明恢复前自动快照](docs/screenshots/native/winui-writing-m32-restore.png)
+- [写作舱恢复完成（M3.2）：历史保留、标题恢复、恢复前快照入列](docs/screenshots/native/winui-writing-m32-restored.png)
 
-实测记录（2026-11-21，.NET SDK 9.0.321，`sciark_core.dll` **0.4.1** / contract 1，
-`11,820,822` 字节，SHA256 `2DDC5D61121B1BF8B8A7E2996EDF5007710A6F536D8985B400223D21B125EF90`；
-M3 阶段的 0.4.0 记录保留在表中）：
+实测记录（2026-11-21，.NET SDK 9.0.321，M3.2 使用 `sciark_core.dll` **0.5.0** / contract 1，
+`11,996,465` 字节，SHA256 `8177A25D3860C481357552B147F9EA396BDE28CB453257D6E1D167F61D56934F`；
+M3 / M3.1 的 0.4.0 / 0.4.1 记录保留在表中）：
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
@@ -296,6 +341,12 @@ M3 阶段的 0.4.0 记录保留在表中）：
 | 探针（core 0.4.0） | `$env:SCIARK_CORE_DLL=<0.4.0 dll>; $env:SCIARK_DATA_DIR='<可写目录>'; $env:SCIARK_PROBE_LIBRARY='1'; dotnet run --project SciArk.NativeCore.Probe` | **54/54 通过，退出码 0**；含 `drafts.save`（两章 + LaTeX）→ `list` → `get` → 无 id 取最新 → 原位更新，以及 `papers.list` 往返 |
 | 探针（core 0.4.1 + 排版） | 同上再加 `SCIARK_PROBE_LATEX='1'`、`SCIARK_PROBE_LATEX_CTEX='1'`、`SCIARK_PROBE_LATEX_TMP='<scratch>\native-temp'`、`SCIARK_TECTONIC`、`SCIARK_TECTONIC_CACHE` | **64/64 通过，退出码 0**；`papers` 12 项 + `drafts` 11 项 + `latex.status` / 空 source 校验 / 真实编译最小 article / ctexart 中文文档 |
 | 探针（core 0.4.0 排版降级） | 0.4.0 DLL + `SCIARK_PROBE_LATEX='1'` | 39/39 通过；`latex.*` 为 JSON `unknown_method`，界面显示金色提示并禁用编译 |
+| 探针（core 0.5.0 + M3.2） | `SCIARK_CORE_DLL=<0.5.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **76/76 通过，退出码 0**；含 `drafts.templates` / `snapshot` / `versions` / `restore`、`papers.bibtex` 两篇键唯一与 `thebibliography`，以及演示课题两篇文献 |
+| 写作舱模板选择器 | 06 → 「从模板新建」 | 四套模板卡片（English Article / 中文期刊论文 / Research Report / IEEE Conference Paper）与「使用」按钮；`使用模板 中文期刊论文` 创建 ctexart 草稿 |
+| 写作舱自动保存 + 引用 | 模板创建 → 改标题 → 插入引用 → 选中 River microplastics → 插入 | 状态行「已插入 \cite{wei2024river}，并补充 1 条参考文献条目」；LaTeX 源码含 `\cite{wei2024river}` 与唯一 `\section*{References}` / `thebibliography`；页脚「已保存 … · 自动保存」 |
+| 写作舱版本历史 | 版本历史 → 输入说明「初稿快照」→ 创建快照 | 列表显示「初稿快照 · 0 字 · 刚刚 · 短 id」；恢复按钮与「恢复前会自动创建快照」说明可见 |
+| 写作舱恢复 | 快照「恢复演练前」→ 改标题 → 选「初稿快照」→ 恢复 | 历史变为 3 条（含恢复前自动快照）；标题恢复为原值；状态「已恢复到「初稿快照」；恢复前的文字保存在「恢复前自动快照」」 |
+| 解决方案构建（M3.2 最终） | `dotnet build SciArk.Windows.sln -p:Platform=x64` | 0 警告 0 错误 |
 | 探针（core 0.3.0 降级） | 同上，DLL 换回 0.3.0、`SCIARK_PROBE_LIBRARY=0` | 35/35 通过，退出码 0；`drafts.*` 为 JSON `unknown_method`，界面显示金色降级提示且不伪造保存 |
 | 探针（核心未部署） | 移走 `sciark_core.dll` 后同上 | 降级检查通过，退出码 2（属预期） |
 | 运行（默认目录） | `SciArk.WinUI.exe` | 核心 0.4.1 就绪；`%APPDATA%\SciArk\sciark.db` 只读 → 结构化存储面板 + 最近记录兜底 |
@@ -336,9 +387,10 @@ Release 构建不包含这些分支。
 - `SCIARK_WINUI_PREVIEW` 是 Debug 专用；发布构建不包含
 - 文献库当前一次读取最近 200 篇（`limit=200, offset=0`）；核心的 `papers.list` 已支持分页，
   界面暂未做翻页，超过 200 篇时会明确显示「共 N 篇 · 显示最近 200 篇」
-- 写作舱（M3.1）：LaTeX 源码 / 章节内容可编辑并由核心持久化；排版预览依赖本机 Tectonic
-  （通过 `SCIARK_TECTONIC` / `SCIARK_TECTONIC_CACHE` 指定，未内嵌引擎），首次编译需要网络下载宏包；
-  引用插入与 `.docx` 导出尚未实现；草稿列表一次读取核心返回的全部草稿，暂未分页
+- 写作舱（M3.2）：LaTeX 源码 / 章节内容可编辑并由核心持久化；模板、1.5 秒自动保存、版本
+  快照与恢复、引用插入均已接通。排版预览依赖本机 Tectonic（通过 `SCIARK_TECTONIC` /
+  `SCIARK_TECTONIC_CACHE` 指定，未内嵌引擎），首次编译需要网络下载宏包；`.docx` 导出与协作
+  尚未实现；草稿列表一次读取核心返回的全部草稿、版本历史最多 30 条，暂未分页
 - 编译失败的完整日志只显示在界面中，不落盘；临时 PDF 的清理是 best-effort（WebView2 仍占用时
   会在下次打开写作舱时删除），不写入项目目录、不上传源码
 - 01 研究航图 / 03 方案设计仍是占位页（M2/M3）；04–09 等 M3/M4
