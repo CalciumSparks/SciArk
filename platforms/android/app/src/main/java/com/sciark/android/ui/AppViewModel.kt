@@ -11,6 +11,7 @@ import com.sciark.android.data.NewProjectDraft
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
+import com.sciark.android.data.StoredPaper
 import com.sciark.android.ui.workspace.WorkModules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,9 @@ class AppViewModel(
 
     private val _state = MutableStateFlow(AppUiState(coreLabel = repository.coreLabel))
     val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    /** 只接受最后一次 `papers.list` 请求的结果，避免切项目时旧响应覆盖新状态。 */
+    private var libraryLoadToken: Int = 0
 
     init {
         refresh()
@@ -63,14 +67,16 @@ class AppViewModel(
                 project = project,
                 moduleId = WorkModules.overview.id,
             ),
-            // 换项目时清空上一次检索结果，避免把 A 项目的文献导入到 B 项目。
+            // 换项目时清空上一次检索结果与文献库，避免把 A 项目的文献导入或展示到 B 项目。
             literature = _state.value.literature.copy(
                 result = null,
                 selectedIndexes = emptySet(),
                 error = null,
                 importError = null,
             ),
+            library = PapersLibraryUiState(projectId = project.id),
         )
+        loadStoredPapers(project.id)
     }
 
     fun openProjectById(id: String, fallback: ProjectSummary? = null) {
@@ -127,8 +133,11 @@ class AppViewModel(
                         project = project,
                         moduleId = WorkModules.overview.id,
                     ),
+                    library = PapersLibraryUiState(projectId = project.id),
                     notice = "项目「${project.title}」已创建",
                 )
+                // 新课题理论上没有文献，仍向内核读取一次，保持“真实数据、不臆造”的约定。
+                loadStoredPapers(project.id)
             }.onFailure { failure ->
                 _state.value = _state.value.copy(
                     creating = false,
@@ -157,6 +166,10 @@ class AppViewModel(
             val literature = _state.value.literature
             if (!literature.sourcesLoaded && !literature.sourcesLoading && literature.sourcesError == null) {
                 loadLiteratureSources()
+            }
+            val library = _state.value.library
+            if (!library.loaded && !library.loading) {
+                loadStoredPapers(workspace.project.id)
             }
         }
     }
@@ -295,19 +308,79 @@ class AppViewModel(
                 }
             }.onSuccess { imported ->
                 updateLiterature { it.copy(importing = false, selectedIndexes = emptySet()) }
-                _state.value = _state.value.copy(
-                    notice = if (imported.duplicates > 0) {
-                        "已收入 ${imported.imported} 篇文献，跳过 ${imported.duplicates} 篇重复记录"
-                    } else {
-                        "已收入 ${imported.imported} 篇文献"
-                    },
-                )
+                if (_state.value.workspace?.project?.id == workspace.project.id) {
+                    _state.value = _state.value.copy(
+                        notice = if (imported.duplicates > 0) {
+                            "已收入 ${imported.imported} 篇文献，跳过 ${imported.duplicates} 篇重复记录"
+                        } else {
+                            "已收入 ${imported.imported} 篇文献"
+                        },
+                    )
+                    // 收入成功后重新读取 `papers.list`，让雷达显示课题内真实总篇数与题录。
+                    loadStoredPapers(workspace.project.id, force = true)
+                }
             }.onFailure { failure ->
                 updateLiterature {
                     it.copy(importing = false, importError = "导入失败：${describe(failure)}")
                 }
             }
         }
+    }
+
+    /**
+     * 读取 `papers.list`：课题内已存文献总篇数与当前页题录。
+     * DemoCore 或旧 JNI 会返回 unsupported，界面如实显示错误，不在本地臆造文献。
+     */
+    fun loadStoredPapers(projectId: String, force: Boolean = false) {
+        if (projectId.isBlank()) return
+        val library = _state.value.library
+        if (library.loading && !force) return
+        if (!force && library.loaded) return
+        val token = ++libraryLoadToken
+        _state.value = _state.value.copy(
+            library = library.copy(
+                projectId = projectId,
+                loading = true,
+                error = null,
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.listPapers(
+                        projectId = projectId,
+                        limit = CoreContract.DEFAULT_PAPERS_LIMIT,
+                    )
+                }
+            }.onSuccess { result ->
+                if (token != libraryLoadToken) return@onSuccess
+                if (_state.value.workspace?.project?.id != projectId) return@onSuccess
+                _state.value = _state.value.copy(
+                    library = PapersLibraryUiState(
+                        projectId = projectId,
+                        total = result.total,
+                        papers = result.papers,
+                        loaded = true,
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != libraryLoadToken) return@onFailure
+                if (_state.value.workspace?.project?.id != projectId) return@onFailure
+                _state.value = _state.value.copy(
+                    library = _state.value.library.copy(
+                        projectId = projectId,
+                        loading = false,
+                        loaded = true,
+                        error = "文献库读取失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryStoredPapers() {
+        val projectId = _state.value.workspace?.project?.id ?: return
+        loadStoredPapers(projectId, force = true)
     }
 
     fun showNotice(message: String?) {
@@ -371,6 +444,7 @@ data class AppUiState(
     val dataDir: String = "",
     val coreLabel: String = "",
     val literature: LiteratureUiState = LiteratureUiState(),
+    val library: PapersLibraryUiState = PapersLibraryUiState(),
 )
 
 data class LaunchUiState(
@@ -399,4 +473,14 @@ data class LiteratureUiState(
     val selectedIndexes: Set<Int> = emptySet(),
     val importing: Boolean = false,
     val importError: String? = null,
+)
+
+/** M2.1 `papers.list` 的界面状态；只保存共享内核真实返回的课题文献。 */
+data class PapersLibraryUiState(
+    val projectId: String = "",
+    val total: Int = 0,
+    val papers: List<StoredPaper> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
 )

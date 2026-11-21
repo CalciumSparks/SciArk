@@ -171,6 +171,25 @@ impl Core {
                 let result = papers::import_papers(&conn, &project_id, &records)?;
                 to_value(&result, "papers import result")
             }
+            "papers.list" => {
+                let input: papers::ListPapersParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.list params: {err}"))
+                    })?;
+                let (project_id, page) = papers::validate_list(input)?;
+                if !self.paths.db_path.exists() {
+                    // Pure read of a profile that never imported a paper: do not create a
+                    // database as a side effect of listing.
+                    return to_value(&papers::ListPapersResult::default(), "papers list");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = papers::list_papers(&conn, &project_id, page)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "papers list")
+            }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"
             ))),
@@ -244,6 +263,12 @@ impl Core {
         index_projects: Vec<ProjectSummary>,
     ) -> CoreError {
         attach_storage_data(error, &self.paths, index_projects)
+    }
+
+    /// Attach the recoverable project list to a read-path storage error.
+    fn with_index_storage_data(&self, error: CoreError) -> CoreError {
+        let index = self.index_projects();
+        self.with_storage_data(error, index)
     }
 
     fn open_store(&self) -> Result<rusqlite::Connection, CoreError> {

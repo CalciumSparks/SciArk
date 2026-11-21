@@ -28,7 +28,7 @@ pub fn build(
     intro_title.set_xalign(0.0);
     let intro_text = gtk::Label::new(Some(
         "M2 通过 native core 调用 Crossref 与 OpenAlex，只取元数据，不下载 PDF、不需要账号或密钥。\
-         检索结果由 core 去重；入库后可在后续里程碑的文献库中引用。",
+         检索结果由 core 去重；收入课题后会立刻出现在下方的「已收入文献」卡片中。",
     ));
     intro_text.add_css_class("muted");
     intro_text.set_xalign(0.0);
@@ -36,6 +36,8 @@ pub fn build(
     intro.append(&intro_title);
     intro.append(&intro_text);
     parent.append(&intro);
+
+    let library = super::library::build(state, project, parent);
 
     let query_entry = gtk::Entry::new();
     query_entry.set_placeholder_text(Some("输入主题、作者或 DOI，例如：digital transformation innovation"));
@@ -347,6 +349,7 @@ pub fn build(
         let import_status = import_status.clone();
         let window = window.clone();
         let rebuild_rows = rebuild_rows.clone();
+        let library = library.clone();
         move |_| {
             let chosen: Vec<LiteratureRecord> = records
                 .borrow()
@@ -362,15 +365,25 @@ pub fn build(
             import_status.set_text(&format!("正在导入 {} 篇…", chosen.len()));
             match state.client.import_papers(&project_id, &chosen) {
                 Ok(summary) => {
-                    import_status.set_text(&format!(
-                        "已收入 {} 篇；{} 篇重复（按 DOI/标题去重）。课题列表已刷新。",
-                        summary.imported, summary.duplicates
-                    ));
+                    // 导入后立即重读 papers.list：卡片计数/列表与 SQLite 同步，
+                    // 不用导入返回值推测库大小。
+                    let library_note = match library.reload() {
+                        Ok(total) => format!("文献库现有 {total} 篇"),
+                        Err(error) => format!("但读取文献库失败：{error}"),
+                    };
                     match state.reload_projects() {
-                        Ok(()) => state.refresh_ui(),
+                        Ok(()) => {
+                            state.refresh_ui();
+                            import_status.set_text(&format!(
+                                "已收入 {} 篇；{} 篇重复（按 DOI/标题去重）。{}。",
+                                summary.imported, summary.duplicates, library_note
+                            ));
+                        }
                         Err(error) => import_status.set_text(&format!(
-                            "已收入 {} 篇，但刷新课题列表失败：{}",
+                            "已收入 {} 篇；{} 篇重复。{}。但刷新课题列表失败：{}",
                             summary.imported,
+                            summary.duplicates,
+                            library_note,
                             error.user_message()
                         )),
                     }
@@ -507,7 +520,7 @@ fn report_chip(report: &SourceReport) -> gtk::Label {
     label
 }
 
-fn source_name(source: &str) -> &str {
+pub(super) fn source_name(source: &str) -> &str {
     match source {
         "crossref" => "Crossref",
         "openalex" => "OpenAlex",

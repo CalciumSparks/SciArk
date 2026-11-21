@@ -203,6 +203,32 @@ public sealed class NativeCoreClient
         });
     }
 
+    /// <summary>
+    /// Lists papers stored in one project, newest first (<c>papers.list</c>, core 0.3.0).
+    /// Callers should treat <c>unknown_method</c> as "this core predates the library" rather than
+    /// as a general failure.
+    /// </summary>
+    public PaperListResult ListPapers(string projectId, int limit = 50, int offset = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        if (limit is < 1 or > 200)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "limit must be between 1 and 200.");
+        }
+
+        if (offset < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(offset), offset, "offset must be zero or greater.");
+        }
+
+        return Invoke<PaperListResult>("papers.list", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["limit"] = limit,
+            ["offset"] = offset
+        });
+    }
+
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
     public static string? ReadNativeVersionString()
     {

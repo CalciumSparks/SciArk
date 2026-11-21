@@ -151,6 +151,37 @@ data class ImportResult(
     val duplicates: Int = 0,
 )
 
+/** `papers.list` 的一条课题内已存文献；字段与内核 0.3.0 的 11 个键一一对应。 */
+@Serializable
+data class StoredPaper(
+    val id: String = "",
+    val title: String = "",
+    val authors: List<String> = emptyList(),
+    val year: Long? = null,
+    val venue: String = "",
+    val doi: String? = null,
+    @SerialName("abstract") val abstractText: String = "",
+    val source: String = "",
+    val citationCount: Long = 0,
+    val tags: List<String> = emptyList(),
+    val addedAt: String = "",
+)
+
+/** `papers.list` 结果：total 是课题内总篇数（不受 limit/offset 影响）。 */
+@Serializable
+data class StoredPapersResult(
+    val total: Int = 0,
+    val papers: List<StoredPaper> = emptyList(),
+)
+
+/** `papers.list` 参数；limit 由内核限制为 1..200，默认 50。 */
+@Serializable
+data class PapersListParams(
+    val projectId: String,
+    val limit: Int = CoreContract.DEFAULT_PAPERS_LIMIT,
+    val offset: Int = 0,
+)
+
 /** 契约层错误：code 来自内核，message 可直接展示给用户。 */
 class CoreException(
     val code: String,
@@ -163,6 +194,12 @@ class CoreException(
  * UI / 仓库只通过这里接触 JSON，Rust 内核接入后这一层不需要修改。
  */
 object CoreContract {
+    /** `papers.list` 默认页大小，与内核契约一致。 */
+    const val DEFAULT_PAPERS_LIMIT: Int = 50
+
+    /** 内核允许的单页上限；超出时由内核返回 invalid_params。 */
+    const val MAX_PAPERS_LIMIT: Int = 200
+
     /** 宽松解析：核心未来加入字段时，旧客户端不应崩溃。 */
     val json = Json {
         ignoreUnknownKeys = true
@@ -245,6 +282,19 @@ object CoreContract {
             ImportPapersParams.serializer(),
             ImportPapersParams(projectId = projectId, records = records),
         ).jsonObject
+
+    fun papersListParams(
+        projectId: String,
+        limit: Int = DEFAULT_PAPERS_LIMIT,
+        offset: Int = 0,
+    ): JsonObject = json.encodeToJsonElement(
+        PapersListParams.serializer(),
+        PapersListParams(
+            projectId = projectId.trim(),
+            limit = limit,
+            offset = offset,
+        ),
+    ).jsonObject
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */

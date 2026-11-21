@@ -4,7 +4,8 @@
 //! Android (JNI) and Linux (GTK 4) clients:
 //!
 //! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
-//!   `projects.list/open/create`, `settings.get`) against a local SQLite database.
+//!   `projects.list/open/create`, `settings.get`, `literature.sources/search`,
+//!   `papers.import/list`) against a local SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
 //!   `sciark_core_version`) used by the WinUI 3 client.
 //! - [`store`] owns the only database writer; migrations are additive.
@@ -31,7 +32,10 @@ pub use model::{
     Bootstrap, CreateProjectParams, ProjectSummary, ResearchType, Settings, Stage, Theme,
     CONTRACT_VERSION,
 };
-pub use papers::{ImportPapersParams, ImportResult, PaperRecord};
+pub use papers::{
+    ImportPapersParams, ImportResult, ListPage, ListPapersParams, ListPapersResult, PaperRecord,
+    PaperSummary,
+};
 pub use paths::CorePaths;
 pub use settings::load_settings;
 pub use storage::{probe_writable, StorageKind};

@@ -31,6 +31,7 @@ import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
 import com.sciark.android.ui.LiteratureUiState
+import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.WorkspaceState
 import com.sciark.android.ui.components.BackButton
 import com.sciark.android.ui.components.DetailRow
@@ -68,6 +69,7 @@ fun WorkspaceScreen(
     settings: Settings,
     dataDir: String,
     literature: LiteratureUiState,
+    library: PapersLibraryUiState,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -77,6 +79,7 @@ fun WorkspaceScreen(
     onToggleLiteraturePaper: (Int) -> Unit,
     onToggleAllLiteraturePapers: () -> Unit,
     onImportSelectedPapers: () -> Unit,
+    onRetryStoredPapers: () -> Unit,
     onRetryLiteratureSources: () -> Unit,
 ) {
     val project = workspace.project
@@ -110,6 +113,7 @@ fun WorkspaceScreen(
                 settings = settings,
                 dataDir = dataDir,
                 literature = literature,
+                library = library,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -117,6 +121,7 @@ fun WorkspaceScreen(
                 onToggleLiteraturePaper = onToggleLiteraturePaper,
                 onToggleAllLiteraturePapers = onToggleAllLiteraturePapers,
                 onImportSelectedPapers = onImportSelectedPapers,
+                onRetryStoredPapers = onRetryStoredPapers,
                 onRetryLiteratureSources = onRetryLiteratureSources,
             )
         }
@@ -215,6 +220,7 @@ private fun ModuleBody(
     settings: Settings,
     dataDir: String,
     literature: LiteratureUiState,
+    library: PapersLibraryUiState,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -222,6 +228,7 @@ private fun ModuleBody(
     onToggleLiteraturePaper: (Int) -> Unit,
     onToggleAllLiteraturePapers: () -> Unit,
     onImportSelectedPapers: () -> Unit,
+    onRetryStoredPapers: () -> Unit,
     onRetryLiteratureSources: () -> Unit,
 ) {
     when (module.id) {
@@ -230,6 +237,7 @@ private fun ModuleBody(
         WorkModules.literature.id -> LiteratureRadarScreen(
             project = project,
             literature = literature,
+            library = library,
             coreLabel = coreLabel,
             onQueryChange = onLiteratureQueryChange,
             onToggleSource = onToggleLiteratureSource,
@@ -238,6 +246,7 @@ private fun ModuleBody(
             onTogglePaper = onToggleLiteraturePaper,
             onToggleAll = onToggleAllLiteraturePapers,
             onImport = onImportSelectedPapers,
+            onRetryLibrary = onRetryStoredPapers,
             onRetrySources = onRetryLiteratureSources,
         )
 
@@ -288,6 +297,7 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
     SectionCard {
         Bullet("启动页最近项目、本地项目文件导入与新建项目")
         Bullet("文献雷达：数据源目录、跨源检索、逐源报告、收入当前课题")
+        Bullet("本地文献库：收入后由 papers.list 读回总篇数与已存题录")
         Bullet("工作区模块导航；写作 / 计算 / AI / 协作随内核接入")
         Spacer(Modifier.height(10.dp))
         Text(
@@ -373,7 +383,7 @@ private fun SettingsModule(
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.2.0 · M2 里程碑",
+            text = "SciArk Android 0.3.0 · M2.1 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )

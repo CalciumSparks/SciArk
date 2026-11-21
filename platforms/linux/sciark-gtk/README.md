@@ -1,21 +1,24 @@
-# SciArk GTK 4 客户端（Linux，M2）
+# SciArk GTK 4 客户端（Linux，M2.1）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
-当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2 文献雷达**：
+当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.1 文献雷达与已收入文献库**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
 - 工作区：课题侧栏 + 11 个模块入口，M1 接通「研究工作台」，M2 接通「文献雷达」
   （Crossref / OpenAlex 检索、按来源显示状态、勾选后经 `papers.import` 收入课题），
   其余模块为 M3–M5 占位页；
+- 已收入文献库：模块 02 顶部的「已收入文献」卡片经 `papers.list` 显示课题文献总数
+  与最近 50 篇（标题 / 年份 / 期刊或会议 / 来源）；打开课题即读取，导入成功后立即刷新，
+  空库与读取失败是两种独立状态；
 - 存储恢复：core 返回 `storage_error` 时显示真实数据目录 / 数据库路径 / 失败类型，
   并允许另选一个可写数据目录，而不是静默空列表；
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
   `protocol/native-core-v1.md` 的 JSON envelope；
 - 也可用 `--fixture` 或 `--no-default-features` 以本地 JSON 样例独立运行
-  （样例不联网，文献检索会明确提示改用 native core）。
+  （样例不联网，文献检索与文献库都会明确提示改用 native core，不伪造数据）。
 
 ![启动器](screenshots/launch.png)
 
@@ -27,15 +30,20 @@
 
 ![文献雷达](screenshots/literature.png)
 
-勾选一条结果后经 `papers.import` 收入课题，界面显示 core 返回的入库/去重计数：
+勾选一条结果后经 `papers.import` 收入课题，界面显示 core 返回的入库/去重计数，
+「已收入文献」卡片同时刷新为 `papers.list` 返回的真实总数：
 
 ![文献入库](screenshots/literature-imported.png)
+
+关闭并重新打开课题后，文献库卡片在打开时重新调用 `papers.list`（不是进程内缓存）：
+
+![已收入文献](screenshots/library.png)
 
 core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_missing）：
 
 ![存储恢复](screenshots/storage-error.png)
 
-> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m2`），
+> 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m21-data`），
 > 不是样例数据；`sciark.db` 由 core 创建，文献检索使用的是真实网络请求。
 
 ## Fedora 依赖
@@ -101,35 +109,38 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 27 passed：envelope / fixture / native core 往返 / M2 契约参数 / storage_error 解析
+# 30 passed：envelope / fixture / native core 往返 / M2 契约参数 / papers.list / storage_error 解析
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
-创建真实 `sciark.db`，走完 `version → bootstrap → create → list → open`，验证客户端
-序列化与 core 方法表一致。
+创建真实 `sciark.db`，走完 `version → bootstrap → create → list → open →
+papers.import → papers.list`，验证客户端序列化与 core 方法表一致（core 尚未实现
+`papers.list` 时该分支会按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
 
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png` 后退出 |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
 
 截图模式使用 GTK 自身的 `GskRenderer::render_texture`，不依赖 `grim`、
 `gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证。文献页会真的发起一次
-`literature.search`（等待最多 16 秒）并尝试导入第一条结果，因此需要网络：
+`literature.search`（等待最多 16 秒）并尝试导入第一条结果，随后关闭并重开课题，
+验证 `papers.list` 在打开课题时的真实读取，因此需要网络：
 
 ```bash
-SCIARK_DATA_DIR=/tmp/sciark-m2 cargo run -- --capture /tmp/sciark-capture
+SCIARK_DATA_DIR=/tmp/sciark-m21-data cargo run -- --capture /tmp/sciark-m21-capture
 ```
 
-用样例后端截图（不联网，文献检索会显示 “unavailable” 错误条）：
+用样例后端截图（不联网，文献检索与文献库都会显示 “unavailable” 错误条，
+样例后端不伪造文献）：
 
 ```bash
-cargo run -- --fixture ../shared/linux/bootstrap.fixture.json \
+cargo run -- --fixture ../../shared/linux/bootstrap.fixture.json \
   --capture /tmp/sciark-capture
 ```
 
@@ -176,11 +187,17 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
 `projects.create`、`settings.get`、`literature.sources`、`literature.search`、
-`papers.import`。
+`papers.import`、`papers.list`。
 
 `literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
 仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
 `papers.import` 只发送用户勾选的归一化记录，入库与去重同样由 core 完成。
+
+`papers.list` 参数是 `{projectId, limit, offset}`（`limit` 默认 50，范围 1–200；
+`offset` 默认 0），返回 `{total, papers:[…]}`，按入库时间倒序、同一时间按 id 升序。
+`papers` 表尚不存在时返回空列表而不是错误；客户端只渲染当前页，总数大于已显示
+条数时在卡片底部标注还有更多。样例后端对 `papers.list` 返回 `unavailable`，
+不返回任何编造文献。
 
 core 打开数据库失败时返回 `storage_error`，`error.data` 带
 `{dataDir, dbPath, storage:{kind,writable,dbExists}, projects}`。客户端据此显示
@@ -205,6 +222,7 @@ src/
     create_dialog.rs   新建课题表单
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
+    library.rs         M2.1 已收入文献：计数、分页列表、空/错误状态
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
@@ -215,6 +233,8 @@ src/
 - M2 只开放 Crossref / OpenAlex 两个来源；Europe PMC、校园/知网等来源由 core
   标记为不可用，界面只显示原因，不伪造结果。
 - 文献检索不下载 PDF、不需要账号或密钥；结果只取元数据。
+- 已收入文献库一次只显示最近 50 篇（`papers.list` 单页），卡片底部用 `total`
+  标注课题真实总数；翻页/搜索留待后续里程碑。
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。

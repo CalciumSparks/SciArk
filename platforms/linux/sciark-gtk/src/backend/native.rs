@@ -56,7 +56,7 @@ mod tests {
     use super::*;
     use sciark_core::CorePaths;
 
-    use crate::backend::{CoreClient, CreateProjectInput, CONTRACT_VERSION};
+    use crate::backend::{CoreClient, CreateProjectInput, LiteratureRecord, CONTRACT_VERSION};
     /// 端到端校验：客户端序列化 → core 方法表 → SQLite → 读取。
     #[test]
     fn native_core_round_trips_contract_methods() {
@@ -95,6 +95,42 @@ mod tests {
 
         let opened = client.open_project(&created.id).expect("projects.open");
         assert_eq!(opened.id, created.id);
+
+        // M2.1：入库 → 列出。core 0.2.0 还没有 papers.list 时跳过该段，
+        // 0.3.0 落地后同一测试自动覆盖真实 SQLite 往返。
+        let record = LiteratureRecord {
+            title: "GTK 文献库往返测试".into(),
+            authors: vec!["Ada Lovelace".into()],
+            year: Some(2024),
+            venue: "SciArk Tests".into(),
+            doi: Some("10.9999/gtk-roundtrip".into()),
+            abstract_text: String::new(),
+            url: None,
+            source: "crossref".into(),
+        };
+        let summary = client
+            .import_papers(&created.id, &[record])
+            .expect("papers.import");
+        assert_eq!(summary.imported, 1);
+        assert_eq!(summary.duplicates, 0);
+
+        match client.list_papers(&created.id, 50, 0) {
+            Ok(list) => {
+                assert_eq!(list.total, 1);
+                assert_eq!(list.papers.len(), 1);
+                let paper = &list.papers[0];
+                assert!(!paper.id.is_empty(), "core 应返回文献 id");
+                assert_eq!(paper.title, "GTK 文献库往返测试");
+                assert_eq!(paper.year, Some(2024));
+                assert_eq!(paper.venue, "SciArk Tests");
+                assert_eq!(paper.source, "crossref");
+                assert_eq!(paper.authors, vec!["Ada Lovelace"]);
+            }
+            Err(error) if error.code() == Some("method_not_found") => {
+                eprintln!("sciark-core 尚未实现 papers.list；GTK 界面会显示明确的不可用状态。");
+            }
+            Err(error) => panic!("papers.list 失败：{error:?}"),
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

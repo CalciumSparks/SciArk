@@ -183,6 +183,45 @@ pub struct ImportSummary {
     pub duplicates: u64,
 }
 
+/// `papers.list` 中一篇已入库文献（契约 v1，core 0.3.0 起）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredPaper {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, deserialize_with = "deserialize_authors")]
+    pub authors: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_year")]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub venue: String,
+    #[serde(default, deserialize_with = "deserialize_optional_string")]
+    pub doi: Option<String>,
+    /// JSON 字段名是 `abstract`（Rust 关键字冲突）。
+    #[serde(rename = "abstract", default)]
+    pub abstract_text: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub citation_count: u64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub added_at: String,
+}
+
+/// `papers.list` 的返回体：`total` 是课题库总数，`papers` 是当前分页。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperList {
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub total: u64,
+    #[serde(default)]
+    pub papers: Vec<StoredPaper>,
+}
+
 /// `authors` 契约是字符串数组；容错接收单个字符串和对象数组，避免旧 core 直接崩掉。
 fn deserialize_authors<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
@@ -239,6 +278,19 @@ where
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(text),
         Some(other) => Some(other.to_string()),
+    })
+}
+
+fn deserialize_u64<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => number.as_u64().unwrap_or(0),
+        Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
+        Some(_) => 0,
     })
 }
 
@@ -483,6 +535,20 @@ impl<T: Transport> CoreClient<T> {
             json!({ "projectId": project_id, "records": records }),
         )?)
     }
+
+    /// M2.1：读取课题已入库文献。core 契约默认 `limit` 50、范围 1..=200，
+    /// 按入库时间倒序返回；界面一次展示一页，用 `total` 说明库总量。
+    pub fn list_papers(
+        &self,
+        project_id: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<PaperList, CoreError> {
+        decode(self.call(
+            "papers.list",
+            json!({ "projectId": project_id, "limit": limit, "offset": offset }),
+        )?)
+    }
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
@@ -667,5 +733,74 @@ mod tests {
         assert!(!sources[1].enabled);
         assert!(sources[1].campus);
         assert_eq!(sources[1].reason.as_deref(), Some("not available in native M2"));
+    }
+
+    #[test]
+    fn papers_list_serializes_contract_params_and_parses_result() {
+        let (client, request) = capturing_client(json!({
+            "total": 3,
+            "papers": [
+                {
+                    "id": "paper-1",
+                    "title": "Digital transformation and innovation",
+                    "authors": ["Ada Lovelace", "Alan Turing"],
+                    "year": 2020,
+                    "venue": "Research Policy",
+                    "doi": "10.1016/j.respol.2020.103920",
+                    "abstract": "Study of …",
+                    "source": "crossref",
+                    "citationCount": 42,
+                    "tags": ["digital", "innovation"],
+                    "addedAt": "2026-11-20T10:00:00Z"
+                },
+                {
+                    "id": "paper-2",
+                    "title": "Second paper",
+                    "authors": "Grace Hopper",
+                    "year": "2019",
+                    "venue": "IEEE Annals",
+                    "source": "openalex"
+                }
+            ]
+        }));
+
+        let list = client
+            .list_papers("p1", 50, 100)
+            .expect("应解析文献库列表");
+        assert_eq!(list.total, 3);
+        assert_eq!(list.papers.len(), 2);
+        let first = &list.papers[0];
+        assert_eq!(first.authors, vec!["Ada Lovelace", "Alan Turing"]);
+        assert_eq!(first.year, Some(2020));
+        assert_eq!(first.doi.as_deref(), Some("10.1016/j.respol.2020.103920"));
+        assert_eq!(first.abstract_text, "Study of …");
+        assert_eq!(first.citation_count, 42);
+        assert_eq!(first.tags, vec!["digital", "innovation"]);
+        assert_eq!(first.added_at, "2026-11-20T10:00:00Z");
+
+        // 旧/精简 payload：缺省的可选字段不应让界面崩溃。
+        let second = &list.papers[1];
+        assert_eq!(second.authors, vec!["Grace Hopper"]);
+        assert_eq!(second.year, Some(2019));
+        assert_eq!(second.citation_count, 0);
+        assert!(second.tags.is_empty());
+        assert!(second.doi.is_none());
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.list");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["limit"], 50);
+        assert_eq!(sent["params"]["offset"], 100);
+    }
+
+    #[test]
+    fn paper_list_tolerates_null_counts() {
+        let list: PaperList = serde_json::from_value(json!({
+            "total": null,
+            "papers": [{ "id": "p1", "title": "T", "citationCount": null }]
+        }))
+        .expect("null 计数应退化为 0");
+        assert_eq!(list.total, 0);
+        assert_eq!(list.papers[0].citation_count, 0);
     }
 }

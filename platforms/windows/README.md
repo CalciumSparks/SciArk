@@ -1,14 +1,17 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 文献雷达）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 文献雷达 / 文献库）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
-并接入了 M2 的两个切片：**可恢复的存储错误**和**文献雷达**。
+并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**和**已收入文献库**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
 - 工作区壳：左侧 00–09 模块导航 + 课题档案 + 原生核心状态
 - **存储恢复**：`app.bootstrap` 返回 `storage_error` 时展示数据目录 / 数据库路径 / 错误详情，
   可打开系统目录选择器、校验写入、记住选择并原地重试；绝不把打不开的库显示成空库
 - **文献雷达**（02）：Crossref / OpenAlex 检索、逐来源状态报告、结果卡片、勾选后收入当前课题
+- **已收入文献库**（02）：收入后调用 `papers.list`，显示当前课题库总篇数和按时间倒序的
+  已收入文献（标题 / 年份 / 期刊 / 来源）；打开课题时自动重读，可手动刷新；空库、分页截断、
+  核心未部署、存储不可写都有独立文案
 - 核心缺失 / M2 方法未部署 / 网络失败都有可操作的应用内提示，不崩溃、不伪造数据
 - 浅色纸感 / 松绿配色（对齐 Electron 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
 
@@ -44,7 +47,7 @@ platforms\windows\SciArk.WinUI\bin\x64\Debug\net9.0-windows10.0.19041.0\win-x64\
 .\platforms\windows\SciArk.WinUI\bin\x64\Debug\net9.0-windows10.0.19041.0\win-x64\SciArk.WinUI.exe
 ```
 
-成功构建的实测输出：`已成功生成。 0 个警告 0 个错误`（`dotnet build ... -p:Platform=x64`，约 9–13 秒）。
+成功构建的实测输出：`已成功生成。 0 个警告 0 个错误`（`dotnet build ... -p:Platform=x64`，全量约 14 秒，增量约 6.5 秒）。
 Debug 产物约 150 MB，主要是自包含的 Windows App SDK 运行时文件。
 
 ## 部署原生核心 DLL
@@ -80,6 +83,12 @@ M2 的文献雷达和结构化 `storage_error` 需要 `core.version` 0.2.0 的 D
 - 检索 / 收入会明确提示「该核心版本还没有 literature.search / papers.import（核心 M2 未部署）」；
 - 存储面板仍可用，只是写权限 / 数据库状态显示「未知（核心未提供 error.data）」，并明确说明原因。
 
+已收入文献库需要 `core.version` 0.3.0 的 DLL。若部署的是 0.2.0：
+
+- 雷达检索与收入照常工作；
+- 「已收入文献」卡片显示「当前核心还没有 papers.list（unknown_method），需要 core 0.3.0 或更新」，
+  不会把未知方法误报成空库。
+
 ## 存储错误与可写目录
 
 `sciark_core.dll` 能加载、但 SQLite 打不开时（受控文件夹访问、ACL、只读副本、旧库结构），
@@ -106,9 +115,30 @@ M2 的文献雷达和结构化 `storage_error` 需要 `core.version` 0.2.0 的 D
 - 来源：核心 `literature.sources` 的 `crossref` / `openalex`；其他来源按核心返回显示为未启用
 - 检索：`literature.search {query, sources, limit}`，请求前校验至少 2 个字符与至少一个来源
 - 结果：标题、作者、年份、期刊、摘要、DOI / 来源链接；逐来源显示 `ok/empty/error`、耗时与错误消息
-- 收入：勾选结果后调用 `papers.import {projectId, records}`，显示本次收入 / 重复数量与会话累计；
+- 收入：勾选结果后调用 `papers.import {projectId, records}`，显示本次收入 / 重复数量与会话累计，
+  随后重新读取 `papers.list`，显示当前课题库总篇数与「已收入文献」列表；
   重复与去重由核心处理，客户端不自己判断
 - 状态：加载中、逐来源失败、全部失败、空结果、核心 M2 未部署、存储不可写都有独立文案
+
+## 已收入文献库（02）
+
+收入区下方紧跟「已收入文献」卡片，数据全部来自核心 `papers.list`：
+
+- 参数 `{projectId, limit, offset}`，客户端固定读取 `limit=200, offset=0`；`total` 是当前课题的
+  总篇数（不受 limit/offset 影响）。超过 200 篇时标题显示「共 N 篇 · 显示最近 200 篇」，
+  并说明只展示最近的记录，不假装列表完整
+- 每行显示标题、年份 · 期刊、来源标签；标题 / 年份 / 期刊缺失时显示「（没有标题）」「年份未知」
+  「来源未注明」，不编造数据
+- **打开课题时自动读取**；「刷新」按钮可手动重读。收入成功后会清空勾选并立即重读，
+  导入提示变为「已收入 X 篇，重复 Y 篇；当前课题库中共 Z 篇，本次会话累计收入 W 篇。」
+- 空库显示「还没有收入文献」及下一步操作；核心未部署 / 存储不可写 / 其他错误都以红色说明，
+  并保留雷达结果区域，不影响继续检索
+- 兼容老库和 Electron 表结构：`citationCount` 缺失或 NULL 时为 0，`tags` 缺失时为 `[]`，
+  `source` 缺失时空列按核心规则回退为 `manual`，`addedAt` 可能为空字符串
+- 未知 / 空课题按契约返回 `total=0, papers=[]`（而不是报错），所以新建课题不会出现假数据或错误弹窗
+
+`papers.list` 需要 **core 0.3.0**。若部署的仍是 0.2.0，文献库卡片会显示「当前核心还没有
+papers.list」，雷达检索和收入本身仍可使用。
 
 ## 核心缺失时的行为
 
@@ -131,25 +161,30 @@ platforms/windows/
 ├─ copy-core.ps1            # 部署 sciark_core.dll 到输出目录
 ├─ SciArk.NativeCore/       # 无 UI 依赖的契约 + P/Invoke 客户端（可被探针/其他壳复用）
 │  ├─ NativeCoreClient.cs   #   JSON 信封、DllImportResolver、Probe、类型化方法
-│  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 类型
+│  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 雷达与文献库类型
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
 │  └─ NativeCoreStatus.cs   #   状态模型（Unknown/Ready/MissingLibrary/Failed）
-├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析
+├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析、papers.list 往返
 └─ SciArk.WinUI/
    ├─ Styles/Theme.xaml     # paper/pine 调色板、字体、Light 主题覆盖
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
    ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
-   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达）
+   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库）
    ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
-   └─ Models/LiteratureItems.cs # 雷达结果 / 来源报告行模型
+   └─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
 ```
 
 ## 验证
 
 ```powershell
 # 无头契约 / 降级探针
+dotnet run --project platforms\windows\SciArk.NativeCore.Probe
+
+# 可选：在一次性数据目录里跑 papers.import → papers.list 往返（会创建一个临时课题）
+$env:SCIARK_DATA_DIR = '<scratch dir>'
+$env:SCIARK_PROBE_LIBRARY = '1'
 dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 
 # 退出码：0 = 全部通过；1 = 断言失败；2 = 核心未部署（其余检查通过，属预期）
@@ -159,29 +194,36 @@ dotnet run --project platforms\windows\SciArk.NativeCore.Probe
 缺失课题错误、`.sciarkproj` 往返解析与错误格式拒绝、核心缺失时的搜索路径与可操作提示，
 以及 M2 的 `storage_error.error.data`（目录/库文件/`storage.kind/writable/dbExists`/最近项目）、
 `DataDirectoryPreference` 的可写校验与环境变量路由、可写目录重试后 bootstrap 成功、
-`literature.sources` / `literature.search` 在 M1 核心上的 `unknown_method` 降级（M2 核心上为可用性检查）。
+`literature.sources` / `literature.search` 在 M1 核心上的 `unknown_method` 降级（M2 核心上为可用性检查）、
+`PaperSummary` / `PaperListResult` 对缺省字段的容忍，以及 `papers.list` 的参数校验、
+未知课题的空库行为与（设置 `SCIARK_PROBE_LIBRARY=1` 时的）导入 → 列表 → 重复导入 → limit/offset 往返。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
-- [启动页：核心 0.2.0 就绪与最近课题](docs/screenshots/launch.png)
+- [启动页：核心就绪与最近课题（截图时核心 0.2.0）](docs/screenshots/launch.png)
 - [新建课题浮层](docs/screenshots/new-project.png)
 - [工作区壳（00 研究工作台）](docs/screenshots/workspace.png)
 - [存储错误：结构化 `error.data` + 可写目录恢复面板](docs/screenshots/storage-error.png)
 - [文献雷达：Crossref / OpenAlex 真实检索结果](docs/screenshots/radar.png)
 - [文献雷达：勾选后收入当前课题](docs/screenshots/radar-import.png)
+- [已收入文献库：收入后的课题库总数与文献列表](docs/screenshots/library.png)
 
-实测记录（2026-11-21，.NET SDK 9.0.321，`sciark_core.dll` 0.2.0 / contract 1）：
+实测记录（2026-11-21，.NET SDK 9.0.321，`sciark_core.dll` **0.3.0** / contract 1，
+`11,662,994` 字节，SHA256 `8435C03B00D2BCC8A12DDB630574B966E7347520B4C297B9809820E5069813DD`）：
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 项目构建 | `dotnet build SciArk.WinUI\SciArk.WinUI.csproj -p:Platform=x64` | 0 警告 0 错误，5–14s |
+| 项目构建 | `dotnet build SciArk.WinUI\SciArk.WinUI.csproj -p:Platform=x64` | 0 警告 0 错误（全量约 14s，增量 6.5s） |
 | 解决方案构建 | `dotnet build SciArk.Windows.sln -p:Platform=x64` | 0 警告 0 错误 |
-| 探针（M2 核心） | `dotnet run --project SciArk.NativeCore.Probe` | 26/26 通过，退出码 0 |
+| 探针（core 0.3.0） | `dotnet run --project SciArk.NativeCore.Probe` | 31/31 通过，退出码 0；`papers.list` 未知课题返回空库 |
+| 探针（papers.list 往返） | `$env:SCIARK_DATA_DIR='<可写目录>'; $env:SCIARK_PROBE_LIBRARY='1'; dotnet run ...` | 38/38 通过，退出码 0；导入 2 → 列表 2 → 重复导入 0/2 → limit/offset 切片正确 |
 | 探针（核心未部署） | 移走 `sciark_core.dll` 后同上 | 降级检查通过，退出码 2（属预期） |
-| 运行（默认目录） | `SciArk.WinUI.exe` | 核心 0.2.0 就绪；`%APPDATA%\SciArk\sciark.db` 只读 → 结构化存储面板 + 最近记录兜底 |
-| 运行（可写目录） | `SCIARK_DATA_DIR=<writable>` | 最近课题 2 个；工作台显示核心 0.2.0 / contract v1 |
-| 文献雷达 | 检索 `microplastic sedimentation` | Crossref 20 条 / OpenAlex 20 条，合并重复 5 条，耗时约 2.4–4.8s |
-| 收入 | 勾选 1 条 → 收入当前课题 | `已收入 1 篇，重复 0 篇；本次会话累计收入 1 篇。` |
+| 运行（默认目录） | `SciArk.WinUI.exe` | 核心 0.3.0 就绪；`%APPDATA%\SciArk\sciark.db` 只读 → 结构化存储面板 + 最近记录兜底 |
+| 运行（可写目录） | `SCIARK_DATA_DIR=<writable>` | 最近课题 2 个；工作台显示核心 0.3.0 / contract v1 |
+| 文献雷达 | 检索 `microplastic sedimentation` | Crossref 20 条 / OpenAlex 20 条，合并重复 5 条，约 2.4–4.7s |
+| 收入 | 勾选 1 条 → 收入当前课题 | 雷达结果保留；`已收入 1 篇，重复 0 篇；当前课题库中共 1 篇，本次会话累计收入 1 篇。` |
+| 文献库重载 | 重新启动进程 → 打开同一课题 → 02 | 未检索也显示 `共 1 篇` 与已存文献行（`papers.list` 从库重载） |
+| 空文献库 | 新建课题 → 02 | `共 0 篇` + 「还没有收入文献。检索后勾选结果并点击「收入当前课题」…」 |
 
 > 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
 > `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、
@@ -205,7 +247,8 @@ Release 构建不包含这些分支。
 
 - 未做 MSIX 打包；`WindowsPackageType=None` + `WindowsAppSDKSelfContained=true`，依赖 .NET 9 运行时
 - `SCIARK_WINUI_PREVIEW` 是 Debug 专用；发布构建不包含
-- 文献雷达收入后没有 `papers.list` 可查询，界面只显示本次 `imported/duplicates` 与会话累计，不伪造课题内总数
+- 文献库当前一次读取最近 200 篇（`limit=200, offset=0`）；核心的 `papers.list` 已支持分页，
+  界面暂未做翻页，超过 200 篇时会明确显示「共 N 篇 · 显示最近 200 篇」
 - 01 研究航图 / 03 方案设计仍是占位页（M2/M3）；04–09 等 M3/M4
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储

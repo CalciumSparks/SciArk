@@ -1,14 +1,17 @@
-# SciArk Android（M1–M2）
+# SciArk Android（M1–M2.1）
 
 SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
 
 - **M1**：原生启动页（最近项目、打开项目文件、新建研究项目）与工作区壳。
 - **M2**：JNI 接入真实共享内核，并在工作区加入「文献雷达」：读取数据源目录、跨源检索、
   展示逐源报告、选择条目并收入当前课题。
+- **M2.1**：收入后通过 `papers.list` 从共享内核读回课题文献库，显示总篇数与已存题录
+  （标题 / 年份 / 出版物 / 来源）；空库与读取失败都有明确状态。
 
 应用优先加载随 APK 打包的 `libsciark_jni.so` 调用共享内核；原生库缺失或加载失败时自动回退到纯
 Kotlin 的 `DemoCore`，界面顶部明确标注「预览内核 DemoCore · 项目仅存于内存」。DemoCore 只实现
-M1 的六个方法；`literature.*` 与 `papers.import` 会返回明确的 `unsupported` 错误，**不会伪造检索结果**。
+M1 的项目/设置方法与 `core.version`；`literature.*`、`papers.import` 与 `papers.list` 会返回明确的
+`unsupported` 错误，**不会伪造检索结果或文献库**。
 
 ## 目录
 
@@ -29,7 +32,7 @@ platforms/android/
 │   │   └── ui/                         # 启动页、新建、工作区、文献雷达、组件、主题
 │   └── res/                            # 主题、颜色、图标
 ├── app/src/test/java/com/sciark/android/data/
-│   ├── CoreContractTest.kt             # JSON 信封 / M2 契约解析与编码
+│   ├── CoreContractTest.kt             # JSON 信封 / M2–M2.1 契约解析与编码
 │   └── DemoRepositoryTest.kt           # DemoCore、仓库往返、unsupported 语义
 └── README.md
 ```
@@ -115,13 +118,16 @@ cd platforms/android
 首次构建会下载 Gradle 8.10.2 与 AGP 依赖，需要网络访问 `services.gradle.org`、
 `dl.google.com` 和 `repo.maven.apache.org`。
 
+替换 `app/src/main/jniLibs/<abi>/` 里的原生库后，建议先执行 `clean` 再 `assembleDebug`：
+增量打包会复用旧 APK，可能留下未被 ZIP 目录引用的旧库数据，使产物明显大于实际内容。
+
 ## native-core-v1 契约
 
 请求与响应都是单行 JSON 字符串，经 `NativeCore.invoke` 进出：
 
 ```json
 {"id":"...","method":"core.version","params":{}}
-{"id":"...","ok":true,"result":{"version":"0.2.0","contract":1}}
+{"id":"...","ok":true,"result":{"version":"0.3.0","contract":1}}
 {"id":"...","ok":false,"error":{"code":"not_found","message":"没有找到项目"}}
 ```
 
@@ -131,6 +137,15 @@ M1 方法：`core.version`、`app.bootstrap`、`projects.list`、`projects.open`
 - `literature.sources` → 数据源目录（`id/name/enabled/campus/reason`）。
 - `literature.search`（参数 `query/sources/limit`）→ `results/reports/totalBeforeDedupe/duplicatesRemoved`。
 - `papers.import`（参数 `projectId/records`）→ `imported/duplicates`，由内核去重并写入 SQLite。
+
+M2.1 新增：
+
+- `papers.list`（参数 `projectId` 必填；`limit` 可选，默认 50，范围 1–200；`offset` 可选，默认 0）
+  → `{"total": N, "papers": [...]}`。`total` 是该课题总篇数（不受分页影响）；每条文献固定包含
+  `id/title/authors/year/venue/doi/abstract/source/citationCount/tags/addedAt`，缺失字段按
+  `""` / `[]` / `null` / `0` 回退，`year`、`doi` 允许为 `null`。未知 `projectId` 返回空库而不是错误；
+  参数非法由内核返回 `invalid_params`。仓库层 `ProjectRepository.listPapers(projectId, limit, offset)`
+  负责编码请求与解析结果，Android 端不直接读取 SQLite。
 
 模型与解析集中在 `app/src/main/java/com/sciark/android/data/CoreContract.kt`；仓库层
 `ProjectRepository` 只负责构造请求、校验响应，不直接读写数据库。`storage_error` 的
@@ -194,6 +209,14 @@ $bin = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973\toolchains\llvm\prebuilt
 APK 仅打包 `arm64-v8a` 与 `x86_64` 两个 ABI；其他 ABI 的设备会因缺少原生库回退到 DemoCore。
 如需 32 位支持，按同样方式交叉编译并放入 `armeabi-v7a` / `x86`。
 
+> **当前 `libsciark_jni.so` 已按共享内核 0.3.0 重新交叉编译**（M2.1 收尾时在 WSL Fedora 43、
+> Rust 1.96.0 与 Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。产物为
+> arm64-v8a 8,277,888 字节、x86_64 8,022,416 字节；`llvm-nm -D` 可见
+> `Java_com_sciark_core_NativeCore_invoke`，`strings` 可检到 `papers.list`。APK 中经 strip
+> 打包的两个 ABI 库同样包含 `papers.list`。Windows 本机没有 Rust Android target，构建此类
+> `.so` 需要 Linux/WSL 加 Android 标准库与 NDK r27。若换回不含 `papers.list` 的旧库，界面会
+> 显示「文献库读取失败」并提供重试，不会伪造数据。
+
 ## 权限说明
 
 `AndroidManifest.xml` 只声明 `android.permission.INTERNET`。检索请求由共享内核发起，客户端
@@ -201,10 +224,11 @@ Kotlin 层不直接联网；项目文件通过系统文件选择器（SAF）导�
 
 ## DemoCore
 
-`data/DemoCore.kt` 是 `SciArkCoreClient` 的内存实现，覆盖 M1 的六个方法，并带有三条演示项目用于
-UI 预览。它不落盘，重启后恢复种子数据；输入校验与错误码（`invalid_params`、`not_found`、
-`invalid_response`）和原生内核保持同一套契约。M2 方法在 DemoCore 中明确返回
-`unsupported`，提示安装包含 `libsciark_jni.so` 的原生构建，而不会生成模拟文献。
+`data/DemoCore.kt` 是 `SciArkCoreClient` 的内存实现，覆盖 M1 的项目/设置方法与 `core.version`，
+并带有三条演示项目用于 UI 预览。它不落盘，重启后恢复种子数据；输入校验与错误码（`invalid_params`、
+`not_found`、`invalid_response`）和原生内核保持同一套契约。M2/M2.1 方法（`literature.*`、
+`papers.import`、`papers.list`）在 DemoCore 中明确返回 `unsupported`，提示安装包含
+`libsciark_jni.so` 的原生构建，而不会生成模拟文献。
 
 ## 设计
 
@@ -216,33 +240,46 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 ## 里程碑
 
 - M1（已完成）：原生启动页、新建项目、工作区壳、设置展示、契约测试
-- M2（本目录）：真实 JNI 内核接入、文献雷达（检索 / 逐源报告 / 收入课题）
+- M2（已完成）：真实 JNI 内核接入、文献雷达（检索 / 逐源报告 / 收入课题）
+- M2.1（本目录）：`papers.list` 读回课题文献库，收入后展示总篇数与已存题录
 - M3 写作、M4 计算：等待共享内核对应方法
 - AI 与协作：等待共享设置与凭据管理方案（客户端不存密钥）
 
 ## 构建验证
 
-本仓库不声称未经执行的构建结果。以下为实际执行记录（2026-11-21，Windows 11）：
+本仓库不声称未经执行的构建结果。以下为 M2.1 收尾（含 0.3.0 JNI 重建）的实际执行记录
+（2026-11-21，Windows 11 + WSL）：
 
-- 环境：Microsoft OpenJDK 17.0.21.1、Android SDK Platform 35、Build-Tools 35.0.0、
-  platform-tools 37.0.3、NDK 27.0.12077973、Gradle 8.10.2、Rust 1.96.0。
-- 原生库：`cargo build --release -p sciark-jni` 交叉编译成功（aarch64 9m05s、x86_64 51s）；
-  `llvm-readelf -h` 确认 ELF AArch64 / x86-64，`llvm-nm -D` 确认导出
-  `Java_com_sciark_core_NativeCore_invoke`；`libsciark_env.so` 导出
-  `Java_com_sciark_core_NativeCore_setDataDir`。
-- 单元测试：`gradle --no-daemon --console=plain testDebugUnitTest`
-  → `BUILD SUCCESSFUL in 30s`，20 个测试全部通过（`CoreContractTest` 10 个、
-  `DemoRepositoryTest` 10 个），0 failures / 0 errors。
-- 构建（含测试）：`gradle --no-daemon --console=plain testDebugUnitTest assembleDebug`
-  → `BUILD SUCCESSFUL in 33s`（41 个任务，13 个执行；增量构建）。
-- 产物：`app/build/outputs/apk/debug/app-debug.apk`，**22,146,223 字节**，
-  `com.sciark.android`，versionCode 2 / versionName 0.2.0，minSdk 26 / targetSdk 35，
-  声明 `android.permission.INTERNET`。
-- APK 内原生库（`jar tf` 验证）：`lib/arm64-v8a/{libsciark_env.so,libsciark_jni.so,libandroidx.graphics.path.so}`、
-  `lib/x86_64/{libsciark_env.so,libsciark_jni.so,libandroidx.graphics.path.so}` 及 AndroidX 自带的
-  32 位 `libandroidx.graphics.path.so`。
-- 未执行：模拟器/真机安装与界面截图验证；因此 JNI 在设备上的运行时行为尚未做实机验证，
-  当前证据为编译、符号检查、APK 打包检查与 JVM 单元测试。
+- 环境：Microsoft OpenJDK 17、Android SDK Platform 35、Build-Tools 35.0.0、
+  platform-tools 37.0.3、NDK 27.0.12077973、Gradle 8.10.2；重建 JNI 使用
+  WSL Fedora 43、Rust 1.96.0、Linux NDK r27 的 `aarch64-linux-android26-clang` /
+  `x86_64-linux-android26-clang`，源码为工作区中的共享内核 0.3.0（`papers.rs` 与
+  `dispatch.rs` 已含 `papers.list`）。
+- JNI 重建：两个 ABI 的 `libsciark_jni.so` 均以 `cargo build --release -p sciark-jni`
+  交叉编译；arm64-v8a 8,277,888 字节、x86_64 8,022,416 字节，均为 ELF64 对应架构，
+  `llvm-nm -D` 显示导出 `Java_com_sciark_core_NativeCore_invoke`，两个库均能检到
+  `papers.list`。
+- 构建（含测试）：`gradle --no-daemon --console=plain clean testDebugUnitTest assembleDebug`
+  → `BUILD SUCCESSFUL in 31s`（42 个任务，20 个执行、22 个来自缓存）。
+- 单元测试：25 个全部通过，0 failures / 0 errors（`CoreContractTest` 13 个、
+  `DemoRepositoryTest` 12 个）。覆盖 `papers.list` 的 11 个固定字段解析、
+  默认/显式分页参数编码、请求方法名，以及 DemoCore 的 `unsupported` 语义。
+- 产物：`app/build/outputs/apk/debug/app-debug.apk`，**22,635,951 字节**，
+  `com.sciark.android`，versionCode 3 / versionName 0.3.0，minSdk 26 / targetSdk 35，
+  声明 `android.permission.INTERNET`。该大小比替换旧库前的 22,162,607 字节只增加约
+  0.47 MB，与两个 ABI 新库的增量相符。
+- APK 内原生库（读取 ZIP 目录与条目字节验证）：`lib/arm64-v8a/libsciark_jni.so`
+  6,131,064 字节、`lib/x86_64/libsciark_jni.so` 6,540,032 字节，二者均能检到
+  `papers.list`（`libsciark_env.so` 与 AndroidX 的 `libandroidx.graphics.path.so`
+  也在包内，前者按设计不含契约方法名）。
+- 增量打包注意：先只执行 `assembleDebug`（未 clean）时，复用旧 APK 的打包过程会在
+  新 arm64 库条目之前留下约 6.09 MB 未被 ZIP 目录引用的旧数据，APK 因此显示为
+  28,705,835 字节；`clean` 后重新打包恢复为上述 22,635,951 字节。这也是上文建议替换
+  原生库后先 clean 的原因。
+- 未执行：模拟器/真机安装与界面截图验证。`adb devices -l` 无设备；SDK 内没有 `emulator`
+  可执行文件，也没有 AVD（`~/.android/avd` 不存在），离线模拟器不可用。当前证据为编译、
+  APK 打包与原生库检查（含 `papers.list` 字符串）、JVM 单元测试；`papers.list` 的
+  端到端设备行为仍未验证。
 - 网络说明：本机访问 `services.gradle.org` 会 307 跳转到 GitHub（当前网络不可达），
   因此首次 wrapper 引导改用腾讯镜像的同一份 Gradle 8.10.2 分发包（SHA-256
   `31C55713E40233A8303827CEB42CA48A47267A0AD4BAB9177123121E71524C26`，与官方发布一致），

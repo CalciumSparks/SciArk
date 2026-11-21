@@ -41,14 +41,15 @@ Error:
 
 | method | params | result |
 | --- | --- | --- |
-| `core.version` | `{}` | `{ "version": "0.1.0", "contract": 1 }` |
+| `core.version` | `{}` | `{ "version": "0.3.0", "contract": 1 }` |
 | `app.bootstrap` | `{}` | `{ "projects": ProjectSummary[], "settings": Settings, "dataDir": string }` |
 | `projects.list` | `{}` | `ProjectSummary[]` |
 | `projects.open` | `{ "id": string }` | `ProjectSummary` |
 | `projects.create` | `{ "title", "field", "question", "summary", "researchType", "stage" }` | `ProjectSummary` |
 | `settings.get` | `{}` | `Settings` |
 
-Phase 2 will add `papers.*`, `drafts.*`, `chat.*`, `jobs.*`.
+The phase-2 `papers.*` additions landed in M2 (`papers.import`) and M2.1 (`papers.list`);
+`drafts.*`, `chat.*` and `jobs.*` remain future.
 
 ## Shared types
 
@@ -141,7 +142,8 @@ never read.
 ## M2 additions (`core.version` 0.2.0, contract still 1)
 
 The contract version stays `1`: the methods below are additive and existing payloads do
-not change shape. `core.version` now reports `{"version":"0.2.0","contract":1}`.
+not change shape. `core.version` reported `{"version":"0.2.0","contract":1}` when M2
+shipped; M2.1 bumps it to `{"version":"0.3.0","contract":1}` (see below).
 
 ### Launcher fallback: read-only `recent-projects.json`
 
@@ -268,5 +270,70 @@ and offer the recoverable project list:
 `projects` is the best-effort read-only index list, so the launcher can still show the
 library. Hosts must not retry silently and must not delete or recreate the database.
 
+## M2.1 additions (`core.version` 0.3.0, contract still 1)
+
+M2.1 adds one read-only method. The contract version stays `1`, and every M2 payload
+keeps its shape. `core.version` now reports `{"version":"0.3.0","contract":1}`.
+
+### `papers.list`
+
+Params: `{ "projectId": string, "limit"?: number, "offset"?: number }`.
+
+- `projectId` is required and must be a non-empty string; missing, blank or non-string
+  is `invalid_params`.
+- `limit` defaults to `50` and must be an integer in `1..=200`, else `invalid_params`.
+  Values are never clamped.
+- `offset` defaults to `0` and must be an integer `>= 0`, else `invalid_params`.
+- The call is a pure read. It never creates the database, the `papers` table or an
+  index, and never migrates a legacy database.
+- A missing database file, or a database without a `papers` table, is an empty page
+  (`total: 0`, `papers: []`), not an error.
+- An unknown `projectId` is also an empty page, not `not_found`: index-only launcher
+  projects have no database row, and a valid project may simply have no papers yet.
+- A `papers` table without `id`, `project_id` or `title` is `storage_error`. A database
+  that exists but cannot be opened is `storage_error` with the usual `error.data`.
+
+Result:
+
+```json
+{
+  "total": 2,
+  "papers": [
+    {
+      "id": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "title": "Attention Is All You Need",
+      "authors": ["Ada Lovelace", "Grace Hopper"],
+      "year": 2017,
+      "venue": "NeurIPS",
+      "doi": "10.5555/attention",
+      "abstract": "A transformer paper.",
+      "source": "crossref",
+      "citationCount": 42,
+      "tags": ["nlp", "transformers"],
+      "addedAt": "2026-03-04T05:06:07.000Z"
+    }
+  ]
+}
+```
+
+- `total` is the project-wide count, independent of `limit`/`offset`; it equals the
+  number of rows the same request would return with a large enough limit.
+- Every paper always carries all eleven keys. `year` and `doi` are nullable.
+- `authors` comes from `authors_json` when present, else from the Electron `authors`
+  JSON column; a malformed or non-array value yields `[]`. `tags` follows the same rule.
+- `citationCount` is always an integer: `0` when the column is absent or `NULL`.
+- `source` is `"manual"` when the column is absent or empty; `venue` and `abstract`
+  default to `""`.
+- `addedAt` is the stored timestamp string, preferring `added_at` and then `created_at`
+  (native imports write ISO-8601 UTC with milliseconds); it is `""` only when neither
+  column exists.
+- Ordering is stable: `added_at DESC, id ASC`, with `id` as the tie-breaker. A native
+  table without `added_at` uses `created_at`; when both columns are absent the time key
+  is empty and ordering is `id ASC`.
+- Electron-only columns (`pdf_url`, `notes`, `reading_status`, `starred`, `metadata`,
+  `full_text`, `updated_at`, ...) are preserved untouched; this method does not expose
+  them.
+
 Reference payloads: `platforms/shared/native-bootstrap.sample.json` (M1) and
-`platforms/shared/native-m2.sample.json` (M2 literature/import).
+`platforms/shared/native-m2.sample.json` (M2 literature/import); M2.1 payloads are in
+`platforms/shared/native-m2_1.sample.json`.

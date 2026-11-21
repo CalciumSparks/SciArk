@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,9 +34,11 @@ import androidx.compose.ui.unit.dp
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.PaperRecord
-import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.SourceReport
+import com.sciark.android.data.StoredPaper
+import com.sciark.android.ui.LiteratureUiState
+import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.components.DemoCoreNotice
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.EyebrowLabel
@@ -75,6 +78,7 @@ import com.sciark.android.ui.theme.Gold
 fun LiteratureRadarScreen(
     project: ProjectSummary,
     literature: LiteratureUiState,
+    library: PapersLibraryUiState,
     coreLabel: String,
     onQueryChange: (String) -> Unit,
     onToggleSource: (String) -> Unit,
@@ -83,6 +87,7 @@ fun LiteratureRadarScreen(
     onTogglePaper: (Int) -> Unit,
     onToggleAll: () -> Unit,
     onImport: () -> Unit,
+    onRetryLibrary: () -> Unit,
     onRetrySources: () -> Unit,
 ) {
     Column(
@@ -132,9 +137,14 @@ fun LiteratureRadarScreen(
             )
         }
 
+        StoredLibrarySection(
+            library = library,
+            onRetry = onRetryLibrary,
+        )
+
         NoteLine(
             "检索请求由共享内核发起，需要设备网络；结果去重与来源报告均由内核返回。" +
-                "收入课题前请核对题录信息，Android 端不直接写入数据库。",
+                "收入课题后由 papers.list 读回真实题录，Android 端不直接写入数据库。",
         )
     }
 }
@@ -502,5 +512,143 @@ private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Uni
                 )
             }
         }
+    }
+}
+
+/**
+ * M2.1 已收入文献：只渲染 `papers.list` 的真实响应。
+ * 读取中 / 读取失败 / 课题内为空 三种状态都给出明确反馈，不展示占位文献。
+ */
+@Composable
+private fun StoredLibrarySection(
+    library: PapersLibraryUiState,
+    onRetry: () -> Unit,
+) {
+    SectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EyebrowLabel("已收入文献")
+            Spacer(Modifier.weight(1f))
+            when {
+                library.loading -> Text(
+                    text = "读取中…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+
+                library.error == null && library.loaded -> Pill(
+                    text = "${library.total} 篇",
+                    container = PineSoft,
+                    contentColor = PineDeep,
+                )
+            }
+        }
+        Text(
+            text = "来自共享内核 papers.list 的课题内文献库",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+
+        when {
+            library.loading -> Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Pine,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "正在读取本地文献库…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+
+            library.error != null -> ErrorNotice(
+                message = library.error,
+                onRetry = onRetry,
+                title = "文献库读取失败",
+            )
+
+            library.loaded && library.papers.isEmpty() -> TintedNote(
+                text = "当前课题还没有收入文献。检索并勾选条目收入后，这里会显示已存题录。",
+                container = PaperDeep,
+                contentColor = InkFaint,
+            )
+
+            library.papers.isNotEmpty() -> {
+                library.papers.forEachIndexed { index, paper ->
+                    if (index > 0) {
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    StoredPaperRow(paper)
+                }
+                if (library.papers.size < library.total) {
+                    Text(
+                        text = "共 ${library.total} 篇，当前显示前 ${library.papers.size} 篇。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+
+            else -> Text(
+                text = "尚未读取文献库。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+    }
+}
+
+/** 单条已存文献：来源、年份、题名、出版物（与作者）四项，保持列表可扫读。 */
+@Composable
+private fun StoredPaperRow(paper: StoredPaper) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill(
+                text = paper.source.ifBlank { "manual" },
+                container = SkySoft,
+                contentColor = SkyDeep,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = paper.year?.toString() ?: "年份未填",
+                style = MaterialTheme.typography.labelLarge,
+                color = Muted,
+            )
+        }
+        Text(
+            text = paper.title.ifBlank { "（无题名）" },
+            style = MaterialTheme.typography.titleSmall,
+            color = Ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        val meta = buildList {
+            add(paper.venue.ifBlank { "出版物未填" })
+            if (paper.authors.isNotEmpty()) add(paper.authors.joinToString("、"))
+        }.joinToString(" · ")
+        Text(
+            text = meta,
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }

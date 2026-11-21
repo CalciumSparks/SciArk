@@ -142,6 +142,12 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端不联网：文献检索与入库需要 native core（去掉 --fixture 启动）。",
             ),
+            // 不造文献库：样例后端只验证契约外壳，已入库文献必须来自 SQLite。
+            "papers.list" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有文献库：读取已收入文献需要 native core（去掉 --fixture 启动）。",
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",
@@ -396,7 +402,7 @@ mod tests {
     #[test]
     fn unknown_method_and_bad_json_return_envelopes() {
         let fixture = sample();
-        let request = envelope::request("c8", "papers.list", json!({}));
+        let request = envelope::request("c8", "projects.archive", json!({}));
         let error =
             envelope::parse_response(&fixture.handle(&request), "c8").expect_err("未知方法应报错");
         assert_eq!(error.code(), Some("method_not_found"));
@@ -404,6 +410,24 @@ mod tests {
         let raw = fixture.handle("{ not json");
         assert!(raw.contains("bad_request"));
         assert!(raw.contains("\"ok\":false"));
+    }
+
+    #[test]
+    fn papers_list_reports_unavailable_instead_of_fake_library() {
+        let fixture = sample();
+        let request = envelope::request(
+            "c9",
+            "papers.list",
+            json!({ "projectId": "p1", "limit": 50, "offset": 0 }),
+        );
+        let error = envelope::parse_response(&fixture.handle(&request), "c9")
+            .expect_err("样例后端不应返回文献库");
+        assert_eq!(error.code(), Some("unavailable"));
+        assert!(
+            error.user_message().contains("没有文献库"),
+            "错误文案必须说明样例后端不提供文献库：{}",
+            error.user_message()
+        );
     }
 
     #[test]

@@ -216,6 +216,93 @@ class CoreContractTest {
     }
 
     @Test
+    fun `parses papers list result with total and all stored paper keys`() {
+        val raw = """
+            {
+              "id": "req-13",
+              "ok": true,
+              "result": {
+                "total": 3,
+                "papers": [
+                  {
+                    "id": "paper-1",
+                    "title": "Urban heat islands and ventilation corridors",
+                    "authors": ["A. Researcher"],
+                    "year": 2024,
+                    "venue": "Journal of Urban Climate",
+                    "doi": "10.1000/xyz",
+                    "abstract": "A cross-city comparison.",
+                    "source": "crossref",
+                    "citationCount": 12,
+                    "tags": ["urban", "climate"],
+                    "addedAt": "2026-01-02T03:04:05.000Z"
+                  },
+                  {
+                    "id": "paper-2",
+                    "title": "Legacy record",
+                    "authors": [],
+                    "year": null,
+                    "venue": "",
+                    "doi": null,
+                    "abstract": "",
+                    "source": "manual",
+                    "citationCount": 0,
+                    "tags": [],
+                    "addedAt": ""
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            StoredPapersResult.serializer(),
+        )
+
+        assertEquals(3, result.total)
+        assertEquals(2, result.papers.size)
+        val first = result.papers[0]
+        assertEquals("paper-1", first.id)
+        assertEquals("Urban heat islands and ventilation corridors", first.title)
+        assertEquals(listOf("A. Researcher"), first.authors)
+        assertEquals(2024L, first.year)
+        assertEquals("Journal of Urban Climate", first.venue)
+        assertEquals("10.1000/xyz", first.doi)
+        assertEquals("A cross-city comparison.", first.abstractText)
+        assertEquals("crossref", first.source)
+        assertEquals(12L, first.citationCount)
+        assertEquals(listOf("urban", "climate"), first.tags)
+        assertEquals("2026-01-02T03:04:05.000Z", first.addedAt)
+
+        val legacy = result.papers[1]
+        assertEquals("manual", legacy.source)
+        assertEquals(null, legacy.year)
+        assertEquals(null, legacy.doi)
+        assertEquals(0L, legacy.citationCount)
+        assertEquals(emptyList<String>(), legacy.tags)
+        assertEquals("", legacy.addedAt)
+    }
+
+    @Test
+    fun `encodes papers list params with default limit and trimmed project id`() {
+        val params = CoreContract.papersListParams(projectId = "  p-7  ")
+
+        assertEquals("p-7", (params["projectId"] as JsonPrimitive).content)
+        assertEquals(50, (params["limit"] as JsonPrimitive).content.toInt())
+        assertEquals(0, (params["offset"] as JsonPrimitive).content.toInt())
+    }
+
+    @Test
+    fun `encodes papers list params with explicit page window`() {
+        val params = CoreContract.papersListParams("p-7", limit = 20, offset = 40)
+
+        assertEquals("p-7", (params["projectId"] as JsonPrimitive).content)
+        assertEquals(20, (params["limit"] as JsonPrimitive).content.toInt())
+        assertEquals(40, (params["offset"] as JsonPrimitive).content.toInt())
+    }
+
+    @Test
     fun `storage error keeps structured data for the ui`() {
         val raw = """
             {

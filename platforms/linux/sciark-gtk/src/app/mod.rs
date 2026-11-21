@@ -3,6 +3,7 @@
 mod capture;
 mod create_dialog;
 mod launch;
+mod library;
 mod literature;
 mod storage;
 mod workspace;

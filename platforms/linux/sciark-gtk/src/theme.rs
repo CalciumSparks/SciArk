@@ -573,6 +573,62 @@ paned > separator:hover {
   font-size: 16px;
 }
 
+/* ---- M2.1 已收入文献 ---- */
+.library-panel {
+  background-color: #f8f5ec;
+  border: 1px solid #d6cfbf;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.library-panel .card-title {
+  font-size: 15px;
+}
+.library-count {
+  background-color: #e3ebe4;
+  color: #244d40;
+}
+.library-count-error {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+}
+.library-status {
+  font-size: 12px;
+}
+.library-status-error {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.library-list {
+  background-color: #fcfaf4;
+  border: 1px solid #e2dccd;
+  border-radius: 10px;
+}
+.library-list-error {
+  border-color: #e6c3b8;
+}
+.library-row {
+  padding: 1px 10px;
+  border-bottom: 1px solid #ede7d7;
+}
+.library-row:last-child {
+  border-bottom: none;
+}
+.library-title {
+  color: #17201c;
+  font-size: 14px;
+  font-weight: 600;
+}
+.library-meta {
+  color: #5f6e63;
+  font-size: 12px;
+}
+.library-footer {
+  font-size: 11px;
+  margin-top: 2px;
+}
+
 /* ---- 存储恢复 ---- */
 .storage-panel {
   background-color: #f8f5ec;

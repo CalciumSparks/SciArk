@@ -93,6 +93,35 @@ public sealed class LiteratureItem : INotifyPropertyChanged
     }
 }
 
+/// <summary>
+/// Row model for one paper stored in the project library (<c>papers.list</c>). Only fields the
+/// core returned are shown; missing values fall back to honest placeholders, never invented data.
+/// </summary>
+public sealed class StoredPaperItem
+{
+    public StoredPaperItem(PaperSummary paper)
+    {
+        Paper = paper;
+        Title = string.IsNullOrWhiteSpace(paper.Title) ? "（没有标题）" : paper.Title.Trim();
+        YearLabel = paper.Year?.ToString(CultureInfo.InvariantCulture) ?? "年份未知";
+        VenueLabel = string.IsNullOrWhiteSpace(paper.Venue) ? "来源未注明" : paper.Venue.Trim();
+        MetaLine = $"{YearLabel} · {VenueLabel}";
+        SourceLabel = UiText.LiteratureSourceLabel(paper.Source);
+    }
+
+    public PaperSummary Paper { get; }
+
+    public string Title { get; }
+
+    public string YearLabel { get; }
+
+    public string VenueLabel { get; }
+
+    public string MetaLine { get; }
+
+    public string SourceLabel { get; }
+}
+
 /// <summary>Row model for one per-source report chip above the results.</summary>
 public sealed class LiteratureReportItem
 {

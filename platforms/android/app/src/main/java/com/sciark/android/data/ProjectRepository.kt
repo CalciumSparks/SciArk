@@ -73,6 +73,17 @@ class ProjectRepository(
         serializer = ImportResult.serializer(),
     )
 
+    /** M2.1：读取课题内已存文献（`papers.list`），total 为课题总篇数。 */
+    fun listPapers(
+        projectId: String,
+        limit: Int = CoreContract.DEFAULT_PAPERS_LIMIT,
+        offset: Int = 0,
+    ): StoredPapersResult = call(
+        method = "papers.list",
+        params = CoreContract.papersListParams(projectId, limit, offset),
+        serializer = StoredPapersResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

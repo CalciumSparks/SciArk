@@ -26,10 +26,18 @@ public sealed partial class WorkspacePage : Page
     private bool _sourcesLoaded;
     private int _literatureImportedTotal;
 
+    // Stored library (`papers.list`): loaded when a project opens and refreshed after every import.
+    private const int StoredPapersPageSize = 200;
+    private readonly ObservableCollection<StoredPaperItem> _storedPapers = new();
+    private bool _storedPapersLoaded;
+    private bool _storedPapersLoading;
+    private int _storedPaperTotal;
+
     public WorkspacePage()
     {
         InitializeComponent();
         LiteratureResultsList.ItemsSource = _literatureResults;
+        StoredPapersList.ItemsSource = _storedPapers;
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -56,6 +64,9 @@ public sealed partial class WorkspacePage : Page
         }
 
         await LoadCoreDetailsAsync();
+
+        // Reload the project's stored library on every open; it is independent of the active module.
+        await LoadStoredPapersAsync();
     }
 
     // ---------------------------------------------------------------------------------------
@@ -167,6 +178,10 @@ public sealed partial class WorkspacePage : Page
         if (isLiterature)
         {
             _ = EnsureLiteratureSourcesAsync();
+            if (!_storedPapersLoaded)
+            {
+                _ = LoadStoredPapersAsync();
+            }
         }
 
         if (!isWorkbench && !isLiterature)
@@ -600,9 +615,6 @@ public sealed partial class WorkspacePage : Page
         {
             var result = await Task.Run(() => App.Core.ImportPapers(_args.Project.Id, selected));
             _literatureImportedTotal += result.Imported;
-            LiteratureImportText.Text =
-                $"已收入 {result.Imported} 篇，重复 {result.Duplicates} 篇；本次会话累计收入 {_literatureImportedTotal} 篇。";
-            LiteratureImportBorder.Visibility = Visibility.Visible;
 
             foreach (var item in _literatureResults)
             {
@@ -610,6 +622,13 @@ public sealed partial class WorkspacePage : Page
             }
 
             UpdateImportState();
+
+            // Show the authoritative stored total and refresh the "已收入文献" list immediately.
+            await LoadStoredPapersAsync(force: true);
+            LiteratureImportText.Text = _storedPapersLoaded
+                ? $"已收入 {result.Imported} 篇，重复 {result.Duplicates} 篇；当前课题库中共 {_storedPaperTotal} 篇，本次会话累计收入 {_literatureImportedTotal} 篇。"
+                : $"已收入 {result.Imported} 篇，重复 {result.Duplicates} 篇；本次会话累计收入 {_literatureImportedTotal} 篇。";
+            LiteratureImportBorder.Visibility = Visibility.Visible;
         }
         catch (NativeCoreUnavailableException)
         {
@@ -668,6 +687,126 @@ public sealed partial class WorkspacePage : Page
     private void HideLiteratureImportNote()
     {
         LiteratureImportBorder.Visibility = Visibility.Collapsed;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Stored library (papers.list, core 0.3.0)
+    // ---------------------------------------------------------------------------------------
+
+    private async void OnStoredPapersRefreshClick(object sender, RoutedEventArgs e)
+    {
+        await LoadStoredPapersAsync(force: true);
+    }
+
+    /// <summary>
+    /// Reads the project's stored papers from the core. The count and the list come from
+    /// <c>papers.list</c> only; when the core cannot answer, the card explains why and shows no data.
+    /// </summary>
+    private async Task LoadStoredPapersAsync(bool force = false)
+    {
+        if (_args is null || _storedPapersLoading || (_storedPapersLoaded && !force))
+        {
+            return;
+        }
+
+        _storedPapersLoading = true;
+        StoredPapersRefreshButton.IsEnabled = false;
+        StoredPapersCountText.Text = "读取中…";
+        ShowStoredPapersState("正在读取当前课题的已收入文献…", error: false);
+
+        try
+        {
+            var projectId = _args.Project.Id;
+            var result = await Task.Run(() => App.Core.ListPapers(projectId, StoredPapersPageSize, 0));
+
+            _storedPapers.Clear();
+            foreach (var paper in result.Papers)
+            {
+                _storedPapers.Add(new StoredPaperItem(paper));
+            }
+
+            _storedPaperTotal = result.Total;
+            _storedPapersLoaded = true;
+            StoredPapersCountText.Text = DescribeStoredCount(result);
+
+            if (result.Total == 0)
+            {
+                ShowStoredPapersState(
+                    "还没有收入文献。检索后勾选结果并点击「收入当前课题」，文献会保存在当前课题的库中。",
+                    error: false);
+            }
+            else if (result.Papers.Count < result.Total)
+            {
+                ShowStoredPapersState(
+                    $"当前课题库中共 {result.Total} 篇；这里按时间显示最近的 {result.Papers.Count} 篇。",
+                    error: false);
+            }
+            else
+            {
+                StoredPapersStateText.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            _storedPapersLoaded = false;
+            _storedPapers.Clear();
+            StoredPapersCountText.Text = "—";
+            ShowStoredPapersState("找不到原生核心 sciark_core.dll，无法读取已收入文献。请先按 README 部署核心。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented")
+        {
+            _storedPapersLoaded = false;
+            _storedPapers.Clear();
+            StoredPapersCountText.Text = "—";
+            ShowStoredPapersState(
+                $"当前核心还没有 papers.list（{ex.Code}），需要 core 0.3.0 或更新；更新 sciark_core.dll 后点击「刷新」。",
+                error: false);
+        }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            _storedPapersLoaded = false;
+            _storedPapers.Clear();
+            StoredPapersCountText.Text = "—";
+            ShowStoredPapersState("课题数据库当前不可用，无法读取已收入文献。请返回启动页选择可写数据目录后重试。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code == "not_found")
+        {
+            _storedPapersLoaded = false;
+            _storedPapers.Clear();
+            StoredPapersCountText.Text = "—";
+            ShowStoredPapersState("核心中找不到当前课题，无法读取已收入文献。请返回启动页重新打开课题。", error: true);
+        }
+        catch (NativeCoreException ex)
+        {
+            _storedPapersLoaded = false;
+            _storedPapers.Clear();
+            StoredPapersCountText.Text = "—";
+            ShowStoredPapersState($"读取已收入文献失败（{ex.Code}）：{ex.Message}", error: true);
+        }
+        catch (Exception ex)
+        {
+            _storedPapersLoaded = false;
+            _storedPapers.Clear();
+            StoredPapersCountText.Text = "—";
+            ShowStoredPapersState($"读取已收入文献失败：{ex.Message}", error: true);
+        }
+        finally
+        {
+            _storedPapersLoading = false;
+            StoredPapersRefreshButton.IsEnabled = true;
+        }
+    }
+
+    private static string DescribeStoredCount(PaperListResult result) =>
+        result.Papers.Count < result.Total
+            ? $"共 {result.Total} 篇 · 显示 {result.Papers.Count} 篇"
+            : $"共 {result.Total} 篇";
+
+    private void ShowStoredPapersState(string message, bool error)
+    {
+        StoredPapersStateText.Text = message;
+        StoredPapersStateText.Foreground = ResourceBrush(error ? "RedBrush" : "MutedBrush");
+        StoredPapersStateText.Visibility = Visibility.Visible;
     }
 
     // ---------------------------------------------------------------------------------------

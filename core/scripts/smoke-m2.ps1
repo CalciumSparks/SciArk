@@ -1,15 +1,16 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-Smoke-tests the M2 surface of the Windows C ABI: literature catalogue, papers.import
-dedupe and the structured storage_error.
+Smoke-tests the M2/M2.1 surface of the Windows C ABI: literature catalogue,
+papers.import dedupe, papers.list and the structured storage_error.
 
 .DESCRIPTION
 Loads the cross-built DLL and runs, against a throwaway database next to this script:
 literature.sources (catalogue only, no network I/O), projects.create, papers.import
-twice (second call must be a duplicate), projects.open, and projects.list against a
-corrupt database (must be a typed storage_error carrying dataDir/storage). Exits 0
-when every check passes, 1 otherwise.
+twice (second call must be a duplicate), papers.list (mapping, paging, empty project and
+invalid paging), projects.open, and projects.list against a corrupt database (must be a
+typed storage_error carrying dataDir/storage). Exits 0 when every check passes, 1
+otherwise.
 
 .EXAMPLE
 pwsh core/scripts/smoke-m2.ps1
@@ -85,6 +86,37 @@ try {
     $second = Invoke-Core $record
     Assert ($second.Status -eq 0 -and $second.Json.result.imported -eq 0 -and $second.Json.result.duplicates -eq 1) 'second import is deduped by DOI' $second.Body
 
+    $secondRecord = '{"id":6,"method":"papers.import","params":{"projectId":"' + $projectId + '","records":[{"title":"Chemosynthesis in the dark","authors":["Carl Sagan"],"year":1999,"venue":"Ocean Notes","doi":"10.1000/DEF","source":"openalex"}]}}'
+    $third = Invoke-Core $secondRecord
+    Assert ($third.Status -eq 0 -and $third.Json.result.imported -eq 1) 'a distinct record is imported' $third.Body
+
+    $page = Invoke-Core ('{"id":7,"method":"papers.list","params":{"projectId":"' + $projectId + '","limit":1,"offset":0}}')
+    $paper = $page.Json.result.papers[0]
+    Assert ($page.Status -eq 0 -and $page.Json.ok -eq $true) 'papers.list succeeds' $page.Body
+    Assert ($page.Json.result.total -eq 2) 'papers.list total ignores paging' $page.Body
+    Assert (@($page.Json.result.papers).Count -eq 1) 'papers.list honours limit' $page.Body
+    Assert ($paper.title -and $paper.venue -and $paper.addedAt) 'paper carries title/venue/addedAt' $page.Body
+    Assert ($paper.doi -match '^10\.1000/(abc|def)$') 'DOI is normalized' $page.Body
+    Assert ($paper.source -in @('crossref', 'openalex')) 'source is mapped' $page.Body
+    Assert ($paper.citationCount -eq 0) 'absent citationCount maps to 0' $page.Body
+    Assert (@($paper.tags).Count -eq 0) 'absent tags map to []' $page.Body
+    Assert (@($paper.authors).Count -eq 1) 'authors are an array' $page.Body
+
+    $page2 = Invoke-Core ('{"id":8,"method":"papers.list","params":{"projectId":"' + $projectId + '","limit":1,"offset":1}}')
+    Assert ($page2.Json.result.total -eq 2) 'offset page keeps the total' $page2.Body
+    Assert ($page2.Json.result.papers[0].id -ne $paper.id) 'offset returns the next paper' $page2.Body
+
+    $all = Invoke-Core ('{"id":9,"method":"papers.list","params":{"projectId":"' + $projectId + '"}}')
+    Assert (@($all.Json.result.papers).Count -eq 2) 'default limit returns both papers' $all.Body
+    $crossrefPaper = @($all.Json.result.papers | Where-Object { $_.doi -eq '10.1000/abc' })[0]
+    Assert ($null -ne $crossrefPaper -and $crossrefPaper.source -eq 'crossref') 'imported DOI/source round-trip' $all.Body
+
+    $unknown = Invoke-Core ('{"id":10,"method":"papers.list","params":{"projectId":"missing-project"}}')
+    Assert ($unknown.Json.ok -eq $true -and $unknown.Json.result.total -eq 0 -and @($unknown.Json.result.papers).Count -eq 0) 'unknown project is an empty page' $unknown.Body
+
+    $badPage = Invoke-Core ('{"id":11,"method":"papers.list","params":{"projectId":"' + $projectId + '","limit":0}}')
+    Assert ($badPage.Json.ok -eq $false -and $badPage.Json.error.code -eq 'invalid_params') 'invalid limit is invalid_params' $badPage.Body
+
     $opened = Invoke-Core ('{"id":4,"method":"projects.open","params":{"id":"' + $projectId + '"}}')
     Assert ($opened.Json.ok -eq $true) 'project still opens' $opened.Body
 
@@ -107,4 +139,4 @@ if ($failures.Count -gt 0) {
     Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red
     exit 1
 }
-Write-Host 'all M2 ABI checks passed' -ForegroundColor Green
+Write-Host 'all M2/M2.1 ABI checks passed' -ForegroundColor Green

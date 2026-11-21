@@ -50,6 +50,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 settings = state.settings,
                 dataDir = state.dataDir,
                 literature = state.literature,
+                library = state.library,
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,
                 onLiteratureQueryChange = viewModel::setLiteratureQuery,
@@ -59,6 +60,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onToggleLiteraturePaper = viewModel::toggleLiteraturePaper,
                 onToggleAllLiteraturePapers = viewModel::toggleAllLiteraturePapers,
                 onImportSelectedPapers = viewModel::importSelectedPapers,
+                onRetryStoredPapers = viewModel::retryStoredPapers,
                 onRetryLiteratureSources = viewModel::loadLiteratureSources,
             )
 

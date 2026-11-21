@@ -96,6 +96,7 @@ pub fn orchestrate(
                     let app_lit = app_shot.clone();
                     let dir_lit = dir_shot.clone();
                     let window_lit = window.clone();
+                    let state_lit = state_ws.clone();
                     glib::timeout_add_local_once(Duration::from_millis(600), move || {
                         if let Some(entry) = find_widget(window_lit.upcast_ref(), "lit-query")
                             .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
@@ -107,6 +108,7 @@ pub fn orchestrate(
                         {
                             button.emit_clicked();
                         }
+                        let state_done = state_lit.clone();
                         let app_done = app_lit.clone();
                         let dir_done = dir_lit.clone();
                         glib::timeout_add_local_once(Duration::from_millis(16_000), move || {
@@ -129,13 +131,67 @@ pub fn orchestrate(
                             }
                             let app_import = app_done.clone();
                             let dir_import = dir_done.clone();
+                            let state_import = state_done.clone();
                             glib::timeout_add_local_once(Duration::from_millis(1_800), move || {
-                                let path = dir_import.join("literature-imported.png");
-                                report(
-                                    "文献入库",
-                                    capture_window(&window_lit, &path).map(|()| path),
+                                eprintln!(
+                                    "文献库计数（导入后，papers.list）：{}",
+                                    widget_text(&window_lit, "papers-count")
+                                        .unwrap_or_else(|| "（未找到）".into())
                                 );
-                                maybe_quit(&app_import, quit_after);
+                                eprintln!(
+                                    "导入状态：{}",
+                                    widget_text(&window_lit, "lit-import-status")
+                                        .unwrap_or_else(|| "（未找到）".into())
+                                );
+                                // 先滚到页尾，让导入计数状态出现在截图里。
+                                scroll_module(&window_lit, "02", true);
+                                let app_imported = app_import.clone();
+                                let dir_imported = dir_import.clone();
+                                let window_imported = window_lit.clone();
+                                let state_imported = state_import.clone();
+                                glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                                    let path = dir_imported.join("literature-imported.png");
+                                    report(
+                                        "文献入库",
+                                        capture_window(&window_imported, &path).map(|()| path),
+                                    );
+
+                                    // 关闭并重开课题页：papers.list 是全新的一次读取，
+                                    // library.png 因此是“重新打开课题后的文献库”证据。
+                                    window_imported.close();
+                                    let project = state_imported
+                                        .projects
+                                        .borrow()
+                                        .first()
+                                        .cloned();
+                                    let Some(project) = project else {
+                                        eprintln!("重开课题时没有课题，跳过文献库截图");
+                                        maybe_quit(&app_imported, quit_after);
+                                        return;
+                                    };
+                                    let library_window =
+                                        workspace::open(&app_imported, &state_imported, &project);
+                                    select_module(&library_window, "02");
+                                    glib::timeout_add_local_once(Duration::from_millis(1_500), move || {
+                                        eprintln!(
+                                            "文献库计数（重开课题后，papers.list）：{}",
+                                            widget_text(&library_window, "papers-count")
+                                                .unwrap_or_else(|| "（未找到）".into())
+                                        );
+                                        eprintln!(
+                                            "文献库状态：{}",
+                                            widget_text(&library_window, "papers-status")
+                                                .unwrap_or_else(|| "（未找到）".into())
+                                        );
+                                        let path = dir_imported.join("library.png");
+                                        report(
+                                            "已收入文献",
+                                            capture_window(&library_window, &path)
+                                                .map(|()| path),
+                                        );
+                                        maybe_quit(&app_imported, quit_after);
+                                    });
+                                });
                             });
                         });
                     });
@@ -191,6 +247,29 @@ fn select_module(window: &gtk::ApplicationWindow, code: &str) {
         }
         child = row.next_sibling();
     }
+}
+
+/// 把模块页滚到顶部或底部（截图自动化用）。
+fn scroll_module(window: &gtk::ApplicationWindow, code: &str, to_end: bool) {
+    let Some(scroll) = find_widget(window.upcast_ref(), &format!("module-scroll-{code}"))
+        .and_then(|widget| widget.downcast::<gtk::ScrolledWindow>().ok())
+    else {
+        return;
+    };
+    let adjustment = scroll.vadjustment();
+    let value = if to_end {
+        (adjustment.upper() - adjustment.page_size()).max(adjustment.lower())
+    } else {
+        adjustment.lower()
+    };
+    adjustment.set_value(value);
+}
+
+/// 读取用于证据的 Label 文本。
+fn widget_text(window: &gtk::ApplicationWindow, name: &str) -> Option<String> {
+    find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::Label>().ok())
+        .map(|label| label.text().to_string())
 }
 
 /// 按 GTK widget name 深度优先找控件（截图自动化用，正式交互不依赖它）。

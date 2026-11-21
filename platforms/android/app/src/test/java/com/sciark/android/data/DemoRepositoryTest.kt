@@ -165,6 +165,62 @@ class DemoRepositoryTest {
             (request.params["limit"] as kotlinx.serialization.json.JsonPrimitive).content.toInt(),
         )
     }
+
+    @Test
+    fun `demo core reports papers list as unsupported`() {
+        val failure = coreFailure { repository().listPapers("demo-urban-heat") }
+
+        assertEquals("unsupported", failure.code)
+        assertTrue(failure.message.orEmpty().contains("DemoCore"))
+        assertTrue(failure.message.orEmpty().contains("文献库"))
+    }
+
+    @Test
+    fun `repository encodes papers list and parses stored papers`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-lib","ok":true,"result":{"total":2,"papers":[{"id":"paper-1",
+                        "title":"Urban heat","authors":["A. Researcher"],"year":2024,
+                        "venue":"Journal of Urban Climate","doi":null,"abstract":"A.",
+                        "source":"crossref","citationCount":3,"tags":["urban"],
+                        "addedAt":"2026-01-02T03:04:05.000Z"}]}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-lib" },
+        )
+
+        val result = repository.listPapers("  p-1  ")
+        assertEquals(2, result.total)
+        val paper = result.papers.single()
+        assertEquals("paper-1", paper.id)
+        assertEquals("Urban heat", paper.title)
+        assertEquals(2024L, paper.year)
+        assertEquals("Journal of Urban Climate", paper.venue)
+        assertEquals("crossref", paper.source)
+        assertEquals(3L, paper.citationCount)
+        assertEquals(listOf("urban"), paper.tags)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("req-lib", request.id)
+        assertEquals("papers.list", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            50,
+            (request.params["limit"] as kotlinx.serialization.json.JsonPrimitive).content.toInt(),
+        )
+        assertEquals(
+            0,
+            (request.params["offset"] as kotlinx.serialization.json.JsonPrimitive).content.toInt(),
+        )
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

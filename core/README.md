@@ -89,9 +89,10 @@ cargo run -p sciark-cli -- literature.sources --pretty
 
 ## M2: launcher fallback, literature and papers
 
-`core.version` is now `0.2.0` (contract stays `1`; the additions are new methods and new
-error detail). See `protocol/native-core-v1.md` for the exact shapes and
-`platforms/shared/native-m2.sample.json` for reference payloads.
+`core.version` is now `0.3.0` (M2 introduced `0.2.0`; contract stays `1`; the additions
+are new methods and new error detail). See `protocol/native-core-v1.md` for the exact
+shapes and `platforms/shared/native-m2.sample.json` / `native-m2_1.sample.json` for
+reference payloads.
 
 - **Read-only launcher fallback.** `projects.list`/`app.bootstrap` merge the SQLite
   `projects` table with the Electron `recent-projects.json` index and each entry's
@@ -116,6 +117,30 @@ rustls 0.21 + ring, which cross-compiles with MinGW from Fedora. Newer reqwest v
 default to aws-lc-rs and expect a CMake/C toolchain that complicates the Windows/MinGW
 cross build. `cargo test` never performs network I/O; the provider parsers are tested
 against JSON fixtures in `sciark-core/tests/fixtures/`.
+
+## M2.1: `papers.list`
+
+`core.version` is now `0.3.0` (contract still `1`). `papers.list` reads one project's
+paper library without writing or migrating anything:
+
+- Params: `{ "projectId": string, "limit"?: number, "offset"?: number }`. `projectId`
+  is required and non-empty; `limit` defaults to `50` and must be `1..=200`; `offset`
+  defaults to `0` and must be `>= 0`. Anything else is `invalid_params`.
+- Result: `{ "total": number, "papers": PaperSummary[] }`, where `total` is the
+  project-wide count ignoring `limit`/`offset` and every paper carries
+  `id,title,authors[],year,venue,doi,abstract,source,citationCount,tags[],addedAt`.
+- Ordering is stable: `added_at DESC, id ASC`; a native table without `added_at` uses
+  its `created_at`. `total` comes from a count query on the same connection.
+- The read is schema-tolerant. A missing database file or missing `papers` table is an
+  empty page (`total: 0`, `papers: []`), never a schema migration. An Electron-shaped
+  table with extra columns is mapped without touching those columns; `authors`/`tags`
+  JSON falls back to `[]`, and `citationCount` is always an integer (0 when the column
+  is absent or `NULL`). A table missing `id`/`project_id`/`title` is `storage_error`.
+- An unknown `projectId` is also an empty page rather than `not_found`: launcher
+  index-only projects have no database row, and a valid project can legitimately have no
+  papers yet.
+
+`platforms/shared/native-m2_1.sample.json` holds reference request/response payloads.
 
 ## Storage and environment
 
@@ -166,8 +191,9 @@ Request/response shape and error codes: `protocol/native-core-v1.md`.
 `core/scripts/smoke-abi.ps1` exercises this contract on Windows: it loads the DLL,
 checks `sciark_core_version()`, then dispatches `projects.create`, `projects.list`,
 `app.bootstrap` and a malformed request against a throwaway database.
-`core/scripts/smoke-m2.ps1` adds the M2 surface: `literature.sources`, a double
-`papers.import` (import then duplicate) and the typed `storage_error` payload.
+`core/scripts/smoke-m2.ps1` adds the M2/M2.1 surface: `literature.sources`, a double
+`papers.import` (import then duplicate), `papers.list` (mapping, ordering and paging) and
+the typed `storage_error` payload.
 
 ```powershell
 pwsh core/scripts/smoke-abi.ps1
@@ -249,11 +275,11 @@ Last verified on 2026-11-21 on Windows against the Fedora 43 WSL cross build (Ru
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test` | 66 passed, 0 failed (25 unit, 14 contract, 7 C ABI, 7 literature, 5 papers, 8 storage) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,615,410 B, M2 + rustls), `sciark-cli.exe` (11,687,709 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/` |
+| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test` | 77 passed, 0 failed (27 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage) |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,662,994 B, M2.1), `sciark-cli.exe` (11,735,301 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `8435C03B00D2BCC8A12DDB630574B966E7347520B4C297B9809820E5069813DD` |
 | `pwsh core/scripts/smoke-abi.ps1` | all ABI checks pass (status 0 round-trip; malformed request → status 1) |
-| `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe and typed `storage_error` checks pass through P/Invoke |
-| WinUI `NativeCore` probe | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |
+| `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe, `papers.list` mapping/paging and typed `storage_error` checks pass through P/Invoke |
+| WinUI `NativeCore` probe (M2 build) | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |
 | WinUI M2 client, live run | `literature.search("microplastic sedimentation", 2 sources, limit 10)` → 10 results after merging 5 duplicates, per-source reports Crossref ok/20 hits, OpenAlex ok/20 hits; `papers.import` → `imported:1, duplicates:0`; read-only `%APPDATA%\SciArk` DB → `storage_error` with `dataDir/dbPath/storage{kind,writable,dbExists}` + 5 index projects. Screenshots: `platforms/windows/docs/screenshots/{radar,radar-import,storage-error}.png` |
 
 `x86_64-w64-mingw32-objdump -p sciark_core.dll` lists exactly the three exported

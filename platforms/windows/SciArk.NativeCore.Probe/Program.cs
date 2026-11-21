@@ -21,6 +21,24 @@ void Check(string name, bool condition, string? detail = null)
     Console.WriteLine($"  FAIL  {name}{(detail is null ? string.Empty : $" — {detail}")}");
 }
 
+static bool Throws<TException>(Action action)
+    where TException : Exception
+{
+    try
+    {
+        action();
+        return false;
+    }
+    catch (TException)
+    {
+        return true;
+    }
+    catch
+    {
+        return false;
+    }
+}
+
 Console.WriteLine("SciArk NativeCore probe");
 Console.WriteLine("=======================");
 Console.WriteLine();
@@ -30,6 +48,7 @@ Console.WriteLine();
 // ---------------------------------------------------------------------------------------------
 var explicitPath = Environment.GetEnvironmentVariable("SCIARK_CORE_DLL");
 var client = new NativeCoreClient(explicitPath);
+var requestedDataDir = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
 var status = client.Probe();
 
 Console.WriteLine($"Probe state : {status.State}");
@@ -217,6 +236,16 @@ Check("storage_error without structured data is tolerated", StorageErrorInfo.Try
 Check("non-object error.data is tolerated",
     StorageErrorInfo.TryParse(JsonSerializer.SerializeToElement(new[] { "not", "an", "object" }), null) is null);
 
+var minimalPaper = JsonSerializer.Deserialize<PaperSummary>("""{"id":"p1","title":"仅标题"}""");
+Check("PaperSummary tolerates omitted optional fields",
+    minimalPaper is { CitationCount: 0, Year: null, AddedAt: "", Source: "" }
+        && minimalPaper.Tags.Count == 0
+        && minimalPaper.Authors.Count == 0,
+    $"citationCount={minimalPaper?.CitationCount} tags={minimalPaper?.Tags.Count} addedAt='{minimalPaper?.AddedAt}'");
+
+var minimalList = JsonSerializer.Deserialize<PaperListResult>("""{"total":0,"papers":[]}""");
+Check("PaperListResult parses an empty page", minimalList is { Total: 0 } && minimalList.Papers.Count == 0);
+
 var preferenceRoot = Path.Combine(AppContext.BaseDirectory, "probe-preference");
 Directory.CreateDirectory(preferenceRoot);
 var savedDataDir = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
@@ -242,6 +271,14 @@ try
     DataDirectoryPreference.ResetEnvironment();
     Check("reset clears the data-dir override",
         string.IsNullOrEmpty(Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable)));
+
+    // The reset above only exercises the preference layer. Restore the data directory the
+    // caller asked for so later checks (the opt-in import→list round-trip) still target it
+    // instead of silently falling back to the default directory.
+    if (!string.IsNullOrWhiteSpace(requestedDataDir))
+    {
+        DataDirectoryPreference.Apply(requestedDataDir);
+    }
 }
 finally
 {
@@ -290,6 +327,112 @@ if (status.IsReady)
     if (sourcesAvailable)
     {
         Console.WriteLine("  NOTE  M2 literature methods are present; live network search is exercised by the WinUI app, not this probe.");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 4. Stored library (`papers.list`, core 0.3.0)
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("Stored library");
+
+Check("papers.list validates limit before calling the core",
+    Throws<ArgumentOutOfRangeException>(() => client.ListPapers("any-project", limit: 0)));
+Check("papers.list validates offset before calling the core",
+    Throws<ArgumentOutOfRangeException>(() => client.ListPapers("any-project", limit: 50, offset: -1)));
+
+if (status.IsReady)
+{
+    PaperListResult? unknownProjectPage = null;
+    try
+    {
+        unknownProjectPage = client.ListPapers("00000000-0000-0000-0000-000000000000");
+        Check("papers.list renders an empty library for an unknown project",
+            unknownProjectPage.Total == 0 && unknownProjectPage.Papers.Count == 0,
+            $"total={unknownProjectPage.Total} papers={unknownProjectPage.Papers.Count}");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented")
+    {
+        Check("core without papers.list degrades to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+        Console.WriteLine("  NOTE  deploy core 0.3.0 to verify the stored-library mapping and count.");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("papers.list does not fail for an unknown project", false, $"code={ex.Code} message={ex.Message}");
+    }
+
+    // Opt-in live round-trip. It writes a disposable project, so it must only run against a
+    // scratch data directory: SCIARK_PROBE_LIBRARY=1 with SCIARK_DATA_DIR pointing at one.
+    if (unknownProjectPage is not null && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+    {
+        var project = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe Library {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "papers.list round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+
+        var records = new List<PaperRecord>
+        {
+            new()
+            {
+                Title = "Probe paper alpha",
+                Authors = ["A. Author", "B. Author"],
+                Year = 2024,
+                Venue = "Probe Journal",
+                Doi = "10.5555/probe-alpha",
+                Abstract = "A probe record.",
+                Source = "crossref"
+            },
+            new()
+            {
+                Title = "Probe paper beta",
+                Authors = ["C. Author"],
+                Year = 2023,
+                Venue = "Probe Venue"
+            }
+        };
+
+        var import = client.ImportPapers(project.Id, records);
+        Check("papers.import stores both probe records",
+            import.Imported == 2 && import.Duplicates == 0,
+            $"imported={import.Imported} duplicates={import.Duplicates}");
+
+        var page = client.ListPapers(project.Id);
+        Check("papers.list total matches the imported count", page.Total == 2, $"total={page.Total}");
+        Check("papers.list returns both stored papers",
+            page.Papers.Select(paper => paper.Title).OrderBy(title => title).SequenceEqual(["Probe paper alpha", "Probe paper beta"]),
+            string.Join(" | ", page.Papers.Select(paper => paper.Title)));
+
+        var alpha = page.Papers.FirstOrDefault(paper => paper.Title == "Probe paper alpha");
+        Check("papers.list preserves authors/year/venue/doi",
+            alpha is { Year: 2024, Venue: "Probe Journal", Doi: "10.5555/probe-alpha" }
+                && alpha.Authors.Count == 2,
+            $"year={alpha?.Year} venue='{alpha?.Venue}' doi='{alpha?.Doi}' authors={alpha?.Authors.Count}");
+
+        var beta = page.Papers.FirstOrDefault(paper => paper.Title == "Probe paper beta");
+        Check("papers.list defaults citationCount/tags for native rows",
+            beta is { CitationCount: 0 } && beta.Tags.Count == 0,
+            $"citationCount={beta?.CitationCount} tags={beta?.Tags.Count}");
+        Check("papers.list falls back to source 'manual' when absent", beta?.Source == "manual", beta?.Source);
+        Check("papers.list returns addedAt for every stored paper",
+            page.Papers.All(paper => !string.IsNullOrWhiteSpace(paper.AddedAt)),
+            string.Join(",", page.Papers.Select(paper => paper.AddedAt)));
+
+        var duplicateImport = client.ImportPapers(project.Id, records);
+        Check("re-importing the same records reports duplicates",
+            duplicateImport.Imported == 0 && duplicateImport.Duplicates == 2,
+            $"imported={duplicateImport.Imported} duplicates={duplicateImport.Duplicates}");
+
+        var page2 = client.ListPapers(project.Id, limit: 1, offset: 1);
+        Check("papers.list applies limit/offset but reports the project-wide total",
+            page2.Total == 2 && page2.Papers.Count == 1,
+            $"total={page2.Total} shown={page2.Papers.Count}");
+    }
+    else if (unknownProjectPage is not null)
+    {
+        Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for an import→list round-trip.");
     }
 }
 

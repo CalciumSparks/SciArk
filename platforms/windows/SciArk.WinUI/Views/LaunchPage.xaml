@@ -358,7 +358,7 @@
 
                     <!-- ================================================== footer -->
                     <Grid Margin="0,6,0,0">
-                        <TextBlock Text="NativeCore 契约 v1 · Windows 原生预览（M1 + M2 文献雷达）"
+                        <TextBlock Text="NativeCore 契约 v1 · Windows 原生预览（M1 + M2 文献雷达 / 文献库）"
                                    Style="{StaticResource CaptionTextStyle}" />
                         <TextBlock x:Name="ContractText"
                                    HorizontalAlignment="Right"

@@ -185,7 +185,7 @@ fn build_sidebar(project: &ProjectSummary, list: &gtk::ListBox) -> gtk::Box {
 
     sidebar.append(&hairline());
     let note = gtk::Label::new(Some(
-        "M1 交付启动器与工作区外壳。模块内容按 M2–M5 逐个接入 native core，界面不复制业务逻辑。",
+        "M1 启动器与工作区、M2 文献雷达与已收入文献库均已接入 native core；后续模块按 M3–M5 接入。",
     ));
     note.add_css_class("faint");
     note.set_xalign(0.0);
@@ -297,6 +297,7 @@ fn module_page(
         .child(&inner)
         .build();
     scroll.set_has_frame(false);
+    scroll.set_widget_name(&format!("module-scroll-{}", info.code));
     scroll
 }
 

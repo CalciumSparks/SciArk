@@ -190,6 +190,59 @@ public sealed class PapersImportResult
 }
 
 /// <summary>
+/// One stored row of a project's native <c>papers</c> table (<c>papers.list</c>, core 0.3.0).
+/// Fields that older or Electron-shaped databases cannot supply fall back to the documented
+/// defaults: <see cref="CitationCount"/> is 0, <see cref="Tags"/> is empty and
+/// <see cref="AddedAt"/> may be empty.
+/// </summary>
+public sealed class PaperSummary
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("authors")]
+    public List<string> Authors { get; set; } = [];
+
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    [JsonPropertyName("venue")]
+    public string Venue { get; set; } = string.Empty;
+
+    [JsonPropertyName("doi")]
+    public string? Doi { get; set; }
+
+    [JsonPropertyName("abstract")]
+    public string Abstract { get; set; } = string.Empty;
+
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = string.Empty;
+
+    [JsonPropertyName("citationCount")]
+    public int CitationCount { get; set; }
+
+    [JsonPropertyName("tags")]
+    public List<string> Tags { get; set; } = [];
+
+    /// <summary>ISO-8601 timestamp; empty when the database predates the native schema.</summary>
+    [JsonPropertyName("addedAt")]
+    public string AddedAt { get; set; } = string.Empty;
+}
+
+/// <summary>Result of <c>papers.list</c>: a page of stored papers plus the project's total.</summary>
+public sealed class PaperListResult
+{
+    [JsonPropertyName("total")]
+    public int Total { get; set; }
+
+    [JsonPropertyName("papers")]
+    public List<PaperSummary> Papers { get; set; } = [];
+}
+
+/// <summary>
 /// Structured payload of a <c>storage_error</c> (canonical location: <c>error.data</c>). Only present
 /// in M2 cores; older cores return <c>{code,message}</c> only, so callers must treat every field as
 /// best effort and fall back to <see cref="DataDirectoryPreference.DescribeCurrentTarget"/>.

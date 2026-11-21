@@ -84,6 +84,7 @@ public static class UiText
         "crossref" => "Crossref",
         "openalex" => "OpenAlex",
         "europepmc" => "Europe PMC",
+        "manual" => "手动添加",
         _ => string.IsNullOrWhiteSpace(source) ? "未知来源" : source
     };
 
