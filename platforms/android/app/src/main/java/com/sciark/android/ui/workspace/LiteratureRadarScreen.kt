@@ -1,5 +1,7 @@
 package com.sciark.android.ui.workspace
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -12,12 +14,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +44,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.CampusSource
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.PaperRecord
@@ -134,6 +140,7 @@ fun LiteratureRadarScreen(
     onImport: () -> Unit,
     onRetryLibrary: () -> Unit,
     onRetrySources: () -> Unit,
+    onRetryCampusSources: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -153,6 +160,13 @@ fun LiteratureRadarScreen(
             error = literature.sourcesError,
             onToggleSource = onToggleSource,
             onRetry = onRetrySources,
+        )
+
+        CampusSourcesSection(
+            sources = literature.campusSources,
+            loading = literature.campusSourcesLoading,
+            error = literature.campusSourcesError,
+            onRetry = onRetryCampusSources,
         )
 
         QueryPanel(
@@ -302,6 +316,127 @@ private fun SourceRow(source: LiteratureSource, checked: Boolean, onToggle: () -
             contentColor = if (source.enabled) PineDeep else InkFaint,
         )
     }
+}
+
+@Composable
+private fun CampusSourcesSection(
+    sources: List<CampusSource>,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    var launchError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+
+    SectionCard {
+        EyebrowLabel("校园认证源")
+        Text(
+            "共 ${sources.size} 个已核验入口。登录、验证码和机构权限都在系统浏览器中完成；" +
+                "SciArk 不接收也不保存账号、Cookie 或 WebVPN 会话。",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkSoft,
+        )
+        Spacer(Modifier.height(8.dp))
+        when {
+            loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Pine,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("正在读取校园源目录…", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+
+            error != null -> ErrorNotice(message = error, onRetry = onRetry, title = "校园源不可用")
+
+            else -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (sources.isEmpty()) "内核未返回校园源目录。" else "在浏览器登录后导出 RIS，再回到下方「导入 RIS」。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { open = true }, enabled = sources.isNotEmpty()) {
+                    Text("查看校园源")
+                }
+            }
+        }
+        launchError?.let { message ->
+            Spacer(Modifier.height(6.dp))
+            ErrorNotice(message = message, title = "无法打开浏览器")
+        }
+    }
+
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("校园认证源 · ${sources.size} 个") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        "SciArk 只打开入口页；登录态留在浏览器。需要导出时，在数据库页面导出 RIS 后回到文献雷达导入。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    sources.forEach { source ->
+                        val entry = source.searchUrl.replace(Regex("\\{[^}]+\\}"), "").trim()
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(source.label, style = MaterialTheme.typography.bodyMedium, color = Ink)
+                                Text(
+                                    "${campusGroupLabel(source.group)} · ${source.id}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Muted,
+                                )
+                            }
+                            if (source.manual) {
+                                Pill(text = "手动", container = PaperDeep, contentColor = InkFaint)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            TextButton(
+                                onClick = {
+                                    if (entry.isBlank()) {
+                                        launchError = "「${source.label}」没有可打开的入口地址。"
+                                        return@TextButton
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry)))
+                                    }.onFailure {
+                                        launchError = "没有可用浏览器，或入口地址无效。"
+                                    }
+                                },
+                            ) { Text("打开") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text("关闭") }
+            },
+        )
+    }
+}
+
+private fun campusGroupLabel(group: String): String = when (group) {
+    "channel" -> "主渠道"
+    "foreign" -> "外文"
+    "chinese" -> "中文"
+    "trial" -> "试用"
+    else -> group.ifBlank { "校园" }
 }
 
 @Composable

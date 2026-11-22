@@ -1,4 +1,4 @@
-# SciArk Android（M1–M3.2，含 M2.2 PDF 与 M2.3a RIS 导入）
+# SciArk Android（M1–M3.2，含 M2.2 PDF、M2.3a RIS 导入与 M2.3 校园源目录）
 
 SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
 
@@ -14,9 +14,10 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
 - **M2.3a**：文献雷达的「已收入文献」卡片新增 `＋ 导入 RIS`：通过 SAF `OpenDocument`
   （`application/x-research-info-systems` / `text/plain` / `*/*` 兜底）读取 ≤10 MiB RIS 文本，
   交内核 `papers.importRis {projectId, ris, source:'campus', tags:['Campus']}` 解析去重；
-  成功、全部重复、部分重复与错误都有中文状态，成功后刷新 `papers.list(force)`。随包 JNI 仍为
-  0.6.0（未含 `papers.importRis`），因此设备上会如实提示内核缺少该方法；重建 0.7.0 JNI 的
-  步骤见「构建验证 / M2.3a」。
+  成功、全部重复、部分重复与错误都有中文状态，成功后刷新 `papers.list(force)`。
+- **M2.3（基础版）**：文献雷达新增「校园认证源 · 33 个」折叠区与「查看校园源」对话框，
+  列出知网、万方、Google Scholar 与 30 个订阅库；「打开」交给系统浏览器，登录、验证码和
+  机构权限都在浏览器内完成。SciArk 不接收也不保存账号、Cookie 或 WebVPN 会话。
 - **M3（基础版）**：新增「06 写作舱」，通过 `drafts.list/get/save` 读写共享内核中的
   LaTeX 草稿：草稿列表与新建、章节页签、章节正文编辑、LaTeX 源码编辑、保存、
   字数统计与未保存/已保存状态。
@@ -348,8 +349,9 @@ M3.2 的模板、历史与引用纯模型分别在 `data/WritingTemplates.kt`、
   提示未导入。错误单独显示「RIS 导入失败」（选择失败与内核失败都可清除）；内核返回
   `unknown_method` 时明确说明需要 core 0.7.0 的 `libsciark_jni.so`。成功或部分成功后都会
   重新调用 `papers.list(force)` 刷新列表，文献行显示内核返回的 tags 徽标。
-- 随包 JNI 仍是 0.6.0（不含 `papers.importRis`），所以当前 APK 在设备上导入会走到上述
-  `unknown_method` 提示；界面不伪造导入结果。重建步骤见「构建验证 / M2.3a」。
+- 随包 JNI 已重建为 core 0.7.0（双 ABI 均含 `papers.importRis`）；API 35 x86_64 模拟器
+  已通过 SAF 选择 `sample-m23.ris`（286 B）→「新增 1 条文献」，文献库 3 篇，新行带
+  `Campus/SciArk/WOS` 徽标（截图见「构建验证 / M2.3a」）。
 
 ## JNI 接线
 
@@ -409,17 +411,18 @@ $bin = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973\toolchains\llvm\prebuilt
 APK 仅打包 `arm64-v8a` 与 `x86_64` 两个 ABI；其他 ABI 的设备会因缺少原生库回退到 DemoCore。
 如需 32 位支持，按同样方式交叉编译并放入 `armeabi-v7a` / `x86`。
 
-> **当前 `libsciark_jni.so` 已按共享内核 0.6.0 重新交叉编译**（M2.2，在 WSL Fedora 43、
-> Rust 1.96.0 与 Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。产物为
-> arm64-v8a 8,693,096 字节、x86_64 8,463,736 字节；`nm -D` 可见
+> **当前 `libsciark_jni.so` 已按共享内核 0.7.0 重新交叉编译**（M2.3a，在 WSL Fedora 43、
+> Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。产物为
+> arm64-v8a 8,786,936 字节、x86_64 8,550,832 字节；`nm -D` 可见
 > `Java_com_sciark_core_NativeCore_invoke`，`strings` 可检到
 > `invalid drafts.list/get/save params`、`invalid drafts.versions params`、
 > `invalid papers.bibtex params`、`invalid papers.importPdf params`、
-> `invalid papers.pdf params`、`invalid latex.compile params` 与
-> `typesetting is desktop-only in M3.1`。APK 中经 strip 打包的两个 ABI 库同样包含这些字符串。
+> `invalid papers.importRis params`、`invalid papers.pdf params`、
+> `invalid latex.compile params` 与 `typesetting is desktop-only in M3.1`。APK 中经 strip
+> 打包的两个 ABI 库同样包含这些字符串。
 > Windows 本机没有 Rust Android target，构建此类 `.so` 需要 Linux/WSL 加 Android
-> 标准库与 NDK r27。若换回不含 M2.2 方法的旧库，PDF 导入/预览会显示真实的
-> `unknown_method` 错误并保留本地题录，不会伪造 PDF；草稿、模板、历史与引用同样保持诚实降级。
+> 标准库与 NDK r27。若换回不含 M2.2/M2.3a 方法的旧库，PDF/RIS 导入与预览会显示真实的
+> `unknown_method` 错误并保留本地题录，不会伪造结果；草稿、模板、历史与引用同样保持诚实降级。
 
 ## 权限说明
 
@@ -529,17 +532,10 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   UTF-8/BOM/GB18030/UTF-16LE 解码、10 MiB 边界、500 条上限、`papers.importRis`
   请求编码（`ris` 原文与换行保留、`source:'campus'`、`tags:['Campus']` 去重）、
   `{imported,duplicates}` 解析与空响应宽容、DemoCore `unsupported` 语义、三种结果标题与文案。
-- APK：`gradle --console=plain assembleDebug` → `BUILD SUCCESSFUL in 19s`；
-  `app/build/outputs/apk/debug/app-debug.apk` **23,620,541 字节**，
-  SHA-256 `8D2412E01C2F2E09ED8C73B3F6EA5D38D703FCB21A5B32CD42A7E26C93C917BF`；
-  `aapt dump badging` 仍为 `com.sciark.android`、versionCode 7 / versionName 0.6.0、
-  minSdk 26 / targetSdk 35。相对 M2.2 的 23,506,599 字节增加 113,942 字节
-  （RIS 客户端与测试代码）。
-- 随包 JNI 未重建，仍是 0.6.0：APK 内 `lib/arm64-v8a/libsciark_jni.so` 6,438,176 字节、
-  `lib/x86_64/libsciark_jni.so` 6,902,776 字节，与本轮 `jniLibs` 相同；两个库的 ASCII
-  字符串均检不到 `papers.importRis`（仍可检到 `papers.importPdf`）。因此本 APK 在设备上
-  执行 RIS 导入会由内核返回 `unknown_method`，客户端如实显示「当前内核尚未包含
-  papers.importRis（需要 core 0.7.0 的 libsciark_jni.so）」，不会伪造导入结果。
+- M2.3a 实现时的 APK 为 `23,620,541` 字节（SHA-256
+  `8D2412E01C2F2E09ED8C73B3F6EA5D38D703FCB21A5B32CD42A7E26C93C917BF`），当时
+  `jniLibs` 仍是 0.6.0；随后已重建 0.7.0 JNI（双 ABI 均含 `papers.importRis`），当前
+  APK 见下方「M2.3 校园源目录」。
 - 契约来源：共享内核 0.7.0 `core/sciark-core/src/papers.rs` 的
   `ImportRisParams {project_id, ris, source?, tags}`（camelCase）、
   `MAX_RIS_BYTES = 10 * 1024 * 1024`、`MAX_IMPORT_RECORDS = 500`、
@@ -547,17 +543,32 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   `dispatch.rs` 的 `papers.importRis` 分支；协议 `protocol/native-core-v1.md` 的 M2.3a
   章节与 `platforms/shared/native-m2_3.sample.json`。客户端只发送文档列出的四个键，
   并容忍响应缺省为 0。
-- 0.7.0 JNI 重建与集成步骤（本轮未执行；core 0.7.0 二进制尚未发布）：
-  1. 在 WSL Fedora 43 执行 `bash /home/blueice/build-sciark-jni.sh`。脚本使用 NDK r27
-     （`/home/blueice/android-ndk-r27`）、`CARGO_TARGET_DIR=/home/blueice/.cache/sciark-jni-target`，
-     分别以 `aarch64-linux-android26-clang` 与 `x86_64-linux-android26-clang` 交叉编译
-     `-p sciark-jni`；两个目标的 rustlib 标准库已存在。
-  2. 用新产物替换 `app/src/main/jniLibs/arm64-v8a/libsciark_jni.so` 与
-     `app/src/main/jniLibs/x86_64/libsciark_jni.so`；`libsciark_env.so` 无需变化。
-  3. 校验：`strings` 中新库应包含 `papers.importRis` 与
-     `invalid papers.importRis params`，并确认 ELF AArch64 / x86-64、Android 26。
-  4. 替换 `jniLibs` 后执行 `gradle --console=plain clean testDebugUnitTest assembleDebug`
-     （必须先 clean，原因见上一条增量打包注意），重新记录 APK 大小/SHA-256。
-  5. 设备/模拟器验收：API 35 x86_64 模拟器已通过 SAF 选择 `/sdcard/Download/sample-m23.ris`（286 B）→「新增 1 条文献。共提交 1 条记录。」，文献库 3 篇，新行 `campus` + tags `Campus/SciArk/WOS`；截图 `docs/screenshots/native/android-ris-import.png`。10 MiB 上限、`duplicates` 状态、`papers.list(force)` 刷新与 tags 徽标由 JVM/契约测试覆盖。
+- 设备/模拟器验收：API 35 x86_64 模拟器已通过 SAF 选择
+  `/sdcard/Download/sample-m23.ris`（286 B）→「新增 1 条文献。共提交 1 条记录。」，
+  文献库 3 篇，新行 `campus` + tags `Campus/SciArk/WOS`；截图
+  `docs/screenshots/native/android-ris-import.png`。10 MiB 上限、`duplicates` 状态、
+  `papers.list(force)` 刷新与 tags 徽标由 JVM/契约测试覆盖。
 - 测试边界：JVM 测试不覆盖 Compose UI 与 SAF 实际选择流程；`RisPicker` 的 URI 读取与
   `AppViewModel.importRis` 的状态切换通过代码审查与契约测试验证。
+
+### M2.3 校园源目录（2026-11-22）
+
+- `ProjectRepository.campusSources()` 调用 `literature.campusSources`；`AppViewModel`
+  在文献模块预取并暴露加载、错误、重试状态；`LiteratureRadarScreen` 的
+  `CampusSourcesSection` 显示「校园认证源 · 33 个」和「查看校园源」对话框。
+- 对话框逐项列出 label、分组（主渠道/外文/中文/试用）、稳定 id 与「手动」徽标；
+  「打开」通过 `Intent.ACTION_VIEW` 交给系统浏览器，自动去掉 `{q}` / `{limit}` 占位符。
+  客户端不接收、不保存账号、Cookie 或 WebVPN 会话；需要导入时由用户在浏览器导出 RIS，
+  再回到「已收入文献」的「＋ 导入 RIS」。
+- 构建：JDK 21 + Android SDK 35，`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`
+  → `BUILD SUCCESSFUL in 42s`；**115 个 JVM 测试**通过。随包 JNI 0.7.0：arm64
+  8,786,936 字节、x86_64 8,550,832 字节，均含 `papers.importRis`。
+- 当前 APK：`app-debug.apk` **23,773,652 字节**，SHA-256
+  `DEA987C43A7A4F7001F0A4B20CE72A3E9AC740D6DB3C07859A90BC7D327D675D`；
+  `com.sciark.android`、versionCode 7 / versionName 0.6.0、minSdk 26 / targetSdk 35。
+- 模拟器验收：API 35 x86_64（`SciArk_API35` / `emulator-5554`）安装并打开项目
+  `Android Native Test`；文献雷达显示「共 33 个已核验入口」，弹窗
+  「校园认证源 · 33 个」可见知网、万方、Google Scholar、Web of Science、
+  ScienceDirect、SciFinder、WILEY 等，WOS/SciFinder 标「手动」，「打开」进入系统浏览器。
+  截图 `docs/screenshots/native/android-campus-sources.png`。
+- 测试边界：未新增 JVM 测试；Compose 对话框与系统浏览器跳转由代码审查和模拟器运行验证。

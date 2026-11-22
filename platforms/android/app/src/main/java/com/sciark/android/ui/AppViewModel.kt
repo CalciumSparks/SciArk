@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sciark.android.data.BootstrapResult
 import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CampusSource
 import com.sciark.android.data.CitationText
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
@@ -232,6 +233,11 @@ class AppViewModel(
             if (!literature.sourcesLoaded && !literature.sourcesLoading && literature.sourcesError == null) {
                 loadLiteratureSources()
             }
+            if (!literature.campusSourcesLoaded && !literature.campusSourcesLoading &&
+                literature.campusSourcesError == null
+            ) {
+                loadCampusSources()
+            }
             val library = _state.value.library
             if (!library.loaded && !library.loading) {
                 loadStoredPapers(workspace.project.id)
@@ -282,6 +288,39 @@ class AppViewModel(
                 }
             }
         }
+    }
+
+    fun loadCampusSources(force: Boolean = false) {
+        val current = _state.value.literature
+        if (current.campusSourcesLoading || (current.campusSourcesLoaded && !force)) return
+        updateLiterature {
+            it.copy(campusSourcesLoading = true, campusSourcesError = null)
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.campusSources() }
+            }.onSuccess { result ->
+                updateLiterature {
+                    it.copy(
+                        campusSources = result.sources,
+                        campusSourcesLoading = false,
+                        campusSourcesLoaded = true,
+                        campusSourcesError = null,
+                    )
+                }
+            }.onFailure { failure ->
+                updateLiterature {
+                    it.copy(
+                        campusSourcesLoading = false,
+                        campusSourcesError = "校园源目录读取失败：${describe(failure)}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearCampusSourcesError() {
+        updateLiterature { it.copy(campusSourcesError = null) }
     }
 
     fun setLiteratureQuery(query: String) {
@@ -1768,6 +1807,10 @@ data class LiteratureUiState(
     val sourcesLoading: Boolean = false,
     val sourcesLoaded: Boolean = false,
     val sourcesError: String? = null,
+    val campusSources: List<CampusSource> = emptyList(),
+    val campusSourcesLoading: Boolean = false,
+    val campusSourcesLoaded: Boolean = false,
+    val campusSourcesError: String? = null,
     val query: String = "",
     val selectedSourceIds: Set<String> = emptySet(),
     val limit: Int = 10,

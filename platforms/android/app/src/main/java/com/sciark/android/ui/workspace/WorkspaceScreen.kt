@@ -92,6 +92,7 @@ fun WorkspaceScreen(
     onImportSelectedPapers: () -> Unit,
     onRetryStoredPapers: () -> Unit,
     onRetryLiteratureSources: () -> Unit,
+    onRetryCampusSources: () -> Unit,
 ) {
     val project = workspace.project
     val module = WorkModules.find(workspace.moduleId)
@@ -141,6 +142,7 @@ fun WorkspaceScreen(
                 onImportSelectedPapers = onImportSelectedPapers,
                 onRetryStoredPapers = onRetryStoredPapers,
                 onRetryLiteratureSources = onRetryLiteratureSources,
+                onRetryCampusSources = onRetryCampusSources,
             )
         }
     }
@@ -255,6 +257,7 @@ private fun ModuleBody(
     onImportSelectedPapers: () -> Unit,
     onRetryStoredPapers: () -> Unit,
     onRetryLiteratureSources: () -> Unit,
+    onRetryCampusSources: () -> Unit,
 ) {
     when (module.id) {
         WorkModules.overview.id -> OverviewModule(project, coreLabel)
@@ -278,6 +281,7 @@ private fun ModuleBody(
             onImport = onImportSelectedPapers,
             onRetryLibrary = onRetryStoredPapers,
             onRetrySources = onRetryLiteratureSources,
+            onRetryCampusSources = onRetryCampusSources,
         )
 
         WorkModules.writing.id -> WritingScreen(

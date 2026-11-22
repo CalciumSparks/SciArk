@@ -19,7 +19,7 @@
   <code>Pi Agent SDK</code> · <code>ECharts</code> · <code>Three.js</code> · <code>pdf.js</code>
 </p>
 
-> **原生迁移（M2.3a + M3.2，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.7.0` 增加 PDF 导入/读取（`papers.importPdf`/`papers.pdf`）与认证源 RIS 交接（`papers.importRis`），并提供 `literature.campusSources` 目录；WinUI/GTK/Android 均已接入「导入 RIS」，校园登录本身仍由用户在浏览器完成；WinUI 与 GTK 文献雷达新增 33 个校园源目录与系统浏览器打开入口（不保存 Cookie）。
+> **原生迁移（M2.3a + M3.2，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.7.0` 增加 PDF 导入/读取（`papers.importPdf`/`papers.pdf`）与认证源 RIS 交接（`papers.importRis`），并提供 `literature.campusSources` 目录；WinUI/GTK/Android 均已接入「导入 RIS」，校园登录本身仍由用户在浏览器完成；WinUI、GTK 与 Android 文献雷达均新增 33 个校园源目录与系统浏览器打开入口（不保存 Cookie）。
 >
 > - 架构与迁移门：[`docs/platform-migration/ARCHITECTURE.md`](./docs/platform-migration/ARCHITECTURE.md)
 > - 真实 parity 台账：[`docs/platform-migration/PARITY.md`](./docs/platform-migration/PARITY.md)
@@ -28,7 +28,7 @@
 > <img src="./docs/screenshots/native/winui-writing-m32-templates.png" width="49%" alt="WinUI 3 写作舱模板选择">
 > <img src="./docs/screenshots/native/gtk-writing-m32-template.png" width="49%" alt="GTK 4 写作舱模板选择">
 >
-> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.6.0 / contract 1`；右：Linux GTK 4 同一契约。M2.2 增加 PDF 导入/读取（WinUI WebView2、GTK 系统查看器、Android PdfRenderer），校园认证源延后 M2.3；M3.2 覆盖四套模板、显式快照/版本恢复、自动保存、`papers.bibtex` 引用插入与自包含 `thebibliography`，并保留 M3.1 的真实 Tectonic 编译预览；Android 提供相同写作工具，但桌面排版仍明确禁用。Android API 35 x86_64 模拟器已验证启动、建项、M2 检索/收入、PDF 导入与 PdfRenderer 页预览、RIS 导入（`sample-m23.ris` → 新增 1 条，tags `Campus/SciArk/WOS`）、M3 模板/自动保存与快照对话框；引用/恢复仍待完整点测：<a href="./docs/screenshots/native/android-pdf-preview.png">PDF 截图</a> · <a href="./docs/screenshots/native/android-ris-import.png">RIS 截图</a>。</sub>
+> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.6.0 / contract 1`；右：Linux GTK 4 同一契约。M2.2 增加 PDF 导入/读取（WinUI WebView2、GTK 系统查看器、Android PdfRenderer），校园认证源延后 M2.3；M3.2 覆盖四套模板、显式快照/版本恢复、自动保存、`papers.bibtex` 引用插入与自包含 `thebibliography`，并保留 M3.1 的真实 Tectonic 编译预览；Android 提供相同写作工具，但桌面排版仍明确禁用。Android API 35 x86_64 模拟器已验证启动、建项、M2 检索/收入、PDF 导入与 PdfRenderer 页预览、RIS 导入（`sample-m23.ris` → 新增 1 条，tags `Campus/SciArk/WOS`）、33 个校园源目录与系统浏览器入口、M3 模板/自动保存与快照对话框；引用/恢复仍待完整点测：<a href="./docs/screenshots/native/android-pdf-preview.png">PDF 截图</a> · <a href="./docs/screenshots/native/android-ris-import.png">RIS 截图</a> · <a href="./docs/screenshots/native/android-campus-sources.png">校园源截图</a>。</sub>
 
 ![研究工作台](./docs/screenshots/v2/workbench-research.png)
 

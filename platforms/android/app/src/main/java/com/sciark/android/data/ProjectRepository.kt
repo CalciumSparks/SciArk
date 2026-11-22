@@ -52,6 +52,12 @@ class ProjectRepository(
         serializer = LiteratureSourcesResult.serializer(),
     )
 
+    /** M2.3：33 个校园源目录；登录仍由用户在浏览器完成。 */
+    fun campusSources(): CampusSourcesResult = call(
+        method = "literature.campusSources",
+        serializer = CampusSourcesResult.serializer(),
+    )
+
     /** M2：跨源检索。sources 为空时由内核使用默认数据源。 */
     fun searchLiterature(
         query: String,

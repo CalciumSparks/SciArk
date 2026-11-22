@@ -114,6 +114,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onImportSelectedPapers = viewModel::importSelectedPapers,
                 onRetryStoredPapers = viewModel::retryStoredPapers,
                 onRetryLiteratureSources = viewModel::loadLiteratureSources,
+                onRetryCampusSources = { viewModel.loadCampusSources(force = true) },
             )
 
             else -> LaunchScreen(

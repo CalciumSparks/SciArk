@@ -100,6 +100,21 @@ data class LiteratureSourcesResult(
     val sources: List<LiteratureSource> = emptyList(),
 )
 
+/** M2.3 校园源目录；只提供入口 URL，不在客户端保存任何登录态。 */
+@Serializable
+data class CampusSource(
+    val id: String,
+    val label: String,
+    val group: String = "",
+    val searchUrl: String = "",
+    val manual: Boolean = false,
+)
+
+@Serializable
+data class CampusSourcesResult(
+    val sources: List<CampusSource> = emptyList(),
+)
+
 /** 一条规范化文献记录；`abstract` 是 Java 关键字，用 SerialName 映射。 */
 @Serializable
 data class PaperRecord(
