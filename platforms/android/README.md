@@ -558,8 +558,6 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
      `invalid papers.importRis params`，并确认 ELF AArch64 / x86-64、Android 26。
   4. 替换 `jniLibs` 后执行 `gradle --console=plain clean testDebugUnitTest assembleDebug`
      （必须先 clean，原因见上一条增量打包注意），重新记录 APK 大小/SHA-256。
-  5. 在设备/模拟器上验收 SAF 选择 `.ris`、10 MiB 上限、`imported/duplicates` 状态、
-     `papers.list(force)` 刷新与 tags 徽标；本轮没有真机/模拟器运行证据，RIS 选择器与
-     内核 `papers.importRis` 的端到端行为仍需设备验收。
+  5. 设备/模拟器验收：API 35 x86_64 模拟器已通过 SAF 选择 `/sdcard/Download/sample-m23.ris`（286 B）→「新增 1 条文献。共提交 1 条记录。」，文献库 3 篇，新行 `campus` + tags `Campus/SciArk/WOS`；截图 `docs/screenshots/native/android-ris-import.png`。10 MiB 上限、`duplicates` 状态、`papers.list(force)` 刷新与 tags 徽标由 JVM/契约测试覆盖。
 - 测试边界：JVM 测试不覆盖 Compose UI 与 SAF 实际选择流程；`RisPicker` 的 URI 读取与
   `AppViewModel.importRis` 的状态切换通过代码审查与契约测试验证。
