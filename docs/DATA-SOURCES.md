@@ -17,10 +17,21 @@
 
 所有来源都直接由主进程访问，没有 SciArk 代理服务器。
 
+### 全国高校入口库（2.11）
+
+SciArk 内置 `resources/campus/university-wvpn.json`，来自对「WakeUp 唤醒课程表」`base.apk.1`（SHA-256 `D5548A50…1FA00`）内置数据的逆向，并用公开可发现的入口复核：
+
+- 收录 3,278 所学校；835 所有 WebVPN 门户；291 所可预生成 30 个数据库入口（共 8,730 条）；993 所有 CARSI。
+- 入口令牌按网瑞达 wengine 方案在本地计算：`token = hex(key) + hex(AES-128-CFB(key, host))`，默认 key `wrdvpnisthebest!`，URL 为 `https://{vpn_host}/https/{token}/{path}`；10 所学校使用自定义密钥。
+- 只包含公开可发现的入口元数据，不含账号、密码、Cookie 或会话 token。
+- 生成脚本与数据文件都在仓库里：`scripts/import-campus-registry.mjs`、`resources/campus/`。
+
+在「设置 → 校园通道」选择学校后，SciArk 自动填入该校 WebVPN 门户，并为 30 个数据库派生入口；校园检索直接使用派生模板，手动填写的模板优先覆盖。
+
 ### 校园隐藏检索通道
 
-1. 在「设置 → 校园通道」填写学校 WebVPN / 图书馆门户并保存。
-2. 打开校园通道，用学校账号登录；cookie 保存在独立的 `persist:sciark-campus` 分区。
+1. 在「设置 → 校园通道」搜索并选择学校（或手动填写 WebVPN / 图书馆门户）；选择学校后会自动填入门户地址。
+2. 打开校园通道，用学校账号登录；cookie 保存在独立的 `persist:sciark-campus` 分区，SciArk 不读取账号密码。
 3. 在文献雷达勾选具体的校园订阅来源并检索。智能检索检测到已登录的校园会话时，会自动把 30 个校园来源全部纳入候选。
 4. 三个可自动检索的来源（CNKI / 万方 / Google Scholar）由后台隐藏窗口复用同一登录会话加载检索页：优先提取结果 DOM；页面结构变化时，AI 只从当前可见正文提取题录，不编造记录。
 5. 其余订阅库（Web of Science、ScienceDirect、SciFinder、Wiley、ACS、RSC、IEEE、电子书/音视频库等）没有统一公开检索入口，会返回「从学校数据库门户手动进入」的提示，不伪造结果。
@@ -48,7 +59,7 @@
 - ScienceDirect、Wiley Online Library、SpringerLink、JSTOR、EBSCO。
 - ProQuest Dissertations & Theses Global (PQDT)。
 
-SciArk 不预置任何学校地址。在「设置 → 校园通道」手动填写你所在学校的 WebVPN / 图书馆门户地址后：
+SciArk 内置全国高校入口库（见上文），可直接选择学校；学校未收录时，也可以在「设置 → 校园通道」手动填写 WebVPN / 图书馆门户地址。无论哪种方式，都是：
 
 1. 打开隔离的校园浏览窗口。
 2. 让你登录自己的学校账号。

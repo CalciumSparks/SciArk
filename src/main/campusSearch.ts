@@ -10,6 +10,7 @@ import type {
   RawSearchResult
 } from '../shared/types'
 import { extractJson } from '../shared/validation'
+import { effectiveCampusTemplates } from '../shared/campusRegistry'
 import {
   buildCampusSearchUrl,
   campusPageMatches,
@@ -250,7 +251,8 @@ export class CampusSearchService {
     if (!source) throw new Error('不支持的校园检索来源。')
     const limit = Math.max(1, Math.min(20, request.limit ?? 10))
     const campusSettings = this.settings.getAll().campus
-    const templates = campusSettings.searchUrls ?? {}
+    // School templates come first; an explicit user template still wins.
+    const templates = effectiveCampusTemplates(campusSettings)
     const portal = campusSettings.vpnUrl.trim()
 
     // Prefer the page the user already opened and authenticated inside the

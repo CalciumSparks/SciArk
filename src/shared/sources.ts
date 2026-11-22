@@ -279,10 +279,10 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '外文电子图书',
     category: 'foreign',
-    url: 'http://211.87.158.73/',
-    searchUrl: 'http://211.87.158.73/',
-    pagePatterns: ['外文电子图书', '211.87.158.73'],
-    note: '校园网内地址；WebVPN 直连可能失败，请从图书馆门户进入。'
+    url: 'https://www.iresearchbook.cn/',
+    searchUrl: 'https://www.iresearchbook.cn/',
+    pagePatterns: ['外文电子图书', 'iresearchbook', '爱学术'],
+    note: '需学校订阅；选定学校后从学校入口进入。'
   },
   {
     name: '优秀传统文化视频库',
@@ -339,10 +339,10 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '万方数据',
     category: 'chinese',
-    url: 'http://211.87.158.7/',
+    url: 'https://www.wanfangdata.com.cn/',
     searchUrl: 'https://s.wanfangdata.com.cn/paper?q={q}',
     pagePatterns: ['万方', 'wanfangdata'],
-    note: '校园镜像地址；公网检索模板可能需机构登录。'
+    note: '公网检索模板可能需机构登录；选定学校后从学校入口进入。'
   },
   {
     name: '超星图书',
@@ -354,8 +354,8 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '方正图书',
     category: 'chinese',
-    url: 'http://211.87.158.70/Usp',
-    searchUrl: 'http://211.87.158.70/Usp',
+    url: 'https://www.apabi.com/',
+    searchUrl: 'https://www.apabi.com/',
     pagePatterns: ['方正', 'apabi'],
     note: 'Apabi 登录页；自动化访问会跳转机构登录。'
   },
@@ -370,18 +370,18 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '智博（外文学术·科研服务）平台',
     category: 'trial',
-    url: 'https://library.qust.edu.cn/info/1041/3320.htm',
-    searchUrl: 'https://library.qust.edu.cn/info/1041/3320.htm',
-    pagePatterns: ['智博', 'zbscholar', '1041/3320'],
-    note: '图书馆试用公告页；平台入口 en.zbscholar.net / zbscholar.cn，需人工进入。'
+    url: 'https://www.zbscholar.cn/',
+    searchUrl: 'https://www.zbscholar.cn/',
+    pagePatterns: ['智博', 'zbscholar'],
+    note: '试用平台；具体入口以学校图书馆公告为准。'
   },
   {
     name: '掌阅精选数字图书馆',
     category: 'trial',
-    url: 'https://se.zhangyue.com/channel/index?appId=da19d331',
-    searchUrl: 'https://se.zhangyue.com/channel/index?appId=da19d331',
+    url: 'https://se.zhangyue.com/channel/index',
+    searchUrl: 'https://se.zhangyue.com/channel/index',
     pagePatterns: ['掌阅', 'zhangyue'],
-    note: '机构入口页；检索需登录机构账号。'
+    note: '机构入口页；机构参数由学校入口带入，检索需登录机构账号。'
   },
   {
     name: '京东读书专业版',
@@ -393,15 +393,15 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '书香中国',
     category: 'trial',
-    url: 'http://sxqust.chineseall.cn/',
-    searchUrl: 'https://sxqust.chineseall.cn/search/keyword',
+    url: 'https://www.chineseall.cn/',
+    searchUrl: 'https://www.chineseall.cn/search/keyword',
     pagePatterns: ['书香中国', 'chineseall'],
-    note: '机构搜索页；关键词由站内表单提交。'
+    note: '机构检索页；选定学校后由学校入口带入机构参数，关键词由站内表单提交。'
   },
   {
     name: 'QQ阅读',
     category: 'trial',
-    url: 'https://jinghecx.com/responsive/?org=qusttsg',
+    url: 'https://jinghecx.com/responsive/',
     searchUrl: 'https://jinghecx.com/responsive/list?keyword={q}',
     pagePatterns: ['qq阅读', 'jinghecx']
   },
@@ -423,10 +423,10 @@ export const CAMPUS_DATABASES: CampusDatabase[] = [
   {
     name: '懒人听书线上资源',
     category: 'trial',
-    url: 'https://library2.lrts.me/lrts/home?org=qusttsg',
-    searchUrl: 'https://library2.lrts.me/lrts/home?org=qusttsg',
+    url: 'https://www.lrts.me/',
+    searchUrl: 'https://www.lrts.me/',
     pagePatterns: ['懒人听书', 'lrts.me'],
-    note: '检索在首页搜索框内提交。'
+    note: '机构入口由学校带入；检索在首页搜索框内提交。'
   },
   {
     name: '软件通',

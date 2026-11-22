@@ -71,6 +71,147 @@ export interface CampusSettings {
   note: string
   /** Per-source search URL templates. `{q}` is replaced with the encoded query. */
   searchUrls: Record<string, string>
+  /**
+   * School picked from the bundled national registry. Its WebVPN entries are
+   * derived locally; overrides in `searchUrls` always win.
+   */
+  school: CampusSchoolSelection | null
+  /** Page structure rules learned by the AI for campus result pages (Gate M4). */
+  pageSchemas: CampusPageSchema[]
+}
+
+/** A school selection snapshotted from the bundled registry. */
+export interface CampusSchoolSelection {
+  name: string
+  roots: string[]
+  vpnHost: string
+  vpnType: string
+  vpnLogin: string
+  carsiIdp: string
+  /** database key (`campus-db-N` / `cnki` / `wanfang` / `scholar`) -> URL. */
+  templates: Record<string, string>
+  /** WakeUp platform id -> verified WebVPN entry. */
+  entries: Record<string, string>
+  derivedAt: string
+}
+
+export type CampusPageField =
+  | 'queryInputSelector'
+  | 'submitSelector'
+  | 'itemSelector'
+  | 'titleSelector'
+  | 'linkSelector'
+  | 'authorsSelector'
+  | 'yearSelector'
+  | 'venueSelector'
+  | 'abstractSelector'
+  | 'nextPageSelector'
+
+/**
+ * A reusable extraction rule for one campus result page. Produced by the
+ * heuristic probe, refined by the AI (Gate M4), or written by the user.
+ */
+export interface CampusPageSchema {
+  id: string
+  school: string
+  /** `campus-db-N` or `cnki` / `wanfang` / `scholar`. */
+  source: string
+  platformId: string
+  url: string
+  title: string
+  queryInputSelector: string
+  submitSelector: string
+  itemSelector: string
+  titleSelector: string
+  linkSelector: string
+  authorsSelector: string
+  yearSelector: string
+  venueSelector: string
+  abstractSelector: string
+  nextPageSelector: string
+  generatedBy: 'heuristic' | 'ai' | 'user'
+  confidence: number
+  aiModel: string
+  capturedAt: string
+  notes: string
+}
+
+/** One form found on a campus page while probing its structure. */
+export interface CampusPageForm {
+  selector: string
+  action: string
+  method: string
+  inputs: CampusPageFormInput[]
+}
+
+export interface CampusPageFormInput {
+  name: string
+  type: string
+  placeholder: string
+  selector: string
+}
+
+/** Result of inspecting the campus window's current page (Gate M4 input). */
+export interface CampusPageProbe {
+  url: string
+  title: string
+  /** Detected source key, when the page matches a known database. */
+  source: string
+  platformId: string
+  loginWall: boolean
+  captcha: boolean
+  forms: CampusPageForm[]
+  /** Repeated blocks that look like result items. */
+  candidates: CampusPageCandidate[]
+  /** Visible text sample, capped for the AI prompt. */
+  text: string
+  capturedAt: string
+}
+
+export interface CampusPageCandidate {
+  selector: string
+  count: number
+  sampleTitles: string[]
+}
+
+export interface CampusPageProbeResult {
+  probe: CampusPageProbe
+  proposed: CampusPageSchema | null
+  warning?: string
+}
+
+export interface CampusPageProbeRequest {
+  /** Explicit source key; when omitted the page is matched against the catalogue. */
+  source?: string
+  /** Ask the configured AI model to refine the heuristic selectors (Gate M4). */
+  useAI?: boolean
+}
+
+export interface CampusSchoolSummary {
+  name: string
+  roots: string[]
+  vpnHost: string
+  vpnProduct: string
+  carsiIdp: string
+  entryCount: number
+  access: CampusSchoolAccess
+}
+
+export type CampusSchoolAccess = 'webvpn' | 'carsi' | 'portal' | 'none'
+
+export interface CampusSchoolSearchResult {
+  query: string
+  total: number
+  schools: CampusSchoolSummary[]
+  stats: CampusRegistryStats
+}
+
+export interface CampusRegistryStats {
+  schools: number
+  withWebvpn: number
+  withEntries: number
+  carsi: number
+  entries: number
 }
 
 export type ThemeId = 'voyage' | 'observatory' | 'herbarium' | 'celadon'

@@ -24,6 +24,7 @@ import {
 import type { AppSettings, AIProviderId, LiteratureSourceId } from '@shared/types'
 import { CAMPUS_DATABASES, LITERATURE_SOURCES } from '@shared/sources'
 import { campusSearchAccess, campusSearchLabel, normalizeCampusSearchSource } from '@shared/campusSearch'
+import { effectiveCampusTemplates } from '@shared/campusRegistry'
 import { AI_PROVIDERS, isOpenCodeEndpoint, providerPreset, type AIModelInfo } from '@shared/aiProvider'
 import { useAppStore } from '@/store/app'
 import { formatCoordinates, useGeoLocation } from '@/lib/geo'
@@ -41,6 +42,8 @@ import { StudioSettingsPanel } from '@/components/settings/StudioSettingsPanel'
 import { UsagePanel } from '@/components/settings/UsagePanel'
 import ThemeGallery from '@/components/settings/ThemeGallery'
 import { CampusDatabases } from '@/components/literature/CampusDatabases'
+import { CampusPageSchemas } from '@/components/literature/CampusPageSchemas'
+import { CampusSchoolPicker } from '@/components/settings/CampusSchoolPicker'
 
 type SettingsSection = 'ai' | 'sources' | 'campus' | 'appearance' | 'desktop' | 'studio' | 'usage' | 'data' | 'about'
 
@@ -84,6 +87,7 @@ export function SettingsPage(): React.JSX.Element {
   const [showKey, setShowKey] = useState(false)
   const [revealed, setRevealed] = useState(false)
   const revealTimer = useRef<number | null>(null)
+  const schoolPickerRef = useRef<HTMLDivElement>(null)
   const [temperature, setTemperature] = useState(String(settings.ai.temperature))
   const [maxTokens, setMaxTokens] = useState(String(settings.ai.maxTokens))
   const [sourceIds, setSourceIds] = useState<LiteratureSourceId[]>(settings.literature.enabledSources)
@@ -109,6 +113,7 @@ export function SettingsPage(): React.JSX.Element {
   const [customModelInput, setCustomModelInput] = useState('')
   const activePreset = providerPreset(provider)
   const customModels = settings.ai.customModels ?? []
+  const campusTemplates = effectiveCampusTemplates({ school: settings.campus.school, searchUrls })
 
   useEffect(() => {
     setProvider(settings.ai.provider)
@@ -680,7 +685,13 @@ export function SettingsPage(): React.JSX.Element {
                 <Button icon={<LockKey size={14} />} onClick={openCampus}>打开校园通道</Button>
               </div>
               <div className="settings-form">
-                <Field label="学校 VPN / WebVPN 入口" hint="填写你所在学校的 WebVPN 或图书馆门户地址；SciArk 不预置任何学校地址。">
+                <div ref={schoolPickerRef}>
+                  <CampusSchoolPicker />
+                </div>
+                <Field
+                  label="学校 VPN / WebVPN 入口（高级覆盖）"
+                  hint="在上方选择学校后会自动填入；自动入口不可用时，可在这里手动覆盖。下方手动填写的校园检索模板始终优先于学校派生模板。"
+                >
                   <input
                     className="input"
                     value={vpnUrl}
@@ -695,9 +706,15 @@ export function SettingsPage(): React.JSX.Element {
                       可选。先在校园窗口中打开 WebVPN 版数据库并检索一次，复制地址栏，把检索词替换成 <code>{'{q}'}</code>。
                       已打开的校园结果页会被优先读取，不需要模板。
                     </p>
+                    {settings.campus.school ? (
+                      <p className="campus-search-templates__derived">
+                        已按「{settings.campus.school.name}」自动生成 {Object.keys(settings.campus.school.templates).length} 条模板；
+                        下方填写的内容优先于自动模板，留空则沿用。
+                      </p>
+                    ) : null}
                   </div>
                   {PRIMARY_CAMPUS_TEMPLATES.map((item) => {
-                    const access = campusSearchAccess(item.key, searchUrls)
+                    const access = campusSearchAccess(item.key, campusTemplates)
                     return (
                       <Field
                         key={item.key}
@@ -730,7 +747,7 @@ export function SettingsPage(): React.JSX.Element {
                     </p>
                     <div className="campus-search-more__grid">
                       {OTHER_CAMPUS_TEMPLATES.map((item) => {
-                        const access = campusSearchAccess(item.key, searchUrls)
+                        const access = campusSearchAccess(item.key, campusTemplates)
                         return (
                           <Field
                             key={item.key}
@@ -761,7 +778,10 @@ export function SettingsPage(): React.JSX.Element {
                     直连被验证码拦截时，模板会指向校园 WebVPN 内的检索页；没有模板的数据库仍可从校园窗口手动打开查询。
                   </p>
                 </div>
-                <CampusDatabases />
+                <CampusDatabases
+                  onPickSchool={() => schoolPickerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                />
+                <CampusPageSchemas />
                 <div className="campus-protocol">
                   <h4>推荐工作流</h4>
                   <ol>

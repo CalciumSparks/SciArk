@@ -25,6 +25,10 @@ import type {
   Activity,
   AppBootstrap,
   AppSettings,
+  CampusPageProbeRequest,
+  CampusPageProbeResult,
+  CampusPageSchema,
+  CampusSchoolSearchResult,
   CampusState,
   CampusSearchRequest,
   CampusSearchResponse,
@@ -170,6 +174,16 @@ export interface CampusAPI {
   getState(): Promise<CampusState | null>
   search(request: CampusSearchRequest): Promise<CampusSearchResponse>
   importCurrent(): Promise<CampusArticleImportResult>
+  /** Search the bundled national WebVPN registry. */
+  schools(query: string, limit?: number): Promise<CampusSchoolSearchResult>
+  /** Pick a school and derive its WebVPN entry templates. */
+  applySchool(name: string): Promise<AppSettings>
+  clearSchool(): Promise<AppSettings>
+  /** Inspect the campus window's current page (Gate M4). */
+  probePage(request?: CampusPageProbeRequest): Promise<CampusPageProbeResult>
+  pageSchemas(): Promise<CampusPageSchema[]>
+  savePageSchema(schema: CampusPageSchema): Promise<CampusPageSchema[]>
+  deletePageSchema(id: string): Promise<CampusPageSchema[]>
   onState(callback: (state: CampusState) => void): () => void
 }
 
@@ -551,6 +565,13 @@ export const IPC = {
   campusExportRis: 'campus:export-ris',
   campusBackToImport: 'campus:back-to-import',
   campusState: 'campus:state',
+  campusSchools: 'campus:schools',
+  campusSchoolApply: 'campus:school-apply',
+  campusSchoolClear: 'campus:school-clear',
+  campusPageProbe: 'campus:page-probe',
+  campusPageSchemas: 'campus:page-schemas',
+  campusPageSchemaSave: 'campus:page-schema-save',
+  campusPageSchemaDelete: 'campus:page-schema-delete',
   interopImportEster: 'interop:import-ester',
   interopExportPapilot: 'interop:export-papilot',
   interopImportPapilot: 'interop:import-papilot',

@@ -26,6 +26,7 @@ import type {
 } from '@shared/types'
 import { LITERATURE_SOURCES, SOURCE_BY_ID } from '@shared/sources'
 import { campusSearchAccess } from '@shared/campusSearch'
+import { effectiveCampusTemplates } from '@shared/campusRegistry'
 import { buildSearchStrategyMessages } from '@shared/prompts'
 import { SmartSearchPanel } from '@/components/literature/SmartSearchPanel'
 import { combineSearchResponses } from '@shared/searchMerge'
@@ -123,8 +124,13 @@ export function SearchView({
     (result.doi ? addedKeys.has(result.doi.toLowerCase()) : false) ||
     addedKeys.has(result.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
 
+  const campusTemplates = useMemo(
+    () => effectiveCampusTemplates(settings.campus),
+    [settings.campus]
+  )
+
   const campusAccess = (id: LiteratureSourceId): 'auto' | 'manual' =>
-    campusSearchAccess(id, settings.campus.searchUrls)
+    campusSearchAccess(id, campusTemplates)
 
   const toggleSource = (id: LiteratureSourceId): void => {
     const next = sources.includes(id) ? sources.filter((source) => source !== id) : [...sources, id]
@@ -420,6 +426,11 @@ export function SearchView({
                 )
               })}
             </div>
+            {settings.campus.school ? (
+              <p className="source-campus-school">
+                <GraduationCap size={12} /> 已选择 {settings.campus.school.name}：这些校园来源会自动使用学校 WebVPN 派生的检索模板。
+              </p>
+            ) : null}
             <p className="source-campus-note">
               30 个学校订阅库与知网 / 万方 / Google Scholar 都是独立来源，可分别启闭。<br />
               <b>自动检索</b>：有内置入口或已配置模板，AI Agent 可直接查询；

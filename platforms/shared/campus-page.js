@@ -1,0 +1,512 @@
+/**
+ * SciArk shared campus page bridge (M2.3/M2.4) — `sciark-campus-page@1`.
+ *
+ * This file is embedded verbatim by every native client so that WinUI 3,
+ * Android and GTK 4 observe the same page structures:
+ *   - WinUI   : `Views/CampusBrowserView.xaml.cs` reads it as an embedded resource
+ *   - Android : `app/src/main/assets/campus-page.js`
+ *   - GTK     : `include_str!("../../../shared/campus-page.js")`
+ *
+ * Contract (see protocol/native-core-v1.md, "Campus page bridge"):
+ *   window.sciarkCampus.probe()
+ *     -> { url, title, loginWall, captcha, forms[], candidates[], text }
+ *   window.sciarkCampus.extract(limit?)
+ *     -> { url, title, extraction: 'dom' | 'none', records[], warning? }
+ *   window.sciarkCampus.fill(selector, value) -> boolean
+ *   window.sciarkCampus.submit(selector)      -> boolean
+ *
+ * Rules: only read structure; never submit forms, never read cookies, never
+ * touch password values. Inputs of type `password` are reported as type only.
+ */
+(function () {
+  if (window.sciarkCampus && window.sciarkCampus.version === 'sciark-campus-page@1') return
+
+  var VERSION = 'sciark-campus-page@1'
+  var MAX_TEXT = 8000
+  var MAX_FORMS = 10
+  var MAX_FORM_INPUTS = 20
+  var MAX_CANDIDATES = 8
+  var MAX_SAMPLE_TITLES = 5
+  var MAX_SELECTOR = 400
+  var MAX_RECORDS = 50
+
+  function clean(value, max) {
+    return String(value == null ? '' : value)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, max || 200)
+  }
+
+  function cssEscape(value) {
+    try {
+      if (window.CSS && CSS.escape) return CSS.escape(value)
+    } catch (error) {
+      /* fall through */
+    }
+    return String(value).replace(/[^a-zA-Z0-9_\u4e00-\u9fa5-]/g, function (ch) {
+      return '\\' + ch
+    })
+  }
+
+  function selectorOf(node) {
+    if (!node || node.nodeType !== 1) return ''
+    if (node.id) return '#' + cssEscape(node.id)
+    var parts = []
+    var current = node
+    while (current && current.nodeType === 1 && parts.length < 4) {
+      var part = current.tagName.toLowerCase()
+      var classes = current.classList ? Array.prototype.slice.call(current.classList, 0, 2) : []
+      if (classes.length) part += '.' + classes.map(cssEscape).join('.')
+      var parent = current.parentElement
+      if (parent) {
+        var same = Array.prototype.filter.call(parent.children, function (child) {
+          return child.tagName === current.tagName
+        })
+        if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(current) + 1) + ')'
+      }
+      parts.unshift(part)
+      if (current.id) {
+        parts[0] = '#' + cssEscape(current.id)
+        break
+      }
+      current = parent
+    }
+    return parts.join(' > ').slice(0, MAX_SELECTOR)
+  }
+
+  function textOf(node) {
+    if (!node) return ''
+    return clean(node.textContent, 400)
+  }
+
+  function absoluteUrl(href) {
+    var raw = clean(href, 1000)
+    if (!raw) return ''
+    try {
+      return new URL(raw, location.href).href
+    } catch (error) {
+      return raw
+    }
+  }
+
+  function looksLikeLoginText(text) {
+    return /登录|登陆|log\s*in|sign\s*in|统一身份认证|账号登录|密码/.test(text)
+  }
+
+  function detectLoginWall() {
+    try {
+      if (document.querySelector('input[type="password"]')) return true
+      if (document.querySelector('#password, [name="password"], [name="passwd"]')) return true
+    } catch (error) {
+      /* ignore */
+    }
+    var probeNodes = document.querySelectorAll('form, .login, .login-box, #login, #loginForm')
+    for (var i = 0; i < probeNodes.length && i < 8; i += 1) {
+      if (looksLikeLoginText(textOf(probeNodes[i]))) return true
+    }
+    return /请先登录|登录后|会话已过期|session\s+expired/i.test(clean(document.body && document.body.innerText, 1200))
+  }
+
+  function detectCaptcha() {
+    try {
+      if (document.querySelector('input[name*="captcha" i], input[id*="captcha" i], img[src*="captcha" i]')) return true
+      if (document.querySelector('[class*="captcha" i], [class*="验证码"]')) return true
+    } catch (error) {
+      /* ignore */
+    }
+    return false
+  }
+
+  function probeForms() {
+    var forms = []
+    var nodes = document.querySelectorAll('form')
+    for (var i = 0; i < nodes.length && forms.length < MAX_FORMS; i += 1) {
+      var form = nodes[i]
+      var inputs = []
+      var fields = form.querySelectorAll('input, select, textarea')
+      for (var j = 0; j < fields.length && inputs.length < MAX_FORM_INPUTS; j += 1) {
+        var field = fields[j]
+        var type = String(field.getAttribute('type') || field.tagName).toLowerCase()
+        if (type === 'hidden') continue
+        var name = clean(field.getAttribute('name'), 120)
+        var placeholder = clean(field.getAttribute('placeholder') || field.getAttribute('aria-label'), 160)
+        if (!name && !placeholder && type !== 'submit' && type !== 'button') continue
+        inputs.push({ name: name, type: type, placeholder: placeholder, selector: selectorOf(field) })
+      }
+      forms.push({
+        selector: selectorOf(form),
+        action: clean(form.getAttribute('action'), 500),
+        method: clean(form.getAttribute('method'), 10).toLowerCase() || 'get',
+        inputs: inputs
+      })
+    }
+    return forms
+  }
+
+  function uniqueContainers(selectors, limit) {
+    var seen = []
+    var containers = []
+    for (var i = 0; i < selectors.length; i += 1) {
+      var nodes = []
+      try {
+        nodes = Array.prototype.slice.call(document.querySelectorAll(selectors[i]), 0, 6)
+      } catch (error) {
+        nodes = []
+      }
+      for (var j = 0; j < nodes.length; j += 1) {
+        if (seen.indexOf(nodes[j]) >= 0) continue
+        seen.push(nodes[j])
+        containers.push(nodes[j])
+        if (containers.length >= limit) return containers
+      }
+    }
+    return containers
+  }
+
+  function probeCandidates() {
+    var containers = uniqueContainers(
+      [
+        'table tbody',
+        'app-record',
+        'xpl-results-item',
+        'li.ResultItem',
+        'div.result-item',
+        '[class*="result-list"] > div',
+        '[class*="resultList"] > div',
+        '[class*="search-list"] > div',
+        '[class*="searchList"] > div',
+        '[class*="result"] > li',
+        '[class*="result"] > div',
+        '[class*="list"] > li',
+        '[class*="item"] > li'
+      ],
+      40
+    )
+    if (containers.length === 0) containers = uniqueContainers(['table tbody', 'ul', 'ol'], 20)
+    var candidates = []
+    for (var i = 0; i < containers.length && candidates.length < MAX_CANDIDATES; i += 1) {
+      var node = containers[i]
+      var children = node.children ? Array.prototype.slice.call(node.children, 0, 6) : []
+      var titles = []
+      for (var j = 0; j < children.length && titles.length < MAX_SAMPLE_TITLES; j += 1) {
+        var text = textOf(children[j])
+        if (text.length > 8) titles.push(text.slice(0, 140))
+      }
+      if (titles.length === 0) continue
+      candidates.push({ selector: selectorOf(node), count: node.children ? node.children.length : 0, sampleTitles: titles })
+    }
+    return candidates
+  }
+
+  // ---- extraction adapters -------------------------------------------------
+
+  function first(node, selectors) {
+    for (var i = 0; i < selectors.length; i += 1) {
+      var found = null
+      try {
+        found = node.querySelector(selectors[i])
+      } catch (error) {
+        found = null
+      }
+      if (found) return found
+    }
+    return null
+  }
+
+  function textList(node, selectors) {
+    var target = first(node, selectors)
+    if (!target) return []
+    var raw = clean(target.textContent, 600)
+    if (!raw) return []
+    return raw
+      .split(/[;；]|\u00b7|\s{2,}/)
+      .map(function (item) {
+        return clean(item.replace(/^[\d\s,，]+/, ''), 80)
+      })
+      .filter(function (item) {
+        return item.length > 0
+      })
+  }
+
+  function yearFrom(text) {
+    var match = /(19|20)\d{2}/.exec(String(text || ''))
+    return match ? parseInt(match[0], 10) : 0
+  }
+
+  var ADAPTERS = [
+    {
+      id: 'cnki',
+      test: function (host) {
+        return host.indexOf('cnki.net') >= 0
+      },
+      rows: 'table.result-table-list tbody tr, .result-table-list tbody tr',
+      map: function (row) {
+        var link = first(row, ['td.name a', '.name a', 'a.fz14'])
+        var doiNode = first(row, ['.doi', 'td:nth-child(6)'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['td.author', '.author']),
+          venue: textOf(first(row, ['td.source', '.source'])),
+          year: yearFrom(textOf(first(row, ['td.date', '.date']))),
+          doi: clean(doiNode && doiNode.textContent, 80).replace(/^DOI[:：]\s*/i, '')
+        }
+      }
+    },
+    {
+      id: 'webofscience',
+      test: function (host) {
+        return host.indexOf('webofscience') >= 0
+      },
+      rows: 'app-record, #searchResults .search-results-item, .search-results-item',
+      map: function (row) {
+        var link = first(row, ['a.title', '.title a', '.title'])
+        var meta = row.querySelectorAll('.meta-data, .summary')
+        var doi = ''
+        for (var i = 0; i < meta.length; i += 1) {
+          var match = /10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(meta[i]))
+          if (match) {
+            doi = match[0]
+            break
+          }
+        }
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.authors', '.author']),
+          venue: textOf(first(row, ['.source-title', '.source'])),
+          year: yearFrom(textOf(first(row, ['.published-year', '.date', '.year']))),
+          doi: doi
+        }
+      }
+    },
+    {
+      id: 'sciencedirect',
+      test: function (host) {
+        return host.indexOf('sciencedirect') >= 0 || host.indexOf('elsevier') >= 0
+      },
+      rows: 'li.ResultItem, div.result-item, .search-result-item',
+      map: function (row) {
+        var link = first(row, ['a.result-item-title', 'h2 a', 'h3 a', '.title a'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.authors', '.author-group', '.author']),
+          venue: textOf(first(row, ['.publication-title', '.js-publication'])),
+          year: yearFrom(textOf(first(row, ['.publication-year', '.js-year']))) || yearFrom(textOf(row)),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
+      id: 'ieee',
+      test: function (host) {
+        return host.indexOf('ieee') >= 0
+      },
+      rows: 'xpl-results-item, li.List-item, .List-item',
+      map: function (row) {
+        var link = first(row, ['h3 a', 'a.result-title-link', '.title a'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors', '.author-list']),
+          venue: textOf(first(row, ['.publication-title', '.publisher-info'])),
+          year: yearFrom(textOf(first(row, ['.publication-year', '.pub-year']))) || yearFrom(textOf(row)),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
+      id: 'wanfang',
+      test: function (host) {
+        return host.indexOf('wanfangdata') >= 0
+      },
+      rows: '.ResultList .Item, .result-list .item, .normal-list .item',
+      map: function (row) {
+        var link = first(row, ['.title a', 'a.title', 'h3 a'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.periodical'])),
+          year: yearFrom(textOf(first(row, ['.date', '.year']))),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
+      id: 'scholar',
+      test: function (host) {
+        return host.indexOf('scholar.google') >= 0
+      },
+      rows: '.gs_r, .gs_ri',
+      map: function (row) {
+        var link = first(row, ['.gs_rt a', 'h3 a', 'a'])
+        var meta = textOf(first(row, ['.gs_a']))
+        var authors = meta
+          ? meta
+              .split('-')[0]
+              .split(',')
+              .map(function (item) {
+                return clean(item, 80)
+              })
+              .filter(Boolean)
+          : []
+        return {
+          title: textOf(first(row, ['.gs_rt a', 'h3 a'])),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: authors,
+          venue: clean((meta.split('-')[1] || '').replace(/\d{4}/g, ''), 160),
+          year: yearFrom(meta),
+          doi: ''
+        }
+      }
+    }
+  ]
+
+  function genericExtract(limit) {
+    var containers = uniqueContainers(
+      [
+        'table tbody',
+        '[class*="result"] > li',
+        '[class*="result"] > div',
+        '[class*="list"] > li',
+        '[class*="item"] > li',
+        'main li',
+        'article'
+      ],
+      80
+    )
+    var records = []
+    for (var i = 0; i < containers.length && records.length < limit; i += 1) {
+      var rows = containers[i].children ? Array.prototype.slice.call(containers[i].children) : []
+      if (rows.length < 2) rows = [containers[i]]
+      for (var j = 0; j < rows.length && records.length < limit; j += 1) {
+        var row = rows[j]
+        var link = first(row, ['a[href]'])
+        if (!link) continue
+        var title = textOf(link)
+        if (title.length < 8) continue
+        var text = textOf(row)
+        records.push({
+          title: title,
+          url: absoluteUrl(link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors', '[class*="author" i]']),
+          venue: textOf(first(row, ['.source', '.journal', '[class*="source" i]'])),
+          year: yearFrom(text),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(text) || [''])[0], 100),
+          abstract: ''
+        })
+      }
+    }
+    return records
+  }
+
+  function dedupe(records) {
+    var seen = {}
+    var out = []
+    for (var i = 0; i < records.length; i += 1) {
+      var record = records[i]
+      if (!record || !record.title) continue
+      var key = String(record.doi || record.title).toLowerCase()
+      if (seen[key]) continue
+      seen[key] = true
+      out.push(record)
+    }
+    return out
+  }
+
+  function probe() {
+    return {
+      url: location.href,
+      title: clean(document.title, 300),
+      loginWall: detectLoginWall(),
+      captcha: detectCaptcha(),
+      forms: probeForms(),
+      candidates: probeCandidates(),
+      text: clean(document.body && document.body.innerText, MAX_TEXT)
+    }
+  }
+
+  function extract(limit) {
+    var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
+    var host = String(location.hostname || '').toLowerCase()
+    var adapter = null
+    for (var i = 0; i < ADAPTERS.length; i += 1) {
+      try {
+        if (ADAPTERS[i].test(host)) {
+          adapter = ADAPTERS[i]
+          break
+        }
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    var records = []
+    if (adapter) {
+      var nodes = []
+      try {
+        nodes = Array.prototype.slice.call(document.querySelectorAll(adapter.rows), 0, max * 2)
+      } catch (error) {
+        nodes = []
+      }
+      for (var j = 0; j < nodes.length && records.length < max; j += 1) {
+        try {
+          var mapped = adapter.map(nodes[j])
+          if (mapped && mapped.title && mapped.title.length > 3) records.push(mapped)
+        } catch (error) {
+          /* skip malformed row */
+        }
+      }
+    }
+    if (records.length === 0) records = genericExtract(max)
+    records = dedupe(records).slice(0, max)
+    var warning = ''
+    if (records.length === 0) {
+      warning = detectLoginWall()
+        ? '当前页面看起来是登录页：请先在该窗口完成学校登录，再回到结果页提取。'
+        : '未在当前页识别到文献条目：请确认已打开检索结果页，或改用 RIS 导入。'
+    }
+    return {
+      url: location.href,
+      title: clean(document.title, 300),
+      extraction: records.length ? 'dom' : 'none',
+      records: records,
+      warning: warning
+    }
+  }
+
+  function fill(selector, value) {
+    try {
+      var node = document.querySelector(selector)
+      if (!node) return false
+      node.focus()
+      node.value = String(value == null ? '' : value)
+      node.dispatchEvent(new Event('input', { bubbles: true }))
+      node.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    } catch (error) {
+      return false
+    }
+  }
+
+  function submit(selector) {
+    try {
+      var form = document.querySelector(selector)
+      if (!form) return false
+      if (typeof form.requestSubmit === 'function') form.requestSubmit()
+      else form.submit()
+      return true
+    } catch (error) {
+      return false
+    }
+  }
+
+  window.sciarkCampus = {
+    version: VERSION,
+    probe: probe,
+    extract: extract,
+    fill: fill,
+    submit: submit
+  }
+})()

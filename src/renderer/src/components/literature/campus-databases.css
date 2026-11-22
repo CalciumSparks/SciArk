@@ -31,6 +31,51 @@
 }
 .campus-databases__head svg { flex: 0 0 auto; color: var(--pine); opacity: .8; }
 
+.campus-databases__school {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: rgba(95, 100, 68, .045);
+  color: var(--muted);
+  font-size: 11px;
+}
+.campus-databases__school.is-empty {
+  border-color: #e7d3c9;
+  background: rgba(168, 63, 39, .04);
+}
+.campus-databases__school-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.campus-databases__school-main > svg {
+  flex: 0 0 auto;
+  color: var(--pine);
+}
+.campus-databases__school.is-empty .campus-databases__school-main > svg { color: var(--red); }
+.campus-databases__school p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campus-databases__school b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.campus-databases__school-meta {
+  flex: 0 0 auto;
+  color: var(--muted-light);
+  font-size: 10px;
+}
+
 .campus-databases__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

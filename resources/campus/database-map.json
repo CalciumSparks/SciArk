@@ -1,0 +1,275 @@
+{
+  "schema": "sciark-campus-database-map@1",
+  "databases": [
+    {
+      "index": 1,
+      "database": "Web of Science",
+      "platform": "web_of_science",
+      "host": "www.webofscience.com",
+      "path": "/wos/woscc/basic-search",
+      "query": "",
+      "home": "http://webofscience.clarivate.cn/"
+    },
+    {
+      "index": 2,
+      "database": "ScienceDirect",
+      "platform": "sciencedirect",
+      "host": "www.sciencedirect.com",
+      "path": "/search",
+      "query": "qs={q}",
+      "home": "https://www.sciencedirect.com/"
+    },
+    {
+      "index": 3,
+      "database": "SciFinder",
+      "platform": "scifinder",
+      "host": "scifinder-n.cas.org",
+      "path": "/search",
+      "query": "",
+      "home": "https://scifinder-n.cas.org/"
+    },
+    {
+      "index": 4,
+      "database": "WILEY",
+      "platform": "wiley",
+      "host": "onlinelibrary.wiley.com",
+      "path": "/action/doSearch",
+      "query": "AllField={q}",
+      "home": "https://onlinelibrary.wiley.com/"
+    },
+    {
+      "index": 5,
+      "database": "ACS",
+      "platform": "acs",
+      "host": "pubs.acs.org",
+      "path": "/action/doSearch",
+      "query": "AllField={q}",
+      "home": "https://pubs.acs.org/"
+    },
+    {
+      "index": 6,
+      "database": "RSC",
+      "platform": "rsc",
+      "host": "pubs.rsc.org",
+      "path": "/en/results",
+      "query": "searchtext={q}",
+      "home": "https://pubs.rsc.org/"
+    },
+    {
+      "index": 7,
+      "database": "IEEE Electronic Library (IEL)",
+      "platform": "ieee",
+      "host": "ieeexplore.ieee.org",
+      "path": "/search/searchresult.jsp",
+      "query": "queryText={q}",
+      "home": "https://ieeexplore.ieee.org/"
+    },
+    {
+      "index": 8,
+      "database": "国道博硕论文库 DDS",
+      "platform": "dds",
+      "host": "dds.guodao.cn",
+      "path": "/result",
+      "query": "fast={q}",
+      "home": "http://www.oadds.cn/"
+    },
+    {
+      "index": 9,
+      "database": "Metel 国道教学资源库",
+      "platform": "metel",
+      "host": "www.metel.cn",
+      "path": "/search/fast/course",
+      "query": "complex={q}",
+      "home": "http://www.metel.cn/"
+    },
+    {
+      "index": 10,
+      "database": "外文电子图书",
+      "platform": "foreign_ebooks",
+      "host": "www.iresearchbook.cn",
+      "path": "/",
+      "query": "",
+      "home": "https://www.iresearchbook.cn/"
+    },
+    {
+      "index": 11,
+      "database": "优秀传统文化视频库",
+      "platform": "traditional_culture_video",
+      "host": "www.hnhzjcm.com",
+      "path": "/huazhijie_pc",
+      "query": "",
+      "home": "https://www.hnhzjcm.com/huazhijie_pc/#/"
+    },
+    {
+      "index": 12,
+      "database": "研知科研支持数据库",
+      "platform": "yanzhi",
+      "host": "yanzhi.kingbooks.com.cn",
+      "path": "/paper/zs.py",
+      "query": "k=TI%3A{q}&co=0&zh=&m=1",
+      "home": "https://yanzhi.kingbooks.com.cn/index.py"
+    },
+    {
+      "index": 13,
+      "database": "CNKI 中国知网",
+      "platform": "cnki",
+      "host": "kns.cnki.net",
+      "path": "/kns8s/defaultresult/index",
+      "query": "kw={q}&korder=SU",
+      "home": "https://www.cnki.net/"
+    },
+    {
+      "index": 14,
+      "database": "国研网",
+      "platform": "drcnet",
+      "host": "www.drcnet.com.cn",
+      "path": "/",
+      "query": "",
+      "home": "http://www.drcnet.com.cn/"
+    },
+    {
+      "index": 15,
+      "database": "高校财经数据库",
+      "platform": "bjinfobank",
+      "host": "www.bjinfobank.com",
+      "path": "/indexShow.do",
+      "query": "method=index",
+      "home": "http://www.bjinfobank.com/indexShow.do?method=index"
+    },
+    {
+      "index": 16,
+      "database": "北大法宝",
+      "platform": "pkulaw",
+      "host": "www.pkulaw.com",
+      "path": "/",
+      "query": "",
+      "home": "https://www.pkulaw.com/"
+    },
+    {
+      "index": 17,
+      "database": "维普期刊",
+      "platform": "cqvip",
+      "host": "qikan.cqvip.com",
+      "path": "/Qikan/Search/Index",
+      "query": "key={q}",
+      "home": "https://qikan.cqvip.com/"
+    },
+    {
+      "index": 18,
+      "database": "万方数据",
+      "platform": "wanfang",
+      "host": "s.wanfangdata.com.cn",
+      "path": "/paper",
+      "query": "q={q}",
+      "home": "https://www.wanfangdata.com.cn/"
+    },
+    {
+      "index": 19,
+      "database": "超星图书",
+      "platform": "chaoxing",
+      "host": "www.sslibrary.com",
+      "path": "/book/search",
+      "query": "sw={q}&Field=1",
+      "home": "http://www.sslibrary.com/"
+    },
+    {
+      "index": 20,
+      "database": "方正图书",
+      "platform": "apabi",
+      "host": "www.apabi.com",
+      "path": "/",
+      "query": "",
+      "home": "https://www.apabi.com/"
+    },
+    {
+      "index": 21,
+      "database": "知心心理资源平台",
+      "platform": "zhixin_psy",
+      "host": "zxpsy.net",
+      "path": "/",
+      "query": "",
+      "home": "https://zxpsy.net/"
+    },
+    {
+      "index": 22,
+      "database": "智博（外文学术·科研服务）平台",
+      "platform": "zhibo",
+      "host": "www.zbscholar.cn",
+      "path": "/",
+      "query": "",
+      "home": "https://www.zbscholar.cn/"
+    },
+    {
+      "index": 23,
+      "database": "掌阅精选数字图书馆",
+      "platform": "zhangyue",
+      "host": "se.zhangyue.com",
+      "path": "/channel/index",
+      "query": "",
+      "home": "https://se.zhangyue.com/channel/index"
+    },
+    {
+      "index": 24,
+      "database": "京东读书专业版",
+      "platform": "jd_reading",
+      "host": "m-tob.jd.com",
+      "path": "/search_dosearch",
+      "query": "serch={q}",
+      "home": "https://m-tob.jd.com/"
+    },
+    {
+      "index": 25,
+      "database": "书香中国",
+      "platform": "chineseall",
+      "host": "www.chineseall.cn",
+      "path": "/search/keyword",
+      "query": "",
+      "home": "https://www.chineseall.cn/"
+    },
+    {
+      "index": 26,
+      "database": "QQ阅读",
+      "platform": "qq_reading",
+      "host": "jinghecx.com",
+      "path": "/responsive/list",
+      "query": "keyword={q}",
+      "home": "https://jinghecx.com/responsive/"
+    },
+    {
+      "index": 27,
+      "database": "化学工业出版社电子图书馆",
+      "platform": "cipread",
+      "host": "www.cipread.cn",
+      "path": "/",
+      "query": "",
+      "home": "https://www.cipread.cn/#/index"
+    },
+    {
+      "index": 28,
+      "database": "电子工业出版社（知阅）在线电子书",
+      "platform": "zhiyue",
+      "host": "www.zhiyuebook.com",
+      "path": "/result",
+      "query": "k={q}&type=keyword",
+      "home": "https://www.zhiyuebook.com/"
+    },
+    {
+      "index": 29,
+      "database": "懒人听书线上资源",
+      "platform": "lrts",
+      "host": "www.lrts.me",
+      "path": "/",
+      "query": "",
+      "home": "https://www.lrts.me/"
+    },
+    {
+      "index": 30,
+      "database": "软件通",
+      "platform": null,
+      "host": "rjt.softtone.cn",
+      "path": "/index/search/%7Bq%7D",
+      "query": "",
+      "home": "https://rjt.softtone.cn/index"
+    }
+  ]
+}

@@ -22,6 +22,8 @@ extraResources:
     to: skills
   - from: resources/tectonic
     to: tectonic
+  - from: resources/campus
+    to: campus
 asar: true
 compression: normal
 win:

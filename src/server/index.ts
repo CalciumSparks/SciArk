@@ -31,6 +31,7 @@ import { ClusterService } from '../main/cluster'
 import { LongformService } from '../main/longform'
 import { ManuscriptService } from '../main/manuscript'
 import { ZoteroService } from '../main/zotero'
+import type { CampusRegistryService } from '../main/campusRegistry'
 import { resolveDocumentsDir, resolveProjectsDir, resolveUserDataDir } from '../main/paths'
 import { IPC } from '../shared/ipc'
 
@@ -95,6 +96,39 @@ const runs = new RunService(db, projectStore, ai, rag, (event) => broadcast(IPC.
 const cluster = new ClusterService(db, ai)
 const longform = new LongformService(db, ai)
 const manuscript = new ManuscriptService(db, ai)
+let warnedCampusRegistry = false
+const campusRegistryStub = {
+  stats: () => ({
+    schools: 0,
+    withWebvpn: 0,
+    withEntries: 0,
+    carsi: 0,
+    entries: 0,
+    platforms: 0,
+    generatedAt: ''
+  }),
+  searchSchools: (query: string) => {
+    if (!warnedCampusRegistry) {
+      warnedCampusRegistry = true
+      console.warn('[sciark] Web 控制台不支持全国高校入口库检索，学校列表将返回空结果。')
+    }
+    return {
+      query,
+      total: 0,
+      schools: [],
+      stats: { schools: 0, withWebvpn: 0, withEntries: 0, carsi: 0, entries: 0 }
+    }
+  },
+  schoolDetail: () => {
+    throw new Error('校园入口库仅在桌面版可用；Web 控制台暂不支持。')
+  },
+  applySchool: () => {
+    throw new Error('校园入口库仅在桌面版可用；Web 控制台暂不支持。')
+  },
+  clearSchool: () => {
+    throw new Error('校园入口库仅在桌面版可用；Web 控制台暂不支持。')
+  }
+}
 const capabilities = new CapabilityRegistry({
   db,
   projects: projectStore,
@@ -108,7 +142,8 @@ const capabilities = new CapabilityRegistry({
   runs,
   lan: () => null,
   annotations,
-  longform
+  longform,
+  campusRegistry: campusRegistryStub as unknown as CampusRegistryService
 })
 const agent = new PiKernel(db, projectStore, settings, (event) => broadcast(IPC.agentEvent, event), {
   capabilities,
@@ -135,6 +170,13 @@ const campusStub = {
   getState: async () => null
 }
 
+const campusPageProbeStub = {
+  setCampusBrowser: () => undefined,
+  probe: async () => {
+    throw new Error('Web 控制台不支持页面探测。')
+  }
+}
+
 const context: IpcContext = {
   db,
   projects: projectStore,
@@ -144,6 +186,8 @@ const context: IpcContext = {
   evolution,
   usage: usageLedger,
   campus: campusStub as unknown as IpcContext['campus'],
+  campusRegistry: campusRegistryStub as unknown as NonNullable<IpcContext['campusRegistry']>,
+  campusPageProbe: campusPageProbeStub as unknown as NonNullable<IpcContext['campusPageProbe']>,
   getMainWindow: () => null,
   preloadPath: '',
   dataDir: userData,

@@ -10,6 +10,8 @@ import type {
   AIRequest,
   AnalysisRecord,
   AppBootstrap,
+  CampusPageProbeRequest,
+  CampusPageSchema,
   ChartArtifact,
   ExperimentPlan,
   FileFilter,
@@ -28,6 +30,7 @@ import type {
 } from '../shared/types'
 import { SOURCE_BY_ID } from '../shared/sources'
 import { normalizeCampusSearchSource } from '../shared/campusSearch'
+import { normalizeCampusPageSchema } from '../shared/campusRegistry'
 import { parseImportText } from '../shared/importers'
 import { decodeTextBytes } from '../shared/encoding'
 import { normalizeResearchType, normalizeSkippedStages } from '../shared/researchRoute'
@@ -45,6 +48,8 @@ import type { EvolutionService } from './evolution'
 import type { LiteratureService } from './literature'
 import type { CampusBrowser } from './campus'
 import type { CampusSearchService } from './campusSearch'
+import type { CampusRegistryService } from './campusRegistry'
+import type { CampusPageProbeService } from './campusPageProbe'
 import type { LongformService } from './longform'
 import type { LatexPreviewService } from './latexPreview'
 import type { UsageLedger } from './usage'
@@ -88,6 +93,8 @@ export interface IpcContext {
   evolution: EvolutionService
   campus: CampusBrowser
   campusSearch?: CampusSearchService | null
+  campusRegistry?: CampusRegistryService | null
+  campusPageProbe?: CampusPageProbeService | null
   longform?: LongformService | null
   latexPreview?: LatexPreviewService | null
   usage: UsageLedger
@@ -221,7 +228,7 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronTransport()): void {
-  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, longform, latexPreview, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
+  const { db, projects, settings, ai, literature, evolution, campus, campusSearch, campusRegistry, campusPageProbe, longform, latexPreview, usage, annotations, jobs, agent, rag, zotero, runs, capabilities, cluster, manuscript, getMainWindow } =
     ctx
   const electron = electronApi()
   const dialog = electron?.dialog ?? ({
@@ -1248,6 +1255,65 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
     if (!source) throw new Error('不支持的校园数据库。')
     const limit = typeof input.limit === 'number' ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 10
     return campusSearch.search({ query, source, limit })
+  })
+
+  handle(IPC.campusSchools, (query, limit) => {
+    if (!campusRegistry) {
+      throw new Error('校园入口库仅在桌面版可用；Web 控制台暂不支持。')
+    }
+    const keyword = typeof query === 'string' ? query.trim() : ''
+    const size = typeof limit === 'number' && Number.isFinite(limit) ? Math.floor(limit) : 30
+    return campusRegistry.searchSchools(keyword, size)
+  })
+
+  handle(IPC.campusSchoolApply, (name) => {
+    if (!campusRegistry) {
+      throw new Error('校园入口库仅在桌面版可用；Web 控制台暂不支持。')
+    }
+    const school = typeof name === 'string' ? name.trim() : ''
+    if (!school) throw new Error('请选择要应用的学校。')
+    return campusRegistry.applySchool(school)
+  })
+
+  handle(IPC.campusSchoolClear, () => {
+    if (!campusRegistry) {
+      throw new Error('校园入口库仅在桌面版可用；Web 控制台暂不支持。')
+    }
+    return campusRegistry.clearSchool()
+  })
+
+  handle(IPC.campusPageProbe, (request) => {
+    if (!campusPageProbe) {
+      throw new Error('页面结构捕获仅在桌面版可用；Web 控制台暂不支持。')
+    }
+    const input =
+      request && typeof request === 'object' ? (request as { source?: unknown; useAI?: unknown }) : {}
+    const next: CampusPageProbeRequest = {}
+    if (typeof input.source === 'string' && input.source.trim()) next.source = input.source.trim()
+    if (input.useAI === true) next.useAI = true
+    return campusPageProbe.probe(next)
+  })
+
+  handle(IPC.campusPageSchemas, () => settings.getAll().campus.pageSchemas)
+
+  handle(IPC.campusPageSchemaSave, (value) => {
+    const schema = normalizeCampusPageSchema(value)
+    if (!schema) throw new Error('页面结构无效：至少需要页面地址或来源，且字段必须是文本。')
+    const current = settings.getAll().campus.pageSchemas
+    const index = current.findIndex((item) => item.id === schema.id)
+    const next =
+      index >= 0 ? current.map((item, i) => (i === index ? schema : item)) : [...current, schema]
+    settings.update({ campus: { pageSchemas: next } })
+    return settings.getAll().campus.pageSchemas
+  })
+
+  handle(IPC.campusPageSchemaDelete, (id) => {
+    const target = typeof id === 'string' ? id.trim() : ''
+    if (!target) throw new Error('请提供要删除的页面结构编号。')
+    const current = settings.getAll().campus.pageSchemas
+    if (!current.some((item) => item.id === target)) throw new Error('未找到对应的页面结构。')
+    settings.update({ campus: { pageSchemas: current.filter((item) => item.id !== target) } })
+    return settings.getAll().campus.pageSchemas
   })
 
   handle(IPC.interopImportEster, async () => {

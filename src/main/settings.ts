@@ -6,6 +6,10 @@ import { electronApi } from './electronFacade'
 import type { AppSettings, ThemeId, UserProfile } from '../shared/types'
 import { rememberModel } from '../shared/aiProvider'
 import { normalizeCampusSearchUrls } from '../shared/campusSearch'
+import {
+  normalizeCampusPageSchema,
+  normalizeCampusSchoolSelection
+} from '../shared/campusRegistry'
 import { DEFAULT_USAGE_SETTINGS } from '../shared/usage'
 import { createDefaultStudioSettings, normalizeStudioSettings } from '../shared/studioDefaults'
 import type { SettingsPatch } from '../shared/ipc'
@@ -42,8 +46,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   campus: {
     vpnUrl: '',
     autoOpenOnLaunch: false,
-    note: '在设置中填写你所在学校的 WebVPN / 校园门户地址；登录后可从学校门户进入已购数据库。SciArk 不绕过任何访问控制。',
-    searchUrls: {}
+    note: '从全国高校 WebVPN 入口库选择学校，或直接填写学校 WebVPN / 校园门户地址；登录后可从学校门户进入已购数据库。SciArk 不绕过任何访问控制。',
+    searchUrls: {},
+    school: null,
+    pageSchemas: []
   },
   ui: { reduceMotion: false, density: 'comfortable', fontScale: 1, theme: 'voyage' },
   usage: { ...DEFAULT_USAGE_SETTINGS },
@@ -179,6 +185,12 @@ export class SettingsStore {
       if (!THEMES.includes(settings.ui.theme)) settings.ui.theme = 'voyage'
       if (!['ask', 'tray', 'quit'].includes(settings.desktop?.closeAction)) settings.desktop = { ...settings.desktop, closeAction: 'ask' }
       settings.campus.searchUrls = normalizeCampusSearchUrls(settings.campus.searchUrls)
+      settings.campus.school = normalizeCampusSchoolSelection(settings.campus.school)
+      settings.campus.pageSchemas = Array.isArray(settings.campus.pageSchemas)
+        ? settings.campus.pageSchemas
+            .map((schema) => normalizeCampusPageSchema(schema))
+            .filter((schema): schema is NonNullable<typeof schema> => schema !== null)
+        : []
       settings.studio = normalizeStudioSettings(settings.studio)
       return settings
     } catch {
@@ -288,6 +300,12 @@ export class SettingsStore {
       rPath: String(this.settings.compute?.rPath ?? '').trim().slice(0, 2000)
     }
     this.settings.campus.searchUrls = normalizeCampusSearchUrls(this.settings.campus.searchUrls)
+    this.settings.campus.school = normalizeCampusSchoolSelection(this.settings.campus.school)
+    this.settings.campus.pageSchemas = Array.isArray(this.settings.campus.pageSchemas)
+      ? this.settings.campus.pageSchemas
+          .map((schema) => normalizeCampusPageSchema(schema))
+          .filter((schema): schema is NonNullable<typeof schema> => schema !== null)
+      : []
     this.settings.studio = normalizeStudioSettings(this.settings.studio)
     this.persistSettings()
     if (ai?.apiKey || ai?.clearApiKey || literature?.semanticScholarApiKey || literature?.openAlexApiKey || literature?.clearSemanticScholarKey || literature?.clearOpenAlexKey) {

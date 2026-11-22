@@ -1,0 +1,309 @@
+.campus-school-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.campus-school-picker__error { margin-bottom: 0; }
+.campus-school-picker__error > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* --- Selected school card --- */
+.campus-school-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(135deg, rgba(95, 100, 68, .06), transparent 55%),
+    var(--paper-raised);
+}
+
+.campus-school-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.campus-school-card__title {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+.campus-school-card__title > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--pine);
+}
+.campus-school-card__title .eyebrow { font-size: 9px; }
+.campus-school-card__title h4 {
+  margin: 2px 0 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.campus-school-access {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line-soft);
+  border-radius: 3px;
+  background: rgba(120, 116, 104, .08);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.campus-school-access.is-webvpn {
+  color: var(--pine);
+  border-color: #cbd9cc;
+  background: var(--pine-soft);
+}
+.campus-school-access.is-carsi {
+  color: var(--sky);
+  border-color: #cbdde4;
+  background: var(--sky-soft);
+}
+.campus-school-access.is-portal {
+  color: #7a6a4f;
+  border-color: #ddd2ba;
+  background: rgba(176, 141, 87, .12);
+}
+.campus-school-access.is-none {
+  color: var(--red);
+  border-color: #e7c8be;
+  background: var(--red-soft);
+}
+
+.campus-school-card__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+.campus-school-card__facts > div { min-width: 0; }
+.campus-school-card__facts dt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+  color: var(--muted-light);
+}
+.campus-school-card__facts dd {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campus-school-card__facts dd code { font-size: 10px; color: var(--ink); }
+.campus-school-card__facts dd small { color: var(--muted-light); }
+
+.campus-school-card__privacy {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line-soft);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.campus-school-card__privacy svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--pine);
+}
+
+.campus-school-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.campus-school-card__actions .hint { font-size: 10px; }
+
+/* --- Search panel --- */
+.campus-school-search {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.campus-school-search__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.campus-school-search__head h4 {
+  margin: 0 0 3px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.campus-school-search__head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.campus-school-search__box .input { padding-right: 30px; }
+.campus-school-search__box .input-wrap__icon { color: var(--muted-light); }
+.campus-school-search__clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.campus-school-search__clear:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+.campus-school-search__stats {
+  margin: 0;
+  color: var(--muted-light);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.campus-school-search__more {
+  margin: 0;
+  color: var(--muted-light);
+  font-size: 10px;
+}
+.campus-school-search__privacy {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted-light);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.campus-school-search__privacy svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--pine);
+}
+
+/* --- Result rows --- */
+.campus-school-results {
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line-soft);
+  list-style: none;
+  scrollbar-width: thin;
+}
+.campus-school-results li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.campus-school-results li:last-child { border-bottom: 0; }
+.campus-school-results li.is-current { background: rgba(95, 100, 68, .045); }
+.campus-school-results__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.campus-school-results__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.campus-school-results__name b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.campus-school-results__name svg { color: var(--pine); }
+.campus-school-results__roots {
+  color: var(--muted-light);
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.campus-school-results__roots em {
+  font-style: normal;
+  color: var(--muted);
+}
+.campus-school-results__side {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+.campus-school-results__entries {
+  color: var(--muted-light);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* --- Guidance / empty states --- */
+.campus-school-empty,
+.campus-school-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.campus-school-empty > svg,
+.campus-school-hint > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--muted-light);
+}
+.campus-school-empty b {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+.campus-school-empty p,
+.campus-school-hint p {
+  margin: 2px 0 0;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .campus-school-results li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .campus-school-results__side { width: 100%; }
+  .campus-school-results__side .btn { margin-left: auto; }
+}

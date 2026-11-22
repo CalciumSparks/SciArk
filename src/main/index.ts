@@ -11,6 +11,8 @@ import { EvolutionService } from './evolution'
 import { CampusBrowser } from './campus'
 import { CampusArticleImporter } from './campusImport'
 import { CampusSearchService } from './campusSearch'
+import { CampusRegistryService } from './campusRegistry'
+import { CampusPageProbeService } from './campusPageProbe'
 import { ExternalAppsService } from './externalApps'
 import { UsageLedger } from './usage'
 import { AnnotationsService } from './annotations'
@@ -70,6 +72,8 @@ let settingsStore: SettingsStore | null = null
 let aiService: AIService | null = null
 let campus: CampusBrowser | null = null
 let campusSearch: CampusSearchService | null = null
+let campusRegistry: CampusRegistryService | null = null
+let campusPageProbe: CampusPageProbeService | null = null
 let piKernel: PiKernel | null = null
 let tray: Electron.Tray | null = null
 let quitting = false
@@ -467,6 +471,8 @@ app.whenReady().then(() => {
   const usageLedger = new UsageLedger(db, settingsStore)
   aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
   campusSearch = new CampusSearchService(settingsStore, aiService)
+  campusRegistry = new CampusRegistryService(settingsStore)
+  campusPageProbe = new CampusPageProbeService(settingsStore, aiService)
   const externalApps = new ExternalAppsService()
   const literature = new LiteratureService(settingsStore, campusSearch)
   const literatureSmart = new LiteratureSmartService(settingsStore, literature, aiService, campusSearch)
@@ -501,6 +507,7 @@ app.whenReady().then(() => {
     annotations,
     longform,
     campusSearch,
+    campusRegistry,
     external: externalApps
   })
   piKernel = new PiKernel(db, projectStore, settingsStore, (event) => broadcast(IPC.agentEvent, event), {
@@ -515,6 +522,7 @@ app.whenReady().then(() => {
   writeStartupLog('main window created')
   campus = new CampusBrowser(settingsStore, campusPreloadPath, mainWindow)
   campusSearch.setCampusBrowser(campus)
+  campusPageProbe.setCampusBrowser(campus)
   const campusArticleImporter = new CampusArticleImporter(db, projectStore)
   campus.setArticleImportHandler((payload, page) => campusArticleImporter.import(payload, page))
   registerIpc({
@@ -526,6 +534,8 @@ app.whenReady().then(() => {
     evolution,
     campus,
     campusSearch,
+    campusRegistry,
+    campusPageProbe,
     longform,
     latexPreview,
     usage: usageLedger,

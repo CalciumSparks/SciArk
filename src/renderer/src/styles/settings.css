@@ -70,6 +70,15 @@
 }
 .campus-search-templates__head h4 { font-size: 11px; font-weight: 600; margin-bottom: 3px; }
 .campus-search-templates__head p { font-size: 11px; color: var(--muted); line-height: 1.65; margin: 0; }
+.campus-search-templates__head .campus-search-templates__derived {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--pine);
+  background: var(--pine-soft);
+  color: var(--pine);
+  font-size: 10px;
+  line-height: 1.6;
+}
 .campus-search-templates code { font-size: 10px; padding: 1px 4px; border-radius: 4px; background: var(--surface); }
 .campus-search-templates .hint { margin: 0; }
 .campus-template-label {

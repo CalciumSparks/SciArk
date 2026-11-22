@@ -978,3 +978,127 @@ Result:
 
 Reference payloads for M2.3a are in `platforms/shared/native-m2_3.sample.json`; the
 Windows smoke script is `core/scripts/smoke-m2_3.ps1`.
+
+## M2.4 additions (campus registry, contract still 1)
+
+`core.version` 0.8.0 adds the bundled national WebVPN registry. The data lives in
+`resources/campus/university-wvpn.json` (3278 schools, 30 platforms, 8730 verified
+entries) and is embedded into the core at build time with `include_str!`; no network
+access and no credentials are involved. `resources/campus/database-map.json` maps
+SciArk's 30 campus databases to registry platforms plus the target host/path used to
+derive a school-specific WebVPN URL.
+
+| method | params | result |
+| --- | --- | --- |
+| `campus.registry` | `{}` | `{ schema, generatedAt, stats, platforms }` |
+| `campus.searchSchools` | `{ query?, limit?, filter? }` | `{ query, total, schools: CampusSchoolSummary[] }` |
+| `campus.school` | `{ name }` | `CampusSchoolDetail` |
+| `campus.deriveEntry` | `{ vpnHost, key?, target }` | `{ url, token, host, path }` |
+| `campus.selectedSchool` | `{}` | `{ school: CampusSchoolSelection \| null }` |
+| `campus.applySchool` | `{ name }` | `{ school, settings }` |
+| `campus.pageSchemaContract` | `{}` | `{ version, fields, generatedBy, sample }` |
+
+### `campus.deriveEntry`
+
+wengine (网瑞达 WebVPN) URL derivation:
+
+```
+token = hex(key) + hex(AES-128-CFB(key = iv = key, plaintext = target_host))
+url   = "https://" + vpnHost + "/https/" + token + path + ("?" + query)
+```
+
+`key` defaults to `wrdvpnisthebest!`. `target` is either a bare host or an absolute
+URL; the path/query come from the URL. AES-128 must be implemented inside the core
+(no new third-party dependency) and validated against the two reference vectors:
+
+- `www.webofscience.com` -> `77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852`
+- `library.qust.edu.cn` -> `77726476706e69737468656265737421fcfe438e2622711e6f1d9ab8d6502720771750`
+
+### `campus.searchSchools`
+
+`limit` defaults to 30 and is clamped to 200. `filter` is `all` (default), `webvpn`,
+`carsi` or `none`. Ranking: exact name 100, prefix 80, substring 60, exact alias 70,
+alias substring 40, root domain 30, WebVPN host 20. Ties sort by name.
+
+`CampusSchoolSummary` = `{ name, roots, vpnHost, vpnProduct, carsiIdp, entryCount, access }`
+where `access` is `webvpn` (has `vpn.host`), `carsi` (has `carsi.idp`), `portal`
+(has roots only) or `none`.
+
+### `campus.school`
+
+`CampusSchoolDetail` = `{ name, roots, aliases, jwc, carsi, vpn, entries, templates,
+access, unsupported }`. `entries` is the verified platform-id -> URL map. `templates`
+maps `campus-db-1` .. `campus-db-30` plus `cnki`, `wanfang` and `scholar` to a WebVPN
+URL derived with the school's own `vpn.host` and `vpn.key`; it is `{}` when the school
+has no WebVPN host. `scholar` targets `scholar.google.com/scholar?q=`. Unknown school
+names return `CORE_NOT_FOUND`.
+
+### `campus.selectedSchool` / `campus.applySchool`
+
+The selection is stored in core settings under `campus.school` with the same shape as
+Electron's `CampusSchoolSelection` (`name`, `roots`, `vpnHost`, `vpnType`, `vpnLogin`,
+`carsiIdp`, `templates`, `entries`, `derivedAt`). `applySchool` derives the templates,
+persists them and returns `{ school, settings }`; `selectedSchool` returns the stored
+value or `{ "school": null }`.
+
+### `campus.pageSchemaContract` (Gate M4)
+
+Static description of the extraction rule clients store per campus result page. It
+carries `version: 1`, the ten selector fields (`queryInputSelector`, `submitSelector`,
+`itemSelector`, `titleSelector`, `linkSelector`, `authorsSelector`, `yearSelector`,
+`venueSelector`, `abstractSelector`, `nextPageSelector`), the allowed `generatedBy`
+values (`heuristic`, `ai`, `user`) and a fully populated `sample`. The Electron client
+performs the DOM probe and optional AI refinement; the core only publishes the shape.
+
+Reference payloads for M2.4 live in `platforms/shared/native-m2_4.sample.json`.
+
+## M2.5 additions (campus page bridge + page schemas, contract still 1)
+
+`core.version` 0.9.0 keeps the M2.4 registry and adds the persistence + heuristic half
+of Gate M4, so all three native clients share one probe/rule implementation.
+
+### Shared page bridge `sciark-campus-page@1`
+
+`platforms/shared/campus-page.js` is embedded verbatim by WinUI (WebView2), Android
+(`android.webkit.WebView`) and GTK 4 (WebKitGTK). It runs inside the campus page and
+exposes a single global:
+
+```js
+window.sciarkCampus.probe()             // -> CampusPageProbe
+window.sciarkCampus.extract(limit?)     // -> CampusExtractResult
+window.sciarkCampus.fill(selector, value)  // -> boolean (login helper)
+window.sciarkCampus.submit(selector)    // -> boolean (login helper)
+```
+
+`extract` results reuse the `papers.import` record shape:
+`{ title, authors: string[], year: number, venue, doi, abstract, url }`.
+
+Rules enforced by the bridge and by every client: read-only DOM inspection, no cookie
+or password values are read or returned (`password` inputs report type only), and no
+form is submitted automatically. Login state lives in the client's own browser profile.
+
+### `campus.proposePageSchema`
+
+| params | result |
+| --- | --- |
+| `{ probe: CampusPageProbe }` | `{ schema: CampusPageSchema, confidence: number, notes: string }` |
+
+Deterministic heuristics from the probe payload: forms provide `queryInputSelector` /
+`submitSelector`, the best candidate provides `itemSelector`, the densest link inside
+it provides `titleSelector` / `linkSelector`, sibling cells provide authors/year/venue.
+`generatedBy` is always `heuristic` and `confidence` is 0.2..0.9. AI refinement stays
+client-side (Gate M4) and must set `generatedBy: "ai"` with the model id. A probe with
+no `url` is `CORE_INVALID_PARAMS`.
+
+### `campus.pageSchemas` / `campus.savePageSchema` / `campus.deletePageSchema`
+
+| method | params | result |
+| --- | --- | --- |
+| `campus.pageSchemas` | `{}` | `{ schemas: CampusPageSchema[] }` |
+| `campus.savePageSchema` | `{ schema }` | `{ schema, schemas }` |
+| `campus.deletePageSchema` | `{ id }` | `{ deleted, schemas }` |
+
+Schemas are stored in core `settings.json` under `campus.pageSchemas` using Electron's
+`CampusPageSchema` shape, so the Electron and native builds share one rule list. Save is
+an upsert by `id` (a UUID is generated when empty), capped at 100 entries; selectors are
+trimmed to 400 characters and an empty `id` on delete is `CORE_INVALID_PARAMS`.

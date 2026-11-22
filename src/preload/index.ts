@@ -5,6 +5,10 @@ import type {
   AIStreamEvent,
   AppBootstrap,
   AppSettings,
+  CampusPageProbeRequest,
+  CampusPageProbeResult,
+  CampusPageSchema,
+  CampusSchoolSearchResult,
   CampusSearchRequest,
   CampusSearchResponse,
   CampusState,
@@ -117,6 +121,13 @@ const IPC = {
   campusSearch: 'campus:search',
   campusImportCurrent: 'campus:import-current',
   campusState: 'campus:state',
+  campusSchools: 'campus:schools',
+  campusSchoolApply: 'campus:school-apply',
+  campusSchoolClear: 'campus:school-clear',
+  campusPageProbe: 'campus:page-probe',
+  campusPageSchemas: 'campus:page-schemas',
+  campusPageSchemaSave: 'campus:page-schema-save',
+  campusPageSchemaDelete: 'campus:page-schema-delete',
   interopImportEster: 'interop:import-ester',
   interopExportPapilot: 'interop:export-papilot',
   interopImportPapilot: 'interop:import-papilot',
@@ -390,6 +401,16 @@ const api: SciArkAPI = {
       invoke<CampusSearchResponse>(IPC.campusSearch, request),
     importCurrent: () =>
       invoke<import('../shared/campusArticle').CampusArticleImportResult>(IPC.campusImportCurrent),
+    schools: (query: string, limit?: number) =>
+      invoke<CampusSchoolSearchResult>(IPC.campusSchools, query, limit),
+    applySchool: (name: string) => invoke<AppSettings>(IPC.campusSchoolApply, name),
+    clearSchool: () => invoke<AppSettings>(IPC.campusSchoolClear),
+    probePage: (request?: CampusPageProbeRequest) =>
+      invoke<CampusPageProbeResult>(IPC.campusPageProbe, request),
+    pageSchemas: () => invoke<CampusPageSchema[]>(IPC.campusPageSchemas),
+    savePageSchema: (schema: CampusPageSchema) =>
+      invoke<CampusPageSchema[]>(IPC.campusPageSchemaSave, schema),
+    deletePageSchema: (id: string) => invoke<CampusPageSchema[]>(IPC.campusPageSchemaDelete, id),
     onState: (callback: (state: CampusState) => void) => {
       const listener = (_: unknown, state: CampusState): void => callback(state)
       ipcRenderer.on(IPC.campusState, listener)

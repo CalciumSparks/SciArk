@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AIService } from './ai'
 import type { AnnotationsService } from './annotations'
 import type { CampusSearchService } from './campusSearch'
+import type { CampusRegistryService } from './campusRegistry'
 import type { ExternalAppsService } from './externalApps'
 import type { SciArkDB } from './db'
 import type { JobService } from './jobs'
@@ -14,9 +15,10 @@ import type { RagService } from './rag'
 import type { RunService } from './runs'
 import type { SettingsStore } from './settings'
 import type { UsageLedger } from './usage'
-import type { Note } from '../shared/types'
+import type { Note, CampusSchoolAccess } from '../shared/types'
 import { SOURCE_BY_ID } from '../shared/sources'
 import { normalizeCampusSearchSource } from '../shared/campusSearch'
+import { CAMPUS_PAGE_FIELD_LABEL, CAMPUS_PAGE_FIELDS } from '../shared/campusRegistry'
 import { parseSmiles } from '../shared/smiles'
 import { estimateMolecularFormula, molecularWeight } from '../shared/molecule'
 import { FIGURE_DEFAULT_COLORS, FIGURE_RULES, FIGURE_STYLE, FIGURE_TEMPLATES, FIGURE_GUIDE_PATH } from '../shared/figureSkill'
@@ -40,6 +42,7 @@ interface CapabilityDeps {
   annotations: AnnotationsService
   longform: LongformService
   campusSearch?: CampusSearchService | null
+  campusRegistry?: CampusRegistryService | null
   external?: ExternalAppsService | null
 }
 
@@ -51,6 +54,9 @@ const SPECS: ResearchCapability[] = [
   { id: 'literature.search', label: '外部文献检索', category: 'literature', description: '调用 Crossref/PubMed/arXiv 等来源检索外部文献，可传 query、sources、limit。', argumentsHint: '{"query":"sodium anode","limit":10}' },
   { id: 'literature.smartSearch', label: '智能文献检索', category: 'literature', description: '把研究问题改写为中英文查询式，跨免费与校园来源检索，并由 AI 按相关度排序。', argumentsHint: '{"query":"hard carbon anode first-cycle efficiency"}' },
   { id: 'literature.campusSearch', label: '校园智能检索', category: 'literature', description: '使用已登录的校园会话在隐藏浏览器中检索任一校园来源（30 个订阅库与知网/万方/Google Scholar），并由 AI 提取当前页题录。source 可用 cnki、wanfang、scholar 或 campus-db-1…campus-db-30。', argumentsHint: '{"query":"硬碳 首效","source":"campus-db-2","limit":10}' },
+  { id: 'literature.campusSchools', label: '搜索高校 WebVPN 入口', category: 'literature', description: '在全国高校 WebVPN 入口库（3,278 所学校）中按名称、域名或别名检索，返回可用方式与已推导模板数。access 可为 webvpn、carsi、portal、none。', argumentsHint: '{"query":"青岛科技大学","limit":10,"access":"webvpn"}' },
+  { id: 'literature.campusSchool', label: '查看或应用学校入口', category: 'literature', description: '读取指定学校的 WebVPN 主机、登录入口与 33 个数据库模板；传 apply:true 会写入校园设置并替换当前学校（可随时清除）。', argumentsHint: '{"name":"青岛科技大学","apply":false}' },
+  { id: 'literature.campusPageSchema', label: '校园页面结构契约', category: 'literature', description: '读取 Gate M4 页面结构契约（10 个选择器字段、生成方式与已保存的页面结构），供 AI 提取校园结果页使用。', argumentsHint: '{}' },
   { id: 'rag.search', label: '文献库 RAG 检索', category: 'literature', description: '在全文分块索引中检索证据段落，返回 [R#] 引用。', argumentsHint: '{"query":"首效 硬碳","limit":8}' },
   { id: 'rag.ask', label: '文献库 RAG 问答', category: 'literature', description: '基于全文索引回答问题并给出引用；可能耗时。', argumentsHint: '{"question":"这批文献的方法分歧是什么？"}' },
   { id: 'notes.list', label: '列出笔记', category: 'knowledge', description: '列出知识库笔记标题、标签与片段。', argumentsHint: '{"limit":20}' },
@@ -231,6 +237,58 @@ export class CapabilityRegistry {
               venue: item.venue,
               url: item.url
             }))
+          }
+        }
+      }
+      case 'literature.campusSchools': {
+        if (!deps.campusRegistry) throw new Error('校园入口库仅在桌面版可用。')
+        const accessInput = text('access')
+        const access: CampusSchoolAccess | 'all' =
+          accessInput === 'webvpn' || accessInput === 'carsi' || accessInput === 'portal' || accessInput === 'none'
+            ? accessInput
+            : 'all'
+        const result = deps.campusRegistry.searchSchools(text('query'), limit(30, 200), access)
+        return {
+          capability: capabilityId,
+          summary: `匹配 ${result.total} 所学校，返回 ${result.schools.length} 所。`,
+          data: result
+        }
+      }
+      case 'literature.campusSchool': {
+        if (!deps.campusRegistry) throw new Error('校园入口库仅在桌面版可用。')
+        const name = text('name') || text('school')
+        if (!name) throw new Error('请提供学校名称。')
+        const detail = deps.campusRegistry.schoolDetail(name)
+        if (input.apply !== true) {
+          return {
+            capability: capabilityId,
+            summary: `${detail.name}：${detail.access}，已推导 ${Object.keys(detail.templates).length} 个数据库模板。传 apply:true 可应用。`,
+            data: detail
+          }
+        }
+        const applied = deps.campusRegistry.applySchool(detail.name)
+        return {
+          capability: capabilityId,
+          summary: `已应用 ${detail.name} 的校园入口，${Object.keys(detail.templates).length} 个数据库模板已就绪。`,
+          data: {
+            applied: true,
+            vpnUrl: applied.campus.vpnUrl,
+            school: applied.campus.school,
+            entryCount: Object.keys(detail.entries).length
+          }
+        }
+      }
+      case 'literature.campusPageSchema': {
+        const campusSettings = deps.settings.getAll().campus
+        return {
+          capability: capabilityId,
+          summary: `页面结构契约 v1：${CAMPUS_PAGE_FIELDS.length} 个字段，已保存 ${campusSettings.pageSchemas.length} 份。`,
+          data: {
+            version: 1,
+            fields: CAMPUS_PAGE_FIELDS.map((field) => ({ field, label: CAMPUS_PAGE_FIELD_LABEL[field] })),
+            generatedBy: ['heuristic', 'ai', 'user'],
+            school: campusSettings.school?.name ?? '',
+            pageSchemas: campusSettings.pageSchemas
           }
         }
       }
