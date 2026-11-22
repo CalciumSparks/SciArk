@@ -382,6 +382,44 @@
                                         </StackPanel>
                                     </Grid>
 
+                                    <Expander Header="校园认证源 · 在浏览器登录后导出 RIS"
+                                              IsExpanded="False"
+                                              HorizontalAlignment="Stretch">
+                                        <StackPanel Spacing="8">
+                                            <TextBlock Text="SciArk 不保存校园账号、Cookie 或 WebVPN 会话。打开来源页完成登录，检索并导出 RIS 后，用上方「导入 RIS」交回核心。"
+                                                       TextWrapping="Wrap"
+                                                       Style="{StaticResource CaptionTextStyle}" />
+                                            <ItemsControl x:Name="CampusSourcesList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:CampusSourceItem">
+                                                        <Grid ColumnSpacing="10" Padding="0,4">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{x:Bind Group}"
+                                                                       Style="{StaticResource CaptionTextStyle}"
+                                                                       VerticalAlignment="Center"
+                                                                       MinWidth="48" />
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{x:Bind Label}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center" />
+                                                            <Button Grid.Column="2"
+                                                                    Content="{x:Bind ActionLabel}"
+                                                                    IsEnabled="{x:Bind CanOpen}"
+                                                                    Click="OnCampusSourceOpenClick"
+                                                                    Tag="{x:Bind Url}"
+                                                                    Style="{StaticResource GhostButtonStyle}" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Expander>
+
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <ProgressRing x:Name="LiteratureBusyRing"
                                                       Width="18"

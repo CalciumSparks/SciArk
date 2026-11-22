@@ -339,6 +339,16 @@ if (status.IsReady)
         var sources = client.GetLiteratureSources();
         sourcesAvailable = true;
         Check("literature.sources returns at least one source", sources.Sources.Count > 0, $"{sources.Sources.Count} sources");
+        try
+        {
+            var campus = client.GetCampusSources();
+            Check("literature.campusSources returns 33 campus sources", campus.Sources.Count == 33, $"{campus.Sources.Count} sources");
+            Check("campus catalogue has an openable URL", campus.Sources.Any(s => !string.IsNullOrWhiteSpace(s.SearchUrl)));
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("literature.campusSources is available in core 0.7.0", false, ex.Code);
+        }
     }
     catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented")
     {

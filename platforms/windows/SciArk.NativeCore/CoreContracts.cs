@@ -108,6 +108,31 @@ public sealed class LiteratureSourceInfo
     public string? Reason { get; set; }
 }
 
+
+public sealed class CampusSourceInfo
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("label")]
+    public string Label { get; set; } = string.Empty;
+
+    [JsonPropertyName("group")]
+    public string Group { get; set; } = string.Empty;
+
+    [JsonPropertyName("searchUrl")]
+    public string? SearchUrl { get; set; }
+
+    [JsonPropertyName("manual")]
+    public bool Manual { get; set; }
+}
+
+public sealed class CampusSourceList
+{
+    [JsonPropertyName("sources")]
+    public List<CampusSourceInfo> Sources { get; set; } = [];
+}
+
 public sealed class LiteratureSourceList
 {
     [JsonPropertyName("sources")]

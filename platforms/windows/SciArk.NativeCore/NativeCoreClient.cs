@@ -169,6 +169,12 @@ public sealed class NativeCoreClient
     public LiteratureSourceList GetLiteratureSources() => Invoke<LiteratureSourceList>("literature.sources");
 
     /// <summary>
+    /// Campus catalogue for the user to open the institution's login/database page in the
+    /// default browser. The native app never receives the user's campus password or cookies.
+    /// </summary>
+    public CampusSourceList GetCampusSources() => Invoke<CampusSourceList>("literature.campusSources");
+
+    /// <summary>
     /// Searches public literature metadata through the core. The method returns <c>ok:true</c> even
     /// when individual sources fail; inspect <see cref="LiteratureSearchResult.Reports"/>.
     /// </summary>

@@ -186,3 +186,26 @@ public sealed class LiteratureReportItem
 
     public bool IsError { get; }
 }
+
+
+/// <summary>One campus catalogue entry; <see cref="Url"/> is opened in the system browser.</summary>
+public sealed class CampusSourceItem
+{
+    public CampusSourceItem(CampusSourceInfo source)
+    {
+        Id = source.Id;
+        Label = source.Label;
+        Group = string.IsNullOrWhiteSpace(source.Group) ? "校园" : source.Group;
+        Url = string.IsNullOrWhiteSpace(source.SearchUrl) ? null : source.SearchUrl;
+        IsManual = source.Manual || Url is null;
+        ActionLabel = IsManual ? "需手动进入" : "打开";
+    }
+
+    public string Id { get; }
+    public string Label { get; }
+    public string Group { get; }
+    public string? Url { get; }
+    public bool IsManual { get; }
+    public string ActionLabel { get; }
+    public bool CanOpen => Url is not null;
+}
