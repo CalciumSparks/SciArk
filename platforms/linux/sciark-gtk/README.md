@@ -453,3 +453,7 @@ src/
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。
+
+## M2.3 campus catalogue
+
+Library header → `校园源` lists the core `literature.campusSources` catalogue (33 entries). `打开` passes the entry URL to the system browser; SciArk never sees campus passwords or cookies. Build/test evidence: `cargo test --offline` 79 passed.

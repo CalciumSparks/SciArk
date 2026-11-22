@@ -82,6 +82,17 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     ));
     header.append(&import_ris);
 
+    let campus = gtk::Button::with_label("校园源");
+    campus.add_css_class("flat");
+    campus.set_widget_name("papers-campus-sources");
+    campus.set_tooltip_text(Some(
+        "列出 33 个校园认证源；用系统浏览器登录、检索并导出 RIS 后再导入。客户端不保存账号或 Cookie",
+    ));
+    header.append(&campus);
+    let state_for_campus = Rc::clone(state);
+    let root_for_campus = panel.clone();
+    campus.connect_clicked(move |_| open_campus_sources(&state_for_campus, &root_for_campus));
+
     let refresh = gtk::Button::with_label("刷新");
     refresh.add_css_class("flat");
     refresh.set_widget_name("papers-refresh");
@@ -803,6 +814,106 @@ fn paper_row(
 }
 
 /// PDF 徽标：有附件时显示大小，没有时明确写「无 PDF」。
+fn campus_entry_url(url: &str) -> String {
+    match url.find("{q}") {
+        None => url.to_string(),
+        Some(index) => {
+            let prefix = &url[..index];
+            let cut = prefix.rfind(['?', '&', '/']).unwrap_or(prefix.len());
+            prefix[..cut].trim_end_matches('/').to_string()
+        }
+    }
+}
+
+fn open_campus_sources(state: &Rc<AppState>, anchor: &gtk::Box) {
+    let window = gtk::Window::builder()
+        .title("校园认证源")
+        .modal(true)
+        .default_width(620)
+        .default_height(680)
+        .build();
+    if let Some(root) = anchor.root().and_downcast::<gtk::Window>() {
+        window.set_transient_for(Some(&root));
+    }
+
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    outer.set_margin_top(12);
+    outer.set_margin_bottom(12);
+    outer.set_margin_start(12);
+    outer.set_margin_end(12);
+    let note = gtk::Label::new(Some(
+        "SciArk 不保存校园账号、Cookie 或 WebVPN 会话。点击「打开」在系统浏览器登录并检索，导出 RIS 后回到这里导入。",
+    ));
+    note.set_wrap(true);
+    note.set_xalign(0.0);
+    note.add_css_class("muted");
+    outer.append(&note);
+
+    let sources = match state.client.campus_sources() {
+        Ok(sources) if !sources.is_empty() => sources,
+        Ok(_) => {
+            outer.append(&gtk::Label::new(Some("核心没有返回校园源。")));
+            Vec::new()
+        }
+        Err(error) => {
+            let label = gtk::Label::new(Some(&format!("无法读取校园源：{error}")));
+            label.set_wrap(true);
+            label.set_xalign(0.0);
+            outer.append(&label);
+            Vec::new()
+        }
+    };
+
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("library-list");
+    for source in sources {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.set_margin_top(4);
+        row.set_margin_bottom(4);
+        let name = gtk::Label::new(Some(&source.label));
+        name.set_xalign(0.0);
+        name.set_hexpand(true);
+        let group = gtk::Label::new(Some(&source.group));
+        group.add_css_class("muted");
+        group.add_css_class("caption");
+        row.append(&name);
+        row.append(&group);
+        match source.search_url.as_deref() {
+            Some(url) if !url.is_empty() => {
+                let open = gtk::Button::with_label("打开");
+                open.add_css_class("flat");
+                let url = campus_entry_url(url);
+                let window_for_open = window.clone();
+                open.connect_clicked(move |_| {
+                    gtk::show_uri(Some(&window_for_open), &url, gtk::gdk::CURRENT_TIME);
+                });
+                row.append(&open);
+            }
+            _ => {
+                let manual = gtk::Label::new(Some("需手动进入"));
+                manual.add_css_class("muted");
+                row.append(&manual);
+            }
+        }
+        list.append(&row);
+    }
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .vexpand(true)
+        .child(&list)
+        .build();
+    outer.append(&scroller);
+    let close = gtk::Button::with_label("关闭");
+    close.add_css_class("flat");
+    let window_for_close = window.clone();
+    close.connect_clicked(move |_| window_for_close.close());
+    outer.append(&close);
+    window.set_child(Some(&outer));
+    window.present();
+}
+
 fn pdf_badge(paper: &StoredPaper) -> String {
     if paper.has_pdf {
         match paper.pdf_size {

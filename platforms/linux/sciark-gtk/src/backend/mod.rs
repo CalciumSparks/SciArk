@@ -93,6 +93,30 @@ pub struct LiteratureSources {
     pub sources: Vec<LiteratureSource>,
 }
 
+/// `literature.campusSources` 的一个入口。`search_url` 只用于在系统浏览器打开；
+/// 客户端不接收、不保存账号或 Cookie。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSource {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub search_url: Option<String>,
+    #[serde(default)]
+    pub manual: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSources {
+    #[serde(default)]
+    pub sources: Vec<CampusSource>,
+}
+
 /// 单个来源的检索状态（`literature.search` 的 `reports`）。
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -866,6 +890,12 @@ impl<T: Transport> CoreClient<T> {
     /// M2：可用文献来源（Crossref / OpenAlex；校园源在 native M2 不可用）。
     pub fn literature_sources(&self) -> Result<Vec<LiteratureSource>, CoreError> {
         let sources: LiteratureSources = decode(self.call("literature.sources", json!({}))?)?;
+        Ok(sources.sources)
+    }
+
+    /// M2.3：33 个校园认证源目录，仅用于在系统浏览器打开登录/检索页。
+    pub fn campus_sources(&self) -> Result<Vec<CampusSource>, CoreError> {
+        let sources: CampusSources = decode(self.call("literature.campusSources", json!({}))?)?;
         Ok(sources.sources)
     }
 
@@ -1856,4 +1886,19 @@ mod tests {
         assert!(!legacy.papers[0].has_pdf);
         assert_eq!(legacy.papers[0].pdf_size, Some(0));
     }
+    #[test]
+    fn campus_sources_deserialize_catalogue() {
+        let (client, _) = capturing_client(json!({
+            "sources": [
+                { "id": "campus-db-1", "label": "Web of Science", "group": "foreign", "searchUrl": "http://webofscience.clarivate.cn/", "manual": false },
+                { "id": "campus-db-8", "label": "DDS", "group": "foreign", "searchUrl": null, "manual": true }
+            ]
+        }));
+        let sources = client.campus_sources().expect("应解析校园源目录");
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].label, "Web of Science");
+        assert_eq!(sources[0].search_url.as_deref(), Some("http://webofscience.clarivate.cn/"));
+        assert!(sources[1].manual);
+    }
+
 }
