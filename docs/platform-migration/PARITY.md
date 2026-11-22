@@ -76,6 +76,6 @@ wsl -d FedoraLinux-43 -- bash -lc 'cd /mnt/d/Users/wenyu/Documents/Dev/SciArk/pl
 ## Next integration order
 
 1. M2.3 foundation: 33-source campus catalogue on all three clients **complete** (WinUI/GTK/Android; browser-launch only); next are catalogue/error-path polish and the M2.3 authenticated bridge.
-2. M2.3: campus/authenticated sources behind explicit login; do not fake results.
+2. M2.3: campus/authenticated sources behind explicit login; do not fake results. Security/implementation options are recorded in [M2.3-AUTH-BRIDGE.md](./M2.3-AUTH-BRIDGE.md); the in-app WebView2/Android WebView/WebKitGTK spike is the next gate.
 3. M3.3: PDF-in-place editing, richer citation nodes, and an Android typeset story if a viable engine is chosen.
 4. M4: AI/jobs/LAN. M5: packaging, signing, updates.
