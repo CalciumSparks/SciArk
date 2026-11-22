@@ -365,6 +365,7 @@ JSON 形状、0.5.0 核心上的 `unknown_method` 降级；设置 `SCIARK_PROBE_
 - [写作舱恢复完成（M3.2）：历史保留、标题恢复、恢复前快照入列](docs/screenshots/native/winui-writing-m32-restored.png)
 - [已收入文献库 PDF 徽标（M2.2）：导入 PDF 按钮、`PDF · 601 B` 与「打开 PDF」](docs/screenshots/m22-library.png)
 - [应用内 PDF 查看器（M2.2）：WebView2 阅读 `papers.pdf` 返回的本机附件副本](docs/screenshots/m22-viewer.png)
+- [FileOpenPicker 导入 PDF（M2.2）：导入成功提示、`PDF · 591 B` 徽标与新文献行](docs/screenshots/m22-import.png)
 
 实测记录（2026-11-22，.NET SDK 9.0.321，M2.2 使用 `sciark_core.dll` **0.6.0** / contract 1，
 `12,053,658` 字节，SHA256 `CB24BCD9F66E5C78F4ECBF48B265B721D99BB48E8E8ADCE58FE346ADEFA46938`；
@@ -382,6 +383,7 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | 探针（core 0.5.0 PDF 降级） | 0.5.0 DLL、`SCIARK_PROBE_LIBRARY=0` | **51/51 通过，退出码 0**；`papers.importPdf` / `papers.pdf` 为 JSON `unknown_method`，界面显示金色「需要 core 0.6.0」提示，导入按钮禁用 |
 | 文献库 PDF 徽标 | 02 → 已收入文献（演示课题，一篇带附件） | `PDF · 601 B` 绿色徽标、行内「打开 PDF」、「导入 PDF」按钮；`papers.list` 返回 `hasPdf:true` / `pdfSize:601`（截图 `m22-library.png`） |
 | 应用内 PDF 查看 | 02 → 已收入文献 → 打开 PDF | 调用 `papers.pdf` 后 WebView2 显示本机附件副本（`SciArk M2.2 PDF attachment`），标题显示存储文件名 / 大小 / 「本机附件副本」，关闭按钮可用（截图 `m22-viewer.png`） |
+| FileOpenPicker 导入 PDF | 02 → 已收入文献 → 导入 PDF → 选择本机 PDF | 系统文件选择器选中 `.pdf` 后调用 `papers.importPdf`；界面提示「已导入「m22-import-fixture」（PDF 591 B），文献库已刷新」，新行显示 `PDF · 591 B` 徽标与「打开 PDF」，库计数 3（截图 `m22-import.png`） |
 | 写作舱模板选择器 | 06 → 「从模板新建」 | 四套模板卡片（English Article / 中文期刊论文 / Research Report / IEEE Conference Paper）与「使用」按钮；`使用模板 中文期刊论文` 创建 ctexart 草稿 |
 | 写作舱自动保存 + 引用 | 模板创建 → 改标题 → 插入引用 → 选中 River microplastics → 插入 | 状态行「已插入 \cite{wei2024river}，并补充 1 条参考文献条目」；LaTeX 源码含 `\cite{wei2024river}` 与唯一 `\section*{References}` / `thebibliography`；页脚「已保存 … · 自动保存」 |
 | 写作舱版本历史 | 版本历史 → 输入说明「初稿快照」→ 创建快照 | 列表显示「初稿快照 · 0 字 · 刚刚 · 短 id」；恢复按钮与「恢复前会自动创建快照」说明可见 |
