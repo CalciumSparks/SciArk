@@ -66,9 +66,16 @@
 
 ![文献入库](screenshots/literature-imported.png)
 
-关闭并重新打开课题后，文献库卡片在打开时重新调用 `papers.list`（不是进程内缓存）：
+关闭并重新打开课题后，文献库卡片在打开时重新调用 `papers.list`（不是进程内缓存）。
+下图是 M2.2 的附件状态：一行带「PDF · 609 B」徽标与「打开 PDF」按钮，另一行是没有
+附件的记录（`无 PDF`），两者都来自 core 返回的 `hasPdf` / `pdfSize`：
 
 ![已收入文献](screenshots/library.png)
+
+点「打开 PDF」后，`papers.pdf` 返回真实附件路径并交给系统默认查看器；界面标注
+「外部查看器」，应用内不渲染 PDF。下图是 WSLg 里交给 Chromium 后的真实状态：
+
+![打开 PDF](screenshots/library-pdf.png)
 
 写作舱（native core，真实 `drafts.list/get/save`）：空白课题自动创建三节骨架草稿，
 填入标题、LaTeX 原文与「引言」正文后保存；状态与字数为 core 返回结果：
@@ -104,8 +111,9 @@ core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_
 ![存储恢复](screenshots/storage-error.png)
 
 > 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m3-data`，
-> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`），不是样例数据；`sciark.db` 由 core 创建，
-> 文献检索使用的是真实网络请求。
+> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`，M2.2 的两张为 `/tmp/sciark-gtk-m22` 与
+> `/tmp/sciark-gtk-m22b`），不是样例数据；`sciark.db` 由 core 创建，
+> 文献检索使用的是真实网络请求，PDF 附件由 core 复制进该数据目录。
 
 ## Fedora 依赖
 
@@ -174,23 +182,30 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 60 passed：envelope / fixture（含 M3.2 模板目录与版本方法 unavailable）/
-# native core 往返（含 drafts.templates / papers.bibtex / snapshot / restore）/
-# M2 契约参数 / papers.list / M3 drafts 契约参数与草稿信封 /
+# 71 passed：envelope / fixture（含 M3.2 模板目录、版本方法与 M2.2 PDF 方法的 unavailable）/
+# native core 往返（含 drafts.templates / papers.bibtex / snapshot / restore /
+# papers.importPdf / papers.pdf）/
+# M2 契约参数 / papers.list / M2.2 PDF 导入与打开的契约参数、徽标与大小文案、
+# 文件名→标题、pdf 错误文案、官方样例负载解析 /
+# M3 drafts 契约参数与草稿信封 /
 # M3.1 latex.status·latex.compile 契约与错误文案 / M3.2 drafts.templates·
 # drafts.versions·drafts.snapshot·drafts.restore·papers.bibtex 契约参数 /
 # 模板章节键、\cite 收集、\bibitem 解析、参考文献块去重与重建、CJK 字符偏移 /
-# storage_error 解析
+# 截图样例 PDF 的结构（头、页面对象、xref 偏移、%%EOF）/ storage_error 解析
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
 创建真实 `sciark.db`，走完 `version → bootstrap → create → list → open →
 papers.import → papers.list → drafts.list/get/save → drafts.templates →
 papers.bibtex（含 not_found）→ drafts.snapshot → drafts.versions →
-drafts.restore（含 not_found）→ latex.status`，验证客户端序列化与 core 方法表一致，
-并核对 M3.2 的真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
+drafts.restore（含 not_found）→ papers.importPdf → papers.pdf（含 not_found）→
+latex.status`，验证客户端序列化与 core 方法表一致，
+并核对真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
 `papers.bibtex` 保持请求顺序且每个条目都有 `\bibitem{key}`、快照标签留空时由 core
-命名为「未命名快照」、恢复不改 `createdAt` 也不会隐式新建快照（core 尚未实现某个
+命名为「未命名快照」、恢复不改 `createdAt` 也不会隐式新建快照、
+`papers.importPdf` 会把 PDF 复制进数据目录并让 `papers.list` 出现 `hasPdf`/`pdfSize`、
+`papers.pdf` 返回的文件真实存在且大小一致、重复导入挂到同一条记录（`duplicate:true`）、
+缺失的源文件是 `invalid_params`（core 尚未实现某个
 方法时该分支按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
@@ -198,7 +213,7 @@ drafts.restore（含 not_found）→ latex.status`，验证客户端序列化与
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-compile.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-compile.png` 后退出 |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
@@ -207,6 +222,10 @@ drafts.restore（含 not_found）→ latex.status`，验证客户端序列化与
 `gnome-screenshot` 等外部工具，方便在 WSLg 中做冒烟验证。文献页会真的发起一次
 `literature.search`（等待最多 16 秒）并尝试导入第一条结果，随后关闭并重开课题，
 验证 `papers.list` 与 `drafts.list/get/save` 在打开课题/保存草稿时的真实读写；
+重开课题前会用与界面按钮相同的代码路径（`library::import_pdf_path` →
+`papers.importPdf`）导入一份脚本生成的最小 PDF，因此 `library.png` 是真实
+`papers.list` 的 `hasPdf`/`pdfSize` 渲染结果，`library-pdf.png` 是点「打开 PDF」后
+`papers.pdf` 返回真实路径并交给系统查看器的状态；
 写作页会先改一段 LaTeX 但**不点保存**，验证 1.5 秒防抖自动保存（日志里可看到
 `未保存 · 有未保存修改` → `已保存 · 已保存 · <core 时间>`），再真实建快照
 （`drafts.snapshot` → `drafts.versions`），随后打开模板与引用两个独立对话框分别

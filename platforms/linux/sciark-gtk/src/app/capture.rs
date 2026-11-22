@@ -214,35 +214,13 @@ pub fn orchestrate(
                                                 .map(|()| path),
                                         );
 
-                                        // M2.2：点第一行的「打开 PDF」。papers.pdf 与交给
-                                        // 系统查看器都是同步完成的，所以点完立刻就能读到真实
-                                        // 状态（WSL 镜像若没注册 PDF handler，这里会如实报错）。
+                                        // M2.2：「打开 PDF」放到整个脚本的最后再点。拉起系统
+                                        // 查看器（WSLg 里是 Chromium）会阻塞主循环，紧接着
+                                        // 截图只能拿到空快照；而且这里马上要切到写作舱。
+                                        // 末尾回到文献库再点、等一帧再截。
                                         if find_widget(library_window.upcast_ref(), "paper-pdf-0")
-                                            .is_some()
+                                            .is_none()
                                         {
-                                            click_button(&library_window, "paper-pdf-0");
-                                            eprintln!(
-                                                "PDF 打开状态：{}",
-                                                widget_text(&library_window, "papers-pdf-status")
-                                                    .unwrap_or_else(|| "（未找到）".into())
-                                            );
-                                            // 交给系统查看器是同步调用（WSLg 里真会拉起
-                                            // Chromium），同一回调里立刻截图会拿到空快照：
-                                            // 窗口还没来得及重绘。等一帧之后再截。
-                                            let window_pdf = library_window.clone();
-                                            let dir_pdf = dir_imported.clone();
-                                            glib::timeout_add_local_once(
-                                                Duration::from_millis(400),
-                                                move || {
-                                                    let path = dir_pdf.join("library-pdf.png");
-                                                    report(
-                                                        "PDF 外部查看器",
-                                                        capture_window(&window_pdf, &path)
-                                                            .map(|()| path),
-                                                    );
-                                                },
-                                            );
-                                        } else {
                                             eprintln!(
                                                 "文献库没有「打开 PDF」按钮：PDF 入库可能失败，跳过 library-pdf.png"
                                             );
@@ -653,13 +631,42 @@ fn wait_for_compile(
         let path = dir.join("writing-compile.png");
         let window_capture = window.clone();
         let app_capture = app.clone();
+        let dir_pdf = dir.clone();
         // 展开日志后布局会变化，等一帧再截图，避免 WidgetPaintable 抓到空快照。
         glib::timeout_add_local_once(Duration::from_millis(500), move || {
             report(
                 "写作舱编译预览",
                 capture_window(&window_capture, &path).map(|()| path),
             );
-            maybe_quit(&app_capture, quit_after);
+
+            // M2.2 收尾：回到文献库点「打开 PDF」，等系统查看器起来、窗口重绘一帧
+            // 之后再截「外部查看器」状态。放在最后是因为拉起 Chromium 会阻塞主循环，
+            // 之前拿到的都是空快照。
+            select_module(&window_capture, "02");
+            let app_pdf = app_capture.clone();
+            let window_pdf = window_capture.clone();
+            glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                if find_widget(window_pdf.upcast_ref(), "paper-pdf-0").is_none() {
+                    eprintln!("文献库没有「打开 PDF」按钮：跳过 library-pdf.png");
+                    maybe_quit(&app_pdf, quit_after);
+                    return;
+                }
+                click_button(&window_pdf, "paper-pdf-0");
+                eprintln!(
+                    "PDF 打开状态：{}",
+                    widget_text(&window_pdf, "papers-pdf-status")
+                        .unwrap_or_else(|| "（未找到）".into())
+                );
+                let app_shot = app_pdf.clone();
+                glib::timeout_add_local_once(Duration::from_millis(600), move || {
+                    let path = dir_pdf.join("library-pdf.png");
+                    report(
+                        "PDF 外部查看器",
+                        capture_window(&window_pdf, &path).map(|()| path),
+                    );
+                    maybe_quit(&app_shot, quit_after);
+                });
+            });
         });
         return;
     }
