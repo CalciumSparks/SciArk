@@ -15,6 +15,7 @@ import com.sciark.android.ui.components.PaperBackground
 import com.sciark.android.ui.launch.LaunchScreen
 import com.sciark.android.ui.launch.NewProjectScreen
 import com.sciark.android.ui.workspace.PdfCallbacks
+import com.sciark.android.ui.workspace.RisCallbacks
 import com.sciark.android.ui.workspace.WorkspaceScreen
 import com.sciark.android.ui.workspace.WritingCallbacks
 
@@ -54,6 +55,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 literature = state.literature,
                 library = state.library,
                 pdfImport = state.pdfImport,
+                risImport = state.risImport,
                 pdfPreview = state.pdfPreview,
                 pdfCallbacks = PdfCallbacks(
                     onImport = viewModel::importPdf,
@@ -64,6 +66,10 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onNextPage = viewModel::nextPdfPage,
                     onPreviousPage = viewModel::previousPdfPage,
                     onPreviewError = viewModel::setPdfPreviewError,
+                ),
+                risCallbacks = RisCallbacks(
+                    onImport = viewModel::importRis,
+                    onDismiss = viewModel::dismissRisImport,
                 ),
                 writing = state.writing,
                 writingCallbacks = WritingCallbacks(

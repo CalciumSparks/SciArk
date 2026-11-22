@@ -67,7 +67,7 @@ fn list(tc: &TestCore, params: Value) -> (i32, Value) {
     tc.call("papers.list", params)
 }
 
-fn paper<'a>(response: &'a Value, index: usize) -> &'a Value {
+fn paper(response: &Value, index: usize) -> &Value {
     &response["result"]["papers"][index]
 }
 

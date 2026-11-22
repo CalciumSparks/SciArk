@@ -176,6 +176,30 @@ data class ImportPdfResult(
     val duplicate: Boolean = false,
 )
 
+/**
+ * M2.3a `papers.importRis` 参数：RIS 文本由 Android 端从 SAF 读入后直接提交。
+ * `source` / `tags` 标记校园数据库来源；内核负责解析、去重与 SQLite 落库。
+ */
+@Serializable
+data class ImportRisParams(
+    val projectId: String,
+    val ris: String,
+    val source: String = "campus",
+    val tags: List<String> = emptyList(),
+)
+
+/**
+ * `papers.importRis` 的响应。
+ *
+ * 与 `papers.import` 一致：`imported` 是本次新增条数，`duplicates` 是被跳过的
+ * 既有记录数。两者都来自内核真实去重结果，客户端不得自行补算。
+ */
+@Serializable
+data class ImportRisResult(
+    val imported: Int = 0,
+    val duplicates: Int = 0,
+)
+
 @Serializable
 data class PaperPdfParams(
     val projectId: String,
@@ -530,6 +554,25 @@ object CoreContract {
                 paperId = paperId.trim(),
             ),
         ).jsonObject
+
+    /**
+     * M2.3a `papers.importRis` 参数。
+     * RIS 正文原样提交（不 trim 行首空白/换行，避免破坏记录分隔）；来源与标签做去空去重。
+     */
+    fun importRisParams(
+        projectId: String,
+        ris: String,
+        source: String = "campus",
+        tags: List<String> = listOf("Campus"),
+    ): JsonObject = json.encodeToJsonElement(
+        ImportRisParams.serializer(),
+        ImportRisParams(
+            projectId = projectId.trim(),
+            ris = ris,
+            source = source.trim().ifEmpty { "campus" },
+            tags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+        ),
+    ).jsonObject
 
     fun draftsListParams(projectId: String): JsonObject = json.encodeToJsonElement(
         DraftListParams.serializer(),

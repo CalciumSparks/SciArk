@@ -340,9 +340,7 @@ fn engine_unavailable(reason: impl Into<String>) -> CoreError {
 }
 
 fn cache_dir(data_dir: &Path) -> PathBuf {
-    env_path(TECTONIC_CACHE_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.join(CACHE_DIR_NAME))
+    env_path(TECTONIC_CACHE_ENV).unwrap_or_else(|| data_dir.join(CACHE_DIR_NAME))
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -657,14 +655,13 @@ printf 'stderr line\n' >&2
 
     #[cfg(unix)]
     fn stub_status(dir: &Path) -> LatexStatus {
-        let status = LatexStatus {
+        LatexStatus {
             available: true,
             engine: ENGINE,
             binary: Some(display_path(&stub_engine(dir))),
             cache_dir: display_path(&dir.join(CACHE_DIR_NAME)),
             reason: None,
-        };
-        status
+        }
     }
 
     #[cfg(unix)]

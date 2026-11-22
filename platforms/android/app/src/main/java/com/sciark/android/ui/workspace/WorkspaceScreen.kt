@@ -31,6 +31,7 @@ import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.Settings
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
@@ -74,8 +75,10 @@ fun WorkspaceScreen(
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
     pdfImport: PdfImportUiState,
+    risImport: RisImportUiState,
     pdfPreview: PdfPreviewUiState,
     pdfCallbacks: PdfCallbacks,
+    risCallbacks: RisCallbacks,
     writing: WritingUiState,
     writingCallbacks: WritingCallbacks,
     onSelectModule: (String) -> Unit,
@@ -123,8 +126,10 @@ fun WorkspaceScreen(
                 literature = literature,
                 library = library,
                 pdfImport = pdfImport,
+                risImport = risImport,
                 pdfPreview = pdfPreview,
                 pdfCallbacks = pdfCallbacks,
+                risCallbacks = risCallbacks,
                 writing = writing,
                 writingCallbacks = writingCallbacks,
                 onLiteratureQueryChange = onLiteratureQueryChange,
@@ -235,8 +240,10 @@ private fun ModuleBody(
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
     pdfImport: PdfImportUiState,
+    risImport: RisImportUiState,
     pdfPreview: PdfPreviewUiState,
     pdfCallbacks: PdfCallbacks,
+    risCallbacks: RisCallbacks,
     writing: WritingUiState,
     writingCallbacks: WritingCallbacks,
     onLiteratureQueryChange: (String) -> Unit,
@@ -257,9 +264,11 @@ private fun ModuleBody(
             literature = literature,
             library = library,
             pdfImport = pdfImport,
+            risImport = risImport,
             pdfPreview = pdfPreview,
             coreLabel = coreLabel,
             pdfCallbacks = pdfCallbacks,
+            risCallbacks = risCallbacks,
             onQueryChange = onLiteratureQueryChange,
             onToggleSource = onToggleLiteratureSource,
             onLimitChange = onLiteratureLimitChange,

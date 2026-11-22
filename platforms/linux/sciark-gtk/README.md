@@ -1,10 +1,11 @@
-# SciArk GTK 4 客户端（Linux，M2.2 + M3.2）
+# SciArk GTK 4 客户端（Linux，M2.3a + M3.2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
 当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.2 PDF 附件（导入 /
-外部打开）+ M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
+外部打开）+ M2.3a RIS 导入 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 /
+版本历史 / 引用**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -20,6 +21,10 @@
   `papers.pdf` 取回真实路径并交给系统查看器，界面明确标注「外部查看器」——应用内不渲染
   PDF。重复导入（DOI 或标题相同）会挂到已有记录并显示「已挂到现有记录」，源文件不存在、
   超过 50 MiB、记录没有附件都显示 core 的真实错误；
+- RIS 导入（M2.3a）：卡片右上角「导入 RIS」用 GTK 文件选择器（只列 `.ris`）读取本地
+  UTF-8 文本（上限 10 MiB）交给 core 的 `papers.importRis`，固定带 `source: "campus"`
+  与 `tags: ["Campus"]`；成功后显示 core 返回的「已导入 N 篇」/「M 条已存在」/「部分导入」
+  三态中文状态并立即刷新 `papers.list`，core 版本过旧或拒绝文件时显示明确原因；
 - 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
   与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
   LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
@@ -67,8 +72,10 @@
 ![文献入库](screenshots/literature-imported.png)
 
 关闭并重新打开课题后，文献库卡片在打开时重新调用 `papers.list`（不是进程内缓存）。
-下图是 M2.2 的附件状态：一行带「PDF · 609 B」徽标与「打开 PDF」按钮，另一行是没有
-附件的记录（`无 PDF`），两者都来自 core 返回的 `hasPdf` / `pdfSize`：
+下图是 M2.3a 导入后的文献库：顶部状态行是 core 对 `papers.importRis` 返回的真实
+计数（「已导入 2 篇 RIS 文献」），列表里是两条从 RIS 导入的记录（来源 `campus`、
+标签 `Campus`、`无 PDF`）；课题里还有一条 M2.2 导入的 PDF 记录（`hasPdf` /
+`pdfSize` 来自 core，滚动列表可见其「PDF · 609 B」徽标与「打开 PDF」按钮）：
 
 ![已收入文献](screenshots/library.png)
 
@@ -111,8 +118,10 @@ core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_
 ![存储恢复](screenshots/storage-error.png)
 
 > 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m3-data`，
-> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`，M2.2 的两张为 `/tmp/sciark-gtk-m22` 与
-> `/tmp/sciark-gtk-m22b`），不是样例数据；`sciark.db` 由 core 创建，
+> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`；`library.png` / `library-pdf.png` 为
+> M2.3a 的 `/tmp/sciark-gtk-m23a-capture6`，同一张图也保留了 M2.2 的 PDF 附件状态；
+> 更早的 M2.2 数据目录为 `/tmp/sciark-gtk-m22` 与 `/tmp/sciark-gtk-m22b`），
+> 不是样例数据；`sciark.db` 由 core 创建，
 > 文献检索使用的是真实网络请求，PDF 附件由 core 复制进该数据目录。
 
 ## Fedora 依赖
@@ -182,11 +191,13 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 71 passed：envelope / fixture（含 M3.2 模板目录、版本方法与 M2.2 PDF 方法的 unavailable）/
-# native core 往返（含 drafts.templates / papers.bibtex / snapshot / restore /
-# papers.importPdf / papers.pdf）/
+# 78 passed：envelope / fixture（含 M3.2 模板目录、版本方法与 M2.2 PDF、M2.3a RIS
+# 方法的 unavailable）/ native core 往返（含 drafts.templates / papers.bibtex /
+# snapshot / restore / papers.importPdf / papers.pdf / papers.importRis）/
 # M2 契约参数 / papers.list / M2.2 PDF 导入与打开的契约参数、徽标与大小文案、
 # 文件名→标题、pdf 错误文案、官方样例负载解析 /
+# M2.3a RIS 导入与去重契约参数、campus/Campus 固定来源标签、BOM/空文件/超限提示、
+# 成功·全部重复·部分重复三态文案与错误文案 /
 # M3 drafts 契约参数与草稿信封 /
 # M3.1 latex.status·latex.compile 契约与错误文案 / M3.2 drafts.templates·
 # drafts.versions·drafts.snapshot·drafts.restore·papers.bibtex 契约参数 /
@@ -199,14 +210,16 @@ CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
 papers.import → papers.list → drafts.list/get/save → drafts.templates →
 papers.bibtex（含 not_found）→ drafts.snapshot → drafts.versions →
 drafts.restore（含 not_found）→ papers.importPdf → papers.pdf（含 not_found）→
-latex.status`，验证客户端序列化与 core 方法表一致，
+papers.importRis → papers.list → latex.status`，验证客户端序列化与 core 方法表一致，
 并核对真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
 `papers.bibtex` 保持请求顺序且每个条目都有 `\bibitem{key}`、快照标签留空时由 core
 命名为「未命名快照」、恢复不改 `createdAt` 也不会隐式新建快照、
 `papers.importPdf` 会把 PDF 复制进数据目录并让 `papers.list` 出现 `hasPdf`/`pdfSize`、
 `papers.pdf` 返回的文件真实存在且大小一致、重复导入挂到同一条记录（`duplicate:true`）、
-缺失的源文件是 `invalid_params`（core 尚未实现某个
-方法时该分支按契约错误跳过，不产生假数据）。
+缺失的源文件是 `invalid_params`；`papers.importRis` 导入两条 RIS 后
+`{imported:2, duplicates:0}`、`papers.list` 总数从 3 变为 5 且 RIS 行的 `source` 为
+`campus`、`tags` 含 `Campus`，第二次导入同一条目为 `{imported:0, duplicates:2}`、
+总数不变（core 尚未实现某个方法时该分支按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
 
@@ -223,8 +236,10 @@ latex.status`，验证客户端序列化与 core 方法表一致，
 `literature.search`（等待最多 16 秒）并尝试导入第一条结果，随后关闭并重开课题，
 验证 `papers.list` 与 `drafts.list/get/save` 在打开课题/保存草稿时的真实读写；
 重开课题前会用与界面按钮相同的代码路径（`library::import_pdf_path` →
-`papers.importPdf`）导入一份脚本生成的最小 PDF，因此 `library.png` 是真实
-`papers.list` 的 `hasPdf`/`pdfSize` 渲染结果，`library-pdf.png` 是点「打开 PDF」后
+`papers.importPdf`）导入一份脚本生成的最小 PDF，再走 `library::import_ris_path` →
+`papers.importRis` 导入两条脚本生成的 RIS 记录，因此 `library.png` 是真实
+`papers.list` 的 `hasPdf`/`pdfSize` 与 `papers.importRis` 计数（「新增 2 · 重复 0」）
+渲染结果，`library-pdf.png` 是点「打开 PDF」后
 `papers.pdf` 返回真实路径并交给系统查看器的状态；
 写作页会先改一段 LaTeX 但**不点保存**，验证 1.5 秒防抖自动保存（日志里可看到
 `未保存 · 有未保存修改` → `已保存 · 已保存 · <core 时间>`），再真实建快照
@@ -295,7 +310,8 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
 `projects.create`、`settings.get`、`literature.sources`、`literature.search`、
-`papers.import`、`papers.list`、`papers.importPdf`、`papers.pdf`、`papers.bibtex`、
+`papers.import`、`papers.list`、`papers.importPdf`、`papers.pdf`、`papers.importRis`、
+`papers.bibtex`、
 `drafts.list`、`drafts.get`、`drafts.save`、`drafts.templates`、`drafts.versions`、
 `drafts.snapshot`、`drafts.restore`、`latex.status`、`latex.compile`。
 
@@ -318,6 +334,16 @@ authors?, year?, doi?}` → `{paperId, title, hasPdf, pdfSize, duplicate}`、
 `duplicate:true` 且 PDF 挂到已有记录上，列表中不会多出一行。源文件不存在、不是 PDF、
 超过上限都是 `invalid_params`；`papers.pdf` 找不到附件是 `not_found`——客户端按 code
 显示不同文案，不把失败当成功。样例后端对这两个方法返回 `unavailable`。
+
+M2.3a 的 RIS 导入使用 `papers.importRis {projectId, ris, source?, tags?}` →
+`{imported, duplicates}`。GTK 只读取本机 UTF-8 文本（去掉 BOM、拒绝空文件与超过
+10 MiB 的文件），固定发送 `source: "campus"` 与 `tags: ["Campus"]`；RIS 记录
+（`TY`/`TI`/`AU`/`PY`/`DO` 等）的解析、DOI 与标题去重、500 条上限都由 core 完成，
+客户端不解析条目、不伪造计数。`imported` / `duplicates` 决定「已导入 / 全部已存在 /
+部分导入」三态；`method_not_found` 显示「需要 sciark-core 0.7.0」，
+`invalid_ris` / `ris_too_large` / `too_many_records` / `not_found` / `storage_error`
+分别给出中文原因。导入成功后立即用 `papers.list` 刷新计数与列表。样例后端对
+`papers.importRis` 返回 `unavailable`，不产生任何编造记录。
 
 M3 写作舱使用 `drafts.list {projectId}`、`drafts.get {projectId, draftId?}` 与
 `drafts.save {projectId, draft}`。`drafts.list` 返回按更新时间倒序的草稿摘要
@@ -390,7 +416,7 @@ src/
     create_dialog.rs   新建课题表单
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
-    library.rs         M2.1 已收入文献 + M2.2 PDF 附件：计数、分页列表、导入、徽标、外部打开
+    library.rs         M2.1 已收入文献 + M2.2 PDF 附件 + M2.3a RIS 导入：计数、分页列表、导入、徽标、外部打开
     writing.rs         M3/M3.1/M3.2 写作舱：草稿、章节、模板、自动保存、版本历史、引用、编译预览
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
@@ -421,6 +447,9 @@ src/
   才能带走附件。
 - `papers.importPdf` 的标题默认取文件名（去掉 `.pdf`），需要作者/年份时由 core 或后续
   里程碑补全；本里程碑界面不提供「导入时填写元数据」的表单。
+- M2.3a 的 RIS 导入只接受本机 UTF-8 文本文件（10 MiB / 500 条上限由 core 执行），
+  不支持在线抓取 RIS 或 GBK/Big5 等其它编码；来源固定为 `campus`、标签固定为
+  `Campus`，界面暂不提供修改来源/标签的表单，也不做导入预览或逐条勾选。
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。

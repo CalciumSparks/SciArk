@@ -204,6 +204,31 @@ public sealed class NativeCoreClient
     }
 
     /// <summary>
+    /// Imports RIS records exported from campus databases (<c>papers.importRis</c>, core 0.7.0 /
+    /// M2.3a). The core parses the RIS text, stamps <paramref name="source"/> and
+    /// <paramref name="tags"/> onto every newly stored row and deduplicates by DOI/title. The result
+    /// keeps the same <c>imported</c>/<c>duplicates</c> shape as <c>papers.import</c>. Callers should
+    /// treat <c>unknown_method</c> as "this core predates RIS import", not as a general failure.
+    /// </summary>
+    public PapersImportResult ImportRis(
+        string projectId,
+        string ris,
+        string? source = null,
+        IReadOnlyList<string>? tags = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ris);
+
+        return Invoke<PapersImportResult>("papers.importRis", new RisImportRequest
+        {
+            ProjectId = projectId,
+            Ris = ris,
+            Source = source,
+            Tags = tags
+        }.ToWire());
+    }
+
+    /// <summary>
     /// Lists papers stored in one project, newest first (<c>papers.list</c>, core 0.3.0).
     /// Callers should treat <c>unknown_method</c> as "this core predates the library" rather than
     /// as a general failure.

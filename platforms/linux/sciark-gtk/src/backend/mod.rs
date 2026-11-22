@@ -22,7 +22,14 @@ pub const CONTRACT_VERSION: u32 = 1;
 /// 契约中的研究类型枚举。
 pub const RESEARCH_TYPES: [&str; 5] = ["empirical", "review", "theoretical", "secondary", "case"];
 /// 契约中的课题阶段枚举。
-pub const STAGES: [&str; 6] = ["question", "literature", "design", "data", "writing", "done"];
+pub const STAGES: [&str; 6] = [
+    "question",
+    "literature",
+    "design",
+    "data",
+    "writing",
+    "done",
+];
 
 fn default_research_type() -> String {
     "empirical".into()
@@ -180,6 +187,19 @@ pub struct ImportSummary {
     #[serde(default)]
     pub imported: u64,
     #[serde(default)]
+    pub duplicates: u64,
+}
+
+/// `papers.importRis` 的返回体（契约 v1，core 0.7.0 起）。
+///
+/// 与 `papers.import` 形状相同：`imported` 是新增条数，`duplicates` 是按 DOI 或
+/// 标题命中已有记录的条数。core 负责解析 RIS、去重与写入；客户端只把文件文本转交。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RisImport {
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub imported: u64,
+    #[serde(default, deserialize_with = "deserialize_u64")]
     pub duplicates: u64,
 }
 
@@ -359,7 +379,12 @@ pub struct DraftSaveInput {
 
 impl DraftSaveInput {
     /// 从当前编辑中的草稿构造保存请求：标题为空时回退到「未命名草稿」。
-    pub fn from_draft(draft: &Draft, title: &str, sections: Vec<DraftSection>, latex_source: &str) -> Self {
+    pub fn from_draft(
+        draft: &Draft,
+        title: &str,
+        sections: Vec<DraftSection>,
+        latex_source: &str,
+    ) -> Self {
         let title = title.trim();
         Self {
             id: Some(draft.id.clone()).filter(|id| !id.trim().is_empty()),
@@ -517,7 +542,6 @@ pub struct LatexCompileResult {
     pub duration_ms: Option<u64>,
 }
 
-
 /// `authors` 契约是字符串数组；容错接收单个字符串和对象数组，避免旧 core 直接崩掉。
 fn deserialize_authors<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
@@ -540,7 +564,9 @@ where
                 other => Err(D::Error::custom(format!("无法识别的作者：{other}"))),
             })
             .collect(),
-        Some(other) => Err(D::Error::custom(format!("authors 应为数组，实际是 {other}"))),
+        Some(other) => Err(D::Error::custom(format!(
+            "authors 应为数组，实际是 {other}"
+        ))),
     }
 }
 
@@ -561,7 +587,9 @@ where
             let digits: String = text.chars().filter(char::is_ascii_digit).collect();
             Ok(digits.get(0..4).and_then(|year| year.parse().ok()))
         }
-        Some(other) => Err(D::Error::custom(format!("year 应为数字或 null，实际是 {other}"))),
+        Some(other) => Err(D::Error::custom(format!(
+            "year 应为数字或 null，实际是 {other}"
+        ))),
     }
 }
 
@@ -715,7 +743,11 @@ pub enum CoreError {
     Transport(String),
     /// 契约内的业务错误（`ok:false`）。`detail` 保留 error 对象里的额外字段，
     /// 例如 `storage_error` 携带的 `data.dataDir / data.dbPath`。
-    Rejected { code: String, message: String, detail: Value },
+    Rejected {
+        code: String,
+        message: String,
+        detail: Value,
+    },
     /// 返回体不符合契约。
     Decode(String),
 }
@@ -896,6 +928,32 @@ impl<T: Transport> CoreClient<T> {
         decode(self.call("papers.importPdf", params)?)
     }
 
+    /// M2.3a：把 RIS 文本交给 core 解析、去重并写入当前课题（core 0.7.0 起）。
+    ///
+    /// 客户端不解析 RIS：新增与重复的判定完全以 core 的返回为准。`source` 与 `tags`
+    /// 为空时不会出现在请求里；空白标签会被丢弃，避免写进无意义的标记。
+    pub fn import_ris(
+        &self,
+        project_id: &str,
+        ris: &str,
+        source: Option<&str>,
+        tags: &[String],
+    ) -> Result<RisImport, CoreError> {
+        let mut params = json!({ "projectId": project_id, "ris": ris });
+        if let Some(source) = source.map(str::trim).filter(|source| !source.is_empty()) {
+            params["source"] = json!(source);
+        }
+        let tags: Vec<&str> = tags
+            .iter()
+            .map(|tag| tag.trim())
+            .filter(|tag| !tag.is_empty())
+            .collect();
+        if !tags.is_empty() {
+            params["tags"] = json!(tags);
+        }
+        decode(self.call("papers.importRis", params)?)
+    }
+
     /// M2.2：取某篇文献的 PDF 绝对路径与大小；没有附件时 core 返回 `not_found`。
     pub fn paper_pdf(&self, project_id: &str, paper_id: &str) -> Result<PdfFile, CoreError> {
         decode(self.call(
@@ -920,11 +978,7 @@ impl<T: Transport> CoreClient<T> {
     }
 
     /// M3：新建或更新草稿。整个草稿一次提交，core 负责生成 id、时间戳与字数。
-    pub fn save_draft(
-        &self,
-        project_id: &str,
-        draft: &DraftSaveInput,
-    ) -> Result<Draft, CoreError> {
+    pub fn save_draft(&self, project_id: &str, draft: &DraftSaveInput) -> Result<Draft, CoreError> {
         let draft = serde_json::to_value(draft)
             .map_err(|err| CoreError::Decode(format!("无法序列化草稿：{err}")))?;
         decode(self.call(
@@ -1019,8 +1073,7 @@ impl<T: Transport> CoreClient<T> {
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
-    serde_json::from_value(value)
-        .map_err(|err| CoreError::Decode(format!("字段与契约不符：{err}")))
+    serde_json::from_value(value).map_err(|err| CoreError::Decode(format!("字段与契约不符：{err}")))
 }
 
 #[cfg(test)]
@@ -1096,7 +1149,12 @@ mod tests {
         }
     }
 
-    fn capturing_client(response: Value) -> (CoreClient<CapturingTransport>, std::rc::Rc<std::cell::RefCell<String>>) {
+    fn capturing_client(
+        response: Value,
+    ) -> (
+        CoreClient<CapturingTransport>,
+        std::rc::Rc<std::cell::RefCell<String>>,
+    ) {
         let request = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
         let client = CoreClient::new(CapturingTransport {
             response: envelope::response_ok("gtk-1", response),
@@ -1131,7 +1189,10 @@ mod tests {
             .literature_search("digital transformation", &["crossref".to_string()], 5)
             .expect("应解析检索结果");
         assert_eq!(result.results.len(), 1);
-        assert_eq!(result.results[0].authors, vec!["Ada Lovelace", "Alan Turing"]);
+        assert_eq!(
+            result.results[0].authors,
+            vec!["Ada Lovelace", "Alan Turing"]
+        );
         assert_eq!(result.results[0].year, Some(2020));
         assert_eq!(result.results[0].abstract_text, "Study of …");
         assert_eq!(result.reports[1].status, "empty");
@@ -1170,9 +1231,52 @@ mod tests {
         assert_eq!(record["title"], "A paper");
         assert_eq!(record["authors"][0], "Ada Lovelace");
         assert_eq!(record["source"], "crossref");
-        assert!(record.get("venue").is_none(), "空字符串不应出现在导入请求里");
+        assert!(
+            record.get("venue").is_none(),
+            "空字符串不应出现在导入请求里"
+        );
         assert!(record.get("doi").is_none());
         assert!(record.get("year").is_none());
+    }
+
+    #[test]
+    fn ris_import_serializes_campus_source_and_tags() {
+        let (client, request) = capturing_client(json!({ "imported": 2, "duplicates": 1 }));
+        let ris = "TY  - JOUR\r\nTI  - A paper\r\nER  - \r\n";
+        let summary = client
+            .import_ris("p1", ris, Some("campus"), &["Campus".to_string()])
+            .expect("应解析 RIS 导入结果");
+        assert_eq!(summary.imported, 2);
+        assert_eq!(summary.duplicates, 1);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.importRis");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["ris"], ris);
+        assert_eq!(sent["params"]["source"], "campus");
+        assert_eq!(sent["params"]["tags"][0], "Campus");
+    }
+
+    #[test]
+    fn ris_import_omits_blank_source_and_tags() {
+        let (client, request) = capturing_client(json!({ "imported": 0, "duplicates": 0 }));
+        let summary = client
+            .import_ris("p1", "TY  - JOUR\r\nER  - \r\n", None, &[])
+            .expect("应解析空结果");
+        assert_eq!(summary, RisImport::default());
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.importRis");
+        assert!(
+            sent["params"].get("source").is_none(),
+            "空白 source 不应出现在请求里：{}",
+            sent["params"]
+        );
+        assert!(
+            sent["params"].get("tags").is_none(),
+            "空 tags 不应出现在请求里：{}",
+            sent["params"]
+        );
     }
 
     #[test]
@@ -1199,7 +1303,10 @@ mod tests {
         assert!(sources[0].enabled);
         assert!(!sources[1].enabled);
         assert!(sources[1].campus);
-        assert_eq!(sources[1].reason.as_deref(), Some("not available in native M2"));
+        assert_eq!(
+            sources[1].reason.as_deref(),
+            Some("not available in native M2")
+        );
     }
 
     #[test]
@@ -1231,9 +1338,7 @@ mod tests {
             ]
         }));
 
-        let list = client
-            .list_papers("p1", 50, 100)
-            .expect("应解析文献库列表");
+        let list = client.list_papers("p1", 50, 100).expect("应解析文献库列表");
         assert_eq!(list.total, 3);
         assert_eq!(list.papers.len(), 2);
         let first = &list.papers[0];
@@ -1570,7 +1675,9 @@ mod tests {
         assert!(sent["params"].get("label").is_none());
 
         let (client, request) = capturing_client(sample_example("restore"));
-        let draft = client.restore_draft("p1", "d-1", "v-1").expect("应解析恢复结果");
+        let draft = client
+            .restore_draft("p1", "d-1", "v-1")
+            .expect("应解析恢复结果");
         assert_eq!(draft.id, "c6e29f1e-2fd4-4784-b081-86f5728448f7");
         assert_eq!(draft.title, "数字转型与创新生态");
         assert_eq!(draft.template_id.as_deref(), Some("ctexart-zh"));
@@ -1588,14 +1695,21 @@ mod tests {
             .papers_bibtex("p1", &["a".to_string(), "b".to_string()])
             .expect("应解析 BibTeX");
         assert_eq!(result.entries.len(), 2);
-        assert_eq!(result.entries[0].paper_id, "88e657ef-945b-4199-8e22-295f445cfb2b");
+        assert_eq!(
+            result.entries[0].paper_id,
+            "88e657ef-945b-4199-8e22-295f445cfb2b"
+        );
         assert_eq!(result.entries[0].key, "lovelace2024a");
         assert_eq!(result.entries[1].key, "hopper2023conference");
-        assert!(result.entries[0].bibtex.starts_with("@article{lovelace2024a,"));
+        assert!(result.entries[0]
+            .bibtex
+            .starts_with("@article{lovelace2024a,"));
         assert!(result
             .thebibliography
             .starts_with("\\begin{thebibliography}{200}"));
-        assert!(result.thebibliography.contains("\\bibitem{hopper2023conference}"));
+        assert!(result
+            .thebibliography
+            .contains("\\bibitem{hopper2023conference}"));
 
         let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
         assert_eq!(sent["method"], "papers.bibtex");
@@ -1616,7 +1730,11 @@ mod tests {
             "duplicate": false
         }));
         let result = client
-            .import_pdf("p1", "/tmp/A Study of Things.pdf", Some("  A Study of Things  "))
+            .import_pdf(
+                "p1",
+                "/tmp/A Study of Things.pdf",
+                Some("  A Study of Things  "),
+            )
             .expect("应解析 PDF 导入结果");
         assert_eq!(result.paper_id, "b1f0c3d4-1111-4222-8333-944455556666");
         assert_eq!(result.title, "A Study of Things");
@@ -1660,7 +1778,9 @@ mod tests {
             "size": 204800,
             "fileName": "b1f0c3d4.pdf"
         }));
-        let file = client.paper_pdf("p1", "paper-1").expect("应解析 PDF 文件信息");
+        let file = client
+            .paper_pdf("p1", "paper-1")
+            .expect("应解析 PDF 文件信息");
         assert_eq!(
             file.path,
             "/home/blueice/.local/share/sciark/attachments/p1/b1f0c3d4.pdf"
@@ -1699,8 +1819,8 @@ mod tests {
         let sample: Value = serde_json::from_str(SAMPLE).expect("样例负载是 JSON");
         let example = |name: &str| sample["examples"][name].clone();
 
-        let new: PdfImport = serde_json::from_value(example("papers.importPdf.new"))
-            .expect("应解析新建导入结果");
+        let new: PdfImport =
+            serde_json::from_value(example("papers.importPdf.new")).expect("应解析新建导入结果");
         assert_eq!(new.paper_id, "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60");
         assert_eq!(new.title, "Attention Is All You Need");
         assert!(new.has_pdf);

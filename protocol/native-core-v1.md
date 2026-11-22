@@ -41,12 +41,13 @@ Error:
 
 | method | params | result |
 | --- | --- | --- |
-| `core.version` | `{}` | `{ "version": "0.6.0", "contract": 1 }` |
+| `core.version` | `{}` | `{ "version": "0.7.0", "contract": 1 }` |
 | `app.bootstrap` | `{}` | `{ "projects": ProjectSummary[], "settings": Settings, "dataDir": string }` |
 | `projects.list` | `{}` | `ProjectSummary[]` |
 | `projects.open` | `{ "id": string }` | `ProjectSummary` |
 | `projects.create` | `{ "title", "field", "question", "summary", "researchType", "stage" }` | `ProjectSummary` |
 | `settings.get` | `{}` | `Settings` |
+| `literature.campusSources` | `{}` | `{ "sources": CampusSource[] }` |
 | `drafts.list` | `{ "projectId": string }` | `{ "drafts": DraftSummary[] }` |
 | `drafts.get` | `{ "projectId": string, "draftId"?: string }` | `DraftDocument` |
 | `drafts.save` | `{ "projectId": string, "draft": DraftSaveInput }` | `DraftDocument` |
@@ -55,6 +56,7 @@ Error:
 | `drafts.snapshot` | `{ "projectId": string, "draftId": string, "label"?: string }` | `{ "version": DraftVersionSummary }` |
 | `drafts.restore` | `{ "projectId": string, "draftId": string, "versionId": string }` | `{ "draft": DraftDocument }` |
 | `papers.import` | `{ "projectId": string, "records": SearchRecord[] }` | `{ "imported": number, "duplicates": number }` |
+| `papers.importRis` | `{ "projectId": string, "ris": string, "source"?: string, "tags"?: string[] }` | `{ "imported": number, "duplicates": number }` |
 | `papers.list` | `{ "projectId": string, "limit"?: number, "offset"?: number }` | `{ "total": number, "papers": PaperSummary[] }` |
 | `papers.importPdf` | `{ "projectId": string, "sourcePath": string, "title"?: string, "authors"?: string[], "year"?: number, "doi"?: string }` | `{ "paperId": string, "title": string, "hasPdf": boolean, "pdfSize": number, "duplicate": boolean }` |
 | `papers.pdf` | `{ "projectId": string, "paperId": string }` | `{ "path": string, "size": number, "fileName": string }` |
@@ -65,7 +67,9 @@ M3 adds `drafts.list`, `drafts.get` and `drafts.save` (see the M3 section). M3.1
 `latex.status` and `latex.compile`. M3.2 adds templates, draft history and bibliography
 helpers (see the M3.2 section). M2.2 adds PDF attachments to the paper surface
 (`papers.importPdf`, `papers.pdf`, and `hasPdf`/`pdfSize` on `papers.list`), shipping in
-`core.version` 0.6.0; see the M2.2 section. `chat.*` and `jobs.*` remain future.
+`core.version` 0.6.0; see the M2.2 section. M2.3a adds RIS import and the campus source
+catalogue (`papers.importRis`, `literature.campusSources`), shipping in `core.version`
+0.7.0; see the M2.3a section. `chat.*` and `jobs.*` remain future.
 
 ## Shared types
 
@@ -102,6 +106,9 @@ helpers (see the M3.2 section). M2.2 adds PDF attachments to the paper surface
   M3 adds a `drafts` table on the first `drafts.save`; reads never create or migrate it.
   M3.2 adds a `draft_versions` table on the first `drafts.snapshot`; its reads also never
   create it, and the native `title` column is added additively to older Electron tables.
+  M2.3a adds `tags_json`, `citation_count`, `institutions_json` and `accession` to
+  `papers` on the first RIS import; its `papers.list` reads stay additive and never
+  migrate a legacy table.
 - Never write credentials, API keys, cookies, or WebVPN tokens into the repository or logs.
 - Native clients must not read/write the SQLite file directly.
 
@@ -331,6 +338,7 @@ Result:
       "source": "crossref",
       "citationCount": 42,
       "tags": ["nlp", "transformers"],
+      "institutions": ["Stanford University"],
       "addedAt": "2026-03-04T05:06:07.000Z",
       "hasPdf": true,
       "pdfSize": 524288
@@ -341,12 +349,16 @@ Result:
 
 - `total` is the project-wide count, independent of `limit`/`offset`; it equals the
   number of rows the same request would return with a large enough limit.
-- Every paper always carries all thirteen keys. `year` and `doi` are nullable.
+- Every paper always carries all fourteen keys (the original eleven, the two M2.2 PDF
+  keys, and `institutions` from M2.3a). `year` and `doi` are nullable.
 - `hasPdf` and `pdfSize` describe the stored attachment metadata: they are `false`/`0`
   for legacy tables that predate the PDF columns and never probe the filesystem. See the
   M2.2 section for the attachment contract.
-- `authors` comes from `authors_json` when present, else from the Electron `authors`
-  JSON column; a malformed or non-array value yields `[]`. `tags` follows the same rule.
+- `authors` comes from a non-empty `authors_json` when present, else from the Electron
+  `authors` JSON column; a malformed or non-array value yields `[]`. `tags` follows the
+  same rule, reading `tags_json` first and falling back to the Electron `tags` column.
+  `institutions` reads `institutions_json` first, then an Electron `institutions`
+  column; absent or malformed values yield `[]`.
 - `citationCount` is always an integer: `0` when the column is absent or `NULL`.
 - `source` is `"manual"` when the column is absent or empty; `venue` and `abstract`
   default to `""`.
@@ -835,11 +847,134 @@ Result:
 - The core creates `papers` with `pdf_path TEXT` and `pdf_size INTEGER`, or adds both
   columns to an existing Electron/native table. No column or row is dropped or rewritten.
   A `papers` table missing `id`/`project_id`/`title` remains `storage_error`.
-- `papers.list` now always emits 13 keys per paper: the original eleven plus
-  `hasPdf: boolean` and `pdfSize: number`. `hasPdf` is true when the stored `pdf_path` is
+- `papers.list` always emits the original eleven keys plus `hasPdf: boolean` and
+  `pdfSize: number` (thirteen in `core.version` 0.6.0); M2.3a adds `institutions`, so
+  current builds emit fourteen. `hasPdf` is true when the stored `pdf_path` is
   non-empty; `pdfSize` is the stored byte count and `0` when there is no attachment or the
   column is absent. Neither field probes the filesystem, so a deleted attachment can still
   appear as `hasPdf: true` until `papers.pdf` checks it.
 
 Reference payloads are in `platforms/shared/native-m2_2.sample.json`; the Windows smoke
 script is `core/scripts/smoke-m2_2.ps1`.
+
+## M2.3a additions (`core.version` 0.7.0, contract still 1)
+
+M2.3a closes the literature-import gap for the Windows client: RIS files exported from
+Web of Science and other reference managers can be imported without the Electron app,
+and the 33 campus sources are discoverable from the native core. The contract stays `1`;
+every earlier payload keeps its shape, and `papers.list` only gains one field.
+
+### `papers.importRis`
+
+Params:
+
+```json
+{
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "ris": "TY  - JOUR\nTI  - Hard carbon anodes\nAU  - Zhang, San\nPY  - 2021\nAN  - WOS:001234567800001\nER  - \n",
+  "source": "campus-db-1",
+  "tags": ["imported"]
+}
+```
+
+`projectId` and `ris` are required non-empty strings. `source` and `tags` are optional
+metadata applied to every record in the payload; blank tags are dropped and duplicates
+removed while order is preserved.
+
+- The project must exist in the native database, else `not_found`; this is checked before
+  any row is written.
+- `ris` must be at most 10 MiB and contain between 1 and 500 importable records, else
+  `invalid_params`. A record without a non-empty title is ignored (and does not count
+  toward the limit), matching the Electron importer.
+- Line endings may be CRLF, LF or bare CR, mixed freely within one payload.
+- A line matches a RIS tag when it starts with two uppercase letters/digits, then at least
+  two spaces/tabs, then `-`; the value is the remainder with surrounding whitespace
+  trimmed. A non-blank line that is not a tag continues the previous tag's value, joined
+  with one space. Tags split records: `ER` flushes the current record; a final record is
+  also flushed at end-of-input even without `ER`. Unknown tags are ignored. The first
+  non-empty value of a scalar tag wins; repeated tags are all kept for authors,
+  institutions and keywords.
+- Field mapping: title `TI`/`T1`/`CT`/`BT`; authors `AU`/`A1`/`A2`/`A3` (each value also
+  split on `;`/`；` and on the standalone ` and ` joiner); year `PY`/`Y1`/`DA`/`Y2` (first
+  four-digit year in 1000..=2999); venue `JO`/`JF`/`T2`/`JA`/`J2`; DOI `DO`/`M3`; abstract
+  `AB`/`N2`; URL `UR`/`L2`.
+- Metadata mapping: Web of Science accession `AN`; citation count `TC`/`Z9` (all digits in
+  the value, so `TC  - 37` and `TC  - 37 (Scopus)` both yield `37`), falling back to the
+  first `Times Cited ...: N` number in `N1`; institutions `C3`/`AD` (each occurrence, in
+  source order, de-duplicated); keywords `KW`/`K1` (split on `;`/`；`) become tags.
+- Values are cleaned like the Electron importer: `<...>` markup and HTML entities are
+  decoded, LaTeX escapes (`\&`, `\%`, `\_`, `\#`, `\$`, `\{`, `\}`, `\textendash`,
+  `\textemdash`) are unescaped, simple `\command{...}` wrappers are reduced to their
+  argument, braces are removed and whitespace is collapsed. Multi-value scalars are joined
+  with one space.
+- Source and tags: a caller `source` always wins; otherwise a WOS accession (`AN` starting
+  with `WOS:`, case-insensitive) sets `campus-db-1`, and any other record defaults to
+  `campus`. Tags are caller tags first, then `KW`/`K1` keywords, then `WOS` for WOS
+  records. `accession` is stored but never exposed by `papers.list`.
+- A DOI is normalized like the Electron importer (lowercased, DOI-URL/`doi:` prefixes
+  removed, trailing `.,;` removed) and kept only when it has the shape
+  `10.<4-9 digits>/<suffix>`; an unusable DOI is stored as `NULL`.
+- De-duplication is the same as `papers.import`: normalized DOI first, then normalized
+  title (case/punctuation-insensitive), against both the project's existing rows and the
+  new batch. `imported` counts inserted rows, `duplicates` counts skipped ones.
+
+Result:
+
+```json
+{ "imported": 1, "duplicates": 0 }
+```
+
+Storage additions are additive: `tags_json TEXT`, `citation_count INTEGER`,
+`institutions_json TEXT` and `accession TEXT` are added to an existing `papers` table
+when absent (nullable, so Electron `tags`/`citation_count` values stay visible); no
+column or row is dropped or rewritten. `papers.list` emits `tags` from `tags_json` first,
+then the Electron `tags` column, and `institutions` from `institutions_json` first, then
+an Electron `institutions` column, defaulting to `[]`.
+
+### `literature.campusSources`
+
+Params: `{}` (ignored). This is a pure, offline read: it never creates the database and
+never touches the network.
+
+Result:
+
+```json
+{
+  "sources": [
+    {
+      "id": "campus-cnki",
+      "label": "中国知网",
+      "group": "channel",
+      "searchUrl": "https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU",
+      "manual": false
+    },
+    {
+      "id": "campus-db-1",
+      "label": "Web of Science",
+      "group": "foreign",
+      "searchUrl": "https://www.webofscience.com/wos/woscc/basic-search",
+      "manual": true
+    }
+  ]
+}
+```
+
+- Exactly 33 entries, in a stable order: the three built-in channels (`campus-cnki`,
+  `campus-wanfang`, `campus-scholar`, group `channel`) followed by `campus-db-1` through
+  `campus-db-30`.
+- Database groups are `foreign` (campus-db-1..10), `chinese` (campus-db-11..20) and
+  `trial` (campus-db-21..30), mirroring `src/shared/sources.ts`; labels are the database
+  names from that catalogue.
+- `searchUrl` is a template: `{q}` is replaced by the URL-encoded query. Database entries
+  always carry their public entry or search URL; when the URL has no `{q}` placeholder it
+  is only an entry page and `manual` is `true`.
+- `manual` is `true` for the 13 sources whose URL has no `{q}` placeholder (entry-only
+  pages): campus-db-1, -3, -10, -14, -15, -16, -20, -21, -22, -23, -25, -27 and -29.
+  Clients must not build a search URL for those; they open the page and let the user
+  paste the query. All other 20 entries are `manual: false`.
+- The catalogue carries no credentials, cookies, institutional tokens or WebVPN
+  material, and `literature.campusSources` performs no network request. The 30
+  subscription databases may still require the user's own institutional network.
+
+Reference payloads for M2.3a are in `platforms/shared/native-m2_3.sample.json`; the
+Windows smoke script is `core/scripts/smoke-m2_3.ps1`.

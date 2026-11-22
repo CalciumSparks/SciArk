@@ -46,6 +46,8 @@ import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.RisFiles
+import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.SourceReport
 import com.sciark.android.data.StoredPaper
 import com.sciark.android.ui.LiteratureUiState
@@ -99,6 +101,15 @@ data class PdfCallbacks(
 )
 
 /**
+ * M2.3a 文献库回调：RIS 文本由 SAF 读入后原样交给 `papers.importRis`，
+ * 解析、去重与落库都在共享内核完成；这里只负责提交与关闭提示。
+ */
+data class RisCallbacks(
+    val onImport: (String, String) -> Unit,
+    val onDismiss: () -> Unit,
+)
+
+/**
  * M2 文献雷达。所有结果都来自共享内核的 `literature.search` 响应；
  * `literature.sources` 决定可勾选的数据源，`papers.import` 把选中条目收入当前课题。
  * DemoCore 没有联网检索能力，会返回 unsupported 错误，界面如实展示而不是伪造结果。
@@ -109,9 +120,11 @@ fun LiteratureRadarScreen(
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
     pdfImport: PdfImportUiState,
+    risImport: RisImportUiState,
     pdfPreview: PdfPreviewUiState,
     coreLabel: String,
     pdfCallbacks: PdfCallbacks,
+    risCallbacks: RisCallbacks,
     onQueryChange: (String) -> Unit,
     onToggleSource: (String) -> Unit,
     onLimitChange: (Int) -> Unit,
@@ -172,16 +185,20 @@ fun LiteratureRadarScreen(
         StoredLibrarySection(
             library = library,
             pdfImport = pdfImport,
+            risImport = risImport,
             onImportPdf = pdfCallbacks.onImport,
             onOpenPdf = pdfCallbacks.onOpen,
             onDismissImportError = pdfCallbacks.onDismissImportError,
+            onImportRis = risCallbacks.onImport,
+            onDismissRis = risCallbacks.onDismiss,
             onRetry = onRetryLibrary,
         )
 
         NoteLine(
             "检索请求由共享内核发起，需要设备网络；结果去重与来源报告均由内核返回。" +
                 "收入课题后由 papers.list 读回真实题录，Android 端不直接写入数据库。" +
-                "PDF 预览使用设备端 PdfRenderer 渲染内核 attachments 中的真实文件。",
+                "RIS 文本同样交给 papers.importRis 解析去重；PDF 预览使用设备端 " +
+                "PdfRenderer 渲染内核 attachments 中的真实文件。",
         )
     }
 
@@ -564,20 +581,26 @@ private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Uni
 /**
  * M2.1 已收入文献：只渲染 `papers.list` 的真实响应。
  * M2.2 增加 SAF「导入 PDF」与 PDF 徽标/预览入口；导入失败、无内核能力都如实显示。
+ * M2.3a 增加 SAF「导入 RIS」：文本交 `papers.importRis`，新增/全重复/空结果都按内核计数展示。
  */
 @Composable
 private fun StoredLibrarySection(
     library: PapersLibraryUiState,
     pdfImport: PdfImportUiState,
+    risImport: RisImportUiState,
     onImportPdf: (String, String) -> Unit,
     onOpenPdf: (StoredPaper) -> Unit,
     onDismissImportError: () -> Unit,
+    onImportRis: (String, String) -> Unit,
+    onDismissRis: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var copying by remember { mutableStateOf(false) }
     var pickError by remember { mutableStateOf<String?>(null) }
+    var readingRis by remember { mutableStateOf(false) }
+    var risPickError by remember { mutableStateOf<String?>(null) }
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -595,7 +618,25 @@ private fun StoredLibrarySection(
             copying = false
         }
     }
+    val risPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        risPickError = null
+        readingRis = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { RisPicker.read(context, uri) }
+            }.onSuccess { picked ->
+                onImportRis(picked.text, picked.displayName)
+            }.onFailure { failure ->
+                risPickError = "RIS 选择失败：${failure.message ?: "无法读取所选文件"}"
+            }
+            readingRis = false
+        }
+    }
     val busy = copying || pdfImport.importing
+    val risBusy = readingRis || risImport.importing
 
     SectionCard {
         Row(
@@ -626,6 +667,7 @@ private fun StoredLibrarySection(
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SelectChip(
@@ -638,13 +680,27 @@ private fun StoredLibrarySection(
                     }
                 },
             )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "SAF 选择 · 复制后交内核 · ≤ 50 MB",
-                style = MaterialTheme.typography.bodySmall,
-                color = Muted,
+            SelectChip(
+                selected = false,
+                label = when {
+                    readingRis -> "正在读取 RIS…"
+                    risImport.importing -> "正在解析 RIS…"
+                    else -> "＋ 导入 RIS"
+                },
+                onClick = {
+                    if (!risBusy) {
+                        risPickError = null
+                        risPicker.launch(RisFiles.MIME_TYPES)
+                    }
+                },
             )
         }
+        Text(
+            text = "PDF：SAF 复制后交内核 · ≤ 50 MB　　RIS：交内核解析去重 · ≤ 10 MB",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         val importMessage = pickError ?: pdfImport.error
         if (importMessage != null) {
             Spacer(Modifier.height(6.dp))
@@ -657,6 +713,55 @@ private fun StoredLibrarySection(
                     pickError = null
                     onDismissImportError()
                 }) { Text("清除提示") }
+            }
+        }
+        val risMessage = risPickError ?: risImport.error
+        if (risMessage != null) {
+            Spacer(Modifier.height(6.dp))
+            ErrorNotice(message = risMessage, title = "RIS 导入失败")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = {
+                    risPickError = null
+                    onDismissRis()
+                }) { Text("清除提示") }
+            }
+        }
+        risImport.outcome?.let { outcome ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = buildString {
+                    append(outcome.title)
+                    if (risImport.fileName.isNotBlank()) append(" · ${risImport.fileName}")
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = when {
+                    outcome.hasImported -> PineDeep
+                    outcome.duplicateOnly -> Gold
+                    else -> Rust
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+            TintedNote(
+                text = outcome.message,
+                container = when {
+                    outcome.hasImported -> PineSoft
+                    outcome.duplicateOnly -> GoldSoft
+                    else -> RustSoft
+                },
+                contentColor = when {
+                    outcome.hasImported -> PineDeep
+                    outcome.duplicateOnly -> Gold
+                    else -> Rust
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismissRis) { Text("关闭提示") }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -731,6 +836,14 @@ private fun StoredPaperRow(paper: StoredPaper, onOpenPdf: (StoredPaper) -> Unit)
                 container = SkySoft,
                 contentColor = SkyDeep,
             )
+            if (paper.tags.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Pill(
+                    text = paper.tags.joinToString("、"),
+                    container = GoldSoft,
+                    contentColor = Gold,
+                )
+            }
             Spacer(Modifier.width(8.dp))
             Text(
                 text = paper.year?.toString() ?: "年份未填",

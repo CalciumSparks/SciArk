@@ -1,0 +1,126 @@
+{
+  "contract": 1,
+  "version": "0.7.0",
+  "note": "Reference payloads for the M2.3a RIS import and campus catalogue. The campus source list is complete; the project id and timestamps other samples use are illustrative.",
+  "requests": {
+    "papers.importRis": {
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "ris": "TY  - JOUR\r\nTI  - Hard carbon anodes for sodium-ion batteries\r\nAU  - Zhang, San\r\nAU  - Li, Si and Wang, Wu\r\nPY  - 2021\r\nJO  - Journal of Power Sources\r\nDO  - https://doi.org/10.1016/J.JPOWSOUR.2021.123456.\r\nAB  - Porous hard carbon delivers a high reversible capacity.\r\nUR  - https://example.org/wos\r\nAN  - WOS:001234567800001\r\nC3  - Qingdao University\r\nC3  - Shandong University\r\nTC  - 37\r\nKW  - hard carbon\r\nKW  - sodium-ion battery\r\nER  - \r\n",
+      "source": "campus-db-1",
+      "tags": ["imported"]
+    },
+    "literature.campusSources": {},
+    "papers.list": {
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "limit": 50,
+      "offset": 0
+    }
+  },
+  "examples": {
+    "papers.importRis.first": {
+      "imported": 1,
+      "duplicates": 0
+    },
+    "papers.importRis.dedupe": {
+      "imported": 0,
+      "duplicates": 1
+    },
+    "papers.list.wos": {
+      "total": 1,
+      "papers": [
+        {
+          "id": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60",
+          "title": "Hard carbon anodes for sodium-ion batteries",
+          "authors": ["Zhang, San", "Li, Si", "Wang, Wu"],
+          "year": 2021,
+          "venue": "Journal of Power Sources",
+          "doi": "10.1016/j.jpowsour.2021.123456",
+          "abstract": "Porous hard carbon delivers a high reversible capacity.",
+          "source": "campus-db-1",
+          "citationCount": 37,
+          "tags": ["imported", "hard carbon", "sodium-ion battery", "WOS"],
+          "institutions": ["Qingdao University", "Shandong University"],
+          "addedAt": "2026-11-22T04:05:06.000Z",
+          "hasPdf": false,
+          "pdfSize": 0
+        }
+      ]
+    },
+    "papers.list.legacy": {
+      "total": 1,
+      "papers": [
+        {
+          "id": "legacy-paper",
+          "title": "An Older Paper",
+          "authors": ["Grace Hopper"],
+          "year": 1952,
+          "venue": "Proceedings",
+          "doi": null,
+          "abstract": "Before RIS import.",
+          "source": "crossref",
+          "citationCount": 3,
+          "tags": ["legacy"],
+          "institutions": [],
+          "addedAt": "2025-01-02T03:04:05.000Z",
+          "hasPdf": false,
+          "pdfSize": 0
+        }
+      ]
+    },
+    "literature.campusSources": {
+      "sources": [
+        { "id": "campus-cnki", "label": "中国知网", "group": "channel", "searchUrl": "https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU", "manual": false },
+        { "id": "campus-wanfang", "label": "万方", "group": "channel", "searchUrl": "https://s.wanfangdata.com.cn/paper?q={q}", "manual": false },
+        { "id": "campus-scholar", "label": "Google Scholar", "group": "channel", "searchUrl": "https://scholar.google.com/scholar?q={q}", "manual": false },
+        { "id": "campus-db-1", "label": "Web of Science", "group": "foreign", "searchUrl": "https://www.webofscience.com/wos/woscc/basic-search", "manual": true },
+        { "id": "campus-db-2", "label": "ScienceDirect", "group": "foreign", "searchUrl": "https://www.sciencedirect.com/search?qs={q}", "manual": false },
+        { "id": "campus-db-3", "label": "SciFinder", "group": "foreign", "searchUrl": "https://scifinder-n.cas.org/search", "manual": true },
+        { "id": "campus-db-4", "label": "WILEY", "group": "foreign", "searchUrl": "https://onlinelibrary.wiley.com/action/doSearch?AllField={q}", "manual": false },
+        { "id": "campus-db-5", "label": "ACS", "group": "foreign", "searchUrl": "https://pubs.acs.org/action/doSearch?AllField={q}", "manual": false },
+        { "id": "campus-db-6", "label": "RSC", "group": "foreign", "searchUrl": "https://pubs.rsc.org/en/results?searchtext={q}", "manual": false },
+        { "id": "campus-db-7", "label": "IEEE Electronic Library (IEL)", "group": "foreign", "searchUrl": "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}", "manual": false },
+        { "id": "campus-db-8", "label": "国道博硕论文库 DDS", "group": "foreign", "searchUrl": "https://dds.guodao.cn/result?fast={q}", "manual": false },
+        { "id": "campus-db-9", "label": "Metel 国道教学资源库", "group": "foreign", "searchUrl": "https://www.metel.cn/search/fast/course?complex={q}", "manual": false },
+        { "id": "campus-db-10", "label": "外文电子图书", "group": "foreign", "searchUrl": "http://211.87.158.73/", "manual": true },
+        { "id": "campus-db-11", "label": "优秀传统文化视频库", "group": "chinese", "searchUrl": "https://www.hnhzjcm.com/huazhijie_pc/#/searchResult/{q}", "manual": false },
+        { "id": "campus-db-12", "label": "研知科研支持数据库", "group": "chinese", "searchUrl": "https://yanzhi.kingbooks.com.cn/paper/zs.py?k=TI%3A{q}&co=0&zh=&m=1", "manual": false },
+        { "id": "campus-db-13", "label": "CNKI 中国知网", "group": "chinese", "searchUrl": "https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU", "manual": false },
+        { "id": "campus-db-14", "label": "国研网", "group": "chinese", "searchUrl": "https://www.drcnet.com.cn/", "manual": true },
+        { "id": "campus-db-15", "label": "高校财经数据库", "group": "chinese", "searchUrl": "http://www.bjinfobank.com/indexShow.do?method=index", "manual": true },
+        { "id": "campus-db-16", "label": "北大法宝", "group": "chinese", "searchUrl": "https://www.pkulaw.com/", "manual": true },
+        { "id": "campus-db-17", "label": "维普期刊", "group": "chinese", "searchUrl": "https://qikan.cqvip.com/Qikan/Search/Index?key={q}", "manual": false },
+        { "id": "campus-db-18", "label": "万方数据", "group": "chinese", "searchUrl": "https://s.wanfangdata.com.cn/paper?q={q}", "manual": false },
+        { "id": "campus-db-19", "label": "超星图书", "group": "chinese", "searchUrl": "http://www.sslibrary.com/book/search?sw={q}&Field=1", "manual": false },
+        { "id": "campus-db-20", "label": "方正图书", "group": "chinese", "searchUrl": "http://211.87.158.70/Usp", "manual": true },
+        { "id": "campus-db-21", "label": "知心心理资源平台", "group": "trial", "searchUrl": "https://zxpsy.net/", "manual": true },
+        { "id": "campus-db-22", "label": "智博（外文学术·科研服务）平台", "group": "trial", "searchUrl": "https://library.qust.edu.cn/info/1041/3320.htm", "manual": true },
+        { "id": "campus-db-23", "label": "掌阅精选数字图书馆", "group": "trial", "searchUrl": "https://se.zhangyue.com/channel/index?appId=da19d331", "manual": true },
+        { "id": "campus-db-24", "label": "京东读书专业版", "group": "trial", "searchUrl": "https://m-tob.jd.com/search_dosearch?serch={q}", "manual": false },
+        { "id": "campus-db-25", "label": "书香中国", "group": "trial", "searchUrl": "https://sxqust.chineseall.cn/search/keyword", "manual": true },
+        { "id": "campus-db-26", "label": "QQ阅读", "group": "trial", "searchUrl": "https://jinghecx.com/responsive/list?keyword={q}", "manual": false },
+        { "id": "campus-db-27", "label": "化学工业出版社电子图书馆", "group": "trial", "searchUrl": "https://www.cipread.cn/#/classify", "manual": true },
+        { "id": "campus-db-28", "label": "电子工业出版社（知阅）在线电子书", "group": "trial", "searchUrl": "https://www.zhiyuebook.com/result?k={q}&type=keyword", "manual": false },
+        { "id": "campus-db-29", "label": "懒人听书线上资源", "group": "trial", "searchUrl": "https://library2.lrts.me/lrts/home?org=qusttsg", "manual": true },
+        { "id": "campus-db-30", "label": "软件通", "group": "trial", "searchUrl": "https://rjt.softtone.cn/index/search/{q}", "manual": false }
+      ]
+    }
+  },
+  "errors": {
+    "empty_payload": {
+      "code": "invalid_params",
+      "message": "params.ris must be a non-empty RIS document"
+    },
+    "too_many_records": {
+      "code": "invalid_params",
+      "message": "params.ris may contain at most 500 records"
+    },
+    "oversized_payload": {
+      "code": "invalid_params",
+      "message": "params.ris must be at most 10485760 bytes"
+    },
+    "unknown_project": {
+      "code": "not_found",
+      "message": "project not found in the native database: 0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d"
+    }
+  }
+}

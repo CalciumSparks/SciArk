@@ -600,6 +600,12 @@ paned > separator:hover {
   border-radius: 8px;
   padding: 6px 8px;
 }
+.library-status-warning {
+  background-color: #f7ecd2;
+  color: #7a5200;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
 .library-list {
   background-color: #fcfaf4;
   border: 1px solid #e2dccd;

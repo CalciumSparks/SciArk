@@ -106,7 +106,12 @@ public sealed class StoredPaperItem
         Title = string.IsNullOrWhiteSpace(paper.Title) ? "（没有标题）" : paper.Title.Trim();
         YearLabel = paper.Year?.ToString(CultureInfo.InvariantCulture) ?? "年份未知";
         VenueLabel = string.IsNullOrWhiteSpace(paper.Venue) ? "来源未注明" : paper.Venue.Trim();
-        MetaLine = $"{YearLabel} · {VenueLabel}";
+        TagLabel = paper.Tags is { Count: > 0 }
+            ? string.Join(" / ", paper.Tags.Where(tag => !string.IsNullOrWhiteSpace(tag)).Take(3))
+            : string.Empty;
+        MetaLine = string.IsNullOrEmpty(TagLabel)
+            ? $"{YearLabel} · {VenueLabel}"
+            : $"{YearLabel} · {VenueLabel} · {TagLabel}";
         SourceLabel = UiText.LiteratureSourceLabel(paper.Source);
         HasPdf = paper.HasPdf && paper.PdfSize > 0;
         PdfSize = paper.PdfSize;
@@ -123,6 +128,9 @@ public sealed class StoredPaperItem
     public string YearLabel { get; }
 
     public string VenueLabel { get; }
+
+    /// <summary>Up to three tags joined for the meta line; empty for rows stored before tags existed.</summary>
+    public string TagLabel { get; }
 
     public string MetaLine { get; }
 

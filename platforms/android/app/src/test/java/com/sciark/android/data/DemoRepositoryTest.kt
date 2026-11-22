@@ -633,6 +633,56 @@ class DemoRepositoryTest {
             (request.params["paperId"] as kotlinx.serialization.json.JsonPrimitive).content,
         )
     }
+
+    @Test
+    fun `demo core reports RIS import as unsupported`() {
+        val failure = coreFailure {
+            repository().importRis("demo-urban-heat", "TY  - JOUR\nTI  - 城市热岛\nER  - \n")
+        }
+        assertEquals("unsupported", failure.code)
+        assertTrue(failure.message.orEmpty().contains("DemoCore"))
+        assertTrue(failure.message.orEmpty().contains("RIS"))
+    }
+
+    @Test
+    fun `repository encodes RIS import without rewriting the record text`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    return """
+                        {"id":"req-ris","ok":true,"result":{"imported":2,"duplicates":1}}
+                    """.trimIndent()
+                }
+            },
+            newRequestId = { "req-ris" },
+        )
+        val ris = "TY  - JOUR\nTI  - 城市热岛与通风廊道\nAU  - 陈一\nER  - \n\n" +
+            "TY  - JOUR\nTI  - Urban heat\nER  - \n"
+
+        val result = repository.importRis("  demo-urban-heat  ", ris)
+        assertEquals(2, result.imported)
+        assertEquals(1, result.duplicates)
+
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("papers.importRis", request.method)
+        assertEquals(
+            "demo-urban-heat",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            ris,
+            (request.params["ris"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            "campus",
+            (request.params["source"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        val tags = (request.params["tags"] as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+        assertEquals(listOf("Campus"), tags)
+    }
 }
 
 private fun coreFailure(block: () -> Unit): CoreException {

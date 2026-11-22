@@ -169,6 +169,7 @@ impl Core {
                 to_value(&result, "latex compile result")
             }
             "literature.sources" => to_value(&literature::sources(), "literature sources"),
+            "literature.campusSources" => to_value(&literature::campus_sources(), "campus sources"),
             "literature.search" => {
                 let params = parse_search_params(&params)?;
                 let result = literature::search(&params)?;
@@ -188,6 +189,23 @@ impl Core {
                 }
                 let result = papers::import_papers(&conn, &project_id, &records)?;
                 to_value(&result, "papers import result")
+            }
+            "papers.importRis" => {
+                let input: papers::ImportRisParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.importRis params: {err}"))
+                    })?;
+                let input = papers::validate_import_ris(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &input.project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {}",
+                        input.project_id
+                    )));
+                }
+                let result = papers::import_ris(&conn, &input.project_id, &input.records)?;
+                to_value(&result, "papers import RIS result")
             }
             "papers.importPdf" => {
                 let input: papers::ImportPdfParams =

@@ -1,22 +1,32 @@
-//! 已收入文献（M2.1 / M2.2）：经 native core 的 `papers.list` 读取当前课题的文献库，
-//! 并把本地 PDF 交给 core（`papers.importPdf`）复制进数据目录、绑定到文献记录；
-//! 已绑定附件的记录可以用系统默认查看器打开（`papers.pdf` + 外部查看器）。
+//! 已收入文献（M2.1 / M2.2 / M2.3a）：经 native core 的 `papers.list` 读取当前课题的文献库，
+//! 把本地 PDF 交给 core（`papers.importPdf`）复制进数据目录、绑定到文献记录；
+//! 已绑定附件的记录可以用系统默认查看器打开（`papers.pdf` + 外部查看器）；
+//! 也能读取 RIS 导出文件（`papers.importRis`），由 core 解析、去重并写入。
 //!
 //! 课题打开时立即读取一次；文献雷达导入成功后会调用这里返回的刷新闭包。
-//! 读取失败、没有附件或 core 尚未实现 PDF 方法时都给出明确状态，绝不用样例数据填充列表。
+//! 读取失败、没有附件、core 尚未实现 PDF/RIS 方法时都给出明确状态，绝不用样例数据填充列表。
 
 use std::path::Path;
 use std::rc::Rc;
 
-use gtk::prelude::*;
 use gtk::pango;
+use gtk::prelude::*;
 
 use super::AppState;
-use crate::backend::{CoreError, PaperList, PdfFile, PdfImport, ProjectSummary, StoredPaper};
+use crate::backend::{
+    CoreError, PaperList, PdfFile, PdfImport, ProjectSummary, RisImport, StoredPaper,
+};
 use crate::format;
 
 /// 与 core 契约一致的分页大小（默认 50，上限 200）。
 const PAGE_SIZE: u32 = 50;
+
+/// RIS 导入的来源与标签：与 core 契约及其它平台客户端保持一致。
+const RIS_SOURCE: &str = "campus";
+const RIS_TAG: &str = "Campus";
+
+/// core 的单次 RIS 上限（10 MiB）；客户端先挡掉超大文件，避免把整份文本读进内存。
+const MAX_RIS_BYTES: u64 = 10 * 1024 * 1024;
 
 /// 「已收入文献」卡片句柄。
 #[derive(Clone)]
@@ -63,6 +73,15 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     ));
     header.append(&import);
 
+    // M2.3a：RIS 是校园数据库最常用的导出格式，导入后同样由 core 去重并写入。
+    let import_ris = gtk::Button::with_label("导入 RIS");
+    import_ris.add_css_class("flat");
+    import_ris.set_widget_name("papers-import-ris");
+    import_ris.set_tooltip_text(Some(
+        "读取 RIS 导出文件（Web of Science、Scopus 或校园数据库），由 core 去重后写入本课题",
+    ));
+    header.append(&import_ris);
+
     let refresh = gtk::Button::with_label("刷新");
     refresh.add_css_class("flat");
     refresh.set_widget_name("papers-refresh");
@@ -87,6 +106,16 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     pdf_status.set_widget_name("papers-pdf-status");
     pdf_status.set_visible(false);
     panel.append(&pdf_status);
+
+    // M2.3a：RIS 导入结果单独一行，成功、有重复、失败三种状态都在这里说明。
+    let ris_status = gtk::Label::new(None);
+    ris_status.add_css_class("muted");
+    ris_status.add_css_class("library-status");
+    ris_status.set_xalign(0.0);
+    ris_status.set_wrap(true);
+    ris_status.set_widget_name("papers-ris-status");
+    ris_status.set_visible(false);
+    panel.append(&ris_status);
 
     let list = gtk::ListBox::new();
     list.add_css_class("library-list");
@@ -118,8 +147,8 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
         let pdf_status = pdf_status.clone();
         let list = list.clone();
         let footer = footer.clone();
-        Rc::new(move || {
-            match state.client.list_papers(&project_id, PAGE_SIZE, 0) {
+        Rc::new(
+            move || match state.client.list_papers(&project_id, PAGE_SIZE, 0) {
                 Ok(result) => {
                     render_ok(
                         &state,
@@ -138,8 +167,8 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
                     render_error(&message, &count, &status, &list, &footer);
                     Err(message)
                 }
-            }
-        })
+            },
+        )
     };
 
     refresh.connect_clicked({
@@ -155,6 +184,14 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
         let pdf_status = pdf_status.clone();
         let reload = reload.clone();
         move |_| present_pdf_chooser(&state, &project_id, &pdf_status, reload.clone())
+    });
+
+    import_ris.connect_clicked({
+        let state = state.clone();
+        let project_id = project.id.clone();
+        let ris_status = ris_status.clone();
+        let reload = reload.clone();
+        move |_| present_ris_chooser(&state, &project_id, &ris_status, reload.clone())
     });
 
     // 课题打开时立即读取一次，让文献库与导航/检索状态同步。
@@ -241,11 +278,7 @@ fn import_chosen_pdf(
         return;
     }
 
-    show_pdf_status(
-        status,
-        &format!("正在导入 {}…", display_name(path)),
-        false,
-    );
+    show_pdf_status(status, &format!("正在导入 {}…", display_name(path)), false);
     match import_pdf_path(state, project_id, path) {
         Ok(result) => {
             let size = human_size(result.pdf_size);
@@ -261,14 +294,216 @@ fn import_chosen_pdf(
             };
             show_pdf_status(status, &message, false);
             if let Err(error) = reload() {
-                show_pdf_status(
-                    status,
-                    &format!("{message} 但列表刷新失败：{error}"),
-                    true,
-                );
+                show_pdf_status(status, &format!("{message} 但列表刷新失败：{error}"), true);
             }
         }
         Err(error) => show_pdf_status(status, &pdf_error_text(&error), true),
+    }
+}
+
+/// M2.3a：文件选择器只接受 RIS；选中后读取文本交给 core 解析。
+fn present_ris_chooser(
+    state: &Rc<AppState>,
+    project_id: &str,
+    status: &gtk::Label,
+    reload: Rc<dyn Fn() -> Result<u64, String>>,
+) {
+    let dialog = gtk::FileDialog::builder()
+        .title("导入 RIS")
+        .accept_label("导入")
+        .modal(true)
+        .build();
+
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some("RIS 文献（*.ris）"));
+    filter.add_mime_type("application/x-research-info-systems");
+    filter.add_pattern("*.ris");
+    filter.add_pattern("*.RIS");
+    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    dialog.set_filters(Some(&filters));
+    dialog.set_default_filter(Some(&filter));
+
+    let state = state.clone();
+    let project_id = project_id.to_string();
+    let status = status.clone();
+    let parent = status.root().and_downcast::<gtk::Window>();
+    dialog.open(
+        parent.as_ref(),
+        None::<&gtk::gio::Cancellable>,
+        move |result| {
+            let file = match result {
+                Ok(file) => file,
+                Err(error) => {
+                    // 用户取消时 GTK 也走 Err，不当成失败去刷红字。
+                    if !chooser_cancelled(&error) {
+                        show_status(
+                            &status,
+                            &format!("没有选择 RIS 文件：{error}"),
+                            StatusTone::Error,
+                        );
+                    }
+                    return;
+                }
+            };
+            let Some(path) = file.path() else {
+                show_status(
+                    &status,
+                    "选择的文件没有本地路径；RIS 导入只接受本机文件。",
+                    StatusTone::Error,
+                );
+                return;
+            };
+            import_chosen_ris(&state, &project_id, &path, &status, &reload);
+        },
+    );
+}
+
+/// 读取并转交 RIS 文件；成功后刷新文献库，让新记录与计数立刻出现。
+fn import_chosen_ris(
+    state: &Rc<AppState>,
+    project_id: &str,
+    path: &Path,
+    status: &gtk::Label,
+    reload: &Rc<dyn Fn() -> Result<u64, String>>,
+) {
+    show_status(
+        status,
+        &format!("正在读取 {}，由 core 解析并去重…", display_name(path)),
+        StatusTone::Success,
+    );
+    match import_ris_path(state, project_id, path) {
+        Ok(result) => {
+            show_ris_result(status, result.imported, result.duplicates);
+            match reload() {
+                Ok(total) if result.imported > 0 => {
+                    let message = format!("{}当前课题文献库共 {total} 篇。", status.text(),);
+                    status.set_text(&message);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    let message = format!("{} 但列表刷新失败：{error}", status.text());
+                    show_status(status, &message, StatusTone::Error);
+                }
+            }
+        }
+        Err(message) => show_status(status, &message, StatusTone::Error),
+    }
+}
+
+/// 读取 RIS 文本：只接受 UTF-8、非空且不超过 core 的 10 MiB 上限。
+///
+/// 选择器已按扩展名过滤，但用户仍可手动输入其它文件，所以这里再校验一遍大小与编码；
+/// 失败信息直接面向用户，不把底层错误码拼进去。UTF-8 BOM 会去掉，避免第一行 `TY`
+/// 前多出不可见字符而让 core 漏掉记录。
+pub fn read_ris_text(path: &Path) -> Result<String, String> {
+    let metadata = std::fs::metadata(path).map_err(|error| {
+        format!(
+            "无法读取 RIS 文件 {}：{error}；请重新选择。",
+            path.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "{} 不是普通文件；RIS 导入只接受本机文件。",
+            path.display()
+        ));
+    }
+    if metadata.len() == 0 {
+        return Err("这个 RIS 文件是空的，没有任何可导入记录。".to_string());
+    }
+    if let Some(problem) = ris_size_problem(metadata.len()) {
+        return Err(problem);
+    }
+    let text = std::fs::read_to_string(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            format!(
+                "无法按 UTF-8 读取 RIS 文件 {}：{error}。请把文件另存为 UTF-8 后重试。",
+                path.display()
+            )
+        } else {
+            format!("无法读取 RIS 文件 {}：{error}。", path.display())
+        }
+    })?;
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return Err("这个 RIS 文件里没有文本内容；没有向 core 写入任何记录。".to_string());
+    }
+    Ok(text.to_string())
+}
+
+fn ris_size_problem(bytes: u64) -> Option<String> {
+    (bytes > MAX_RIS_BYTES).then(|| {
+        format!(
+            "这个 RIS 文件有 {}，超过 core 的 10 MB 上限；请拆分后再导入。",
+            human_size(bytes)
+        )
+    })
+}
+
+/// M2.3a 的导入入口：读取本地 RIS 文件后交给 core；截图脚本与测试复用同一条路径。
+pub fn import_ris_path(
+    state: &Rc<AppState>,
+    project_id: &str,
+    path: &Path,
+) -> Result<RisImport, String> {
+    let text = read_ris_text(path)?;
+    state
+        .client
+        .import_ris(project_id, &text, Some(RIS_SOURCE), &[RIS_TAG.to_string()])
+        .map_err(|error| ris_error_text(&error))
+}
+
+/// 把一次 RIS 导入的计数写成中文三态文案；截图脚本也用它渲染真实导入结果。
+pub fn show_ris_result(status: &gtk::Label, imported: u64, duplicates: u64) {
+    let (message, tone) = ris_result_message(imported, duplicates);
+    show_status(status, &message, tone);
+}
+
+fn ris_result_message(imported: u64, duplicates: u64) -> (String, StatusTone) {
+    match (imported, duplicates) {
+        (0, 0) => (
+            "core 没有从这份 RIS 里解析出可导入记录（0 新增 / 0 重复）；请确认文件由 Web of Science、Scopus 或校园数据库导出，并包含 TY / ER 记录标记。".to_string(),
+            StatusTone::Error,
+        ),
+        (0, duplicates) => (
+            format!(
+                "这份 RIS 里的 {duplicates} 条记录都已存在于当前课题（按 DOI 或标题去重），没有新增文献。"
+            ),
+            StatusTone::Warning,
+        ),
+        (imported, 0) => (
+            format!("已导入 {imported} 篇 RIS 文献（来源 campus · 标签 Campus）。"),
+            StatusTone::Success,
+        ),
+        (imported, duplicates) => (
+            format!(
+                "部分导入：新增 {imported} 篇，{duplicates} 篇因 DOI 或标题重复已跳过（来源 campus · 标签 Campus）。"
+            ),
+            StatusTone::Warning,
+        ),
+    }
+}
+
+/// RIS 导入失败文案：区分「core 太旧」「课题不存在」「文件被拒」与「存储不可用」。
+fn ris_error_text(error: &CoreError) -> String {
+    match error.code() {
+        Some("method_not_found" | "unknown_method") => "当前 native core 尚未实现 RIS 导入（papers.importRis，需要 sciark-core 0.7.0）；文献库不会被改动，更新 core 后重试。".to_string(),
+        Some("not_found") => format!(
+            "core 中找不到当前课题，无法导入 RIS：{}。请返回启动页重新打开课题。",
+            error.user_message()
+        ),
+        Some("invalid_params" | "invalid_ris" | "ris_too_large" | "too_many_records") => format!(
+            "core 拒绝了这份 RIS（{}）：{}。",
+            error.code().unwrap_or("invalid_ris"),
+            error.user_message()
+        ),
+        Some("unavailable") => error.user_message().to_string(),
+        _ if error.is_storage_error() => format!(
+            "课题数据库当前不可用，无法保存 RIS 记录：{}。请确认数据目录可写后重试。",
+            error.user_message()
+        ),
+        _ => format!("导入 RIS 失败：{}", error.user_message()),
     }
 }
 
@@ -365,14 +600,36 @@ fn open_pdf_file(file: &PdfFile, status: &gtk::Label) {
     }
 }
 
-fn show_pdf_status(status: &gtk::Label, message: &str, error: bool) {
-    status.set_text(message);
-    status.set_visible(!message.trim().is_empty());
-    if error {
-        status.add_css_class("library-status-error");
-    } else {
-        status.remove_css_class("library-status-error");
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StatusTone {
+    Success,
+    Warning,
+    Error,
+}
+
+/// 统一的状态行渲染：成功、警示、失败三态共用可见性与 CSS 切换。
+fn show_status(label: &gtk::Label, message: &str, tone: StatusTone) {
+    label.set_text(message);
+    label.set_visible(!message.trim().is_empty());
+    label.remove_css_class("library-status-error");
+    label.remove_css_class("library-status-warning");
+    match tone {
+        StatusTone::Success => {}
+        StatusTone::Warning => label.add_css_class("library-status-warning"),
+        StatusTone::Error => label.add_css_class("library-status-error"),
     }
+}
+
+fn show_pdf_status(status: &gtk::Label, message: &str, error: bool) {
+    show_status(
+        status,
+        message,
+        if error {
+            StatusTone::Error
+        } else {
+            StatusTone::Success
+        },
+    );
 }
 
 fn render_ok(
@@ -688,5 +945,92 @@ mod tests {
             detail: serde_json::Value::Null,
         };
         assert!(pdf_error_text(&no_attachment).contains("没有可打开的 PDF 附件"));
+    }
+
+    #[test]
+    fn ris_result_message_reports_success_duplicates_and_empty_files() {
+        let (success, tone) = ris_result_message(2, 0);
+        assert_eq!(tone, StatusTone::Success);
+        assert!(success.contains("已导入 2 篇"), "{success}");
+        assert!(success.contains("Campus"), "{success}");
+
+        let (all_duplicate, tone) = ris_result_message(0, 3);
+        assert_eq!(tone, StatusTone::Warning);
+        assert!(
+            all_duplicate.contains("3 条记录都已存在"),
+            "{all_duplicate}"
+        );
+        assert!(all_duplicate.contains("没有新增"), "{all_duplicate}");
+
+        let (partial, tone) = ris_result_message(2, 1);
+        assert_eq!(tone, StatusTone::Warning);
+        assert!(partial.contains("部分导入：新增 2 篇，1 篇"), "{partial}");
+
+        let (empty, tone) = ris_result_message(0, 0);
+        assert_eq!(tone, StatusTone::Error);
+        assert!(empty.contains("没有从这份 RIS"), "{empty}");
+        assert!(empty.contains("TY / ER"), "{empty}");
+    }
+
+    #[test]
+    fn ris_errors_name_the_missing_core_method_and_rejections() {
+        let missing_method = CoreError::Rejected {
+            code: "method_not_found".into(),
+            message: "unknown method".into(),
+            detail: serde_json::Value::Null,
+        };
+        let text = ris_error_text(&missing_method);
+        assert!(text.contains("papers.importRis"), "{text}");
+        assert!(text.contains("0.7.0"), "{text}");
+        assert!(text.contains("不会被改动"), "{text}");
+
+        let rejected = CoreError::Rejected {
+            code: "invalid_ris".into(),
+            message: "RIS 记录缺少 ER".into(),
+            detail: serde_json::Value::Null,
+        };
+        let text = ris_error_text(&rejected);
+        assert!(text.contains("invalid_ris"), "{text}");
+        assert!(text.contains("RIS 记录缺少 ER"), "{text}");
+
+        let storage = CoreError::Rejected {
+            code: "storage_error".into(),
+            message: "database is locked".into(),
+            detail: serde_json::Value::Null,
+        };
+        let text = ris_error_text(&storage);
+        assert!(text.contains("数据库当前不可用"), "{text}");
+        assert!(text.contains("database is locked"), "{text}");
+    }
+
+    #[test]
+    fn read_ris_text_strips_bom_and_rejects_empty_or_oversized_files() {
+        assert!(ris_size_problem(MAX_RIS_BYTES).is_none());
+        let oversized = ris_size_problem(MAX_RIS_BYTES + 1).expect("超限应给出提示");
+        assert!(oversized.contains("10 MB"), "{oversized}");
+
+        let dir = std::env::temp_dir().join(format!("sciark-gtk-ris-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("创建临时目录");
+        let path = dir.join("campus.ris");
+        std::fs::write(
+            &path,
+            "\u{feff}TY  - JOUR\r\nTI  - 校园导出样本\r\nER  - \r\n",
+        )
+        .expect("写出样例 RIS");
+        let text = read_ris_text(&path).expect("应读取 RIS");
+        assert!(text.starts_with("TY  - JOUR"), "BOM 应被去掉：{text:?}");
+        assert!(text.contains("TI  - 校园导出样本"), "{text}");
+
+        let empty = dir.join("empty.ris");
+        std::fs::write(&empty, "").expect("写出空文件");
+        let error = read_ris_text(&empty).expect_err("空文件应被拒绝");
+        assert!(error.contains("空的"), "{error}");
+
+        let blank = dir.join("blank.ris");
+        std::fs::write(&blank, "  \r\n\t").expect("写出空白文件");
+        let error = read_ris_text(&blank).expect_err("空白文件应被拒绝");
+        assert!(error.contains("没有文本内容"), "{error}");
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

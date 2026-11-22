@@ -119,7 +119,8 @@ pub fn orchestrate(
                             );
 
                             // 勾选第一条结果并真正走一次 papers.import，截取入库后的状态。
-                            if let Some(check) = find_widget(window_lit.upcast_ref(), "lit-select-0")
+                            if let Some(check) =
+                                find_widget(window_lit.upcast_ref(), "lit-select-0")
                                 .and_then(|widget| widget.downcast::<gtk::CheckButton>().ok())
                             {
                                 check.set_active(true);
@@ -149,7 +150,9 @@ pub fn orchestrate(
                                 let dir_imported = dir_import.clone();
                                 let window_imported = window_lit.clone();
                                 let state_imported = state_import.clone();
-                                glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                                glib::timeout_add_local_once(
+                                    Duration::from_millis(500),
+                                    move || {
                                     let path = dir_imported.join("literature-imported.png");
                                     report(
                                         "文献入库",
@@ -159,11 +162,8 @@ pub fn orchestrate(
                                     // 关闭并重开课题页：papers.list 是全新的一次读取，
                                     // library.png 因此是“重新打开课题后的文献库”证据。
                                     window_imported.close();
-                                    let project = state_imported
-                                        .projects
-                                        .borrow()
-                                        .first()
-                                        .cloned();
+                                        let project =
+                                            state_imported.projects.borrow().first().cloned();
                                     let Some(project) = project else {
                                         eprintln!("重开课题时没有课题，跳过文献库截图");
                                         maybe_quit(&app_imported, quit_after);
@@ -193,10 +193,80 @@ pub fn orchestrate(
                                         }
                                     }
 
-                                    let library_window =
-                                        workspace::open(&app_imported, &state_imported, &project);
+                                        // M2.3a：用与界面「导入 RIS」完全相同的代码路径入库
+                                        // 两条样例记录；关闭重开课题后 library.png 是真实
+                                        // papers.importRis + papers.list 的结果。core 0.6.x
+                                        // 没有该方法时只打日志，截图保持原有内容。
+                                        let sample_ris = dir_imported.join("校园数据库导出.ris");
+                                        let mut ris_summary = None;
+                                        match write_sample_ris(&sample_ris) {
+                                            Ok(()) => match library::import_ris_path(
+                                                &state_imported,
+                                                &project.id,
+                                                &sample_ris,
+                                            ) {
+                                                Ok(summary) => {
+                                                    eprintln!(
+                                                    "RIS 入库（papers.importRis）：新增 {} · 重复 {}",
+                                                    summary.imported, summary.duplicates
+                                                );
+                                                    ris_summary = Some(summary);
+                                                }
+                                                Err(message) => {
+                                                    eprintln!("RIS 入库失败：{message}")
+                                                }
+                                            },
+                                            Err(error) => eprintln!(
+                                                "无法写出样例 RIS {}：{error}",
+                                                sample_ris.display()
+                                            ),
+                                        }
+
+                                        let library_window = workspace::open(
+                                            &app_imported,
+                                            &state_imported,
+                                            &project,
+                                        );
                                     select_module(&library_window, "02");
-                                    glib::timeout_add_local_once(Duration::from_millis(1_500), move || {
+                                        // 先渲染 RIS 状态行：set_visible 后窗口需要重新布局，
+                                        // 必须等一帧再截图，否则 WidgetPaintable 会拿到空快照。
+                                        // core 缺少该方法时保持隐藏，不伪造成功文案。
+                                        if ris_summary.is_some() {
+                                            let status_window = library_window.clone();
+                                            glib::timeout_add_local_once(
+                                                Duration::from_millis(300),
+                                                move || {
+                                                    if let Some(summary) = &ris_summary {
+                                                        if let Some(status) = find_widget(
+                                                            status_window.upcast_ref(),
+                                                            "papers-ris-status",
+                                                        )
+                                                        .and_then(|widget| {
+                                                            widget.downcast::<gtk::Label>().ok()
+                                                        }) {
+                                                            library::show_ris_result(
+                                                                &status,
+                                                                summary.imported,
+                                                                summary.duplicates,
+                                                            );
+                                                            eprintln!(
+                                                                "RIS 状态：{}",
+                                                                widget_text(
+                                                                    &status_window,
+                                                                    "papers-ris-status"
+                                                                )
+                                                                .unwrap_or_else(
+                                                                    || "（未找到）".into()
+                                                                )
+                                                            );
+                                                        }
+                                                    }
+                                                },
+                                            );
+                                        }
+                                        glib::timeout_add_local_once(
+                                            Duration::from_millis(2_500),
+                                            move || {
                                         eprintln!(
                                             "文献库计数（重开课题后，papers.list）：{}",
                                             widget_text(&library_window, "papers-count")
@@ -207,6 +277,14 @@ pub fn orchestrate(
                                             widget_text(&library_window, "papers-status")
                                                 .unwrap_or_else(|| "（未找到）".into())
                                         );
+                                                eprintln!(
+                                                    "文献库窗口诊断：mapped={} · realized={} · native={} · 尺寸={}×{}",
+                                                    library_window.is_mapped(),
+                                                    library_window.is_realized(),
+                                                    library_window.native().is_some(),
+                                                    library_window.width(),
+                                                    library_window.height()
+                                                );
                                         let path = dir_imported.join("library.png");
                                         report(
                                             "已收入文献",
@@ -218,7 +296,10 @@ pub fn orchestrate(
                                         // 查看器（WSLg 里是 Chromium）会阻塞主循环，紧接着
                                         // 截图只能拿到空快照；而且这里马上要切到写作舱。
                                         // 末尾回到文献库再点、等一帧再截。
-                                        if find_widget(library_window.upcast_ref(), "paper-pdf-0")
+                                                if find_widget_by_prefix(
+                                                    library_window.upcast_ref(),
+                                                    "paper-pdf-",
+                                                )
                                             .is_none()
                                         {
                                             eprintln!(
@@ -238,12 +319,18 @@ pub fn orchestrate(
                                             move || {
                                                 eprintln!(
                                                     "写作舱载入状态：{}",
-                                                    widget_text(&window_writing, "draft-save-status")
+                                                            widget_text(
+                                                                &window_writing,
+                                                                "draft-save-status"
+                                                            )
                                                         .unwrap_or_else(|| "（未找到）".into())
                                                 );
                                                 eprintln!(
                                                     "写作舱载入字数：{}",
-                                                    widget_text(&window_writing, "draft-wordcount")
+                                                            widget_text(
+                                                                &window_writing,
+                                                                "draft-wordcount"
+                                                            )
                                                         .unwrap_or_else(|| "（未找到）".into())
                                                 );
                                                 eprintln!(
@@ -290,8 +377,7 @@ pub fn orchestrate(
                                                 )
                                                 .and_then(|widget| {
                                                     widget.downcast::<gtk::Button>().ok()
-                                                })
-                                                {
+                                                        }) {
                                                     button.emit_clicked();
                                                 }
                                                 glib::timeout_add_local_once(
@@ -303,7 +389,9 @@ pub fn orchestrate(
                                                                 &window_writing,
                                                                 "draft-save-status"
                                                             )
-                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                                    .unwrap_or_else(
+                                                                        || "（未找到）".into()
+                                                                    )
                                                         );
                                                         eprintln!(
                                                             "写作舱保存后字数：{}",
@@ -311,7 +399,9 @@ pub fn orchestrate(
                                                                 &window_writing,
                                                                 "draft-wordcount"
                                                             )
-                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                                    .unwrap_or_else(
+                                                                        || "（未找到）".into()
+                                                                    )
                                                         );
                                                         eprintln!(
                                                             "写作舱标题字段：{}",
@@ -319,7 +409,9 @@ pub fn orchestrate(
                                                                 &window_writing,
                                                                 "draft-title"
                                                             )
-                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                                    .unwrap_or_else(
+                                                                        || "（未找到）".into()
+                                                                    )
                                                         );
                                                         eprintln!(
                                                             "写作舱草稿数：{}",
@@ -328,7 +420,9 @@ pub fn orchestrate(
                                                                 "draft-list"
                                                             )
                                                             .map(|count| count.to_string())
-                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                                    .unwrap_or_else(
+                                                                        || "（未找到）".into()
+                                                                    )
                                                         );
                                                         eprintln!(
                                                             "写作舱章节数：{}",
@@ -337,9 +431,15 @@ pub fn orchestrate(
                                                                 "section-list"
                                                             )
                                                             .map(|count| count.to_string())
-                                                            .unwrap_or_else(|| "（未找到）".into())
+                                                                    .unwrap_or_else(
+                                                                        || "（未找到）".into()
+                                                                    )
+                                                                );
+                                                                scroll_module(
+                                                                    &window_writing,
+                                                                    "06",
+                                                                    false,
                                                         );
-                                                        scroll_module(&window_writing, "06", false);
                                                         let path =
                                                             dir_writing.join("writing.png");
                                                         report(
@@ -362,8 +462,10 @@ pub fn orchestrate(
                                                 );
                                             },
                                         );
-                                    });
-                                });
+                                            },
+                                        );
+                                    },
+                                );
                             });
                         });
                     });
@@ -473,9 +575,8 @@ fn capture_writing_m32(
     // 把「编辑后 / 防抖后」两个状态都打出来，证明定时器真的生效而不是摆设。
     select_editor_tab(&window, 0);
     let current = widget_text_view_text(&window, "draft-latex").unwrap_or_default();
-    let edited = format!(
-        "{current}\n\n自动保存探针：这一段没有点「保存草稿」，只靠 1.5 秒防抖写回 core。"
-    );
+    let edited =
+        format!("{current}\n\n自动保存探针：这一段没有点「保存草稿」，只靠 1.5 秒防抖写回 core。");
     set_text_view_text(&window, "draft-latex", &edited);
     eprintln!(
         "写作舱编辑后自动保存状态：{} · {}",
@@ -535,12 +636,22 @@ fn capture_writing_history(
 
             click_button(&window, "draft-new-template");
             glib::timeout_add_local_once(Duration::from_millis(900), move || {
-                capture_titled_window(&dir, "从模板新建草稿", "写作舱模板对话框", "writing-template.png");
+                capture_titled_window(
+                    &dir,
+                    "从模板新建草稿",
+                    "写作舱模板对话框",
+                    "writing-template.png",
+                );
                 close_titled_window("从模板新建草稿");
                 glib::timeout_add_local_once(Duration::from_millis(400), move || {
                     click_button(&window, "draft-cite");
                     glib::timeout_add_local_once(Duration::from_millis(900), move || {
-                        capture_titled_window(&dir, "插入引用", "写作舱引用对话框", "writing-citation.png");
+                        capture_titled_window(
+                            &dir,
+                            "插入引用",
+                            "写作舱引用对话框",
+                            "writing-citation.png",
+                        );
                         close_titled_window("插入引用");
                         glib::timeout_add_local_once(Duration::from_millis(400), move || {
                             // M3.1：切到「编译预览」，调用 core 的 latex.compile，
@@ -600,7 +711,13 @@ fn wait_for_compile(
     ticks: u32,
 ) {
     let status = widget_text(window, "latex-status").unwrap_or_default();
-    let terminal = ["已编译", "编译失败", "排版引擎不可用", "排版服务不可用", "未编译"]
+    let terminal = [
+        "已编译",
+        "编译失败",
+        "排版引擎不可用",
+        "排版服务不可用",
+        "未编译",
+    ]
         .iter()
         .any(|prefix| status.starts_with(prefix));
     if terminal || ticks >= 200 {
@@ -646,12 +763,13 @@ fn wait_for_compile(
             let app_pdf = app_capture.clone();
             let window_pdf = window_capture.clone();
             glib::timeout_add_local_once(Duration::from_millis(700), move || {
-                if find_widget(window_pdf.upcast_ref(), "paper-pdf-0").is_none() {
+                let Some(pdf_button) = find_widget_by_prefix(window_pdf.upcast_ref(), "paper-pdf-")
+                else {
                     eprintln!("文献库没有「打开 PDF」按钮：跳过 library-pdf.png");
                     maybe_quit(&app_pdf, quit_after);
                     return;
-                }
-                click_button(&window_pdf, "paper-pdf-0");
+                };
+                click_button(&window_pdf, pdf_button.widget_name().as_str());
                 eprintln!(
                     "PDF 打开状态：{}",
                     widget_text(&window_pdf, "papers-pdf-status")
@@ -703,7 +821,10 @@ pub fn capture_storage_error(
 
 /// 非存储类启动错误：没有可渲染的主界面，只记录日志。
 pub fn capture_fatal(app: &gtk::Application, error: &crate::backend::CoreError, _dir: PathBuf) {
-    eprintln!("启动失败（截图模式下没有可渲染窗口）：{}", error.user_message());
+    eprintln!(
+        "启动失败（截图模式下没有可渲染窗口）：{}",
+        error.user_message()
+    );
     app.quit();
 }
 
@@ -764,6 +885,21 @@ fn find_widget(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
+/// 按 widget name 前缀找控件；「打开 PDF」按钮的索引随导入顺序变化，不能写死 0。
+fn find_widget_by_prefix(root: &gtk::Widget, prefix: &str) -> Option<gtk::Widget> {
+    if root.widget_name().starts_with(prefix) {
+        return Some(root.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(current) = child {
+        if let Some(found) = find_widget_by_prefix(&current, prefix) {
+            return Some(found);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
 fn maybe_quit(app: &gtk::Application, quit_after: bool) {
     if quit_after {
         eprintln!("截图完成，退出。");
@@ -805,7 +941,9 @@ fn write_sample_pdf(path: &Path) -> std::io::Result<()> {
         out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, object).as_bytes());
     }
     let xref = out.len();
-    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
     for offset in &offsets {
         out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
@@ -820,16 +958,51 @@ fn write_sample_pdf(path: &Path) -> std::io::Result<()> {
     std::fs::write(path, out)
 }
 
+/// 给截图脚本用：生成两条校园数据库风格的 RIS 记录（含 DOI / 关键词 / ER）。
+fn write_sample_ris(path: &Path) -> std::io::Result<()> {
+    let content = concat!(
+        "TY  - JOUR\r\n",
+        "TI  - 数字转型中的科研数据治理\r\n",
+        "AU  - 陈, 明\r\n",
+        "AU  - Wang, Lei\r\n",
+        "PY  - 2025\r\n",
+        "JO  - 科研管理\r\n",
+        "DO  - 10.1000/sciark.ris.2025.001\r\n",
+        "AB  - 讨论高校科研数据治理的组织与技术路径。\r\n",
+        "KW  - 科研数据\r\n",
+        "KW  - 数字转型\r\n",
+        "ER  - \r\n\r\n",
+        "TY  - JOUR\r\n",
+        "TI  - 开放科学基础设施的可持续运营\r\n",
+        "AU  - Li, Na\r\n",
+        "PY  - 2024\r\n",
+        "JO  - 图书情报工作\r\n",
+        "DO  - 10.1000/sciark.ris.2024.002\r\n",
+        "ER  - \r\n\r\n",
+    );
+    std::fs::write(path, content)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::write_sample_pdf;
+    use super::{write_sample_pdf, write_sample_ris};
+
+    #[test]
+    fn sample_ris_has_two_complete_records() {
+        let path =
+            std::env::temp_dir().join(format!("sciark-gtk-sample-ris-{}.ris", std::process::id()));
+        write_sample_ris(&path).expect("生成样例 RIS");
+        let text = std::fs::read_to_string(&path).expect("读取样例 RIS");
+        assert_eq!(text.matches("TY  - JOUR").count(), 2, "应有两条 JOUR 记录");
+        assert_eq!(text.matches("ER  - ").count(), 2, "每条记录都应以 ER 结束");
+        assert!(text.contains("10.1000/sciark.ris.2025.001"), "缺少 DOI");
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn sample_pdf_is_a_valid_single_page_document() {
-        let path = std::env::temp_dir().join(format!(
-            "sciark-gtk-sample-pdf-{}.pdf",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("sciark-gtk-sample-pdf-{}.pdf", std::process::id()));
         write_sample_pdf(&path).expect("生成样例 PDF");
         let bytes = std::fs::read(&path).expect("读取样例 PDF");
         let text = String::from_utf8_lossy(&bytes);

@@ -1,9 +1,9 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 + M3 / M3.1 / M3.2 写作舱）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a + M3 / M3.1 / M3.2 写作舱）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
-并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件**，以及 M3 / M3.1 / M3.2 的
-**写作舱草稿编辑器、本机 LaTeX 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
+并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件 / RIS 导入**，以及
+M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
 - 工作区壳：左侧 00–09 模块导航 + 课题档案 + 原生核心状态
@@ -16,6 +16,10 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
 - **PDF 附件**（02，M2.2）：`papers.importPdf` 把本机 PDF 复制进 NativeCore 附件目录并挂到文献上，
   `papers.pdf` 取回本机副本，库行显示 `PDF · 大小` 徽标；「打开 PDF」在应用内 WebView2 查看器中
   阅读，不调用系统浏览器，也不删除或移动原文件
+- **RIS 导入**（02，M2.3a）：文献库「导入 RIS」用系统文件选择器挑选 `.ris`，客户端只读取文本并交给
+  核心 `papers.importRis`（`source=campus`、`tags=['Campus']`）；解析、DOI / 标题去重和入库都由核心
+  完成，界面按新增 / 重复 / 部分导入 / 无记录 / 空文件 / 10 MB 超限 / 核心未部署分别给出中文说明，
+  成功后刷新已收入文献库，不伪造条目
 - **写作舱**（06）：`drafts.list / get / save` 的草稿列表与标题、章节列表、LaTeX 源码编辑器
   （等宽、主 tab）与章节内容编辑器（次 tab）、保存按钮；打开课题时重读，空课题可创建空白草稿；
   显示核心返回的保存时间与字数；核心没有 drafts 契约时明确降级

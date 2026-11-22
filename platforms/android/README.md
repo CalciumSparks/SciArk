@@ -1,4 +1,4 @@
-# SciArk Android（M1–M3.2，含 M2.2 PDF）
+# SciArk Android（M1–M3.2，含 M2.2 PDF 与 M2.3a RIS 导入）
 
 SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
 
@@ -11,6 +11,12 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
   attachments，列表显示真实 PDF 徽标与大小；`papers.pdf` 返回成功后用 Android
   `PdfRenderer` 渲染真实第 1 页并支持前后翻页。没有内核能力、没有文件或渲染失败时如实报错，
   不生成占位 PDF。
+- **M2.3a**：文献雷达的「已收入文献」卡片新增 `＋ 导入 RIS`：通过 SAF `OpenDocument`
+  （`application/x-research-info-systems` / `text/plain` / `*/*` 兜底）读取 ≤10 MiB RIS 文本，
+  交内核 `papers.importRis {projectId, ris, source:'campus', tags:['Campus']}` 解析去重；
+  成功、全部重复、部分重复与错误都有中文状态，成功后刷新 `papers.list(force)`。随包 JNI 仍为
+  0.6.0（未含 `papers.importRis`），因此设备上会如实提示内核缺少该方法；重建 0.7.0 JNI 的
+  步骤见「构建验证 / M2.3a」。
 - **M3（基础版）**：新增「06 写作舱」，通过 `drafts.list/get/save` 读写共享内核中的
   LaTeX 草稿：草稿列表与新建、章节页签、章节正文编辑、LaTeX 源码编辑、保存、
   字数统计与未保存/已保存状态。
@@ -26,7 +32,8 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
 应用优先加载随 APK 打包的 `libsciark_jni.so` 调用共享内核；原生库缺失或加载失败时自动回退到纯
 Kotlin 的 `DemoCore`，界面顶部明确标注「预览内核 DemoCore · 项目仅存于内存」。DemoCore 只实现
 M1 的项目/设置方法与 `core.version`；`literature.*`、`papers.import`、`papers.list`、
-`papers.importPdf`、`papers.pdf`、`drafts.list/get/save/templates/versions/snapshot/restore`、
+`papers.importPdf`、`papers.importRis`、`papers.pdf`、
+`drafts.list/get/save/templates/versions/snapshot/restore`、
 `papers.bibtex` 与 `latex.status/compile` 会返回明确的 `unsupported` 错误，
 **不会伪造检索结果、文献库、PDF、草稿、模板、历史版本、引用或排版能力**。
 
@@ -322,6 +329,28 @@ M3.2 的模板、历史与引用纯模型分别在 `data/WritingTemplates.kt`、
 - 本轮没有真机/模拟器运行证据：PDF 选择器、`PdfRenderer` 与内核附件路径的端到端行为
   仍需在设备上验收；JVM 测试只覆盖命名/大小/文件头、请求编码、响应解析与预览分页状态机。
 
+## M2.3a RIS 导入
+
+文献雷达的「已收入文献」卡片新增 `＋ 导入 RIS`，与 `＋ 导入 PDF` 并列：
+
+- 通过 `ActivityResultContracts.OpenDocument` 选择文件，依次尝试 MIME
+  `application/x-research-info-systems`、`text/plain`、`*/*`；`*/*` 兜底让 MIME 未注册的
+  `.ris` 文件仍可被选择，客户端再用 RIS 记录标记而不是扩展名做校验。选中后读取
+  `OpenableColumns.DISPLAY_NAME`（缺失时从 URI 文件名回退）与 `SIZE`。
+- 在 IO 线程读取字节：若提供方声明大小 >10 MiB 立即拒绝；实际读取同样以 10 MiB 为上限，
+  超限不进入解析。文本按 BOM（UTF-8 / UTF-16LE / UTF-16BE）解码，再依次尝试严格 UTF-8、
+  GB18030、宽容 UTF-8；要求至少一条 `TY  -` 记录且不超过 500 条，否则给出中文原因。
+- 解析成功后调用 `papers.importRis`，参数为 `{projectId, ris, source:'campus', tags:['Campus']}`；
+  `ris` 文本原样提交（不重排、不截断换行），由内核按 `ER  -` 分条、按 DOI/标题去重，
+  返回 `{imported, duplicates}`。
+- 结果用中文状态呈现：「RIS 导入完成 · 文件名」+「新增 X 条文献，跳过 Y 条重复记录。」；
+  全部重复时标题为「没有新增文献」并说明提交的记录都已在文献库中；内核没有解析出记录时
+  提示未导入。错误单独显示「RIS 导入失败」（选择失败与内核失败都可清除）；内核返回
+  `unknown_method` 时明确说明需要 core 0.7.0 的 `libsciark_jni.so`。成功或部分成功后都会
+  重新调用 `papers.list(force)` 刷新列表，文献行显示内核返回的 tags 徽标。
+- 随包 JNI 仍是 0.6.0（不含 `papers.importRis`），所以当前 APK 在设备上导入会走到上述
+  `unknown_method` 提示；界面不伪造导入结果。重建步骤见「构建验证 / M2.3a」。
+
 ## JNI 接线
 
 - Kotlin 入口：`app/src/main/java/com/sciark/core/NativeCore.kt`，包名固定为 `com.sciark.core`。
@@ -422,6 +451,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - M2（已完成）：真实 JNI 内核接入、文献雷达（检索 / 逐源报告 / 收入课题）
 - M2.1（已完成）：`papers.list` 读回课题文献库，收入后展示总篇数与已存题录
 - M2.2（已完成）：SAF 导入 PDF → 缓存 → `papers.importPdf` attachments、PDF 徽标、`papers.pdf` + `PdfRenderer` 预览
+- M2.3a（已完成）：SAF 导入 RIS（≤10 MiB）→ `papers.importRis` 解析去重 → 中文状态与文献库刷新；0.7.0 JNI 重建步骤已记录
 - M3（基础版已完成）：写作舱的草稿列表/新建/章节正文/LaTeX 源码/保存与字数状态
 - M3.1（已完成）：`latex.status` 桌面端排版能力探测与禁用状态；Android 不编译、不渲染 PDF
 - M3.2（已完成）：模板新建、2 秒防抖自动保存、历史快照/恢复、`papers.bibtex` 引用插入
@@ -486,3 +516,50 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - 增量打包注意：替换 `jniLibs` 后先 `clean` 再 `assembleDebug`；未 clean 的增量打包可能
   复用旧 APK 并留下未被 ZIP 目录引用的旧库数据，使产物异常增大（M2.1 曾观察到
   28,705,835 字节，clean 后恢复）。
+
+### M2.3a（2026-11-22）
+
+- 环境沿用 M2.2：Microsoft OpenJDK 21（`D:\Program Files\Java\jdk-21`；系统默认 Java 25
+  不能用于 Gradle）、Android SDK 35、Build-Tools 35.0.0、Gradle 8.10.2（本机安装，wrapper
+  分发包未下载）。
+- JVM 测试：`gradle --console=plain testDebugUnitTest` → `BUILD SUCCESSFUL in 19s`，
+  **115 个测试全部通过**（97 个基线 + 18 个新增：`RisSupportTest` 13 个、
+  `CoreContractTest` +3 至 31 个、`DemoRepositoryTest` +2 至 26 个）。新增覆盖：
+  RIS MIME 选择链、`OpenableColumns.DISPLAY_NAME`/URI 回退、`TY`/`ER` 记录标记、
+  UTF-8/BOM/GB18030/UTF-16LE 解码、10 MiB 边界、500 条上限、`papers.importRis`
+  请求编码（`ris` 原文与换行保留、`source:'campus'`、`tags:['Campus']` 去重）、
+  `{imported,duplicates}` 解析与空响应宽容、DemoCore `unsupported` 语义、三种结果标题与文案。
+- APK：`gradle --console=plain assembleDebug` → `BUILD SUCCESSFUL in 19s`；
+  `app/build/outputs/apk/debug/app-debug.apk` **23,620,541 字节**，
+  SHA-256 `8D2412E01C2F2E09ED8C73B3F6EA5D38D703FCB21A5B32CD42A7E26C93C917BF`；
+  `aapt dump badging` 仍为 `com.sciark.android`、versionCode 7 / versionName 0.6.0、
+  minSdk 26 / targetSdk 35。相对 M2.2 的 23,506,599 字节增加 113,942 字节
+  （RIS 客户端与测试代码）。
+- 随包 JNI 未重建，仍是 0.6.0：APK 内 `lib/arm64-v8a/libsciark_jni.so` 6,438,176 字节、
+  `lib/x86_64/libsciark_jni.so` 6,902,776 字节，与本轮 `jniLibs` 相同；两个库的 ASCII
+  字符串均检不到 `papers.importRis`（仍可检到 `papers.importPdf`）。因此本 APK 在设备上
+  执行 RIS 导入会由内核返回 `unknown_method`，客户端如实显示「当前内核尚未包含
+  papers.importRis（需要 core 0.7.0 的 libsciark_jni.so）」，不会伪造导入结果。
+- 契约来源：共享内核 0.7.0 `core/sciark-core/src/papers.rs` 的
+  `ImportRisParams {project_id, ris, source?, tags}`（camelCase）、
+  `MAX_RIS_BYTES = 10 * 1024 * 1024`、`MAX_IMPORT_RECORDS = 500`、
+  `validate_import_ris`/`parse_ris`/`import_ris` 与 `ImportResult {imported, duplicates}`；
+  `dispatch.rs` 的 `papers.importRis` 分支；协议 `protocol/native-core-v1.md` 的 M2.3a
+  章节与 `platforms/shared/native-m2_3.sample.json`。客户端只发送文档列出的四个键，
+  并容忍响应缺省为 0。
+- 0.7.0 JNI 重建与集成步骤（本轮未执行；core 0.7.0 二进制尚未发布）：
+  1. 在 WSL Fedora 43 执行 `bash /home/blueice/build-sciark-jni.sh`。脚本使用 NDK r27
+     （`/home/blueice/android-ndk-r27`）、`CARGO_TARGET_DIR=/home/blueice/.cache/sciark-jni-target`，
+     分别以 `aarch64-linux-android26-clang` 与 `x86_64-linux-android26-clang` 交叉编译
+     `-p sciark-jni`；两个目标的 rustlib 标准库已存在。
+  2. 用新产物替换 `app/src/main/jniLibs/arm64-v8a/libsciark_jni.so` 与
+     `app/src/main/jniLibs/x86_64/libsciark_jni.so`；`libsciark_env.so` 无需变化。
+  3. 校验：`strings` 中新库应包含 `papers.importRis` 与
+     `invalid papers.importRis params`，并确认 ELF AArch64 / x86-64、Android 26。
+  4. 替换 `jniLibs` 后执行 `gradle --console=plain clean testDebugUnitTest assembleDebug`
+     （必须先 clean，原因见上一条增量打包注意），重新记录 APK 大小/SHA-256。
+  5. 在设备/模拟器上验收 SAF 选择 `.ris`、10 MiB 上限、`imported/duplicates` 状态、
+     `papers.list(force)` 刷新与 tags 徽标；本轮没有真机/模拟器运行证据，RIS 选择器与
+     内核 `papers.importRis` 的端到端行为仍需设备验收。
+- 测试边界：JVM 测试不覆盖 Compose UI 与 SAF 实际选择流程；`RisPicker` 的 URI 读取与
+  `AppViewModel.importRis` 的状态切换通过代码审查与契约测试验证。

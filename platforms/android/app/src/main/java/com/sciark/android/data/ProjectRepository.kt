@@ -98,6 +98,21 @@ class ProjectRepository(
         serializer = ImportPdfResult.serializer(),
     )
 
+    /**
+     * M2.3a：把 SAF 读到的 RIS 文本交给内核（`papers.importRis`）。
+     * Android 端只做 10 MB 与记录标记的预校验；解析、去重与落库全部由内核完成。
+     */
+    fun importRis(
+        projectId: String,
+        ris: String,
+        source: String = RisFiles.SOURCE,
+        tags: List<String> = listOf(RisFiles.TAG),
+    ): ImportRisResult = call(
+        method = "papers.importRis",
+        params = CoreContract.importRisParams(projectId, ris, source, tags),
+        serializer = ImportRisResult.serializer(),
+    )
+
     /** M2.2：读取某篇课题文献的 PDF 本地路径（`papers.pdf`）。 */
     fun paperPdf(projectId: String, paperId: String): PaperPdfResult = call(
         method = "papers.pdf",

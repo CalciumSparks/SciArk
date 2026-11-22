@@ -22,7 +22,7 @@ fn call(core: &Core, request: &str) -> (i32, Value) {
 
 fn create_project(core: &Core, title: &str) -> String {
     let value = call(
-        &core,
+        core,
         &json!({"id": 1, "method": "projects.create", "params": {"title": title}}).to_string(),
     )
     .1;
@@ -32,7 +32,7 @@ fn create_project(core: &Core, title: &str) -> String {
 
 fn import(core: &Core, project_id: &str, records: Value) -> (i32, Value) {
     call(
-        &core,
+        core,
         &json!({
             "id": 2,
             "method": "papers.import",
@@ -79,8 +79,9 @@ fn import_persists_normalized_records_and_reports_counts() {
     assert_eq!(value["ok"], true, "{value}");
     assert_eq!(value["result"], json!({ "imported": 2, "duplicates": 0 }));
 
+    type Row = (String, String, Option<i64>, String, Option<String>);
     let conn = open(dir);
-    let rows: Vec<(String, String, Option<i64>, String, Option<String>)> = conn
+    let rows: Vec<Row> = conn
         .prepare(
             "SELECT title, authors_json, year, source, doi FROM papers WHERE project_id = ?1 \
              ORDER BY title",

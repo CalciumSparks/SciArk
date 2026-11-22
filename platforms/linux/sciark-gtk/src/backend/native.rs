@@ -16,7 +16,9 @@ impl NativeTransport {
     /// Resolve the database from `SCIARK_DB_PATH` / `SCIARK_DATA_DIR` /
     /// `SCIARK_USER_DATA`, matching the Windows and Android clients.
     pub fn from_env() -> Self {
-        Self { core: Core::from_env() }
+        Self {
+            core: Core::from_env(),
+        }
     }
 
     pub fn database_path(&self) -> String {
@@ -63,10 +65,8 @@ mod tests {
     /// 端到端校验：客户端序列化 → core 方法表 → SQLite → 读取。
     #[test]
     fn native_core_round_trips_contract_methods() {
-        let dir = std::env::temp_dir().join(format!(
-            "sciark-gtk-native-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("sciark-gtk-native-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp data dir");
 
@@ -175,7 +175,9 @@ mod tests {
             .expect("drafts.get 按 id");
         assert_eq!(loaded.id, saved.id);
         assert_eq!(loaded.sections[0].word_count, Some(7));
-        let newest = client.get_draft(&created.id, None).expect("drafts.get 最新");
+        let newest = client
+            .get_draft(&created.id, None)
+            .expect("drafts.get 最新");
         assert_eq!(newest.id, saved.id);
 
         let summaries = client.list_drafts(&created.id).expect("drafts.list 写入后");
@@ -228,7 +230,9 @@ mod tests {
             )
             .expect("papers.import 第二条");
         assert_eq!(second.imported, 1);
-        let papers = client.list_papers(&created.id, 50, 0).expect("papers.list 两条");
+        let papers = client
+            .list_papers(&created.id, 50, 0)
+            .expect("papers.list 两条");
         assert_eq!(papers.papers.len(), 2);
         let ids: Vec<String> = papers.papers.iter().map(|paper| paper.id.clone()).collect();
         let reversed = vec![ids[1].clone(), ids[0].clone()];
@@ -317,7 +321,11 @@ mod tests {
         std::fs::write(&source_pdf, b"%PDF-1.4\n% SciArk GTK roundtrip sample\n")
             .expect("写出样例 PDF");
         let pdf = client
-            .import_pdf(&created.id, &source_pdf.to_string_lossy(), Some("GTK PDF 往返"))
+            .import_pdf(
+                &created.id,
+                &source_pdf.to_string_lossy(),
+                Some("GTK PDF 往返"),
+            )
             .expect("papers.importPdf");
         assert!(!pdf.paper_id.is_empty(), "core 应返回文献 id");
         assert!(pdf.has_pdf);
@@ -325,7 +333,9 @@ mod tests {
         assert!(!pdf.duplicate, "首次导入不应判为重复");
 
         // papers.list 必须对这条记录返回 hasPdf/pdfSize，界面据此显示徽标。
-        let listed = client.list_papers(&created.id, 50, 0).expect("papers.list PDF 列");
+        let listed = client
+            .list_papers(&created.id, 50, 0)
+            .expect("papers.list PDF 列");
         let attached = listed
             .papers
             .iter()
@@ -342,15 +352,24 @@ mod tests {
         let stored = std::path::Path::new(&file.path);
         assert!(stored.is_absolute(), "附件路径应为绝对路径：{}", file.path);
         assert!(stored.is_file(), "附件文件应存在：{}", file.path);
-        assert_eq!(file.size, std::fs::metadata(stored).expect("读取附件元数据").len());
+        assert_eq!(
+            file.size,
+            std::fs::metadata(stored).expect("读取附件元数据").len()
+        );
 
         // 同一篇文献再导入一次：core 复用记录并标记 duplicate，不新建第二行。
         let again = client
-            .import_pdf(&created.id, &source_pdf.to_string_lossy(), Some("GTK PDF 往返"))
+            .import_pdf(
+                &created.id,
+                &source_pdf.to_string_lossy(),
+                Some("GTK PDF 往返"),
+            )
             .expect("papers.importPdf 重复");
         assert!(again.duplicate, "同名文献应判为重复");
         assert_eq!(again.paper_id, pdf.paper_id);
-        let after = client.list_papers(&created.id, 50, 0).expect("papers.list 重复后");
+        let after = client
+            .list_papers(&created.id, 50, 0)
+            .expect("papers.list 重复后");
         assert_eq!(after.total, 3, "重复导入不应新增文献行");
 
         // 不存在的文献 / 不存在的源文件都必须是明确的错误码。
@@ -367,6 +386,69 @@ mod tests {
             "源文件不存在属于参数错误，界面要如实提示"
         );
 
+        // ---- M2.3a：RIS 导入（真实 SQLite + core 解析/去重）----------------
+        // core 0.7.0 起提供 papers.importRis；旧 core 返回 method_not_found，
+        // 这里跳过而不是失败，界面对旧 core 也会显示「需要 0.7.0」。
+        let ris_sample = concat!(
+            "TY  - JOUR\r\n",
+            "TI  - GTK RIS 往返（一）\r\n",
+            "AU  - Zhang, San\r\n",
+            "PY  - 2024\r\n",
+            "DO  - 10.1000/gtk.ris.1\r\n",
+            "ER  - \r\n\r\n",
+            "TY  - JOUR\r\n",
+            "TI  - GTK RIS 往返（二）\r\n",
+            "AU  - Li, Si\r\n",
+            "PY  - 2023\r\n",
+            "ER  - \r\n\r\n",
+        );
+        match client.import_ris(
+            &created.id,
+            ris_sample,
+            Some("campus"),
+            &["Campus".to_string()],
+        ) {
+            Ok(imported) => {
+                assert_eq!(imported.imported, 2, "两条 RIS 记录都应入库");
+                assert_eq!(imported.duplicates, 0);
+                let listed = client
+                    .list_papers(&created.id, 50, 0)
+                    .expect("papers.list RIS");
+                assert_eq!(listed.total, 5, "原有 3 条 + 2 条 RIS 记录");
+                for paper in listed
+                    .papers
+                    .iter()
+                    .filter(|paper| paper.title.starts_with("GTK RIS 往返"))
+                {
+                    assert_eq!(paper.source, "campus");
+                    assert!(
+                        paper.tags.iter().any(|tag| tag == "Campus"),
+                        "标签应回传 Campus：{paper:?}"
+                    );
+                }
+
+                // 同一份 RIS 再导入：全部按 DOI/标题判重，不新增文献行。
+                let again = client
+                    .import_ris(
+                        &created.id,
+                        ris_sample,
+                        Some("campus"),
+                        &["Campus".to_string()],
+                    )
+                    .expect("papers.importRis 重复");
+                assert_eq!(again.imported, 0);
+                assert_eq!(again.duplicates, 2, "第二次导入应判为重复");
+                let after = client
+                    .list_papers(&created.id, 50, 0)
+                    .expect("papers.list RIS 重复后");
+                assert_eq!(after.total, 5, "重复导入不应新增文献行");
+            }
+            Err(error) if matches!(error.code(), Some("method_not_found" | "unknown_method")) => {
+                eprintln!("sciark-core 尚未实现 papers.importRis；GTK 界面会显示明确的版本提示。");
+            }
+            Err(error) => panic!("papers.importRis 失败：{error:?}"),
+        }
+
         // M3.1：latex.status 只探测本机 Tectonic，不编译、不写草稿；
         // 0.4.0 还没有该方法时跳过，0.4.1 起自动覆盖真实探测。
         match client.latex_status() {
@@ -374,7 +456,10 @@ mod tests {
                 assert!(!status.engine.as_deref().unwrap_or_default().is_empty());
                 if !status.available {
                     assert!(
-                        status.reason.as_deref().is_some_and(|reason| !reason.is_empty()),
+                        status
+                            .reason
+                            .as_deref()
+                            .is_some_and(|reason| !reason.is_empty()),
                         "不可用状态必须说明原因：{status:?}"
                     );
                 }

@@ -128,7 +128,7 @@ fn import_creates_a_paper_attachment_and_list_metadata() {
     assert_eq!(paper["source"], "pdf");
     assert_eq!(paper["hasPdf"], true);
     assert_eq!(paper["pdfSize"], source_size);
-    assert_eq!(paper.as_object().expect("paper object").len(), 13);
+    assert_eq!(paper.as_object().expect("paper object").len(), 14);
     assert!(source.exists(), "the source PDF must not be moved");
 
     let pdf = tc.ok(

@@ -1,5 +1,6 @@
 package com.sciark.android.data
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -759,6 +760,60 @@ class CoreContractTest {
         val pdf = CoreContract.paperPdfParams(" p-1 ", " paper-2 ")
         assertEquals("p-1", (pdf["projectId"] as JsonPrimitive).content)
         assertEquals("paper-2", (pdf["paperId"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `parses import RIS result with core duplicate counts`() {
+        val raw = """
+            {
+              "id": "req-ris",
+              "ok": true,
+              "result": { "imported": 2, "duplicates": 1 }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            ImportRisResult.serializer(),
+        )
+        assertEquals(2, result.imported)
+        assertEquals(1, result.duplicates)
+    }
+
+    @Test
+    fun `import RIS result tolerates a legacy empty payload`() {
+        val raw = """{"id":"req-ris","ok":true,"result":{}}"""
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            ImportRisResult.serializer(),
+        )
+        assertEquals(0, result.imported)
+        assertEquals(0, result.duplicates)
+    }
+
+    @Test
+    fun `encodes RIS params preserving record text and campus tags`() {
+        val ris = "TY  - JOUR\r\nTI  - 城市热岛\r\nER  - \r\n\r\n"
+        val params = CoreContract.importRisParams(
+            projectId = "  p-1  ",
+            ris = ris,
+            source = "  campus  ",
+            tags = listOf("  Campus  ", "", "Campus", "校园"),
+        )
+
+        assertEquals("p-1", (params["projectId"] as JsonPrimitive).content)
+        assertEquals(ris, (params["ris"] as JsonPrimitive).content)
+        assertEquals("campus", (params["source"] as JsonPrimitive).content)
+        val tags = (params["tags"] as JsonArray).map { (it as JsonPrimitive).content }
+        assertEquals(listOf("Campus", "校园"), tags)
+
+        val defaults = CoreContract.importRisParams("p-1", ris)
+        assertEquals("campus", (defaults["source"] as JsonPrimitive).content)
+        assertEquals(
+            listOf("Campus"),
+            (defaults["tags"] as JsonArray).map { (it as JsonPrimitive).content },
+        )
     }
 }
 

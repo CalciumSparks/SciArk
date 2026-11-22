@@ -19,6 +19,9 @@ import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.RisFiles
+import com.sciark.android.data.RisImportOutcome
+import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.Settings
 import com.sciark.android.data.StoredPaper
 import com.sciark.android.data.Typesetting
@@ -513,6 +516,82 @@ class AppViewModel(
         val current = _state.value.pdfImport
         if (current.error != null) {
             _state.value = _state.value.copy(pdfImport = current.copy(error = null))
+        }
+    }
+
+    /**
+     * M2.3a：把 SAF 读到的 RIS 文本交给 `papers.importRis`。
+     *
+     * Android 端只做 10 MB / 记录标记预校验；条数、去重与落库全部以内核响应为准。
+     * 新增/全重复/解析为空三种结果都按内核计数展示，绝不把 0 条新增显示成成功；
+     * 成功后强制刷新 `papers.list`，让文献库、标签与计数立即反映内核状态。
+     */
+    fun importRis(ris: String, displayName: String) {
+        val workspace = _state.value.workspace ?: return
+        if (ris.isBlank() || _state.value.risImport.importing) return
+        val submitted = RisFiles.countRecords(ris)
+        _state.value = _state.value.copy(
+            risImport = RisImportUiState(importing = true, fileName = displayName),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.importRis(
+                        projectId = workspace.project.id,
+                        ris = ris,
+                    )
+                }
+            }.onSuccess { imported ->
+                if (_state.value.workspace?.project?.id != workspace.project.id) return@onSuccess
+                val outcome = RisImportOutcome(
+                    imported = imported.imported,
+                    duplicates = imported.duplicates,
+                    submitted = submitted,
+                )
+                _state.value = _state.value.copy(
+                    risImport = RisImportUiState(
+                        importing = false,
+                        fileName = displayName,
+                        outcome = outcome,
+                    ),
+                    notice = outcome.message,
+                )
+                loadStoredPapers(workspace.project.id, force = true)
+            }.onFailure { failure ->
+                if (_state.value.workspace?.project?.id != workspace.project.id) return@onFailure
+                _state.value = _state.value.copy(
+                    risImport = RisImportUiState(
+                        importing = false,
+                        fileName = displayName,
+                        error = risImportError(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 关闭 RIS 导入的结果/错误提示；文献库已刷新，不重复提交。 */
+    fun dismissRisImport() {
+        val current = _state.value.risImport
+        if (current.outcome != null || current.error != null) {
+            _state.value = _state.value.copy(
+                risImport = current.copy(outcome = null, error = null),
+            )
+        }
+    }
+
+    /**
+     * 旧 JNI（core 0.6.0）没有 `papers.importRis`，会返回 unknown_method；
+     * 这里把协议错误翻译成可执行的安装提示，避免用户误以为 RIS 文件有问题。
+     * DemoCore 的 unsupported 走通用分支，保留它自己的原生构建提示。
+     */
+    private fun risImportError(failure: Throwable): String {
+        val code = (failure as? CoreException)?.code
+        return if (code == "unknown_method") {
+            "当前内核尚未包含 papers.importRis（需要 core 0.7.0 的 libsciark_jni.so），" +
+                "RIS 未导入；请更新内核后重试"
+        } else {
+            "RIS 导入失败：${describe(failure)}"
         }
     }
 
@@ -1667,6 +1746,7 @@ data class AppUiState(
     val literature: LiteratureUiState = LiteratureUiState(),
     val library: PapersLibraryUiState = PapersLibraryUiState(),
     val pdfImport: PdfImportUiState = PdfImportUiState(),
+    val risImport: RisImportUiState = RisImportUiState(),
     val pdfPreview: PdfPreviewUiState = PdfPreviewUiState(),
     val writing: WritingUiState = WritingUiState(),
 )

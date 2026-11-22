@@ -190,6 +190,57 @@ public sealed class PapersImportResult
 }
 
 /// <summary>
+/// Wire payload for <c>papers.importRis</c> (core 0.7.0 / M2.3a). The RIS text is forwarded
+/// verbatim; <see cref="Source"/> and <see cref="Tags"/> are only emitted when supplied so callers
+/// that omit them keep the core's own defaults (for example a WOS accession detected from
+/// <c>AN</c>).
+/// </summary>
+public sealed class RisImportRequest
+{
+    public string ProjectId { get; init; } = string.Empty;
+
+    public string Ris { get; init; } = string.Empty;
+
+    /// <summary>Stored record source, e.g. <c>campus</c> for campus-database exports.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>Tags applied to newly imported rows; blank entries are dropped.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+
+    /// <summary>
+    /// Wire shape of <c>params</c>. Optional values are omitted instead of sent as null so the core
+    /// can distinguish "caller said nothing" from "caller explicitly wants the default".
+    /// </summary>
+    public Dictionary<string, object?> ToWire()
+    {
+        var wire = new Dictionary<string, object?>
+        {
+            ["projectId"] = ProjectId,
+            ["ris"] = Ris
+        };
+
+        if (!string.IsNullOrWhiteSpace(Source))
+        {
+            wire["source"] = Source.Trim();
+        }
+
+        if (Tags is { Count: > 0 })
+        {
+            var cleaned = Tags
+                .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                .Select(tag => tag.Trim())
+                .ToArray();
+            if (cleaned.Length > 0)
+            {
+                wire["tags"] = cleaned;
+            }
+        }
+
+        return wire;
+    }
+}
+
+/// <summary>
 /// One stored row of a project's native <c>papers</c> table (<c>papers.list</c>, core 0.3.0).
 /// Fields that older or Electron-shaped databases cannot supply fall back to the documented
 /// defaults: <see cref="CitationCount"/> is 0, <see cref="Tags"/> is empty and

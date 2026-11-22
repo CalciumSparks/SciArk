@@ -19,7 +19,7 @@
   <code>Pi Agent SDK</code> · <code>ECharts</code> · <code>Three.js</code> · <code>pdf.js</code>
 </p>
 
-> **原生迁移（M2.2 + M3.2，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.6.0` 增加 PDF 导入/读取（`papers.importPdf`/`papers.pdf`），三端导入 UI 已编译；Android API 35 模拟器已完成 SAF 导入 + `PdfRenderer` 页预览，WinUI/GTK 运行验收仍待完成。
+> **原生迁移（M2.3a + M3.2，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.7.0` 增加 PDF 导入/读取（`papers.importPdf`/`papers.pdf`）与认证源 RIS 交接（`papers.importRis`），并提供 `literature.campusSources` 目录；WinUI/GTK/Android 均已接入「导入 RIS」，校园登录本身仍由用户在浏览器完成。
 >
 > - 架构与迁移门：[`docs/platform-migration/ARCHITECTURE.md`](./docs/platform-migration/ARCHITECTURE.md)
 > - 真实 parity 台账：[`docs/platform-migration/PARITY.md`](./docs/platform-migration/PARITY.md)

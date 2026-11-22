@@ -1142,6 +1142,134 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 9. RIS handoff (`papers.importRis`, core 0.7.0 / M2.3a). The Web GUI stays the source of truth
+//    for the contract; the WinUI client only forwards file text plus source/tags. Cores without
+//    the method are reported as a degraded contract, never as a failed check.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("RIS import handoff");
+
+var parsedRisImport = JsonSerializer.Deserialize<PapersImportResult>(
+    """{"imported":2,"duplicates":1}""",
+    draftJsonOptions);
+Check("PapersImportResult parses imported/duplicates for papers.importRis",
+    parsedRisImport is { Imported: 2, Duplicates: 1 },
+    $"imported={parsedRisImport?.Imported} duplicates={parsedRisImport?.Duplicates}");
+
+var parsedRisList = JsonSerializer.Deserialize<PaperListResult>(
+    """{"total":1,"papers":[{"id":"p1","title":"Campus paper","source":"campus","citationCount":3,"tags":["Campus","WOS"]}]}""",
+    draftJsonOptions);
+Check("papers.list rows parse the Campus tag and citation count",
+    parsedRisList is { Papers.Count: 1 }
+        && parsedRisList.Papers[0].Tags.Contains("Campus")
+        && parsedRisList.Papers[0].CitationCount == 3,
+    $"tags={string.Join(",", parsedRisList?.Papers.FirstOrDefault()?.Tags ?? new List<string>())}");
+
+var risWire = new RisImportRequest
+{
+    ProjectId = "p1",
+    Ris = "TY  - JOUR\r\nER  - \r\n",
+    Source = "campus",
+    Tags = ["Campus", "  "]
+}.ToWire();
+Check("papers.importRis wire carries projectId, RIS text, source and the Campus tag",
+    risWire["projectId"] as string == "p1"
+        && risWire["ris"] as string == "TY  - JOUR\r\nER  - \r\n"
+        && risWire["source"] as string == "campus"
+        && risWire["tags"] is string[] { Length: 1 } wireTags
+        && wireTags[0] == "Campus",
+    $"source={risWire["source"]} tags={string.Join(",", risWire["tags"] as string[] ?? Array.Empty<string>())}");
+
+var minimalRisWire = new RisImportRequest
+{
+    ProjectId = "p1",
+    Ris = "TY  - JOUR\r\nER  - \r\n"
+}.ToWire();
+Check("papers.importRis wire omits source and tags when the caller supplies none",
+    !minimalRisWire.ContainsKey("source") && !minimalRisWire.ContainsKey("tags"),
+    string.Join(",", minimalRisWire.Keys));
+
+var risSupported = false;
+if (status.IsReady)
+{
+    const string risSample =
+        "TY  - JOUR\r\nTI  - Probe RIS one\r\nAU  - Probe, Alice\r\nPY  - 2026\r\n"
+        + "JO  - Probe Journal\r\nDO  - 10.5555/probe-ris-1\r\nER  - \r\n"
+        + "TY  - JOUR\r\nT1  - Probe RIS two\r\nA1  - Probe, Bob\r\nY1  - 2025\r\n"
+        + "JF  - Probe Journal\r\nER  - \r\n";
+
+    try
+    {
+        client.ImportRis(
+            "probe-project-that-does-not-exist",
+            "TY  - JOUR\r\nTI  - probe\r\nER  - \r\n",
+            "campus",
+            ["Campus"]);
+        risSupported = true;
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+    {
+        Check("core without an M2.3a RIS contract degrades to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+        Console.WriteLine("  NOTE  deploy core 0.7.0 to verify papers.importRis end to end.");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "not_found" or "invalid_params" or "invalid_ris" or "ris_too_large" or "too_many_records")
+    {
+        // The method exists; it rejected the unknown project or the tiny sample before side effects.
+        risSupported = true;
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("papers.importRis does not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+    }
+
+    if (risSupported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+    {
+        var risProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe RIS {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "M2.3a RIS handoff round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+
+        var risImported = client.ImportRis(risProject.Id, risSample, "campus", ["Campus"]);
+        Check("papers.importRis imports every parsed RIS record",
+            risImported.Imported == 2 && risImported.Duplicates == 0,
+            $"imported={risImported.Imported} duplicates={risImported.Duplicates}");
+
+        var risPapers = client.ListPapers(risProject.Id).Papers;
+        Check("papers.importRis stamps the requested source and Campus tag",
+            risPapers.Count == 2
+                && risPapers.All(paper => paper.Source == "campus")
+                && risPapers.All(paper => paper.Tags.Contains("Campus")),
+            $"papers={risPapers.Count} sources={string.Join(",", risPapers.Select(paper => paper.Source))}");
+
+        var risDuplicate = client.ImportRis(risProject.Id, risSample, "campus", ["Campus"]);
+        Check("papers.importRis deduplicates by DOI and title",
+            risDuplicate.Imported == 0 && risDuplicate.Duplicates == 2,
+            $"imported={risDuplicate.Imported} duplicates={risDuplicate.Duplicates}");
+        Check("papers.importRis does not create duplicate rows",
+            client.ListPapers(risProject.Id).Total == 2,
+            $"total={client.ListPapers(risProject.Id).Total}");
+
+        try
+        {
+            client.ImportRis(risProject.Id, "# not an RIS file\r\n", "campus", ["Campus"]);
+            Check("papers.importRis rejects text without RIS records", false, "expected invalid_params");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("papers.importRis rejects text without RIS records",
+                ex.Code == "invalid_params", $"code={ex.Code} message={ex.Message}");
+        }
+    }
+    else if (risSupported)
+    {
+        Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for a RIS import round-trip.");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

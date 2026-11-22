@@ -59,9 +59,11 @@ impl FixtureTransport {
     /// 载入嵌入样例，或 `SCIARK_GTK_FIXTURE` 指向的外部文件。
     pub fn load() -> Result<Self, CoreError> {
         let raw = match std::env::var("SCIARK_GTK_FIXTURE") {
-            Ok(path) if !path.trim().is_empty() => std::fs::read_to_string(&path).map_err(|err| {
-                CoreError::Unavailable(format!("无法读取 SCIARK_GTK_FIXTURE={path}：{err}"))
-            })?,
+            Ok(path) if !path.trim().is_empty() => {
+                std::fs::read_to_string(&path).map_err(|err| {
+                    CoreError::Unavailable(format!("无法读取 SCIARK_GTK_FIXTURE={path}：{err}"))
+                })?
+            }
             _ => FIXTURE_JSON.to_string(),
         };
         Self::from_json(&raw)
@@ -179,6 +181,12 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有 PDF 附件库：导入或打开 PDF 需要 native core（去掉 --fixture 启动）。",
             ),
+            // RIS 解析、去重同样落在 SQLite 里，样例后端不伪造导入结果。
+            "papers.importRis" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有文献库：RIS 解析与入库需要 native core（去掉 --fixture 启动）。",
+            ),
             // 样例后端没有 Tectonic，也不伪造 PDF：明确报告引擎不可用。
             "latex.status" => envelope::response_ok(
                 &id,
@@ -252,7 +260,10 @@ impl FixtureTransport {
             return Err(rejected("invalid_params", "课题标题不能为空。"));
         }
         if title.chars().count() > 120 {
-            return Err(rejected("invalid_params", "课题标题请控制在 120 个字符以内。"));
+            return Err(rejected(
+                "invalid_params",
+                "课题标题请控制在 120 个字符以内。",
+            ));
         }
         if !RESEARCH_TYPES.contains(&input.research_type.as_str()) {
             return Err(rejected(
@@ -401,7 +412,10 @@ mod tests {
     fn version_reports_contract() {
         let value = call(&sample(), "c1", "core.version", json!({}));
         assert_eq!(value["contract"], 1);
-        assert!(value["version"].as_str().unwrap_or_default().contains("fixture"));
+        assert!(value["version"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("fixture"));
     }
 
     #[test]
@@ -512,9 +526,10 @@ mod tests {
     fn latex_methods_report_fixture_engine_state_honestly() {
         let fixture = sample();
         let request = envelope::request("c11", "latex.status", json!({}));
-        let status: crate::backend::LatexStatus =
-            serde_json::from_value(envelope::parse_response(&fixture.handle(&request), "c11").expect("应返回 ok"))
-                .expect("应是 LatexStatus");
+        let status: crate::backend::LatexStatus = serde_json::from_value(
+            envelope::parse_response(&fixture.handle(&request), "c11").expect("应返回 ok"),
+        )
+        .expect("应是 LatexStatus");
         assert!(!status.available);
         assert!(
             status
@@ -540,6 +555,29 @@ mod tests {
             .and_then(|reason| reason.as_str())
             .unwrap_or_default();
         assert!(reason.contains("Tectonic"), "{reason}");
+    }
+
+    #[test]
+    fn ris_import_stays_unavailable_in_fixture_mode() {
+        let fixture = sample();
+        let request = envelope::request(
+            "c18",
+            "papers.importRis",
+            json!({
+                "projectId": "p1",
+                "ris": "TY  - JOUR\r\nTI  - 样例\r\nER  - \r\n",
+                "source": "campus",
+                "tags": ["Campus"],
+            }),
+        );
+        let error = envelope::parse_response(&fixture.handle(&request), "c18")
+            .expect_err("样例后端不应伪造 RIS 导入结果");
+        assert_eq!(error.code(), Some("unavailable"));
+        assert!(
+            error.user_message().contains("native core"),
+            "错误文案必须说明 RIS 导入需要 native core：{}",
+            error.user_message()
+        );
     }
 
     #[test]

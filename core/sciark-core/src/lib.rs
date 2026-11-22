@@ -4,8 +4,8 @@
 //! Android (JNI) and Linux (GTK 4) clients:
 //!
 //! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
-//!   `projects.list/open/create`, `settings.get`, `literature.sources/search`,
-//!   `papers.import/list/importPdf/pdf/bibtex`,
+//!   `projects.list/open/create`, `settings.get`, `literature.sources/campusSources/search`,
+//!   `papers.import/importRis/list/importPdf/pdf/bibtex`,
 //!   `drafts.list/get/save/templates/versions/snapshot/restore`,
 //!   `latex.status/compile`) against a local SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
@@ -40,14 +40,19 @@ pub use drafts::{
 pub use error::{CoreError, ErrorCode};
 pub use index::{merge_with_database, projects_from_index};
 pub use latex::{LatexCompileError, LatexCompileResult, LatexParams, LatexStatus};
-pub use literature::{sources as literature_sources, SearchRecord, SourcesResult};
+pub use literature::sources as literature_sources;
+pub use literature::{
+    campus_sources as literature_campus_sources, CampusSource, CampusSourcesResult, SearchRecord,
+    SourcesResult,
+};
 pub use model::{
     Bootstrap, CreateProjectParams, ProjectSummary, ResearchType, Settings, Stage, Theme,
     CONTRACT_VERSION,
 };
 pub use papers::{
-    ImportPapersParams, ImportPdfParams, ImportPdfResult, ImportResult, ListPage, ListPapersParams,
-    ListPapersResult, PaperPdf, PaperPdfParams, PaperRecord, PaperSummary, ValidatedPdfImport,
+    ImportPapersParams, ImportPdfParams, ImportPdfResult, ImportRecord, ImportResult,
+    ImportRisParams, ListPage, ListPapersParams, ListPapersResult, PaperPdf, PaperPdfParams,
+    PaperRecord, PaperSummary, ValidatedPdfImport, ValidatedRisImport,
 };
 pub use paths::CorePaths;
 pub use settings::load_settings;

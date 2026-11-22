@@ -460,6 +460,11 @@
                                         <StackPanel HorizontalAlignment="Right"
                                                     Orientation="Horizontal"
                                                     Spacing="8">
+                                            <Button x:Name="ImportRisButton"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Content="导入 RIS"
+                                                    Click="OnImportRisClick"
+                                                    ToolTipService.ToolTip="从校园数据库 / Web of Science 导出的 .ris 文件；核心会写入 source=campus、标签 Campus" />
                                             <Button x:Name="ImportPdfButton"
                                                     Style="{StaticResource SecondaryButtonStyle}"
                                                     Content="导入 PDF"
@@ -484,6 +489,19 @@
                                             CornerRadius="6"
                                             Padding="12,10">
                                         <TextBlock x:Name="StoredPdfNoteText"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   Foreground="{StaticResource PineDeepBrush}"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
+
+                                    <Border x:Name="RisImportNoteBorder"
+                                            Visibility="Collapsed"
+                                            Background="{StaticResource PineSoftBrush}"
+                                            BorderBrush="{StaticResource PineBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="12,10">
+                                        <TextBlock x:Name="RisImportNoteText"
                                                    Style="{StaticResource BodyTextStyle}"
                                                    Foreground="{StaticResource PineDeepBrush}"
                                                    TextWrapping="Wrap" />

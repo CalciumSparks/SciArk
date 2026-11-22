@@ -97,6 +97,14 @@ class DemoCore(
                             "libsciark_jni.so 的原生构建",
                     )
 
+                // M2.3a RIS 的解析、去重与落库同样由共享内核完成；DemoCore 不解析也不伪造题录。
+                "papers.importRis" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供 RIS 导入；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
+                    )
+
                 "papers.bibtex" ->
                     throw CoreException(
                         code = "unsupported",

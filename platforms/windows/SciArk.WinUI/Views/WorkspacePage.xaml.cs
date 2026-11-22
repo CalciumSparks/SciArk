@@ -40,6 +40,12 @@ public sealed partial class WorkspacePage : Page
     private bool _pdfImportBusy;
     private bool _pdfViewerVisible;
 
+    // M2.3a RIS handoff: campus exports are read locally, then handed to `papers.importRis` as text.
+    private const string RisSource = "campus";
+    private const long RisMaxBytes = 10L * 1024 * 1024;
+    private static readonly string[] RisTags = ["Campus"];
+    private bool _risImportBusy;
+
     public WorkspacePage()
     {
         InitializeComponent();
@@ -738,7 +744,7 @@ public sealed partial class WorkspacePage : Page
 
         _storedPapersLoading = true;
         StoredPapersRefreshButton.IsEnabled = false;
-        UpdatePdfButtons();
+        UpdateLibraryActionButtons();
         StoredPapersCountText.Text = "读取中…";
         ShowStoredPapersState("正在读取当前课题的已收入文献…", error: false);
 
@@ -760,7 +766,7 @@ public sealed partial class WorkspacePage : Page
             if (result.Total == 0)
             {
                 ShowStoredPapersState(
-                    "还没有收入文献。检索后勾选结果并点击「收入当前课题」，文献会保存在当前课题的库中。",
+                    "还没有收入文献。检索后勾选结果并点击「收入当前课题」，或从校园数据库导出 .ris 后点「导入 RIS」，文献会保存在当前课题的库中。",
                     error: false);
             }
             else if (result.Papers.Count < result.Total)
@@ -822,7 +828,7 @@ public sealed partial class WorkspacePage : Page
         {
             _storedPapersLoading = false;
             StoredPapersRefreshButton.IsEnabled = true;
-            UpdatePdfButtons();
+            UpdateLibraryActionButtons();
         }
     }
 
@@ -836,6 +842,198 @@ public sealed partial class WorkspacePage : Page
         StoredPapersStateText.Text = message;
         StoredPapersStateText.Foreground = ResourceBrush(error ? "RedBrush" : "MutedBrush");
         StoredPapersStateText.Visibility = Visibility.Visible;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // RIS handoff (M2.3a: papers.importRis, core 0.7.0). The client only reads the chosen file as
+    // text and hands it to the core, which owns RIS parsing, DOI/title dedupe and storage. The UI
+    // reports exactly the counts the core returned and never fabricates a successful import.
+    // ---------------------------------------------------------------------------------------
+
+    private async void OnImportRisClick(object sender, RoutedEventArgs e)
+    {
+        await ImportRisAsync();
+    }
+
+    private async Task ImportRisAsync()
+    {
+        if (_args is null || _risImportBusy)
+        {
+            return;
+        }
+
+        if (App.MainWindow is null)
+        {
+            ShowRisImportNote("窗口尚未就绪，无法打开 RIS 文件选择器。", error: true);
+            return;
+        }
+
+        string? path;
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            picker.FileTypeFilter.Add(".ris");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null)
+            {
+                return;
+            }
+
+            if (!file.Name.EndsWith(".ris", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowRisImportNote("只能导入 .ris 文件；本次选择没有传给核心。", error: true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(file.Path))
+            {
+                ShowRisImportNote("这个文件没有可读取的本地路径（可能来自虚拟盘或云占位），请先下载到本机再导入。", error: true);
+                return;
+            }
+
+            var info = new FileInfo(file.Path);
+            if (info.Length <= 0)
+            {
+                ShowRisImportNote("这个 RIS 文件是空的，没有任何可导入记录。", error: true);
+                return;
+            }
+
+            if (info.Length > RisMaxBytes)
+            {
+                ShowRisImportNote(
+                    $"这个 RIS 文件有 {FormatPdfSize(info.Length)}，超过核心 10 MB 上限；请拆分后再导入。",
+                    error: true);
+                return;
+            }
+
+            path = file.Path;
+        }
+        catch (Exception ex)
+        {
+            ShowRisImportNote("无法打开文件选择器：" + ex.Message, error: true);
+            return;
+        }
+
+        _risImportBusy = true;
+        UpdateLibraryActionButtons();
+        ShowRisImportNote($"正在读取「{Path.GetFileName(path)}」并交给核心解析…", error: false, warning: true);
+
+        try
+        {
+            string ris;
+            try
+            {
+                // RIS exported by WOS/Scopus is usually UTF-8 (often with a BOM); ReadAllText honors
+                // the BOM and otherwise falls back to UTF-8.
+                ris = await File.ReadAllTextAsync(path);
+            }
+            catch (Exception ex)
+            {
+                ShowRisImportNote("无法读取 RIS 文件：" + ex.Message, error: true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(ris))
+            {
+                ShowRisImportNote("RIS 文件里没有文本内容；没有向核心写入任何记录。", error: true);
+                return;
+            }
+
+            var projectId = _args.Project.Id;
+            var result = await Task.Run(() => App.Core.ImportRis(projectId, ris, RisSource, RisTags));
+
+            var imported = result.Imported;
+            var duplicates = result.Duplicates;
+            string message;
+            var isError = false;
+            var isWarning = false;
+            if (imported == 0 && duplicates == 0)
+            {
+                message = "核心没有从这份 RIS 里解析出可导入记录（0 新增 / 0 重复）。请确认文件由 Web of Science、Scopus 或校园数据库导出，并包含 TY / ER 记录标记。";
+                isError = true;
+            }
+            else if (imported == 0)
+            {
+                message = $"这份 RIS 里的 {duplicates} 条记录都已存在于当前课题（DOI 或标题重复），没有新增条目。";
+                isWarning = true;
+            }
+            else if (duplicates > 0)
+            {
+                message = $"部分导入：新增 {imported} 篇，{duplicates} 篇因 DOI 或标题重复已跳过（来源 campus · 标签 Campus）。";
+                isWarning = true;
+            }
+            else
+            {
+                message = $"已导入 {imported} 篇文献（来源 campus · 标签 Campus）。";
+            }
+
+            await LoadStoredPapersAsync(force: true);
+            if (imported > 0)
+            {
+                message += _storedPapersLoaded
+                    ? $"当前课题文献库共 {_storedPaperTotal} 篇。"
+                    : "文献库刷新失败，请稍后点击「刷新」查看导入结果。";
+            }
+
+            ShowRisImportNote(message, isError, isWarning);
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ShowRisImportNote("找不到原生核心 sciark_core.dll，无法导入 RIS。请先按 README 部署核心。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            ShowRisImportNote(
+                $"当前核心还没有 papers.importRis（{ex.Code}），需要 core 0.7.0；现有文献库不会被改动。更新 sciark_core.dll 后重试。",
+                error: false,
+                warning: true);
+        }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            ShowRisImportNote("课题数据库当前不可用，无法保存 RIS 记录。请返回启动页选择可写数据目录后重试。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code == "not_found")
+        {
+            ShowRisImportNote("核心中找不到当前课题，无法导入 RIS。请返回启动页重新打开课题。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code is "invalid_params" or "invalid_ris" or "ris_too_large" or "too_many_records" or "file_too_large")
+        {
+            ShowRisImportNote($"核心拒绝了这份 RIS（{ex.Code}）：{ex.Message}", error: true);
+        }
+        catch (NativeCoreException ex)
+        {
+            ShowRisImportNote($"导入 RIS 失败（{ex.Code}）：{ex.Message}", error: true);
+        }
+        catch (Exception ex)
+        {
+            ShowRisImportNote("导入 RIS 失败：" + ex.Message, error: true);
+        }
+        finally
+        {
+            _risImportBusy = false;
+            UpdateLibraryActionButtons();
+        }
+    }
+
+    private void ShowRisImportNote(string message, bool error, bool warning = false)
+    {
+        RisImportNoteText.Text = message;
+        var (background, border, foreground) = error
+            ? ("RedSoftBrush", "RedBrush", "RedBrush")
+            : warning
+                ? ("GoldSoftBrush", "GoldBrush", "InkSoftBrush")
+                : ("PineSoftBrush", "PineBrush", "PineDeepBrush");
+        RisImportNoteBorder.Background = ResourceBrush(background);
+        RisImportNoteBorder.BorderBrush = ResourceBrush(border);
+        RisImportNoteText.Foreground = ResourceBrush(foreground);
+        RisImportNoteBorder.Visibility = Visibility.Visible;
     }
 
     // ---------------------------------------------------------------------------------------
@@ -899,7 +1097,7 @@ public sealed partial class WorkspacePage : Page
         }
 
         _pdfImportBusy = true;
-        UpdatePdfButtons();
+        UpdateLibraryActionButtons();
         ShowStoredPdfNote($"正在导入「{Path.GetFileName(path)}」；核心会复制到课题附件目录并校验 PDF…", error: false, warning: true);
 
         try
@@ -962,13 +1160,15 @@ public sealed partial class WorkspacePage : Page
         finally
         {
             _pdfImportBusy = false;
-            UpdatePdfButtons();
+            UpdateLibraryActionButtons();
         }
     }
 
-    private void UpdatePdfButtons()
+    private void UpdateLibraryActionButtons()
     {
-        ImportPdfButton.IsEnabled = !_storedPapersLoading && !_pdfImportBusy;
+        var enabled = !_storedPapersLoading && !_pdfImportBusy && !_risImportBusy;
+        ImportPdfButton.IsEnabled = enabled;
+        ImportRisButton.IsEnabled = enabled;
     }
 
     private void ShowStoredPdfNote(string message, bool error, bool warning = false)

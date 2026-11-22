@@ -171,6 +171,255 @@ pub fn sources() -> SourcesResult {
     SourcesResult { sources }
 }
 
+/// One campus source exposed by `literature.campusSources`.
+///
+/// `searchUrl` is a template: `{q}` is replaced with the URL-encoded query. Sources
+/// without `{q}` (or without any URL) are entry-only, so `manual` is `true` and the UI
+/// must guide the user instead of building a search URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CampusSource {
+    pub id: String,
+    pub label: String,
+    pub group: String,
+    #[serde(rename = "searchUrl", skip_serializing_if = "Option::is_none")]
+    pub search_url: Option<String>,
+    pub manual: bool,
+}
+
+/// `literature.campusSources` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CampusSourcesResult {
+    pub sources: Vec<CampusSource>,
+}
+
+/// Static campus source definition; ids/labels keep the Electron catalog order so a
+/// native client and the Electron UI describe the same 33 sources.
+struct CampusDefinition {
+    id: &'static str,
+    label: &'static str,
+    group: &'static str,
+    search_url: Option<&'static str>,
+}
+
+/// 33 campus sources: 3 built-in channels plus the 30 subscription databases from
+/// `src/shared/sources.ts`. No credentials are carried; URLs are public entry points.
+const CAMPUS_SOURCES: &[CampusDefinition] = &[
+    CampusDefinition {
+        id: "campus-cnki",
+        label: "中国知网",
+        group: "channel",
+        search_url: Some("https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU"),
+    },
+    CampusDefinition {
+        id: "campus-wanfang",
+        label: "万方",
+        group: "channel",
+        search_url: Some("https://s.wanfangdata.com.cn/paper?q={q}"),
+    },
+    CampusDefinition {
+        id: "campus-scholar",
+        label: "Google Scholar",
+        group: "channel",
+        search_url: Some("https://scholar.google.com/scholar?q={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-1",
+        label: "Web of Science",
+        group: "foreign",
+        search_url: Some("https://www.webofscience.com/wos/woscc/basic-search"),
+    },
+    CampusDefinition {
+        id: "campus-db-2",
+        label: "ScienceDirect",
+        group: "foreign",
+        search_url: Some("https://www.sciencedirect.com/search?qs={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-3",
+        label: "SciFinder",
+        group: "foreign",
+        search_url: Some("https://scifinder-n.cas.org/search"),
+    },
+    CampusDefinition {
+        id: "campus-db-4",
+        label: "WILEY",
+        group: "foreign",
+        search_url: Some("https://onlinelibrary.wiley.com/action/doSearch?AllField={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-5",
+        label: "ACS",
+        group: "foreign",
+        search_url: Some("https://pubs.acs.org/action/doSearch?AllField={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-6",
+        label: "RSC",
+        group: "foreign",
+        search_url: Some("https://pubs.rsc.org/en/results?searchtext={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-7",
+        label: "IEEE Electronic Library (IEL)",
+        group: "foreign",
+        search_url: Some("https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-8",
+        label: "国道博硕论文库 DDS",
+        group: "foreign",
+        search_url: Some("https://dds.guodao.cn/result?fast={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-9",
+        label: "Metel 国道教学资源库",
+        group: "foreign",
+        search_url: Some("https://www.metel.cn/search/fast/course?complex={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-10",
+        label: "外文电子图书",
+        group: "foreign",
+        search_url: Some("http://211.87.158.73/"),
+    },
+    CampusDefinition {
+        id: "campus-db-11",
+        label: "优秀传统文化视频库",
+        group: "chinese",
+        search_url: Some("https://www.hnhzjcm.com/huazhijie_pc/#/searchResult/{q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-12",
+        label: "研知科研支持数据库",
+        group: "chinese",
+        search_url: Some("https://yanzhi.kingbooks.com.cn/paper/zs.py?k=TI%3A{q}&co=0&zh=&m=1"),
+    },
+    CampusDefinition {
+        id: "campus-db-13",
+        label: "CNKI 中国知网",
+        group: "chinese",
+        search_url: Some("https://kns.cnki.net/kns8s/defaultresult/index?kw={q}&korder=SU"),
+    },
+    CampusDefinition {
+        id: "campus-db-14",
+        label: "国研网",
+        group: "chinese",
+        search_url: Some("https://www.drcnet.com.cn/"),
+    },
+    CampusDefinition {
+        id: "campus-db-15",
+        label: "高校财经数据库",
+        group: "chinese",
+        search_url: Some("http://www.bjinfobank.com/indexShow.do?method=index"),
+    },
+    CampusDefinition {
+        id: "campus-db-16",
+        label: "北大法宝",
+        group: "chinese",
+        search_url: Some("https://www.pkulaw.com/"),
+    },
+    CampusDefinition {
+        id: "campus-db-17",
+        label: "维普期刊",
+        group: "chinese",
+        search_url: Some("https://qikan.cqvip.com/Qikan/Search/Index?key={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-18",
+        label: "万方数据",
+        group: "chinese",
+        search_url: Some("https://s.wanfangdata.com.cn/paper?q={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-19",
+        label: "超星图书",
+        group: "chinese",
+        search_url: Some("http://www.sslibrary.com/book/search?sw={q}&Field=1"),
+    },
+    CampusDefinition {
+        id: "campus-db-20",
+        label: "方正图书",
+        group: "chinese",
+        search_url: Some("http://211.87.158.70/Usp"),
+    },
+    CampusDefinition {
+        id: "campus-db-21",
+        label: "知心心理资源平台",
+        group: "trial",
+        search_url: Some("https://zxpsy.net/"),
+    },
+    CampusDefinition {
+        id: "campus-db-22",
+        label: "智博（外文学术·科研服务）平台",
+        group: "trial",
+        search_url: Some("https://library.qust.edu.cn/info/1041/3320.htm"),
+    },
+    CampusDefinition {
+        id: "campus-db-23",
+        label: "掌阅精选数字图书馆",
+        group: "trial",
+        search_url: Some("https://se.zhangyue.com/channel/index?appId=da19d331"),
+    },
+    CampusDefinition {
+        id: "campus-db-24",
+        label: "京东读书专业版",
+        group: "trial",
+        search_url: Some("https://m-tob.jd.com/search_dosearch?serch={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-25",
+        label: "书香中国",
+        group: "trial",
+        search_url: Some("https://sxqust.chineseall.cn/search/keyword"),
+    },
+    CampusDefinition {
+        id: "campus-db-26",
+        label: "QQ阅读",
+        group: "trial",
+        search_url: Some("https://jinghecx.com/responsive/list?keyword={q}"),
+    },
+    CampusDefinition {
+        id: "campus-db-27",
+        label: "化学工业出版社电子图书馆",
+        group: "trial",
+        search_url: Some("https://www.cipread.cn/#/classify"),
+    },
+    CampusDefinition {
+        id: "campus-db-28",
+        label: "电子工业出版社（知阅）在线电子书",
+        group: "trial",
+        search_url: Some("https://www.zhiyuebook.com/result?k={q}&type=keyword"),
+    },
+    CampusDefinition {
+        id: "campus-db-29",
+        label: "懒人听书线上资源",
+        group: "trial",
+        search_url: Some("https://library2.lrts.me/lrts/home?org=qusttsg"),
+    },
+    CampusDefinition {
+        id: "campus-db-30",
+        label: "软件通",
+        group: "trial",
+        search_url: Some("https://rjt.softtone.cn/index/search/{q}"),
+    },
+];
+
+/// Build the campus catalogue. `manual` is derived from the URL template so a UI and the
+/// Electron catalog agree on which 13 databases require a hand-copied query.
+pub fn campus_sources() -> CampusSourcesResult {
+    let sources = CAMPUS_SOURCES
+        .iter()
+        .map(|source| CampusSource {
+            id: source.id.to_string(),
+            label: source.label.to_string(),
+            group: source.group.to_string(),
+            search_url: source.search_url.map(str::to_string),
+            manual: !source.search_url.is_some_and(|url| url.contains("{q}")),
+        })
+        .collect();
+    CampusSourcesResult { sources }
+}
+
 /// One normalized record. Also used as the `papers.import` record shape.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -669,7 +918,7 @@ fn parse_openalex_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
                         .author
                         .as_ref()
                         .and_then(|author| author.display_name.as_deref())
-                        .map(|name| collapse_whitespace(name))
+                        .map(collapse_whitespace)
                         .filter(|name| !name.is_empty())
                 })
                 .collect();
@@ -730,9 +979,7 @@ pub fn normalize_doi(value: &str) -> Option<String> {
             doi = rest.trim().to_string();
         }
     }
-    let doi = doi
-        .trim_end_matches(|character: char| matches!(character, '.' | ',' | ';' | ' '))
-        .to_string();
+    let doi = doi.trim_end_matches(['.', ',', ';', ' ']).to_string();
     (!doi.is_empty()).then_some(doi)
 }
 
