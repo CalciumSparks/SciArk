@@ -1690,4 +1690,50 @@ mod tests {
         assert!(!list.papers[1].has_pdf);
         assert!(list.papers[1].pdf_size.is_none());
     }
+
+    /// M2.2 的官方参考负载（`platforms/shared/native-m2_2.sample.json`）。
+    /// 客户端必须原样吃下 new / duplicate / papers.pdf / legacy 四种形态。
+    #[test]
+    fn pdf_payloads_match_the_shared_reference_contract() {
+        const SAMPLE: &str = include_str!("../../../../shared/native-m2_2.sample.json");
+        let sample: Value = serde_json::from_str(SAMPLE).expect("样例负载是 JSON");
+        let example = |name: &str| sample["examples"][name].clone();
+
+        let new: PdfImport = serde_json::from_value(example("papers.importPdf.new"))
+            .expect("应解析新建导入结果");
+        assert_eq!(new.paper_id, "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60");
+        assert_eq!(new.title, "Attention Is All You Need");
+        assert!(new.has_pdf);
+        assert_eq!(new.pdf_size, 524_288);
+        assert!(!new.duplicate);
+
+        let duplicate: PdfImport = serde_json::from_value(example("papers.importPdf.duplicate"))
+            .expect("应解析重复导入结果");
+        assert!(duplicate.duplicate);
+        // 重复导入挂到同一条文献记录上，UI 因此不会多出一行。
+        assert_eq!(duplicate.paper_id, new.paper_id);
+
+        let file: PdfFile =
+            serde_json::from_value(example("papers.pdf")).expect("应解析 papers.pdf 结果");
+        assert_eq!(file.size, 524_288);
+        assert_eq!(file.file_name, "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60.pdf");
+        assert!(
+            file.path.ends_with(&file.file_name),
+            "附件路径应指向返回的文件名：{}",
+            file.path
+        );
+
+        let list: PaperList =
+            serde_json::from_value(example("papers.list")).expect("应解析含附件的文献库");
+        assert_eq!(list.total, 1);
+        assert!(list.papers[0].has_pdf);
+        assert_eq!(list.papers[0].pdf_size, Some(524_288));
+        assert_eq!(list.papers[0].source, "pdf");
+
+        // legacy：core 明确给 false/0，客户端必须按「没有附件」渲染徽标。
+        let legacy: PaperList =
+            serde_json::from_value(example("papers.list.legacy")).expect("应解析旧记录");
+        assert!(!legacy.papers[0].has_pdf);
+        assert_eq!(legacy.papers[0].pdf_size, Some(0));
+    }
 }

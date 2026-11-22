@@ -173,7 +173,7 @@ pub fn orchestrate(
                                     // M2.2：先用与界面「导入 PDF」完全相同的代码路径
                                     // 入库一份样例 PDF，再打开课题页——这样 library.png
                                     // 是真实读取 papers.list 的结果（含 PDF 徽标与打开按钮）。
-                                    let sample_pdf = dir_imported.join("library-sample.pdf");
+                                    let sample_pdf = dir_imported.join("数字转型田野笔记.pdf");
                                     match write_sample_pdf(&sample_pdf) {
                                         Ok(()) => match library::import_pdf_path(
                                             &state_imported,
@@ -226,11 +226,21 @@ pub fn orchestrate(
                                                 widget_text(&library_window, "papers-pdf-status")
                                                     .unwrap_or_else(|| "（未找到）".into())
                                             );
-                                            let path = dir_imported.join("library-pdf.png");
-                                            report(
-                                                "PDF 外部查看器",
-                                                capture_window(&library_window, &path)
-                                                    .map(|()| path),
+                                            // 交给系统查看器是同步调用（WSLg 里真会拉起
+                                            // Chromium），同一回调里立刻截图会拿到空快照：
+                                            // 窗口还没来得及重绘。等一帧之后再截。
+                                            let window_pdf = library_window.clone();
+                                            let dir_pdf = dir_imported.clone();
+                                            glib::timeout_add_local_once(
+                                                Duration::from_millis(400),
+                                                move || {
+                                                    let path = dir_pdf.join("library-pdf.png");
+                                                    report(
+                                                        "PDF 外部查看器",
+                                                        capture_window(&window_pdf, &path)
+                                                            .map(|()| path),
+                                                    );
+                                                },
                                             );
                                         } else {
                                             eprintln!(

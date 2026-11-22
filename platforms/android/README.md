@@ -380,31 +380,34 @@ $bin = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973\toolchains\llvm\prebuilt
 APK 仅打包 `arm64-v8a` 与 `x86_64` 两个 ABI；其他 ABI 的设备会因缺少原生库回退到 DemoCore。
 如需 32 位支持，按同样方式交叉编译并放入 `armeabi-v7a` / `x86`。
 
-> **当前 `libsciark_jni.so` 已按共享内核 0.5.0 重新交叉编译**（M3.2，在 WSL Fedora 43、
+> **当前 `libsciark_jni.so` 已按共享内核 0.6.0 重新交叉编译**（M2.2，在 WSL Fedora 43、
 > Rust 1.96.0 与 Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。产物为
-> arm64-v8a 8,635,288 字节、x86_64 8,401,080 字节；`nm -D` 可见
+> arm64-v8a 8,693,096 字节、x86_64 8,463,736 字节；`nm -D` 可见
 > `Java_com_sciark_core_NativeCore_invoke`，`strings` 可检到
 > `invalid drafts.list/get/save params`、`invalid drafts.versions params`、
-> `invalid papers.bibtex params`、`invalid latex.compile params` 与
+> `invalid papers.bibtex params`、`invalid papers.importPdf params`、
+> `invalid papers.pdf params`、`invalid latex.compile params` 与
 > `typesetting is desktop-only in M3.1`。APK 中经 strip 打包的两个 ABI 库同样包含这些字符串。
 > Windows 本机没有 Rust Android target，构建此类 `.so` 需要 Linux/WSL 加 Android
-> 标准库与 NDK r27。若换回不含 M3.2 方法的旧库，模板/历史/引用会显示真实的
-> `unknown_method` 错误并保留本地编辑，不会伪造数据；`latex.*` 同样保持诚实降级。
+> 标准库与 NDK r27。若换回不含 M2.2 方法的旧库，PDF 导入/预览会显示真实的
+> `unknown_method` 错误并保留本地题录，不会伪造 PDF；草稿、模板、历史与引用同样保持诚实降级。
 
 ## 权限说明
 
 `AndroidManifest.xml` 只声明 `android.permission.INTERNET`。检索请求由共享内核发起，客户端
-Kotlin 层不直接联网；项目文件通过系统文件选择器（SAF）导入，因此不需要存储权限。
+Kotlin 层不直接联网；项目文件与 PDF 都通过系统文件选择器（SAF）导入，因此不需要存储权限。
+PDF 仅在导入瞬间复制到应用私有缓存，交给内核后立即删除缓存副本；预览时只读取内核返回的
+attachments 路径。
 
 ## DemoCore
 
 `data/DemoCore.kt` 是 `SciArkCoreClient` 的内存实现，覆盖 M1 的项目/设置方法与 `core.version`，
 并带有三条演示项目用于 UI 预览。它不落盘，重启后恢复种子数据；输入校验与错误码（`invalid_params`、
 `not_found`、`invalid_response`）和原生内核保持同一套契约。M2/M2.1 方法（`literature.*`、
-`papers.import`、`papers.list`）、M3 草稿方法（`drafts.list/get/save`）、M3.2 写作增强
-（`drafts.templates/versions/snapshot/restore`、`papers.bibtex`）与 M3.1 排版方法
+`papers.import`、`papers.list`、`papers.importPdf`、`papers.pdf`）、M3 草稿方法（`drafts.list/get/save`）、
+M3.2 写作增强（`drafts.templates/versions/snapshot/restore`、`papers.bibtex`）与 M3.1 排版方法
 （`latex.status/compile`）在 DemoCore 中明确返回 `unsupported`，提示安装包含
-`libsciark_jni.so` 的原生构建，而不会生成模拟文献、草稿、模板、历史版本、引用或排版能力。
+`libsciark_jni.so` 的原生构建，而不会生成模拟文献、PDF、草稿、模板、历史版本、引用或排版能力。
 
 ## 设计
 
@@ -418,6 +421,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - M1（已完成）：原生启动页、新建项目、工作区壳、设置展示、契约测试
 - M2（已完成）：真实 JNI 内核接入、文献雷达（检索 / 逐源报告 / 收入课题）
 - M2.1（已完成）：`papers.list` 读回课题文献库，收入后展示总篇数与已存题录
+- M2.2（已完成）：SAF 导入 PDF → 缓存 → `papers.importPdf` attachments、PDF 徽标、`papers.pdf` + `PdfRenderer` 预览
 - M3（基础版已完成）：写作舱的草稿列表/新建/章节正文/LaTeX 源码/保存与字数状态
 - M3.1（已完成）：`latex.status` 桌面端排版能力探测与禁用状态；Android 不编译、不渲染 PDF
 - M3.2（已完成）：模板新建、2 秒防抖自动保存、历史快照/恢复、`papers.bibtex` 引用插入
@@ -426,62 +430,59 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 
 ## 构建验证
 
-本仓库不声称未经执行的构建结果。以下为 M3.2（含 0.5.0 JNI 重建）的实际执行记录
-（2026-11-21，Windows 11 + WSL）：
+本仓库不声称未经执行的构建结果。以下为 M2.2（含 0.6.0 JNI 重建）的实际执行记录
+（2026-11-22，Windows 11 + WSL）：
 
 - 环境：Microsoft OpenJDK 21（`D:\Program Files\Java\jdk-21`；系统默认 Java 25 不能用于
   Gradle）、Android SDK Platform 35、Build-Tools 35.0.0、platform-tools 37.0.3、
   NDK 27.0.12077973、Gradle 8.10.2。因当前网络无法下载 wrapper 分发包，本次构建直接使用
   本机已安装的 Gradle 8.10.2；`gradle-wrapper.properties` 未改动。重建 JNI 使用
   WSL Fedora 43、Rust 1.96.0、Linux NDK r27 的 `aarch64-linux-android26-clang` /
-  `x86_64-linux-android26-clang`，源码为工作区中的共享内核 0.5.0（`drafts.rs`、
-  `templates.rs`、`versions.rs`、`bibtex.rs` 与 `dispatch.rs` 已含
-  `drafts.templates/versions/snapshot/restore` 和 `papers.bibtex`）。
+  `x86_64-linux-android26-clang`，源码为工作区中的共享内核 0.6.0（`papers.rs` 与
+  `dispatch.rs` 已含 `papers.importPdf`、`papers.pdf`，`papers.list` 输出
+  `hasPdf/pdfSize`）。
 - JNI 重建：设置 `SCIARK_NO_TECTONIC=1` 后执行
   `cargo build --release -p sciark-jni --offline`，分别为 arm64-v8a 与 x86_64 交叉编译；
-  arm64-v8a `libsciark_jni.so` 8,635,288 字节、x86_64 8,401,080 字节。
+  arm64-v8a `libsciark_jni.so` 8,693,096 字节、x86_64 8,463,736 字节。
   `file` 确认 ELF64 AArch64 / x86-64、Android 26、NDK r27；
   `nm -D` 显示导出 `Java_com_sciark_core_NativeCore_invoke`，两个库均可检到
-  `invalid drafts.list/get/save params`、`invalid drafts.versions params`、
-  `invalid papers.bibtex params`、`invalid latex.compile params` 与
+  `invalid papers.importPdf params`、`invalid papers.pdf params`、
+  `invalid papers.bibtex params`、`invalid drafts.versions params` 与
   `typesetting is desktop-only in M3.1` 字符串。
 - 构建（含测试）：`gradle --no-daemon -p platforms/android --console=plain clean
-  testDebugUnitTest assembleDebug` → `BUILD SUCCESSFUL in 31s`（42 个任务，22 个执行、
-  20 个来自缓存）。
-- 单元测试：81 个全部通过，0 failures / 0 errors（`CoreContractTest` 25 个、
-  `DemoRepositoryTest` 22 个、`TypesettingTest` 7 个、`WritingDraftsTest` 9 个、
-  `WritingAutosaveTest` 4 个、`WritingHistoryTest` 4 个、`WritingTemplatesTest` 3 个、
-  `CitationsTest` 7 个）。覆盖 `drafts.templates/versions/snapshot/restore` 与
-  `papers.bibtex` 的请求编码和响应解析（含标签去空白、空白标签省略、ids 去重与 200 上限、
-  `thebibliography` 解析）、DemoCore 对新方法的 `unsupported` 语义、2 秒防抖与保存状态文案、
-  模板到草稿的映射、快照排序去重与恢复前置条件，以及引用插入位置、前导空格、
-  `\bibitem` 合并去重与文献筛选。
-- 产物：`app/build/outputs/apk/debug/app-debug.apk`，**23,499,723 字节**，
-  SHA-256 `0446F4DE54C46523786F0E06EC32FD23B81B963B6FF93CBA86C4F4C90C973241`；
-  `aapt dump badging` 显示 `com.sciark.android`，versionCode 6 / versionName 0.5.0，
+  testDebugUnitTest assembleDebug` → `BUILD SUCCESSFUL in 35s`（42 个任务，20 个执行、
+  22 个来自缓存）。随后单独重跑 `testDebugUnitTest` 为 `BUILD SUCCESSFUL in 18s`。
+- 单元测试：97 个全部通过，0 failures / 0 errors（`CoreContractTest` 28 个、
+  `DemoRepositoryTest` 24 个、`PdfSupportTest` 11 个、`TypesettingTest` 7 个、
+  `WritingDraftsTest` 9 个、`WritingAutosaveTest` 4 个、`WritingHistoryTest` 4 个、
+  `WritingTemplatesTest` 3 个、`CitationsTest` 7 个）。M2.2 覆盖 SAF URI 文件名解码与
+  回退、`.pdf` 后缀/`%PDF-` 文件头、0 字节与 50 MiB 边界、缓存文件名清理、
+  `papers.importPdf`/`papers.pdf` 请求编码与响应解析、`papers.list` 的 hasPdf/pdfSize
+  回退、DemoCore `unsupported` 语义，以及预览加载/失败/无伪页/分页夹取状态机。
+- 产物：`app/build/outputs/apk/debug/app-debug.apk`，**23,506,599 字节**，
+  SHA-256 `E2EEB3598CB10EDCF3AAAEFDD0D933643CB978187F623E952073C04F4C1027D7`；
+  `aapt dump badging` 显示 `com.sciark.android`，versionCode 7 / versionName 0.6.0，
   minSdk 26 / targetSdk 35，声明 `android.permission.INTERNET`。
 - APK 内原生库（读取 ZIP 目录与条目字节验证）：`lib/arm64-v8a/libsciark_jni.so`
-  6,393,944 字节、`lib/x86_64/libsciark_jni.so` 6,848,832 字节；从 APK 解出后用
-  `strings` 均能检到 `invalid drafts.versions params`、`invalid papers.bibtex params`
-  与 `typesetting is desktop-only in M3.1`。`libsciark_env.so`（约 4.2 KB）
+  6,438,176 字节、`lib/x86_64/libsciark_jni.so` 6,902,776 字节；从 APK 解出后用
+  `strings` 均能检到 `papers.importPdf`、`papers.pdf` 与
+  `typesetting is desktop-only in M3.1`。`libsciark_env.so`（4,224 / 4,208 字节）
   与 AndroidX 的 `libandroidx.graphics.path.so` 也在包内。
-- 跨端参考：`platforms/shared/native-m3_2.sample.json` 的模板、版本、恢复草稿与
-  `papers.bibtex` 示例与 `CoreContract.kt` 的 `DraftTemplate`、`DraftVersionSummary`、
-  `BibtexResult` 模型一致；`native-m3_1.sample.json` 的 `latex.status` Android 示例
-  （`available:false`、`binary:null`、`reason` 精确匹配）继续与 `LatexStatus`/`Typesetting`
-  一致。
-- 模拟器运行验收（2026-11-22，API 35 x86_64）：
-  - 使用本机 SDK `D:\Android\sdk` 与 AVD `SciArk_API35`（`system-images;android-35;google_apis;x86_64`，pixel_6），无窗口启动：
-    `emulator -avd SciArk_API35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot`。
-  - `adb install -r app/build/outputs/apk/debug/app-debug.apk` 成功；`com.sciark.android/.MainActivity` 启动，启动页显示内核来源 **NativeCore**（不是 DemoCore）。
-  - 通过 UI 新建项目 `Android Native Test`（Materials，实证研究，问题形成），项目 ID
-    `5be06295-642b-4980-ae48-cafd84befef8`；M2 选择 Crossref + OpenAlex 搜索
-    `perovskite solar cell`，20+20 条、去重后 10 条，勾选 1 条收入后 `papers.list` 显示 1 篇。
-  - M3 通过「模板…」创建「中文期刊论文」草稿（6 节），2 秒防抖自动保存显示「已保存」；
-    「历史版本」对话框可打开并成功创建 `未命名快照`。截图：
-    `docs/screenshots/native/android-{library-import,writing-template,writing-snapshot}.png`。
-  - 未完成：引用插入/恢复流程没有在模拟器上点到底；未跑 ARM64 模拟器；无应用内 PDF 排版。
-  - 运行时仍受 Android 模拟器性能影响；冷启动约 2–3 秒，网络检索约 3–5 秒。
+- 契约来源：共享内核 0.6.0 的 `papers.rs`（`ImportPdfParams/ImportPdfResult`、
+  `PaperPdfParams/PaperPdf`、`PaperSummary.hasPdf/pdfSize`）与 `dispatch.rs` 的
+  `papers.importPdf`/`papers.pdf` 分支；协议文档 `protocol/native-core-v1.md` 的
+  M2.2 章节与 `platforms/shared/native-m2_2.sample.json` 已补齐，示例中的
+  `pdfSize:524288`、`hasPdf:true`、`pdfSize:0` 旧记录回退与 `papers.pdf` 的
+  `path/size/fileName` 三键均与 `CoreContract.kt` 的宽容模型一致。核心答复确认：
+  `importPdf` 成功时 `hasPdf:true`、`pdfSize>0`；`papers.pdf` 始终输出三键；
+  `papers.list` 始终输出 13 键（旧记录 `hasPdf:false/pdfSize:0`）。
+- 运行时验收（2026-11-22，Android API 35 x86_64 模拟器，NativeCore）：
+  `papers.importPdf` 经系统 SAF 选择 `/sdcard/Download/test.pdf`（6,015 B），
+  成功后文献行显示 `PDF · 5.9 KB`；点击「预览 PDF」打开 `PdfRenderer` 预览，
+  标题 `PDF 预览 · PdfRenderer`，1/1 页，附件文件名为内核生成的
+  `3ce71e93-3536-45da-88fc-44dcd85cc8a1.pdf`。截图
+  `docs/screenshots/native/android-pdf-preview.png`。本轮仍未覆盖重复 PDF、
+  超 50 MiB、错误文件头和 ARM64 真机。
 - 增量打包注意：替换 `jniLibs` 后先 `clean` 再 `assembleDebug`；未 clean 的增量打包可能
   复用旧 APK 并留下未被 ZIP 目录引用的旧库数据，使产物异常增大（M2.1 曾观察到
   28,705,835 字节，clean 后恢复）。

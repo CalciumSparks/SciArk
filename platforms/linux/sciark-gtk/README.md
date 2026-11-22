@@ -1,10 +1,10 @@
-# SciArk GTK 4 客户端（Linux，M3.2）
+# SciArk GTK 4 客户端（Linux，M2.2 + M3.2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
-当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M3 写作舱基础 +
-M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
+当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.2 PDF 附件（导入 /
+外部打开）+ M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -14,6 +14,12 @@ M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
 - 已收入文献库：模块 02 顶部的「已收入文献」卡片经 `papers.list` 显示课题文献总数
   与最近 50 篇（标题 / 年份 / 期刊或会议 / 来源）；打开课题即读取，导入成功后立即刷新，
   空库与读取失败是两种独立状态；
+- PDF 附件（M2.2）：卡片右上角「导入 PDF」用 GTK 文件选择器（只列 PDF）把本地 PDF 交给
+  `papers.importPdf`，core 复制到数据目录并返回 `{paperId, title, hasPdf, pdfSize, duplicate}`；
+  每行显示 PDF 徽标与大小（`PDF · 609 B` / `无 PDF`），有附件时可点「打开 PDF」经
+  `papers.pdf` 取回真实路径并交给系统查看器，界面明确标注「外部查看器」——应用内不渲染
+  PDF。重复导入（DOI 或标题相同）会挂到已有记录并显示「已挂到现有记录」，源文件不存在、
+  超过 50 MiB、记录没有附件都显示 core 的真实错误；
 - 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
   与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
   LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
@@ -42,8 +48,8 @@ M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
   `protocol/native-core-v1.md` 的 JSON envelope；
 - 也可用 `--fixture` 或 `--no-default-features` 以本地 JSON 样例独立运行
-  （样例不联网：文献检索、文献库、草稿、版本与 BibTeX 都会明确提示改用 native core，
-  模板目录是 core 的静态数据，样例后端照原样返回，不伪造其它数据）。
+  （样例不联网：文献检索、文献库、草稿、版本、BibTeX 与 PDF 附件都会明确提示改用
+  native core，模板目录是 core 的静态数据，样例后端照原样返回，不伪造其它数据）。
 
 ![启动器](screenshots/launch.png)
 
@@ -270,9 +276,9 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 
 `core.version`、`app.bootstrap`、`projects.list`、`projects.open`、
 `projects.create`、`settings.get`、`literature.sources`、`literature.search`、
-`papers.import`、`papers.list`、`papers.bibtex`、`drafts.list`、`drafts.get`、
-`drafts.save`、`drafts.templates`、`drafts.versions`、`drafts.snapshot`、
-`drafts.restore`、`latex.status`、`latex.compile`。
+`papers.import`、`papers.list`、`papers.importPdf`、`papers.pdf`、`papers.bibtex`、
+`drafts.list`、`drafts.get`、`drafts.save`、`drafts.templates`、`drafts.versions`、
+`drafts.snapshot`、`drafts.restore`、`latex.status`、`latex.compile`。
 
 `literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
 仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
@@ -283,6 +289,16 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 `papers` 表尚不存在时返回空列表而不是错误；客户端只渲染当前页，总数大于已显示
 条数时在卡片底部标注还有更多。样例后端对 `papers.list` 返回 `unavailable`，
 不返回任何编造文献。
+
+M2.2 的 PDF 附件使用三个方法：`papers.importPdf {projectId, sourcePath, title?,
+authors?, year?, doi?}` → `{paperId, title, hasPdf, pdfSize, duplicate}`、
+`papers.pdf {projectId, paperId}` → `{path, size, fileName}`，以及 `papers.list` 新增的
+`hasPdf` / `pdfSize` 两个只读列（旧 core 不返回时按 `false` / 缺省处理，界面显示
+「无 PDF」）。GTK 只传本地路径，PDF 由 core 复制到 `<dataDir>/attachments/<uuid>.pdf`
+并做 50 MiB 上限与重复检测：DOI 归一化后相同、或标题归一化后相同即视为同一条文献，
+`duplicate:true` 且 PDF 挂到已有记录上，列表中不会多出一行。源文件不存在、不是 PDF、
+超过上限都是 `invalid_params`；`papers.pdf` 找不到附件是 `not_found`——客户端按 code
+显示不同文案，不把失败当成功。样例后端对这两个方法返回 `unavailable`。
 
 M3 写作舱使用 `drafts.list {projectId}`、`drafts.get {projectId, draftId?}` 与
 `drafts.save {projectId, draft}`。`drafts.list` 返回按更新时间倒序的草稿摘要
@@ -355,7 +371,7 @@ src/
     create_dialog.rs   新建课题表单
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
-    library.rs         M2.1 已收入文献：计数、分页列表、空/错误状态
+    library.rs         M2.1 已收入文献 + M2.2 PDF 附件：计数、分页列表、导入、徽标、外部打开
     writing.rs         M3/M3.1/M3.2 写作舱：草稿、章节、模板、自动保存、版本历史、引用、编译预览
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
@@ -380,6 +396,12 @@ src/
 - 文献检索不下载 PDF、不需要账号或密钥；结果只取元数据。
 - 已收入文献库一次只显示最近 50 篇（`papers.list` 单页），卡片底部用 `total`
   标注课题真实总数；翻页/搜索留待后续里程碑。
+- M2.2 只做「导入本地 PDF + 交给系统查看器」：应用内不渲染 PDF、不做批注/页码跳转，
+  也不提供删除附件或替换附件的按钮（重复导入会挂到已有记录）。PDF 由 core 复制进
+  数据目录（上限 50 MiB），因此移动或删除原始文件不影响附件；但要备份课题数据目录
+  才能带走附件。
+- `papers.importPdf` 的标题默认取文件名（去掉 `.pdf`），需要作者/年份时由 core 或后续
+  里程碑补全；本里程碑界面不提供「导入时填写元数据」的表单。
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。

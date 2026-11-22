@@ -1,8 +1,8 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 + M3 / M3.1 / M3.2 写作舱）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 + M3 / M3.1 / M3.2 写作舱）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
-并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库**，以及 M3 / M3.1 / M3.2 的
+并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件**，以及 M3 / M3.1 / M3.2 的
 **写作舱草稿编辑器、本机 LaTeX 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
@@ -13,6 +13,9 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
 - **已收入文献库**（02）：收入后调用 `papers.list`，显示当前课题库总篇数和按时间倒序的
   已收入文献（标题 / 年份 / 期刊 / 来源）；打开课题时自动重读，可手动刷新；空库、分页截断、
   核心未部署、存储不可写都有独立文案
+- **PDF 附件**（02，M2.2）：`papers.importPdf` 把本机 PDF 复制进 NativeCore 附件目录并挂到文献上，
+  `papers.pdf` 取回本机副本，库行显示 `PDF · 大小` 徽标；「打开 PDF」在应用内 WebView2 查看器中
+  阅读，不调用系统浏览器，也不删除或移动原文件
 - **写作舱**（06）：`drafts.list / get / save` 的草稿列表与标题、章节列表、LaTeX 源码编辑器
   （等宽、主 tab）与章节内容编辑器（次 tab）、保存按钮；打开课题时重读，空课题可创建空白草稿；
   显示核心返回的保存时间与字数；核心没有 drafts 契约时明确降级
@@ -152,6 +155,29 @@ M2 的文献雷达和结构化 `storage_error` 需要 `core.version` 0.2.0 的 D
 `papers.list` 需要 **core 0.3.0**。若部署的仍是 0.2.0，文献库卡片会显示「当前核心还没有
 papers.list」，雷达检索和收入本身仍可使用。
 
+### PDF 附件（M2.2）
+
+已收入文献卡片右上角提供「导入 PDF」，每篇带附件的文献显示 `PDF · 大小` 绿色徽标和「打开 PDF」：
+
+- **导入**：`FileOpenPicker` 只接受 `.pdf`，选中后调用 `papers.importPdf {projectId, sourcePath}`
+  （不发送额外书目信息，核心按 DOI、再按标题去重）。核心把源文件复制到
+  `<dataDir>/attachments/<uuid>.pdf`，**不移动、不修改、不删除源文件**；同 DOI / 同标题的文献
+  只挂附件并返回 `duplicate:true`，不会新增重复行。界面按结果提示「已导入 / 已挂到已有文献」并
+  自动刷新库列表；核心没有该方法时显示金色提示「需要 core 0.6.0」，导入按钮禁用
+- **徽标与大小**：`papers.list` 的 `hasPdf` / `pdfSize` 来自核心存储的附件元数据；客户端不探测
+  文件系统，也不伪造 PDF 标记。老核心不返回这两个字段时恢复为 `false` / `0`，行内不显示徽标
+- **查看**：点「打开 PDF」调用 `papers.pdf {projectId, paperId}`，核心返回本机绝对路径、当前
+  磁盘大小与存储文件名；应用内 `WebView2` 以 `file://` 打开这份**本机附件副本**，显示文件名、
+  大小和「本机附件副本」说明。关闭预览时先把查看器导航到 `about:blank` 再收起，释放 WebView2
+  对文件的占用；不复制第二份文件，也不改动附件。`not_found`（文献无附件 / 文件已移动）显示红色
+  错误条，查看器保持关闭
+- **失败不污染列表**：导入失败（文件不是 `.pdf`、超过 50 MiB、不是常规文件、核心未部署、
+  存储不可写）只更新卡片内的提示条，已收入文献列表保持原样；重复导入按核心的 `duplicate`
+  语义报告，不显示成新增
+
+`papers.importPdf` / `papers.pdf` / `hasPdf` / `pdfSize` 需要 **core 0.6.0** 的 DLL；0.5.0 上
+PDF 按钮走降级提示，文献库其余功能仍正常。
+
 ## 写作舱（06）
 
 模块 06 的草稿编辑器全部走核心 `drafts.*`，客户端不直接打开 SQLite、不缓存草稿：
@@ -247,7 +273,8 @@ platforms/windows/
 ├─ copy-core.ps1            # 部署 sciark_core.dll 到输出目录
 ├─ SciArk.NativeCore/       # 无 UI 依赖的契约 + P/Invoke 客户端（可被探针/其他壳复用）
 │  ├─ NativeCoreClient.cs   #   JSON 信封、DllImportResolver、Probe、类型化方法
-│  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 雷达与文献库类型
+│  ├─ CoreContracts.cs      #   ProjectSummary / Settings / Bootstrap / Create / M2 雷达、文献库与 PDF 元数据
+│  ├─ PdfContracts.cs       #   papers.importPdf / papers.pdf 的导入结果与本机附件模型
 │  ├─ DraftContracts.cs     #   drafts.list/get/save 的草稿、章节、保存请求模型
 │  ├─ LatexContracts.cs     #   latex.status / latex.compile 的状态、错误与编译结果模型
 │  ├─ DraftM32Contracts.cs  #   模板、版本快照、恢复与 BibTeX 结果模型
@@ -255,7 +282,7 @@ platforms/windows/
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
 │  └─ NativeCoreStatus.cs   #   状态模型（Unknown/Ready/MissingLibrary/Failed）
-├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析、papers/drafts/latex 往返
+├─ SciArk.NativeCore.Probe/ # 无头验证：合约、降级路径、项目文件解析、papers/drafts/latex/PDF 往返
 └─ SciArk.WinUI/
    ├─ Styles/Theme.xaml     # paper/pine 调色板、字体、Light 主题覆盖
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
@@ -281,7 +308,7 @@ $env:SCIARK_PROBE_LIBRARY = '1'
 $env:SCIARK_PROBE_LATEX = '1'
 $env:SCIARK_PROBE_LATEX_CTEX = '1'
 $env:SCIARK_PROBE_LATEX_TMP = '<scratch dir>\native-temp'
-$env:SCIARK_PROBE_DEMO = '1'   # 额外造一个带两篇文献的演示课题，供写作舱截图使用
+$env:SCIARK_PROBE_DEMO = '1'   # 额外造一个带两篇文献与一个 PDF 附件的演示课题，供写作舱 / PDF 截图使用
 $env:SCIARK_TECTONIC = '<repo>\resources\tectonic\tectonic.exe'
 $env:SCIARK_TECTONIC_CACHE = '<repo>\resources\tectonic\cache'
 dotnet run --project platforms\windows\SciArk.NativeCore.Probe
@@ -311,7 +338,14 @@ M3.2 的写作工具检查：`DraftTemplateListResult` / `DraftVersionListResult
 `drafts.versions` → 修改后用 `drafts.restore` 恢复标题 / 章节 / 模板、再确认历史仍保留 →
 导入两篇文献 → `papers.bibtex` 空 ids 与两篇 ids 的键唯一性与 `thebibliography` 形状。设置
 `SCIARK_PROBE_DEMO=1` 时再创建一个带两篇文献的「城市河流微塑料的沉降通量」课题，供
-`artifacts/capture-writing-m32.ps1` 截取模板 / 引用 / 版本 / 恢复界面。
+`artifacts/capture-writing-m32.ps1` 截取模板 / 引用 / 版本 / 恢复界面；其中第一篇文献还会通过
+`papers.importPdf` 挂上一个内联生成的最小 PDF，供 `artifacts/capture-m22.ps1` 截取文献库徽标与
+应用内查看器。
+M2.2 的 PDF 附件检查：`PdfImportResult` / `PaperPdfResult` / `PaperListResult.hasPdf+pdfSize` 的
+JSON 形状、0.5.0 核心上的 `unknown_method` 降级；设置 `SCIARK_PROBE_LIBRARY=1` 时创建一次性课题 →
+导入一个真实最小 PDF → `papers.list` 的 `hasPdf` / `pdfSize` 一致 → `papers.pdf` 返回存在的
+本机文件 / 大小 / `.pdf` 文件名 → 同 DOI 再导入得到 `duplicate:true` 且 paper 行数不变 →
+未知 paper id 报错。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
@@ -329,10 +363,12 @@ M3.2 的写作工具检查：`DraftTemplateListResult` / `DraftVersionListResult
 - [写作舱版本历史（M3.2）：带说明的快照、字数与时间](docs/screenshots/native/winui-writing-m32-versions.png)
 - [写作舱恢复确认（M3.2）：说明恢复前自动快照](docs/screenshots/native/winui-writing-m32-restore.png)
 - [写作舱恢复完成（M3.2）：历史保留、标题恢复、恢复前快照入列](docs/screenshots/native/winui-writing-m32-restored.png)
+- [已收入文献库 PDF 徽标（M2.2）：导入 PDF 按钮、`PDF · 601 B` 与「打开 PDF」](docs/screenshots/m22-library.png)
+- [应用内 PDF 查看器（M2.2）：WebView2 阅读 `papers.pdf` 返回的本机附件副本](docs/screenshots/m22-viewer.png)
 
-实测记录（2026-11-21，.NET SDK 9.0.321，M3.2 使用 `sciark_core.dll` **0.5.0** / contract 1，
-`11,996,465` 字节，SHA256 `8177A25D3860C481357552B147F9EA396BDE28CB453257D6E1D167F61D56934F`；
-M3 / M3.1 的 0.4.0 / 0.4.1 记录保留在表中）：
+实测记录（2026-11-22，.NET SDK 9.0.321，M2.2 使用 `sciark_core.dll` **0.6.0** / contract 1，
+`12,053,658` 字节，SHA256 `CB24BCD9F66E5C78F4ECBF48B265B721D99BB48E8E8ADCE58FE346ADEFA46938`；
+M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
@@ -342,6 +378,10 @@ M3 / M3.1 的 0.4.0 / 0.4.1 记录保留在表中）：
 | 探针（core 0.4.1 + 排版） | 同上再加 `SCIARK_PROBE_LATEX='1'`、`SCIARK_PROBE_LATEX_CTEX='1'`、`SCIARK_PROBE_LATEX_TMP='<scratch>\native-temp'`、`SCIARK_TECTONIC`、`SCIARK_TECTONIC_CACHE` | **64/64 通过，退出码 0**；`papers` 12 项 + `drafts` 11 项 + `latex.status` / 空 source 校验 / 真实编译最小 article / ctexart 中文文档 |
 | 探针（core 0.4.0 排版降级） | 0.4.0 DLL + `SCIARK_PROBE_LATEX='1'` | 39/39 通过；`latex.*` 为 JSON `unknown_method`，界面显示金色提示并禁用编译 |
 | 探针（core 0.5.0 + M3.2） | `SCIARK_CORE_DLL=<0.5.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **76/76 通过，退出码 0**；含 `drafts.templates` / `snapshot` / `versions` / `restore`、`papers.bibtex` 两篇键唯一与 `thebibliography`，以及演示课题两篇文献 |
+| 探针（core 0.6.0 + PDF） | `SCIARK_CORE_DLL=<0.6.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **88/88 通过，退出码 0**；含 `papers.importPdf` 新论文 + 附件、重复 DOI 复用同一 paper、`papers.list` 的 `hasPdf` / `pdfSize`、`papers.pdf` 的路径 / 大小 / 文件名、未知 paper 报错，以及演示课题的 PDF 挂载 |
+| 探针（core 0.5.0 PDF 降级） | 0.5.0 DLL、`SCIARK_PROBE_LIBRARY=0` | **51/51 通过，退出码 0**；`papers.importPdf` / `papers.pdf` 为 JSON `unknown_method`，界面显示金色「需要 core 0.6.0」提示，导入按钮禁用 |
+| 文献库 PDF 徽标 | 02 → 已收入文献（演示课题，一篇带附件） | `PDF · 601 B` 绿色徽标、行内「打开 PDF」、「导入 PDF」按钮；`papers.list` 返回 `hasPdf:true` / `pdfSize:601`（截图 `m22-library.png`） |
+| 应用内 PDF 查看 | 02 → 已收入文献 → 打开 PDF | 调用 `papers.pdf` 后 WebView2 显示本机附件副本（`SciArk M2.2 PDF attachment`），标题显示存储文件名 / 大小 / 「本机附件副本」，关闭按钮可用（截图 `m22-viewer.png`） |
 | 写作舱模板选择器 | 06 → 「从模板新建」 | 四套模板卡片（English Article / 中文期刊论文 / Research Report / IEEE Conference Paper）与「使用」按钮；`使用模板 中文期刊论文` 创建 ctexart 草稿 |
 | 写作舱自动保存 + 引用 | 模板创建 → 改标题 → 插入引用 → 选中 River microplastics → 插入 | 状态行「已插入 \cite{wei2024river}，并补充 1 条参考文献条目」；LaTeX 源码含 `\cite{wei2024river}` 与唯一 `\section*{References}` / `thebibliography`；页脚「已保存 … · 自动保存」 |
 | 写作舱版本历史 | 版本历史 → 输入说明「初稿快照」→ 创建快照 | 列表显示「初稿快照 · 0 字 · 刚刚 · 短 id」；恢复按钮与「恢复前会自动创建快照」说明可见 |
@@ -387,6 +427,9 @@ Release 构建不包含这些分支。
 - `SCIARK_WINUI_PREVIEW` 是 Debug 专用；发布构建不包含
 - 文献库当前一次读取最近 200 篇（`limit=200, offset=0`）；核心的 `papers.list` 已支持分页，
   界面暂未做翻页，超过 200 篇时会明确显示「共 N 篇 · 显示最近 200 篇」
+- PDF 附件（M2.2）：只支持单文件 `.pdf`（上限 50 MiB，由核心校验），不做批量导入、重命名、
+  删除附件或全文检索；查看器复用 WinUI 的 WebView2（需要系统 WebView2 运行时），关闭预览即
+  释放文件占用，附件本身由 NativeCore 保存在 `<dataDir>/attachments/`，客户端不复制第二份
 - 写作舱（M3.2）：LaTeX 源码 / 章节内容可编辑并由核心持久化；模板、1.5 秒自动保存、版本
   快照与恢复、引用插入均已接通。排版预览依赖本机 Tectonic（通过 `SCIARK_TECTONIC` /
   `SCIARK_TECTONIC_CACHE` 指定，未内嵌引擎），首次编译需要网络下载宏包；`.docx` 导出与协作
