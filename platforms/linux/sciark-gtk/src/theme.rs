@@ -624,6 +624,19 @@ paned > separator:hover {
   color: #5f6e63;
   font-size: 12px;
 }
+/* M2.2：PDF 徽标（有附件时带大小，没有时如实写「无 PDF」）。 */
+.library-pdf-badge {
+  background-color: #e3ebe4;
+  color: #244d40;
+  border-radius: 8px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.library-pdf-none {
+  background-color: transparent;
+  color: #8c988f;
+  border: 1px dashed #d6cfbf;
+}
 .library-footer {
   font-size: 11px;
   margin-top: 2px;

@@ -10,7 +10,7 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{glib, graphene};
 
-use super::{create_dialog, storage, workspace, AppState};
+use super::{create_dialog, library, storage, workspace, AppState};
 
 /// 依次截取启动器、新建表单与工作区，然后退出（`--keep-open` 时保留窗口）。
 pub fn orchestrate(
@@ -169,6 +169,30 @@ pub fn orchestrate(
                                         maybe_quit(&app_imported, quit_after);
                                         return;
                                     };
+
+                                    // M2.2：先用与界面「导入 PDF」完全相同的代码路径
+                                    // 入库一份样例 PDF，再打开课题页——这样 library.png
+                                    // 是真实读取 papers.list 的结果（含 PDF 徽标与打开按钮）。
+                                    let sample_pdf = dir_imported.join("library-sample.pdf");
+                                    match write_sample_pdf(&sample_pdf) {
+                                        Ok(()) => match library::import_pdf_path(
+                                            &state_imported,
+                                            &project.id,
+                                            &sample_pdf,
+                                        ) {
+                                            Ok(imported) => eprintln!(
+                                                "PDF 入库（papers.importPdf）：标题={} · {} 字节 · duplicate={}",
+                                                imported.title, imported.pdf_size, imported.duplicate
+                                            ),
+                                            Err(error) => {
+                                                eprintln!("PDF 入库失败：{error:?}")
+                                            }
+                                        },
+                                        Err(error) => {
+                                            eprintln!("无法写出样例 PDF {}：{error}", sample_pdf.display())
+                                        }
+                                    }
+
                                     let library_window =
                                         workspace::open(&app_imported, &state_imported, &project);
                                     select_module(&library_window, "02");
@@ -189,6 +213,30 @@ pub fn orchestrate(
                                             capture_window(&library_window, &path)
                                                 .map(|()| path),
                                         );
+
+                                        // M2.2：点第一行的「打开 PDF」。papers.pdf 与交给
+                                        // 系统查看器都是同步完成的，所以点完立刻就能读到真实
+                                        // 状态（WSL 镜像若没注册 PDF handler，这里会如实报错）。
+                                        if find_widget(library_window.upcast_ref(), "paper-pdf-0")
+                                            .is_some()
+                                        {
+                                            click_button(&library_window, "paper-pdf-0");
+                                            eprintln!(
+                                                "PDF 打开状态：{}",
+                                                widget_text(&library_window, "papers-pdf-status")
+                                                    .unwrap_or_else(|| "（未找到）".into())
+                                            );
+                                            let path = dir_imported.join("library-pdf.png");
+                                            report(
+                                                "PDF 外部查看器",
+                                                capture_window(&library_window, &path)
+                                                    .map(|()| path),
+                                            );
+                                        } else {
+                                            eprintln!(
+                                                "文献库没有「打开 PDF」按钮：PDF 入库可能失败，跳过 library-pdf.png"
+                                            );
+                                        }
 
                                         // M3 写作舱：新课题没有草稿，页面打开时会自动
                                         // 落一份空白骨架草稿；这里填标题/LaTeX/章节正文
@@ -712,6 +760,75 @@ fn report(name: &str, result: Result<PathBuf, String>) {
     match result {
         Ok(path) => eprintln!("{name}截图已保存：{}", path.display()),
         Err(error) => eprintln!("{name}截图失败：{error}"),
+    }
+}
+
+/// 给截图脚本用：生成一页结构完整的最小 PDF，不依赖任何外部工具。
+///
+/// 只用于 `--capture` 里的 M2.2 附件演示；xref 偏移按实际字节位置计算，
+/// 因此生成的文件是合法的 PDF（Chromium、evince 等都能打开）。
+fn write_sample_pdf(path: &Path) -> std::io::Result<()> {
+    let content = "BT /F1 24 Tf 72 760 Td (SciArk PDF attachment sample) Tj ET\n";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>".to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{}endstream",
+            content.len(),
+            content
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+
+    let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, object).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for offset in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            objects.len() + 1,
+            xref
+        )
+        .as_bytes(),
+    );
+    std::fs::write(path, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_sample_pdf;
+
+    #[test]
+    fn sample_pdf_is_a_valid_single_page_document() {
+        let path = std::env::temp_dir().join(format!(
+            "sciark-gtk-sample-pdf-{}.pdf",
+            std::process::id()
+        ));
+        write_sample_pdf(&path).expect("生成样例 PDF");
+        let bytes = std::fs::read(&path).expect("读取样例 PDF");
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.starts_with("%PDF-1.4"), "缺少 PDF 头");
+        assert!(text.contains("/Type /Page "), "缺少页面对象");
+        assert!(text.contains("startxref"), "缺少 xref 入口");
+        assert!(text.trim_end().ends_with("%%EOF"), "缺少文件结尾");
+        // xref 里的偏移必须真的指向对象起始位置，否则查看器会重建/报错。
+        let start: usize = text
+            .rsplit("startxref\n")
+            .next()
+            .and_then(|tail| tail.split('\n').next())
+            .and_then(|offset| offset.trim().parse().ok())
+            .expect("startxref 偏移");
+        assert_eq!(&bytes[start..start + 4], b"xref");
+        let _ = std::fs::remove_file(&path);
     }
 }
 

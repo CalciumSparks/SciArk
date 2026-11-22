@@ -13,12 +13,15 @@
 //! never migrates or writes anything.
 
 use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params_from_iter, Connection};
 
 use crate::error::CoreError;
 use crate::literature::normalize_doi;
+use crate::paths::display_path;
 use crate::store::{now_iso8601, table_columns};
 
 /// Native table, compatible with the Electron `papers` table for the shared columns.
@@ -34,6 +37,8 @@ CREATE TABLE IF NOT EXISTS papers (\n\
     abstract TEXT NOT NULL DEFAULT '',\n\
     url TEXT,\n\
     source TEXT NOT NULL DEFAULT 'manual',\n\
+    pdf_path TEXT,\n\
+    pdf_size INTEGER,\n\
     created_at TEXT NOT NULL\n\
 );";
 
@@ -48,6 +53,8 @@ const ADDITIVE_PAPER_COLUMNS: &[(&str, &str)] = &[
     ("abstract", "TEXT NOT NULL DEFAULT ''"),
     ("url", "TEXT"),
     ("source", "TEXT NOT NULL DEFAULT 'manual'"),
+    ("pdf_path", "TEXT"),
+    ("pdf_size", "INTEGER"),
     ("created_at", "TEXT NOT NULL DEFAULT ''"),
 ];
 
@@ -95,6 +102,69 @@ pub struct ImportResult {
     pub duplicates: usize,
 }
 
+/// Maximum accepted PDF attachment size (50 MiB).
+pub const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
+
+/// `papers.importPdf` params. `title` falls back to the source file stem.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPdfParams {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub source_path: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    #[serde(default)]
+    pub year: Option<i64>,
+    #[serde(default)]
+    pub doi: Option<String>,
+}
+
+/// Validated `papers.importPdf` input, including the resolved source metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedPdfImport {
+    pub project_id: String,
+    pub source_path: PathBuf,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub year: Option<i64>,
+    pub doi: Option<String>,
+    pub size: i64,
+}
+
+/// `papers.importPdf` result. `hasPdf` is always `true` on success.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPdfResult {
+    pub paper_id: String,
+    pub title: String,
+    pub has_pdf: bool,
+    pub pdf_size: i64,
+    pub duplicate: bool,
+}
+
+/// `papers.pdf` params.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperPdfParams {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub paper_id: String,
+}
+
+/// `papers.pdf` result. The path is absolute and `fileName` is the attachment name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperPdf {
+    pub path: String,
+    pub size: i64,
+    pub file_name: String,
+}
+
 /// Default page size for `papers.list`.
 pub const DEFAULT_LIST_LIMIT: i64 = 50;
 /// Maximum page size for `papers.list` (same bound as a literature page).
@@ -139,6 +209,8 @@ pub struct PaperSummary {
     pub citation_count: i64,
     pub tags: Vec<String>,
     pub added_at: String,
+    pub has_pdf: bool,
+    pub pdf_size: i64,
 }
 
 /// `papers.list` result: the requested page plus the project's total row count.
@@ -245,6 +317,17 @@ pub fn list_papers(
         (false, true) => "COALESCE(created_at, '')",
         (false, false) => "''",
     };
+    let has_pdf = if has("pdf_path") {
+        "CASE WHEN COALESCE(pdf_path, '') <> '' THEN 1 ELSE 0 END"
+    } else {
+        "0"
+    };
+    let pdf_size = if has("pdf_path") && has("pdf_size") {
+        "CASE WHEN COALESCE(pdf_path, '') <> '' \
+         THEN COALESCE(CAST(pdf_size AS INTEGER), 0) ELSE 0 END"
+    } else {
+        "0"
+    };
 
     let total: i64 = conn
         .query_row(
@@ -262,7 +345,7 @@ pub fn list_papers(
 
     let sql = format!(
         "SELECT id, title, {authors}, {year}, {venue}, {doi}, {abstract_text}, \
-         {source}, {citation_count}, {tags}, {time_expr} \
+         {source}, {citation_count}, {tags}, {time_expr}, {has_pdf}, {pdf_size} \
          FROM papers WHERE project_id = ?1 \
          ORDER BY {time_expr} DESC, id ASC LIMIT ?2 OFFSET ?3"
     );
@@ -287,6 +370,8 @@ pub fn list_papers(
                     citation_count: row.get(8)?,
                     tags: parse_string_array(&raw_tags),
                     added_at: row.get(10)?,
+                    has_pdf: row.get::<_, i64>(11)? != 0,
+                    pdf_size: row.get(12)?,
                 })
             },
         )
@@ -379,6 +464,427 @@ pub fn validate_import(
         records.push(normalized);
     }
     Ok((project_id, records))
+}
+
+/// Validate `papers.importPdf` params and resolve the source file.
+///
+/// The source must be a readable, non-empty regular `.pdf` file of at most
+/// [`MAX_PDF_BYTES`]. A blank `title` falls back to the source file stem; a source name
+/// without a usable stem falls back to `未命名文献`.
+pub fn validate_import_pdf(params: ImportPdfParams) -> Result<ValidatedPdfImport, CoreError> {
+    let project_id = params.project_id.trim().to_string();
+    if project_id.is_empty() {
+        return Err(CoreError::invalid_params(
+            "params.projectId must be a non-empty string",
+        ));
+    }
+    if params.source_path.trim().is_empty() {
+        return Err(CoreError::invalid_params(
+            "params.sourcePath must be a non-empty string",
+        ));
+    }
+
+    let source_path = PathBuf::from(&params.source_path);
+    let is_pdf = source_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
+    if !is_pdf {
+        return Err(CoreError::invalid_params(
+            "params.sourcePath must point to a .pdf file",
+        ));
+    }
+
+    let file = fs::File::open(&source_path).map_err(|err| {
+        CoreError::invalid_params(format!(
+            "params.sourcePath must be a readable PDF file: {err}"
+        ))
+    })?;
+    let metadata = file
+        .metadata()
+        .map_err(|err| CoreError::invalid_params(format!("cannot read PDF metadata: {err}")))?;
+    if !metadata.is_file() {
+        return Err(CoreError::invalid_params(
+            "params.sourcePath must point to a regular file",
+        ));
+    }
+    let size = metadata.len();
+    if size == 0 {
+        return Err(CoreError::invalid_params("PDF file is empty"));
+    }
+    if size > MAX_PDF_BYTES {
+        return Err(CoreError::invalid_params(format!(
+            "PDF file exceeds the {} MiB limit",
+            MAX_PDF_BYTES / (1024 * 1024)
+        )));
+    }
+
+    let fallback_title = source_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::trim)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("未命名文献")
+        .to_string();
+    let title = params
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_string)
+        .unwrap_or(fallback_title);
+    let authors = params
+        .authors
+        .iter()
+        .map(|author| author.trim().to_string())
+        .filter(|author| !author.is_empty())
+        .collect();
+    if let Some(year) = params.year {
+        if !(0..=3000).contains(&year) {
+            return Err(CoreError::invalid_params(
+                "params.year must be between 0 and 3000",
+            ));
+        }
+    }
+
+    Ok(ValidatedPdfImport {
+        project_id,
+        source_path,
+        title,
+        authors,
+        year: params.year,
+        doi: params.doi.as_deref().and_then(normalize_doi),
+        size: i64::try_from(size)
+            .map_err(|_| CoreError::invalid_params("PDF file is too large"))?,
+    })
+}
+
+/// Validate `papers.pdf` params.
+pub fn validate_pdf_params(params: PaperPdfParams) -> Result<(String, String), CoreError> {
+    let project_id = params.project_id.trim().to_string();
+    if project_id.is_empty() {
+        return Err(CoreError::invalid_params(
+            "params.projectId must be a non-empty string",
+        ));
+    }
+    let paper_id = params.paper_id.trim().to_string();
+    if paper_id.is_empty() {
+        return Err(CoreError::invalid_params(
+            "params.paperId must be a non-empty string",
+        ));
+    }
+    Ok((project_id, paper_id))
+}
+
+/// Import a PDF attachment and create or update its paper row.
+///
+/// De-duplication is scoped to the project: a normalized DOI match wins over a
+/// normalized title match. When an existing paper is found, only the attachment
+/// columns are updated; the stored title and bibliographic fields are left untouched.
+pub fn import_pdf(
+    conn: &Connection,
+    data_dir: &Path,
+    input: &ValidatedPdfImport,
+) -> Result<ImportPdfResult, CoreError> {
+    ensure_papers_schema(conn)?;
+
+    let existing =
+        find_duplicate_paper(conn, &input.project_id, input.doi.as_deref(), &input.title)?;
+    let attachment_id = uuid::Uuid::new_v4().to_string();
+    let (attachment_path, pdf_size) =
+        store_pdf_attachment(&input.source_path, data_dir, &attachment_id)?;
+
+    let stored_path = display_path(&attachment_path);
+    let db_result = match existing {
+        Some((paper_id, title)) => {
+            attach_pdf_to_existing(conn, &input.project_id, &paper_id, &stored_path, pdf_size).map(
+                |()| ImportPdfResult {
+                    paper_id,
+                    title,
+                    has_pdf: true,
+                    pdf_size,
+                    duplicate: true,
+                },
+            )
+        }
+        None => {
+            insert_pdf_paper(conn, input, &stored_path, pdf_size).map(|paper_id| ImportPdfResult {
+                paper_id,
+                title: input.title.clone(),
+                has_pdf: true,
+                pdf_size,
+                duplicate: false,
+            })
+        }
+    };
+
+    match db_result {
+        Ok(result) => Ok(result),
+        Err(err) => {
+            // The database write failed; do not leave an unreferenced attachment behind.
+            let _ = fs::remove_file(&attachment_path);
+            Err(err)
+        }
+    }
+}
+
+/// Resolve one paper's PDF attachment. The file is checked on disk, so a database row
+/// whose attachment was deleted or moved reports `not_found` instead of a dead path.
+pub fn paper_pdf(
+    conn: &Connection,
+    data_dir: &Path,
+    project_id: &str,
+    paper_id: &str,
+) -> Result<PaperPdf, CoreError> {
+    let columns = table_columns(conn, "papers")?;
+    if columns.is_empty() {
+        return Err(paper_not_found(paper_id));
+    }
+    let missing: Vec<&str> = REQUIRED_PAPER_COLUMNS
+        .iter()
+        .copied()
+        .filter(|required| !columns.iter().any(|column| column == required))
+        .collect();
+    if !missing.is_empty() {
+        return Err(CoreError::storage(format!(
+            "existing papers table is missing required column(s): {}",
+            missing.join(", ")
+        )));
+    }
+    if !columns.iter().any(|column| column == "pdf_path") {
+        return Err(not_found_pdf(paper_id));
+    }
+
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT pdf_path FROM papers WHERE id = ?1 AND project_id = ?2",
+            rusqlite::params![paper_id, project_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| match err {
+            rusqlite::Error::QueryReturnedNoRows => paper_not_found(paper_id),
+            other => CoreError::storage(format!("cannot read paper attachment: {other}")),
+        })?;
+    let stored = stored.unwrap_or_default();
+    if stored.trim().is_empty() {
+        return Err(not_found_pdf(paper_id));
+    }
+
+    let stored_path = PathBuf::from(stored.trim());
+    let path = if stored_path.is_absolute() {
+        stored_path
+    } else {
+        absolute_data_dir(data_dir)?.join(stored_path)
+    };
+    let metadata = fs::metadata(&path).map_err(|_| not_found_pdf(paper_id))?;
+    if !metadata.is_file() {
+        return Err(not_found_pdf(paper_id));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_string();
+
+    Ok(PaperPdf {
+        path: display_path(&path),
+        size: i64::try_from(metadata.len())
+            .map_err(|_| CoreError::storage("PDF file is too large"))?,
+        file_name,
+    })
+}
+
+fn paper_not_found(paper_id: &str) -> CoreError {
+    CoreError::not_found(format!(
+        "paper not found in the native database: {paper_id}"
+    ))
+}
+
+fn not_found_pdf(paper_id: &str) -> CoreError {
+    CoreError::not_found(format!(
+        "paper does not have a readable PDF attachment: {paper_id}"
+    ))
+}
+
+fn absolute_data_dir(data_dir: &Path) -> Result<PathBuf, CoreError> {
+    if data_dir.is_absolute() {
+        return Ok(data_dir.to_path_buf());
+    }
+    std::env::current_dir()
+        .map(|cwd| cwd.join(data_dir))
+        .map_err(|err| CoreError::storage(format!("cannot resolve data directory: {err}")))
+}
+
+fn store_pdf_attachment(
+    source: &Path,
+    data_dir: &Path,
+    attachment_id: &str,
+) -> Result<(PathBuf, i64), CoreError> {
+    let directory = absolute_data_dir(data_dir)?.join("attachments");
+    fs::create_dir_all(&directory).map_err(|err| {
+        CoreError::storage(format!("cannot create PDF attachment directory: {err}"))
+    })?;
+    let destination = directory.join(format!("{attachment_id}.pdf"));
+    let temporary = directory.join(format!("{attachment_id}.pdf.tmp"));
+
+    let result = (|| {
+        fs::copy(source, &temporary)
+            .map_err(|err| CoreError::storage(format!("cannot copy PDF attachment: {err}")))?;
+        fs::rename(&temporary, &destination)
+            .map_err(|err| CoreError::storage(format!("cannot store PDF attachment: {err}")))?;
+        let size = fs::metadata(&destination)
+            .map_err(|err| CoreError::storage(format!("cannot read PDF attachment: {err}")))?
+            .len();
+        let size = i64::try_from(size).map_err(|_| CoreError::storage("PDF file is too large"))?;
+        Ok((destination.clone(), size))
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+        let _ = fs::remove_file(&destination);
+    }
+    result
+}
+
+fn find_duplicate_paper(
+    conn: &Connection,
+    project_id: &str,
+    doi: Option<&str>,
+    title: &str,
+) -> Result<Option<(String, String)>, CoreError> {
+    let mut stmt = conn
+        .prepare("SELECT id, title, doi FROM papers WHERE project_id = ?1 ORDER BY id ASC")
+        .map_err(|err| CoreError::storage(format!("cannot query papers: {err}")))?;
+    let rows = stmt
+        .query_map([project_id], |row| {
+            let id: String = row.get(0)?;
+            let title: String = row.get(1)?;
+            let doi: Option<String> = row.get(2)?;
+            Ok((id, title, doi))
+        })
+        .map_err(|err| CoreError::storage(format!("cannot query papers: {err}")))?;
+
+    let title_key = crate::literature::normalize_title_key(title);
+    let mut title_match = None;
+    for row in rows {
+        let (id, existing_title, existing_doi) =
+            row.map_err(|err| CoreError::storage(format!("cannot read paper row: {err}")))?;
+        if let (Some(input_doi), Some(existing_doi)) = (doi, existing_doi.as_deref()) {
+            if normalize_doi(existing_doi).as_deref() == Some(input_doi) {
+                return Ok(Some((id, existing_title)));
+            }
+        }
+        if title_match.is_none()
+            && crate::literature::normalize_title_key(&existing_title) == title_key
+        {
+            title_match = Some((id, existing_title));
+        }
+    }
+    Ok(title_match)
+}
+
+fn insert_pdf_paper(
+    conn: &Connection,
+    input: &ValidatedPdfImport,
+    stored_path: &str,
+    pdf_size: i64,
+) -> Result<String, CoreError> {
+    let columns = table_columns(conn, "papers")?;
+    let has = |name: &str| columns.iter().any(|column| column == name);
+    let authors_json = serde_json::to_string(&input.authors)
+        .map_err(|err| CoreError::internal(format!("cannot encode authors: {err}")))?;
+    let now = now_iso8601();
+    let paper_id = uuid::Uuid::new_v4().to_string();
+
+    let mut names: Vec<&str> = vec!["id", "project_id", "title"];
+    let mut values: Vec<SqlValue> = vec![
+        SqlValue::Text(paper_id.clone()),
+        SqlValue::Text(input.project_id.clone()),
+        SqlValue::Text(input.title.clone()),
+    ];
+    let mut push = |name: &'static str, value: SqlValue| {
+        if has(name) {
+            names.push(name);
+            values.push(value);
+        }
+    };
+
+    push("authors_json", SqlValue::Text(authors_json.clone()));
+    push("authors", SqlValue::Text(authors_json));
+    push(
+        "year",
+        input.year.map(SqlValue::Integer).unwrap_or(SqlValue::Null),
+    );
+    push("venue", SqlValue::Text(String::new()));
+    push(
+        "doi",
+        input
+            .doi
+            .clone()
+            .map(SqlValue::Text)
+            .unwrap_or(SqlValue::Null),
+    );
+    push("abstract", SqlValue::Text(String::new()));
+    push("url", SqlValue::Null);
+    push("source", SqlValue::Text("pdf".to_string()));
+    push("created_at", SqlValue::Text(now.clone()));
+    push("added_at", SqlValue::Text(now.clone()));
+    push("updated_at", SqlValue::Text(now));
+    push("pdf_path", SqlValue::Text(stored_path.to_string()));
+    push("pdf_size", SqlValue::Integer(pdf_size));
+
+    let placeholders = (1..=names.len())
+        .map(|index| format!("?{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "INSERT INTO papers ({}) VALUES ({placeholders})",
+        names.join(", ")
+    );
+    conn.execute(&sql, params_from_iter(values.iter()))
+        .map_err(|err| CoreError::storage(format!("cannot insert paper: {err}")))?;
+    Ok(paper_id)
+}
+
+fn attach_pdf_to_existing(
+    conn: &Connection,
+    project_id: &str,
+    paper_id: &str,
+    stored_path: &str,
+    pdf_size: i64,
+) -> Result<(), CoreError> {
+    let columns = table_columns(conn, "papers")?;
+    let has = |name: &str| columns.iter().any(|column| column == name);
+
+    let mut names: Vec<&str> = vec!["pdf_path", "pdf_size"];
+    let mut values: Vec<SqlValue> = vec![
+        SqlValue::Text(stored_path.to_string()),
+        SqlValue::Integer(pdf_size),
+    ];
+    if has("updated_at") {
+        names.push("updated_at");
+        values.push(SqlValue::Text(now_iso8601()));
+    }
+    let assignments = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| format!("{name} = ?{}", index + 1))
+        .collect::<Vec<_>>()
+        .join(", ");
+    values.push(SqlValue::Text(paper_id.to_string()));
+    values.push(SqlValue::Text(project_id.to_string()));
+    let sql = format!(
+        "UPDATE papers SET {assignments} WHERE id = ?{} AND project_id = ?{}",
+        names.len() + 1,
+        names.len() + 2
+    );
+    let changed = conn
+        .execute(&sql, params_from_iter(values.iter()))
+        .map_err(|err| CoreError::storage(format!("cannot attach PDF to paper: {err}")))?;
+    if changed == 0 {
+        return Err(paper_not_found(paper_id));
+    }
+    Ok(())
 }
 
 /// Create (or extend) the `papers` table. Idempotent; safe on Electron-created tables.

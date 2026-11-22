@@ -189,6 +189,42 @@ impl Core {
                 let result = papers::import_papers(&conn, &project_id, &records)?;
                 to_value(&result, "papers import result")
             }
+            "papers.importPdf" => {
+                let input: papers::ImportPdfParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.importPdf params: {err}"))
+                    })?;
+                let input = papers::validate_import_pdf(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &input.project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {}",
+                        input.project_id
+                    )));
+                }
+                let result = papers::import_pdf(&conn, &self.paths.data_dir, &input)?;
+                to_value(&result, "papers import PDF result")
+            }
+            "papers.pdf" => {
+                let input: papers::PaperPdfParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.pdf params: {err}"))
+                    })?;
+                let (project_id, paper_id) = papers::validate_pdf_params(input)?;
+                if !self.paths.db_path.exists() {
+                    return Err(CoreError::not_found(format!(
+                        "paper not found in the native database: {paper_id}"
+                    )));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = papers::paper_pdf(&conn, &self.paths.data_dir, &project_id, &paper_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "paper PDF")
+            }
             "papers.list" => {
                 let input: papers::ListPapersParams =
                     serde_json::from_value(params).map_err(|err| {

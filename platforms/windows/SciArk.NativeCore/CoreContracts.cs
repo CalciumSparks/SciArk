@@ -230,6 +230,17 @@ public sealed class PaperSummary
     /// <summary>ISO-8601 timestamp; empty when the database predates the native schema.</summary>
     [JsonPropertyName("addedAt")]
     public string AddedAt { get; set; } = string.Empty;
+
+    /// <summary>
+    /// True when the core stored a PDF attachment for this paper (core 0.6.0 / M2.2). Older cores
+    /// omit the field and it stays false, so the UI shows no PDF affordance instead of inventing one.
+    /// </summary>
+    [JsonPropertyName("hasPdf")]
+    public bool HasPdf { get; set; }
+
+    /// <summary>Size of the stored PDF in bytes; zero when the paper has no attachment.</summary>
+    [JsonPropertyName("pdfSize")]
+    public long PdfSize { get; set; }
 }
 
 /// <summary>Result of <c>papers.list</c>: a page of stored papers plus the project's total.</summary>

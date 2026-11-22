@@ -310,6 +310,63 @@ mod tests {
         let bogus = client.restore_draft(&created.id, &updated.id, "no-such-version");
         assert_eq!(bogus.unwrap_err().code(), Some("not_found"));
 
+        // ---- M2.2：PDF 附件（真实 SQLite + 真实文件复制）-------------------
+        // core 只是把源文件复制进数据目录，不做 PDF 语法校验，所以这里用一段
+        // 带 %PDF 头的字节就够验证往返；界面上的样例 PDF 另由截图脚本生成。
+        let source_pdf = dir.join("gtk-roundtrip-sample.pdf");
+        std::fs::write(&source_pdf, b"%PDF-1.4\n% SciArk GTK roundtrip sample\n")
+            .expect("写出样例 PDF");
+        let pdf = client
+            .import_pdf(&created.id, &source_pdf.to_string_lossy(), Some("GTK PDF 往返"))
+            .expect("papers.importPdf");
+        assert!(!pdf.paper_id.is_empty(), "core 应返回文献 id");
+        assert!(pdf.has_pdf);
+        assert!(pdf.pdf_size > 0, "PDF 大小应来自复制后的文件");
+        assert!(!pdf.duplicate, "首次导入不应判为重复");
+
+        // papers.list 必须对这条记录返回 hasPdf/pdfSize，界面据此显示徽标。
+        let listed = client.list_papers(&created.id, 50, 0).expect("papers.list PDF 列");
+        let attached = listed
+            .papers
+            .iter()
+            .find(|paper| paper.id == pdf.paper_id)
+            .expect("导入的文献应在列表里");
+        assert!(attached.has_pdf, "papers.list 应返回 hasPdf");
+        assert_eq!(attached.pdf_size, Some(pdf.pdf_size as u64));
+
+        // papers.pdf 返回绝对路径，文件必须真的存在且大小一致。
+        let file = client
+            .paper_pdf(&created.id, &pdf.paper_id)
+            .expect("papers.pdf");
+        assert!(!file.file_name.is_empty());
+        let stored = std::path::Path::new(&file.path);
+        assert!(stored.is_absolute(), "附件路径应为绝对路径：{}", file.path);
+        assert!(stored.is_file(), "附件文件应存在：{}", file.path);
+        assert_eq!(file.size, std::fs::metadata(stored).expect("读取附件元数据").len());
+
+        // 同一篇文献再导入一次：core 复用记录并标记 duplicate，不新建第二行。
+        let again = client
+            .import_pdf(&created.id, &source_pdf.to_string_lossy(), Some("GTK PDF 往返"))
+            .expect("papers.importPdf 重复");
+        assert!(again.duplicate, "同名文献应判为重复");
+        assert_eq!(again.paper_id, pdf.paper_id);
+        let after = client.list_papers(&created.id, 50, 0).expect("papers.list 重复后");
+        assert_eq!(after.total, 3, "重复导入不应新增文献行");
+
+        // 不存在的文献 / 不存在的源文件都必须是明确的错误码。
+        let missing_pdf = client.paper_pdf(&created.id, "no-such-paper");
+        assert_eq!(missing_pdf.unwrap_err().code(), Some("not_found"));
+        let missing_source = client.import_pdf(
+            &created.id,
+            &dir.join("not-here.pdf").to_string_lossy(),
+            None,
+        );
+        assert_eq!(
+            missing_source.unwrap_err().code(),
+            Some("invalid_params"),
+            "源文件不存在属于参数错误，界面要如实提示"
+        );
+
         // M3.1：latex.status 只探测本机 Tectonic，不编译、不写草稿；
         // 0.4.0 还没有该方法时跳过，0.4.1 起自动覆盖真实探测。
         match client.latex_status() {

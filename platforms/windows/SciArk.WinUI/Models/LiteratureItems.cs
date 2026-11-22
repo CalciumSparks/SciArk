@@ -102,14 +102,21 @@ public sealed class StoredPaperItem
     public StoredPaperItem(PaperSummary paper)
     {
         Paper = paper;
+        Id = paper.Id;
         Title = string.IsNullOrWhiteSpace(paper.Title) ? "（没有标题）" : paper.Title.Trim();
         YearLabel = paper.Year?.ToString(CultureInfo.InvariantCulture) ?? "年份未知";
         VenueLabel = string.IsNullOrWhiteSpace(paper.Venue) ? "来源未注明" : paper.Venue.Trim();
         MetaLine = $"{YearLabel} · {VenueLabel}";
         SourceLabel = UiText.LiteratureSourceLabel(paper.Source);
+        HasPdf = paper.HasPdf && paper.PdfSize > 0;
+        PdfSize = paper.PdfSize;
+        PdfLabel = HasPdf ? $"PDF · {FormatPdfSize(paper.PdfSize)}" : string.Empty;
+        PdfVisibility = HasPdf ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public PaperSummary Paper { get; }
+
+    public string Id { get; }
 
     public string Title { get; }
 
@@ -120,6 +127,21 @@ public sealed class StoredPaperItem
     public string MetaLine { get; }
 
     public string SourceLabel { get; }
+
+    public bool HasPdf { get; }
+
+    public long PdfSize { get; }
+
+    public string PdfLabel { get; }
+
+    public Visibility PdfVisibility { get; }
+
+    private static string FormatPdfSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / 1024d / 1024d:0.0} MB",
+        >= 1024 => $"{bytes / 1024d:0.0} KB",
+        _ => $"{bytes} B"
+    };
 }
 
 /// <summary>Row model for one per-source report chip above the results.</summary>

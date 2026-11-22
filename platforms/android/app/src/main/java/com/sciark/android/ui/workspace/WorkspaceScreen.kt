@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.PdfImportUiState
+import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
@@ -71,6 +73,9 @@ fun WorkspaceScreen(
     dataDir: String,
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
+    pdfImport: PdfImportUiState,
+    pdfPreview: PdfPreviewUiState,
+    pdfCallbacks: PdfCallbacks,
     writing: WritingUiState,
     writingCallbacks: WritingCallbacks,
     onSelectModule: (String) -> Unit,
@@ -117,6 +122,9 @@ fun WorkspaceScreen(
                 dataDir = dataDir,
                 literature = literature,
                 library = library,
+                pdfImport = pdfImport,
+                pdfPreview = pdfPreview,
+                pdfCallbacks = pdfCallbacks,
                 writing = writing,
                 writingCallbacks = writingCallbacks,
                 onLiteratureQueryChange = onLiteratureQueryChange,
@@ -226,6 +234,9 @@ private fun ModuleBody(
     dataDir: String,
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
+    pdfImport: PdfImportUiState,
+    pdfPreview: PdfPreviewUiState,
+    pdfCallbacks: PdfCallbacks,
     writing: WritingUiState,
     writingCallbacks: WritingCallbacks,
     onLiteratureQueryChange: (String) -> Unit,
@@ -245,7 +256,10 @@ private fun ModuleBody(
             project = project,
             literature = literature,
             library = library,
+            pdfImport = pdfImport,
+            pdfPreview = pdfPreview,
             coreLabel = coreLabel,
+            pdfCallbacks = pdfCallbacks,
             onQueryChange = onLiteratureQueryChange,
             onToggleSource = onToggleLiteratureSource,
             onLimitChange = onLiteratureLimitChange,
@@ -306,7 +320,7 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
     }
 
     Spacer(Modifier.height(22.dp))
-    SectionHeader(index = "04", title = "M3 能力", description = "Android 原生客户端当前提供的范围")
+    SectionHeader(index = "04", title = "M2–M3 能力", description = "Android 原生客户端当前提供的范围")
     Spacer(Modifier.height(10.dp))
     SectionCard {
         Bullet("启动页最近项目、本地项目文件导入与新建项目")
@@ -315,6 +329,8 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
         Bullet("写作舱：草稿列表与读取、章节正文和 LaTeX 源码编辑、drafts.save 保存")
         Bullet("M3.2 写作：drafts.templates 模板新建、2 秒防抖自动保存、历史快照/恢复")
         Bullet("M3.2 引用：papers.list 选择文献，papers.bibtex 在光标处插入 \\cite 并合并参考文献")
+        Bullet("M2.2 PDF：SAF 选择后复制进缓存，papers.importPdf 写入内核 attachments，列表显示真实 PDF 徽标")
+        Bullet("M2.2 预览：papers.pdf 返回真实路径，Android PdfRenderer 渲染并翻页")
         Bullet("排版状态：读取 latex.status 并明确标注 Android 为桌面端专属，不伪造 PDF")
         Bullet("工作区模块导航；计算 / AI / 协作随后续内核接入")
         Spacer(Modifier.height(10.dp))
@@ -397,6 +413,7 @@ private fun SettingsModule(
         DetailRow("写作增强", "templates / versions / snapshot / restore · 2 秒自动保存")
         DetailRow("引用", "papers.list + papers.bibtex · 光标插入 \\cite")
         DetailRow("排版", "latex.status · Android 桌面端专属")
+        DetailRow("PDF", "papers.importPdf / papers.pdf · SAF + PdfRenderer")
         DetailRow("项目文件", project.filePath ?: "未关联")
     }
 
@@ -405,7 +422,7 @@ private fun SettingsModule(
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.5.0 · M3.2 里程碑",
+            text = "SciArk Android 0.6.0 · M2.2 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
@@ -419,7 +436,7 @@ private fun SettingsModule(
 
     Spacer(Modifier.height(16.dp))
     TintedNote(
-        text = "Android 客户端不申请网络权限，也不读写项目数据库。",
+        text = "Android 客户端不直接读写项目数据库；网络仅由共享内核用于文献检索。",
         container = PineSoft,
         contentColor = PineDeep,
     )

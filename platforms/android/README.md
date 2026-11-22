@@ -1,4 +1,4 @@
-# SciArk Android（M1–M3.2）
+# SciArk Android（M1–M3.2，含 M2.2 PDF）
 
 SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
 
@@ -7,6 +7,10 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
   展示逐源报告、选择条目并收入当前课题。
 - **M2.1**：收入后通过 `papers.list` 从共享内核读回课题文献库，显示总篇数与已存题录
   （标题 / 年份 / 出版物 / 来源）；空库与读取失败都有明确状态。
+- **M2.2**：文献库支持 SAF 选择 PDF、复制到应用缓存后调用 `papers.importPdf` 写入内核
+  attachments，列表显示真实 PDF 徽标与大小；`papers.pdf` 返回成功后用 Android
+  `PdfRenderer` 渲染真实第 1 页并支持前后翻页。没有内核能力、没有文件或渲染失败时如实报错，
+  不生成占位 PDF。
 - **M3（基础版）**：新增「06 写作舱」，通过 `drafts.list/get/save` 读写共享内核中的
   LaTeX 草稿：草稿列表与新建、章节页签、章节正文编辑、LaTeX 源码编辑、保存、
   字数统计与未保存/已保存状态。
@@ -22,9 +26,9 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
 应用优先加载随 APK 打包的 `libsciark_jni.so` 调用共享内核；原生库缺失或加载失败时自动回退到纯
 Kotlin 的 `DemoCore`，界面顶部明确标注「预览内核 DemoCore · 项目仅存于内存」。DemoCore 只实现
 M1 的项目/设置方法与 `core.version`；`literature.*`、`papers.import`、`papers.list`、
-`drafts.list/get/save/templates/versions/snapshot/restore`、`papers.bibtex` 与
-`latex.status/compile` 会返回明确的 `unsupported` 错误，
-**不会伪造检索结果、文献库、草稿、模板、历史版本、引用或排版能力**。
+`papers.importPdf`、`papers.pdf`、`drafts.list/get/save/templates/versions/snapshot/restore`、
+`papers.bibtex` 与 `latex.status/compile` 会返回明确的 `unsupported` 错误，
+**不会伪造检索结果、文献库、PDF、草稿、模板、历史版本、引用或排版能力**。
 
 ## 目录
 
@@ -41,12 +45,13 @@ platforms/android/
 │   ├── java/com/sciark/core/           # NativeCore（JNI 入口，包名固定 com.sciark.core）
 │   ├── java/com/sciark/android/
 │   │   ├── MainActivity.kt
-│   │   ├── data/                       # 契约、仓库、DemoCore、草稿/排版状态模型、内核选择
-│   │   └── ui/                         # 启动页、新建、工作区、文献雷达、写作舱、组件、主题
+│   │   ├── data/                       # 契约、仓库、DemoCore、草稿/排版/PDF 状态模型、内核选择
+│   │   └── ui/                         # 启动页、新建、工作区、文献雷达、写作舱、PDF 预览、组件、主题
 │   └── res/                            # 主题、颜色、图标
 ├── app/src/test/java/com/sciark/android/data/
 │   ├── CoreContractTest.kt             # JSON 信封 / M2–M3.2 契约解析与编码
 │   ├── DemoRepositoryTest.kt           # DemoCore、仓库往返、unsupported 语义
+│   ├── PdfSupportTest.kt               # PDF 命名/大小/文件头与预览状态机
 │   ├── TypesettingTest.kt              # latex.status 状态模型与禁用语义
 │   ├── WritingDraftsTest.kt            # 草稿本地模型：字数、脏标记、保存请求
 │   ├── WritingAutosaveTest.kt          # 2 秒防抖条件与保存状态文案
@@ -146,7 +151,7 @@ cd platforms/android
 
 ```json
 {"id":"...","method":"core.version","params":{}}
-{"id":"...","ok":true,"result":{"version":"0.5.0","contract":1}}
+{"id":"...","ok":true,"result":{"version":"0.6.0","contract":1}}
 {"id":"...","ok":false,"error":{"code":"not_found","message":"没有找到项目"}}
 ```
 
@@ -164,7 +169,24 @@ M2.1 新增：
   `id/title/authors/year/venue/doi/abstract/source/citationCount/tags/addedAt`，缺失字段按
   `""` / `[]` / `null` / `0` 回退，`year`、`doi` 允许为 `null`。未知 `projectId` 返回空库而不是错误；
   参数非法由内核返回 `invalid_params`。仓库层 `ProjectRepository.listPapers(projectId, limit, offset)`
-  负责编码请求与解析结果，Android 端不直接读取 SQLite。
+  负责编码请求与解析结果，Android 端不直接读取 SQLite。M2.2 起每条文献另有
+  `hasPdf`（bool）与 `pdfSize`（int，无 PDF 时为 0）。
+
+M2.2 新增（共享内核 0.6.0）：
+
+- `papers.importPdf`（参数 `projectId/sourcePath` 必填，可选 `title/authors/year/doi`）→
+  `{paperId,title,hasPdf,pdfSize,duplicate}`。`sourcePath` 必须是内核进程可读的本地 `.pdf`；
+  Android 端先由 SAF 读入并复制到应用缓存，再把绝对路径交给内核。内核校验 `.pdf` 后缀、
+  `%PDF-` 文件头与 50 MiB 上限，把文件复制到 `dataDir/attachments/<uuid>.pdf`，并写
+  `pdf_path` / `pdf_size`。标题缺省时取文件名；按 DOI/标题匹配到既有文献时把 PDF 附着到
+  该文献并返回 `duplicate:true`，不重复建记录。源文件为空、超过上限、不可读或不是 PDF
+  会返回 `invalid_params`；课题不存在返回 `not_found`。
+- `papers.pdf`（参数 `projectId/paperId`）→ `{path,size,fileName}`。内核确认文献属于该课题
+  且附件真实存在后返回绝对路径；文献不存在或无 PDF 返回 `not_found`。Android 端只读取
+  该路径，不自行拼接 attachments 路径。
+- 仓库方法为 `ProjectRepository.importPdf(projectId, sourcePath, title?)` 与
+  `paperPdf(projectId, paperId)`；契约模型在 `CoreContract.kt`，纯命名/校验/预览状态机在
+  `data/PdfSupport.kt`，可脱离 Android 运行时做 JVM 测试。
 
 M3 新增（共享内核 0.4.0）：
 
@@ -279,6 +301,26 @@ M3.2 的模板、历史与引用纯模型分别在 `data/WritingTemplates.kt`、
   插入 `\cite{a,b}`，并把返回的 `thebibliography` 合并进源码。已有参考文献条目按原顺序保留、
   按 `\bibitem{key}` 去重、新条目追加，全篇只保留一个 `thebibliography` 块。
 - 排版状态卡片保持 M3.1 的桌面端专属禁用态；本版本不在 Android 上编译或渲染 PDF。
+
+## M2.2 PDF 导入与预览
+
+文献雷达的「已收入文献」卡片提供 `＋ 导入 PDF`：
+
+- 通过 `ActivityResultContracts.OpenDocument` 打开系统文件选择器（MIME
+  `application/pdf`），不需要存储权限。选中后查询 `OpenableColumns.DISPLAY_NAME`，在 IO
+  线程把字节读入 `cacheDir/pdf-import/`，边复制边校验：前 5 字节必须是 `%PDF-`，总大小
+  必须大于 0 且不超过 50 MiB；失败会删除半成品缓存并显示原因。
+- 复制完成后把缓存文件的绝对路径交给 `papers.importPdf`；成功后清理缓存，并重新调用
+  `papers.list(force)`。列表中的每条文献按内核返回的 `hasPdf/pdfSize` 显示「PDF」或
+  「PDF · 2.0 MB」徽标；`duplicate:true` 时提示 PDF 已附加到既有文献。
+- 点击「预览 PDF」先调用 `papers.pdf` 取得真实路径，再在对话框里用
+  `android.graphics.pdf.PdfRenderer` 打开该文件，按 1440px 宽度把当前页渲染为位图，
+  显示真实页数并支持「上一页 / 下一页」。文件不存在、页数为 0、渲染异常都显示错误，
+  不绘制占位页，也不把缓存路径当作预览来源。
+- 未安装包含 `papers.importPdf/papers.pdf` 的 JNI、DemoCore 预览内核、文献无 PDF 或
+  内核返回 `not_found` 时，界面显示真实错误或禁用入口，不伪造 PDF 文件。
+- 本轮没有真机/模拟器运行证据：PDF 选择器、`PdfRenderer` 与内核附件路径的端到端行为
+  仍需在设备上验收；JVM 测试只覆盖命名/大小/文件头、请求编码、响应解析与预览分页状态机。
 
 ## JNI 接线
 

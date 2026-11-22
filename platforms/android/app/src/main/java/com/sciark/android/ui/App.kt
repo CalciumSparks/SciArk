@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sciark.android.ui.components.PaperBackground
 import com.sciark.android.ui.launch.LaunchScreen
 import com.sciark.android.ui.launch.NewProjectScreen
+import com.sciark.android.ui.workspace.PdfCallbacks
 import com.sciark.android.ui.workspace.WorkspaceScreen
 import com.sciark.android.ui.workspace.WritingCallbacks
 
@@ -52,6 +53,18 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 dataDir = state.dataDir,
                 literature = state.literature,
                 library = state.library,
+                pdfImport = state.pdfImport,
+                pdfPreview = state.pdfPreview,
+                pdfCallbacks = PdfCallbacks(
+                    onImport = viewModel::importPdf,
+                    onOpen = viewModel::openPdfPreview,
+                    onDismissImportError = viewModel::dismissPdfImportError,
+                    onClosePreview = viewModel::closePdfPreview,
+                    onPageCount = viewModel::setPdfPageCount,
+                    onNextPage = viewModel::nextPdfPage,
+                    onPreviousPage = viewModel::previousPdfPage,
+                    onPreviewError = viewModel::setPdfPreviewError,
+                ),
                 writing = state.writing,
                 writingCallbacks = WritingCallbacks(
                     onRetryList = viewModel::retryDrafts,

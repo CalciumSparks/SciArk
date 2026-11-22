@@ -2,6 +2,7 @@ package com.sciark.android.data
 
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -557,6 +558,80 @@ class DemoRepositoryTest {
         val ids = (request.params["ids"] as kotlinx.serialization.json.JsonArray)
             .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
         assertEquals(listOf("paper-1"), ids)
+    }
+
+    @Test
+    fun `demo core reports PDF import and preview as unsupported`() {
+        val imported = coreFailure { repository().importPdf("p-1", "/cache/a.pdf") }
+        assertEquals("unsupported", imported.code)
+        assertTrue(imported.message.orEmpty().contains("DemoCore"))
+        assertTrue(imported.message.orEmpty().contains("PDF"))
+
+        val pdf = coreFailure { repository().paperPdf("p-1", "paper-1") }
+        assertEquals("unsupported", pdf.code)
+        assertTrue(pdf.message.orEmpty().contains("PDF"))
+    }
+
+    @Test
+    fun `repository encodes PDF import and preview requests`() {
+        val captured = java.util.concurrent.atomic.AtomicReference<String>()
+        val repository = ProjectRepository(
+            core = object : SciArkCoreClient {
+                override fun invoke(request: String): String {
+                    captured.set(request)
+                    val parsed = CoreContract.json.decodeFromString(CoreRequest.serializer(), request)
+                    return when (parsed.method) {
+                        "papers.importPdf" -> """
+                            {"id":"req-import-pdf","ok":true,"result":{
+                             "paperId":"paper-9","title":"城市热岛 PDF","hasPdf":true,
+                             "pdfSize":2048,"duplicate":false}}
+                        """.trimIndent()
+
+                        "papers.pdf" -> """
+                            {"id":"req-paper-pdf","ok":true,"result":{
+                             "path":"/data/user/0/com.sciark.android/files/core/attachments/p9.pdf",
+                             "size":2048,"fileName":"p9.pdf"}}
+                        """.trimIndent()
+
+                        else -> error("unexpected method ${parsed.method}")
+                    }
+                }
+            },
+            newRequestId = { "req-pdf" },
+        )
+
+        val imported = repository.importPdf(" p-1 ", " /cache/a.pdf ", "  城市热岛 PDF  ")
+        assertEquals("paper-9", imported.paperId)
+        assertTrue(imported.hasPdf)
+        assertEquals(2048L, imported.pdfSize)
+        assertFalse(imported.duplicate)
+
+        var request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("papers.importPdf", request.method)
+        assertEquals(
+            "p-1",
+            (request.params["projectId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            "/cache/a.pdf",
+            (request.params["sourcePath"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+        assertEquals(
+            "城市热岛 PDF",
+            (request.params["title"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
+
+        val pdf = repository.paperPdf(" p-1 ", " paper-9 ")
+        assertTrue(pdf.path.endsWith("attachments/p9.pdf"))
+        assertEquals(2048L, pdf.size)
+        assertEquals("p9.pdf", pdf.fileName)
+
+        request = CoreContract.json.decodeFromString(CoreRequest.serializer(), captured.get())
+        assertEquals("papers.pdf", request.method)
+        assertEquals(
+            "paper-9",
+            (request.params["paperId"] as kotlinx.serialization.json.JsonPrimitive).content,
+        )
     }
 }
 

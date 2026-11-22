@@ -89,6 +89,14 @@ class DemoCore(
                             "libsciark_jni.so 的原生构建",
                     )
 
+                // M2.2 PDF 必须来自真实内核的 attachments；DemoCore 不伪造文件或预览。
+                "papers.importPdf", "papers.pdf" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供 PDF 导入与预览；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
+                    )
+
                 "papers.bibtex" ->
                     throw CoreException(
                         code = "unsupported",

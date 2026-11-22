@@ -457,17 +457,37 @@
                                                        VerticalAlignment="Center"
                                                        Text="读取中…" />
                                         </StackPanel>
-                                        <Button x:Name="StoredPapersRefreshButton"
-                                                HorizontalAlignment="Right"
-                                                Style="{StaticResource GhostButtonStyle}"
-                                                Content="刷新"
-                                                Click="OnStoredPapersRefreshClick" />
+                                        <StackPanel HorizontalAlignment="Right"
+                                                    Orientation="Horizontal"
+                                                    Spacing="8">
+                                            <Button x:Name="ImportPdfButton"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Content="导入 PDF"
+                                                    Click="OnImportPdfClick" />
+                                            <Button x:Name="StoredPapersRefreshButton"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    Content="刷新"
+                                                    Click="OnStoredPapersRefreshClick" />
+                                        </StackPanel>
                                     </Grid>
 
                                     <TextBlock x:Name="StoredPapersStateText"
                                                Style="{StaticResource CaptionTextStyle}"
                                                TextWrapping="Wrap"
                                                Text="正在读取当前课题的已收入文献…" />
+
+                                    <Border x:Name="StoredPdfNoteBorder"
+                                            Visibility="Collapsed"
+                                            Background="{StaticResource PineSoftBrush}"
+                                            BorderBrush="{StaticResource PineBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="12,10">
+                                        <TextBlock x:Name="StoredPdfNoteText"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   Foreground="{StaticResource PineDeepBrush}"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
 
                                     <ItemsControl x:Name="StoredPapersList">
                                         <ItemsControl.ItemTemplate>
@@ -489,13 +509,31 @@
                                                                    TextWrapping="Wrap" />
                                                     </StackPanel>
 
-                                                    <Border Grid.Column="1"
-                                                            Style="{StaticResource ChipBorderStyle}"
-                                                            VerticalAlignment="Top"
-                                                            Padding="8,2">
-                                                        <TextBlock Text="{x:Bind SourceLabel}"
-                                                                   Style="{StaticResource ChipTextStyle}" />
-                                                    </Border>
+                                                    <StackPanel Grid.Column="1"
+                                                                Spacing="6"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Top">
+                                                        <Border Style="{StaticResource ChipBorderStyle}"
+                                                                HorizontalAlignment="Right"
+                                                                Padding="8,2">
+                                                            <TextBlock Text="{x:Bind SourceLabel}"
+                                                                       Style="{StaticResource ChipTextStyle}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource SignalChipBorderStyle}"
+                                                                HorizontalAlignment="Right"
+                                                                Padding="8,2"
+                                                                Visibility="{x:Bind PdfVisibility}">
+                                                            <TextBlock Text="{x:Bind PdfLabel}"
+                                                                       Style="{StaticResource SignalChipTextStyle}" />
+                                                        </Border>
+                                                        <Button Content="打开 PDF"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                FontSize="12"
+                                                                Padding="8,3"
+                                                                Visibility="{x:Bind PdfVisibility}"
+                                                                Tag="{x:Bind Id}"
+                                                                Click="OnOpenStoredPdfClick" />
+                                                    </StackPanel>
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -635,6 +673,88 @@
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
+        </Grid>
+
+        <!-- ======================================================= pdf viewer -->
+        <Grid x:Name="PdfViewerOverlay"
+              Grid.ColumnSpan="2"
+              Visibility="Collapsed"
+              Background="{StaticResource ScrimBrush}">
+            <Border HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Margin="50"
+                    MaxWidth="1080"
+                    Background="{StaticResource PaperRaisedBrush}"
+                    BorderBrush="{StaticResource LineStrongBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                <Grid Padding="18,16" RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" ColumnSpacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="PdfViewerTitleText"
+                                       Style="{StaticResource SectionTitleTextStyle}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="PDF 预览" />
+                            <TextBlock x:Name="PdfViewerMetaText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="正在读取本机附件…" />
+                        </StackPanel>
+                        <Button x:Name="PdfViewerCloseButton"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="关闭"
+                                Click="OnPdfViewerCloseClick" />
+                    </Grid>
+
+                    <Border Grid.Row="1"
+                            x:Name="PdfViewerErrorBorder"
+                            Visibility="Collapsed"
+                            Background="{StaticResource RedSoftBrush}"
+                            BorderBrush="{StaticResource RedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,9">
+                        <TextBlock x:Name="PdfViewerErrorText"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   Foreground="{StaticResource RedBrush}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource SunkCardBorderStyle}" Padding="0">
+                        <Grid MinHeight="500">
+                            <WebView2 x:Name="PdfViewerWebView"
+                                      Height="520"
+                                      Visibility="Collapsed" />
+                            <StackPanel x:Name="PdfViewerLoadingPanel"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Spacing="10">
+                                <ProgressRing IsActive="True"
+                                              Width="28"
+                                              Height="28" />
+                                <TextBlock x:Name="PdfViewerStateText"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           TextAlignment="Center"
+                                           Text="正在向 NativeCore 读取 PDF 路径…" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Grid.Row="3"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
+                               Text="PDF 来自 NativeCore 的本机附件副本；关闭预览会释放 WebView2 对该文件的占用，不会删除附件。" />
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
 </Page>

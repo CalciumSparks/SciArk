@@ -5,7 +5,8 @@
 //!
 //! - [`Core`] dispatches JSON requests (`core.version`, `app.bootstrap`,
 //!   `projects.list/open/create`, `settings.get`, `literature.sources/search`,
-//!   `papers.import/list/bibtex`, `drafts.list/get/save/templates/versions/snapshot/restore`,
+//!   `papers.import/list/importPdf/pdf/bibtex`,
+//!   `drafts.list/get/save/templates/versions/snapshot/restore`,
 //!   `latex.status/compile`) against a local SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
 //!   `sciark_core_version`) used by the WinUI 3 client.
@@ -45,8 +46,8 @@ pub use model::{
     CONTRACT_VERSION,
 };
 pub use papers::{
-    ImportPapersParams, ImportResult, ListPage, ListPapersParams, ListPapersResult, PaperRecord,
-    PaperSummary,
+    ImportPapersParams, ImportPdfParams, ImportPdfResult, ImportResult, ListPage, ListPapersParams,
+    ListPapersResult, PaperPdf, PaperPdfParams, PaperRecord, PaperSummary, ValidatedPdfImport,
 };
 pub use paths::CorePaths;
 pub use settings::load_settings;

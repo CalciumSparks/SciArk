@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -7,6 +8,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using SciArk.NativeCore;
 using SciArk.WinUI.Models;
+using Windows.Storage.Pickers;
 using Windows.System;
 
 namespace SciArk.WinUI.Views;
@@ -33,11 +35,25 @@ public sealed partial class WorkspacePage : Page
     private bool _storedPapersLoading;
     private int _storedPaperTotal;
 
+    // M2.2 PDF import/open: the import button is disabled while a picker or core call is in flight;
+    // the viewer is a page-level overlay so it can cover the whole workspace without navigating.
+    private bool _pdfImportBusy;
+    private bool _pdfViewerVisible;
+
     public WorkspacePage()
     {
         InitializeComponent();
         LiteratureResultsList.ItemsSource = _literatureResults;
         StoredPapersList.ItemsSource = _storedPapers;
+
+        // WebView2 runtime failures surface here instead of silently leaving an empty black pane.
+        PdfViewerWebView.CoreWebView2Initialized += (_, args) =>
+        {
+            if (args.Exception is not null && _pdfViewerVisible)
+            {
+                ShowPdfViewerError("WebView2 运行时不可用，无法显示 PDF：" + args.Exception.Message);
+            }
+        };
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -722,6 +738,7 @@ public sealed partial class WorkspacePage : Page
 
         _storedPapersLoading = true;
         StoredPapersRefreshButton.IsEnabled = false;
+        UpdatePdfButtons();
         StoredPapersCountText.Text = "读取中…";
         ShowStoredPapersState("正在读取当前课题的已收入文献…", error: false);
 
@@ -805,6 +822,7 @@ public sealed partial class WorkspacePage : Page
         {
             _storedPapersLoading = false;
             StoredPapersRefreshButton.IsEnabled = true;
+            UpdatePdfButtons();
         }
     }
 
@@ -819,6 +837,267 @@ public sealed partial class WorkspacePage : Page
         StoredPapersStateText.Foreground = ResourceBrush(error ? "RedBrush" : "MutedBrush");
         StoredPapersStateText.Visibility = Visibility.Visible;
     }
+
+    // ---------------------------------------------------------------------------------------
+    // PDF import and viewer (M2.2: papers.importPdf / papers.pdf, core 0.6.0)
+    // ---------------------------------------------------------------------------------------
+
+    private async void OnImportPdfClick(object sender, RoutedEventArgs e)
+    {
+        await ImportPdfAsync();
+    }
+
+    private async Task ImportPdfAsync()
+    {
+        if (_args is null || _pdfImportBusy)
+        {
+            return;
+        }
+
+        if (App.MainWindow is null)
+        {
+            ShowStoredPdfNote("窗口尚未就绪，无法打开 PDF 文件选择器。", error: true);
+            return;
+        }
+
+        string? path;
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            picker.FileTypeFilter.Add(".pdf");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null)
+            {
+                return;
+            }
+
+            if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowStoredPdfNote("只能导入 .pdf 文件；本次选择没有传给核心。", error: true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(file.Path))
+            {
+                ShowStoredPdfNote("这个文件没有可读取的本地路径（可能来自虚拟盘或云占位），请先下载到本机再导入。", error: true);
+                return;
+            }
+
+            path = file.Path;
+        }
+        catch (Exception ex)
+        {
+            ShowStoredPdfNote("无法打开文件选择器：" + ex.Message, error: true);
+            return;
+        }
+
+        _pdfImportBusy = true;
+        UpdatePdfButtons();
+        ShowStoredPdfNote($"正在导入「{Path.GetFileName(path)}」；核心会复制到课题附件目录并校验 PDF…", error: false, warning: true);
+
+        try
+        {
+            var projectId = _args.Project.Id;
+            var result = await Task.Run(() => App.Core.ImportPdf(projectId, path));
+
+            var title = string.IsNullOrWhiteSpace(result.Title) ? Path.GetFileNameWithoutExtension(path) : result.Title.Trim();
+            var size = FormatPdfSize(result.PdfSize > 0 ? result.PdfSize : new FileInfo(path).Length);
+            if (!result.HasPdf || result.PdfSize <= 0)
+            {
+                ShowStoredPdfNote(
+                    $"核心返回了「{title}」，但没有确认已保存 PDF；不会把它当成成功导入。请刷新后检查文献库。",
+                    error: true);
+            }
+            else if (result.Duplicate)
+            {
+                ShowStoredPdfNote(
+                    $"「{title}」已存在于当前课题，已把这份 PDF（{size}）挂到已有文献，没有重复建条目。",
+                    error: false);
+            }
+            else
+            {
+                ShowStoredPdfNote($"已导入「{title}」（PDF {size}），文献库已刷新。", error: false);
+            }
+
+            await LoadStoredPapersAsync(force: true);
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ShowStoredPdfNote("找不到原生核心 sciark_core.dll，无法导入 PDF。请先按 README 部署核心。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            ShowStoredPdfNote(
+                $"当前核心还没有 papers.importPdf（{ex.Code}），需要 core 0.6.0；现有文献库不会被改动。更新 sciark_core.dll 后重试。",
+                error: false,
+                warning: true);
+        }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            ShowStoredPdfNote("课题数据库当前不可用，无法保存 PDF。请返回启动页选择可写数据目录后重试。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code == "not_found")
+        {
+            ShowStoredPdfNote("核心中找不到当前课题，无法导入 PDF。请返回启动页重新打开课题。", error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code is "invalid_params" or "invalid_pdf" or "pdf_too_large" or "file_too_large")
+        {
+            ShowStoredPdfNote($"核心拒绝了这份 PDF（{ex.Code}）：{ex.Message}", error: true);
+        }
+        catch (NativeCoreException ex)
+        {
+            ShowStoredPdfNote($"导入 PDF 失败（{ex.Code}）：{ex.Message}", error: true);
+        }
+        catch (Exception ex)
+        {
+            ShowStoredPdfNote("导入 PDF 失败：" + ex.Message, error: true);
+        }
+        finally
+        {
+            _pdfImportBusy = false;
+            UpdatePdfButtons();
+        }
+    }
+
+    private void UpdatePdfButtons()
+    {
+        ImportPdfButton.IsEnabled = !_storedPapersLoading && !_pdfImportBusy;
+    }
+
+    private void ShowStoredPdfNote(string message, bool error, bool warning = false)
+    {
+        StoredPdfNoteText.Text = message;
+        var (background, border, foreground) = error
+            ? ("RedSoftBrush", "RedBrush", "RedBrush")
+            : warning
+                ? ("GoldSoftBrush", "GoldBrush", "InkSoftBrush")
+                : ("PineSoftBrush", "PineBrush", "PineDeepBrush");
+        StoredPdfNoteBorder.Background = ResourceBrush(background);
+        StoredPdfNoteBorder.BorderBrush = ResourceBrush(border);
+        StoredPdfNoteText.Foreground = ResourceBrush(foreground);
+        StoredPdfNoteBorder.Visibility = Visibility.Visible;
+    }
+
+    private async void OnOpenStoredPdfClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string paperId } || string.IsNullOrWhiteSpace(paperId) || _args is null)
+        {
+            return;
+        }
+
+        await OpenStoredPdfAsync(paperId);
+    }
+
+    private async Task OpenStoredPdfAsync(string paperId)
+    {
+        var item = _storedPapers.FirstOrDefault(paper => paper.Id == paperId);
+        ShowPdfViewerLoading(item?.Title ?? "PDF 预览");
+
+        try
+        {
+            var projectId = _args!.Project.Id;
+            var pdf = await Task.Run(() => App.Core.GetPaperPdf(projectId, paperId));
+
+            if (string.IsNullOrWhiteSpace(pdf.Path) || !File.Exists(pdf.Path))
+            {
+                ShowPdfViewerError("核心返回的 PDF 路径不存在或不可读：" + (string.IsNullOrWhiteSpace(pdf.Path) ? "（空路径）" : pdf.Path));
+                return;
+            }
+
+            var size = pdf.Size > 0 ? pdf.Size : new FileInfo(pdf.Path).Length;
+            PdfViewerTitleText.Text = item?.Title ?? (string.IsNullOrWhiteSpace(pdf.FileName) ? "PDF 预览" : pdf.FileName);
+            PdfViewerMetaText.Text = $"{pdf.FileName} · {FormatPdfSize(size)} · 本机附件副本";
+            PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
+            PdfViewerLoadingPanel.Visibility = Visibility.Collapsed;
+            PdfViewerWebView.Visibility = Visibility.Visible;
+
+            // WebView2's built-in PDF viewer needs a file URI; the core already copied the PDF into
+            // its attachments directory, so the client never fabricates or rewrites the file.
+            PdfViewerWebView.Source = new Uri(pdf.Path);
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ShowPdfViewerError("找不到原生核心 sciark_core.dll，无法读取 PDF 路径。");
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            ShowPdfViewerError($"当前核心还没有 papers.pdf（{ex.Code}），需要 core 0.6.0。");
+        }
+        catch (NativeCoreException ex) when (ex.IsStorageError)
+        {
+            ShowPdfViewerError("课题数据库当前不可用，无法读取 PDF。");
+        }
+        catch (NativeCoreException ex) when (ex.Code == "not_found")
+        {
+            ShowPdfViewerError("核心中找不到这篇文献或它的 PDF 附件；它可能已被删除，或不属于当前课题。");
+        }
+        catch (NativeCoreException ex)
+        {
+            ShowPdfViewerError($"读取 PDF 失败（{ex.Code}）：{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            ShowPdfViewerError("打开 PDF 失败：" + ex.Message);
+        }
+    }
+
+    private void ShowPdfViewerLoading(string title)
+    {
+        _pdfViewerVisible = true;
+        PdfViewerOverlay.Visibility = Visibility.Visible;
+        PdfViewerTitleText.Text = title;
+        PdfViewerMetaText.Text = "正在读取本机附件…";
+        PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
+        PdfViewerWebView.Visibility = Visibility.Collapsed;
+        PdfViewerLoadingPanel.Visibility = Visibility.Visible;
+        PdfViewerStateText.Text = "正在向 NativeCore 读取 PDF 路径…";
+        PdfViewerCloseButton.Focus(FocusState.Programmatic);
+    }
+
+    private void ShowPdfViewerError(string message)
+    {
+        PdfViewerLoadingPanel.Visibility = Visibility.Collapsed;
+        PdfViewerWebView.Visibility = Visibility.Collapsed;
+        PdfViewerErrorText.Text = message;
+        PdfViewerErrorBorder.Visibility = Visibility.Visible;
+        PdfViewerMetaText.Text = "没有可显示的 PDF";
+    }
+
+    private void OnPdfViewerCloseClick(object sender, RoutedEventArgs e)
+    {
+        ClosePdfViewer();
+    }
+
+    private void ClosePdfViewer()
+    {
+        _pdfViewerVisible = false;
+        PdfViewerOverlay.Visibility = Visibility.Collapsed;
+        PdfViewerWebView.Visibility = Visibility.Collapsed;
+        PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
+        PdfViewerLoadingPanel.Visibility = Visibility.Visible;
+        try
+        {
+            PdfViewerWebView.CoreWebView2?.Navigate("about:blank");
+        }
+        catch
+        {
+            // The runtime may already be torn down; hiding the viewer is still correct.
+        }
+    }
+
+    private static string FormatPdfSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / 1024d / 1024d:0.0} MB",
+        >= 1024 => $"{bytes / 1024d:0.0} KB",
+        _ => $"{bytes} B"
+    };
 
     // ---------------------------------------------------------------------------------------
     // Helpers

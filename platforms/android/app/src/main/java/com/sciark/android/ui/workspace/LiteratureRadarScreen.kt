@@ -1,5 +1,7 @@
 package com.sciark.android.ui.workspace
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,8 +27,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.PaperRecord
+import com.sciark.android.data.PdfFiles
+import com.sciark.android.data.PdfImportUiState
+import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.SourceReport
 import com.sciark.android.data.StoredPaper
@@ -68,6 +79,24 @@ import com.sciark.android.ui.theme.RustSoft
 import com.sciark.android.ui.theme.SkyDeep
 import com.sciark.android.ui.theme.SkySoft
 import com.sciark.android.ui.theme.Gold
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * M2.2 文献库回调：PDF 导入与预览都不绕过共享内核。
+ * 导入前由 SAF 复制到缓存，预览路径只来自 `papers.pdf`。
+ */
+data class PdfCallbacks(
+    val onImport: (String, String) -> Unit,
+    val onOpen: (StoredPaper) -> Unit,
+    val onDismissImportError: () -> Unit,
+    val onClosePreview: () -> Unit,
+    val onPageCount: (Int) -> Unit,
+    val onNextPage: () -> Unit,
+    val onPreviousPage: () -> Unit,
+    val onPreviewError: (String) -> Unit,
+)
 
 /**
  * M2 文献雷达。所有结果都来自共享内核的 `literature.search` 响应；
@@ -79,7 +108,10 @@ fun LiteratureRadarScreen(
     project: ProjectSummary,
     literature: LiteratureUiState,
     library: PapersLibraryUiState,
+    pdfImport: PdfImportUiState,
+    pdfPreview: PdfPreviewUiState,
     coreLabel: String,
+    pdfCallbacks: PdfCallbacks,
     onQueryChange: (String) -> Unit,
     onToggleSource: (String) -> Unit,
     onLimitChange: (Int) -> Unit,
@@ -139,14 +171,28 @@ fun LiteratureRadarScreen(
 
         StoredLibrarySection(
             library = library,
+            pdfImport = pdfImport,
+            onImportPdf = pdfCallbacks.onImport,
+            onOpenPdf = pdfCallbacks.onOpen,
+            onDismissImportError = pdfCallbacks.onDismissImportError,
             onRetry = onRetryLibrary,
         )
 
         NoteLine(
             "检索请求由共享内核发起，需要设备网络；结果去重与来源报告均由内核返回。" +
-                "收入课题后由 papers.list 读回真实题录，Android 端不直接写入数据库。",
+                "收入课题后由 papers.list 读回真实题录，Android 端不直接写入数据库。" +
+                "PDF 预览使用设备端 PdfRenderer 渲染内核 attachments 中的真实文件。",
         )
     }
+
+    PdfPreviewDialog(
+        state = pdfPreview,
+        onClose = pdfCallbacks.onClosePreview,
+        onPageCount = pdfCallbacks.onPageCount,
+        onNextPage = pdfCallbacks.onNextPage,
+        onPreviousPage = pdfCallbacks.onPreviousPage,
+        onError = pdfCallbacks.onPreviewError,
+    )
 }
 
 @Composable
@@ -517,13 +563,40 @@ private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Uni
 
 /**
  * M2.1 已收入文献：只渲染 `papers.list` 的真实响应。
- * 读取中 / 读取失败 / 课题内为空 三种状态都给出明确反馈，不展示占位文献。
+ * M2.2 增加 SAF「导入 PDF」与 PDF 徽标/预览入口；导入失败、无内核能力都如实显示。
  */
 @Composable
 private fun StoredLibrarySection(
     library: PapersLibraryUiState,
+    pdfImport: PdfImportUiState,
+    onImportPdf: (String, String) -> Unit,
+    onOpenPdf: (StoredPaper) -> Unit,
+    onDismissImportError: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var copying by remember { mutableStateOf(false) }
+    var pickError by remember { mutableStateOf<String?>(null) }
+    val pdfPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        pickError = null
+        copying = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { PdfPicker.copyToCache(context, uri) }
+            }.onSuccess { (file, displayName) ->
+                onImportPdf(file.absolutePath, displayName)
+            }.onFailure { failure ->
+                pickError = "PDF 选择失败：${failure.message ?: "无法读取所选文件"}"
+            }
+            copying = false
+        }
+    }
+    val busy = copying || pdfImport.importing
+
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -551,6 +624,41 @@ private fun StoredLibrarySection(
             color = Muted,
             modifier = Modifier.padding(top = 2.dp),
         )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectChip(
+                selected = false,
+                label = if (busy) "正在读取 PDF…" else "＋ 导入 PDF",
+                onClick = {
+                    if (!busy) {
+                        pickError = null
+                        pdfPicker.launch(arrayOf(PdfFiles.MIME))
+                    }
+                },
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "SAF 选择 · 复制后交内核 · ≤ 50 MB",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+        val importMessage = pickError ?: pdfImport.error
+        if (importMessage != null) {
+            Spacer(Modifier.height(6.dp))
+            ErrorNotice(message = importMessage, title = "PDF 导入失败")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = {
+                    pickError = null
+                    onDismissImportError()
+                }) { Text("清除提示") }
+            }
+        }
         Spacer(Modifier.height(6.dp))
 
         when {
@@ -578,7 +686,7 @@ private fun StoredLibrarySection(
             )
 
             library.loaded && library.papers.isEmpty() -> TintedNote(
-                text = "当前课题还没有收入文献。检索并勾选条目收入后，这里会显示已存题录。",
+                text = "当前课题还没有收入文献。检索并勾选条目收入，或用「导入 PDF」直接收下本地 PDF。",
                 container = PaperDeep,
                 contentColor = InkFaint,
             )
@@ -588,7 +696,7 @@ private fun StoredLibrarySection(
                     if (index > 0) {
                         Spacer(Modifier.height(6.dp))
                     }
-                    StoredPaperRow(paper)
+                    StoredPaperRow(paper = paper, onOpenPdf = onOpenPdf)
                 }
                 if (library.papers.size < library.total) {
                     Text(
@@ -609,9 +717,9 @@ private fun StoredLibrarySection(
     }
 }
 
-/** 单条已存文献：来源、年份、题名、出版物（与作者）四项，保持列表可扫读。 */
+/** 单条已存文献：来源、年份、题名、出版物（与作者），有 PDF 时显示真实徽标与预览入口。 */
 @Composable
-private fun StoredPaperRow(paper: StoredPaper) {
+private fun StoredPaperRow(paper: StoredPaper, onOpenPdf: (StoredPaper) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -629,6 +737,16 @@ private fun StoredPaperRow(paper: StoredPaper) {
                 style = MaterialTheme.typography.labelLarge,
                 color = Muted,
             )
+            if (paper.hasPdf) {
+                Spacer(Modifier.width(8.dp))
+                Pill(
+                    text = paper.pdfSize?.takeIf { it > 0 }
+                        ?.let { "PDF · ${PdfFiles.formatSize(it)}" }
+                        ?: "PDF",
+                    container = PineSoft,
+                    contentColor = PineDeep,
+                )
+            }
         }
         Text(
             text = paper.title.ifBlank { "（无题名）" },
@@ -650,5 +768,19 @@ private fun StoredPaperRow(paper: StoredPaper) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
+        if (paper.hasPdf) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "内核 attachments 中的真实 PDF",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkFaint,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { onOpenPdf(paper) }) { Text("预览 PDF") }
+            }
+        }
     }
 }

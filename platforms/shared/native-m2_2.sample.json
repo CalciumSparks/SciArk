@@ -1,0 +1,103 @@
+{
+  "contract": 1,
+  "version": "0.6.0",
+  "note": "Reference payloads for the M2.2 PDF attachment surface. Paths are Windows examples; the core returns an absolute path for the current platform.",
+  "requests": {
+    "papers.importPdf": {
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "sourcePath": "C:\\Users\\me\\Papers\\attention.pdf",
+      "title": "Attention Is All You Need",
+      "authors": ["Ada Lovelace", "Grace Hopper"],
+      "year": 2017,
+      "doi": "10.5555/attention"
+    },
+    "papers.pdf": {
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "paperId": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60"
+    },
+    "papers.list": {
+      "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+      "limit": 50,
+      "offset": 0
+    }
+  },
+  "examples": {
+    "papers.importPdf.new": {
+      "paperId": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60",
+      "title": "Attention Is All You Need",
+      "hasPdf": true,
+      "pdfSize": 524288,
+      "duplicate": false
+    },
+    "papers.importPdf.duplicate": {
+      "paperId": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60",
+      "title": "Attention Is All You Need",
+      "hasPdf": true,
+      "pdfSize": 471040,
+      "duplicate": true
+    },
+    "papers.pdf": {
+      "path": "C:\\Users\\me\\AppData\\Roaming\\SciArk\\attachments\\3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60.pdf",
+      "size": 524288,
+      "fileName": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60.pdf"
+    },
+    "papers.list": {
+      "total": 1,
+      "papers": [
+        {
+          "id": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60",
+          "title": "Attention Is All You Need",
+          "authors": ["Ada Lovelace", "Grace Hopper"],
+          "year": 2017,
+          "venue": "",
+          "doi": "10.5555/attention",
+          "abstract": "",
+          "source": "pdf",
+          "citationCount": 0,
+          "tags": [],
+          "addedAt": "2026-03-04T05:06:07.000Z",
+          "hasPdf": true,
+          "pdfSize": 524288
+        }
+      ]
+    },
+    "papers.list.legacy": {
+      "total": 1,
+      "papers": [
+        {
+          "id": "legacy-paper",
+          "title": "An Older Paper",
+          "authors": ["Grace Hopper"],
+          "year": 1952,
+          "venue": "Proceedings",
+          "doi": null,
+          "abstract": "Before PDF attachments.",
+          "source": "crossref",
+          "citationCount": 3,
+          "tags": [],
+          "addedAt": "2025-01-02T03:04:05.000Z",
+          "hasPdf": false,
+          "pdfSize": 0
+        }
+      ]
+    }
+  },
+  "errors": {
+    "invalid_source": {
+      "code": "invalid_params",
+      "message": "params.sourcePath must point to a .pdf file"
+    },
+    "too_large": {
+      "code": "invalid_params",
+      "message": "PDF file exceeds the 50 MiB limit"
+    },
+    "unknown_project": {
+      "code": "not_found",
+      "message": "project not found in the native database: 0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d"
+    },
+    "missing_attachment": {
+      "code": "not_found",
+      "message": "paper does not have a readable PDF attachment: 3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60"
+    }
+  }
+}

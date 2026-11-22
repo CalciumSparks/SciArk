@@ -173,6 +173,12 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有文献库：生成 BibTeX 需要 native core（去掉 --fixture 启动）。",
             ),
+            // PDF 附件由 core 复制进数据目录并记在 SQLite 里，样例后端不伪造附件。
+            "papers.importPdf" | "papers.pdf" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有 PDF 附件库：导入或打开 PDF 需要 native core（去掉 --fixture 启动）。",
+            ),
             // 样例后端没有 Tectonic，也不伪造 PDF：明确报告引擎不可用。
             "latex.status" => envelope::response_ok(
                 &id,
@@ -597,5 +603,32 @@ mod tests {
             "{}",
             error.user_message()
         );
+    }
+
+    #[test]
+    fn pdf_methods_stay_unavailable_in_fixture_mode() {
+        let fixture = sample();
+        for (id, method, params) in [
+            (
+                "c16",
+                "papers.importPdf",
+                json!({ "projectId": "p1", "sourcePath": "/tmp/paper.pdf" }),
+            ),
+            (
+                "c17",
+                "papers.pdf",
+                json!({ "projectId": "p1", "paperId": "paper-1" }),
+            ),
+        ] {
+            let request = envelope::request(id, method, params);
+            let error = envelope::parse_response(&fixture.handle(&request), id)
+                .expect_err("样例后端不应伪造 PDF 附件");
+            assert_eq!(error.code(), Some("unavailable"), "{method}");
+            assert!(
+                error.user_message().contains("native core"),
+                "{method} 的错误文案必须说明需要 native core：{}",
+                error.user_message()
+            );
+        }
     }
 }

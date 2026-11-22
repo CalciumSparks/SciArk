@@ -81,11 +81,11 @@ function Assert([bool]$condition, [string]$message, $detail = $null) {
 
 try {
     $version = [Runtime.InteropServices.Marshal]::PtrToStringUTF8([SciArkCoreM32Smoke]::sciark_core_version())
-    Assert ($version -eq '0.5.0') 'sciark_core_version reports 0.5.0' $version
+    Assert ($version -eq '0.6.0') 'sciark_core_version reports 0.6.0' $version
 
     $initial = Invoke-Core (Request 'core.version')
     Assert ($initial.Status -eq 0 -and $initial.Json.ok -eq $true) 'core.version succeeds' $initial.Body
-    Assert ($initial.Json.result.version -eq '0.5.0' -and $initial.Json.result.contract -eq 1) 'core.version is 0.5.0/contract 1' $initial.Body
+    Assert ($initial.Json.result.version -eq '0.6.0' -and $initial.Json.result.contract -eq 1) 'core.version is 0.6.0/contract 1' $initial.Body
 
     $catalogue = Invoke-Core (Request 'drafts.templates')
     $templates = @($catalogue.Json.result.templates)

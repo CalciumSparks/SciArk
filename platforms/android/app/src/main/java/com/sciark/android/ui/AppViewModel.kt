@@ -14,6 +14,9 @@ import com.sciark.android.data.DraftTemplate
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.NewProjectDraft
+import com.sciark.android.data.PdfFiles
+import com.sciark.android.data.PdfImportUiState
+import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.Settings
@@ -37,6 +40,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.File
 
 /**
  * 启动 → 新建 → 工作区 三段式导航。
@@ -57,6 +61,9 @@ class AppViewModel(
 
     /** `latex.status` 是全局能力探测；重试后忽略旧响应。 */
     private var typesetLoadToken: Int = 0
+
+    /** `papers.pdf` 预览路径读取；关闭/切换后忽略过期响应。 */
+    private var pdfLoadToken: Int = 0
 
     /** 2 秒防抖自动保存任务；每次编辑重置，恢复/手动保存/切换草稿时取消。 */
     private var autosaveJob: Job? = null
@@ -446,6 +453,140 @@ class AppViewModel(
     fun retryStoredPapers() {
         val projectId = _state.value.workspace?.project?.id ?: return
         loadStoredPapers(projectId, force = true)
+    }
+
+    /**
+     * M2.2：把 SAF 选中的 PDF（已复制到应用缓存）交给 `papers.importPdf`。
+     * 成功后刷新 `papers.list`，让 PDF 徽标来自内核真实响应；失败如实显示，
+     * 缓存文件无论成败都会清理。DemoCore/旧 JNI 返回 unsupported 时不会伪造导入。
+     */
+    fun importPdf(sourcePath: String, displayName: String) {
+        val workspace = _state.value.workspace ?: return
+        val importing = _state.value.pdfImport.importing
+        if (sourcePath.isBlank() || importing) return
+        val title = PdfFiles.titleFromFileName(displayName)
+        _state.value = _state.value.copy(
+            pdfImport = PdfImportUiState(importing = true),
+        )
+        viewModelScope.launch {
+            try {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.importPdf(
+                            projectId = workspace.project.id,
+                            sourcePath = sourcePath,
+                            title = title,
+                        )
+                    }
+                }.onSuccess { imported ->
+                    if (_state.value.workspace?.project?.id != workspace.project.id) return@onSuccess
+                    val shownTitle = imported.title.ifBlank { title }
+                    _state.value = _state.value.copy(
+                        pdfImport = PdfImportUiState(importing = false),
+                        notice = if (imported.duplicate) {
+                            "已把 PDF 附加到既有文献「$shownTitle」"
+                        } else {
+                            "已导入 PDF「$shownTitle」"
+                        },
+                    )
+                    loadStoredPapers(workspace.project.id, force = true)
+                }.onFailure { failure ->
+                    if (_state.value.workspace?.project?.id != workspace.project.id) return@onFailure
+                    _state.value = _state.value.copy(
+                        pdfImport = PdfImportUiState(
+                            importing = false,
+                            error = "PDF 导入失败：${describe(failure)}",
+                        ),
+                    )
+                }
+            } finally {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        File(sourcePath).takeIf { it.exists() }?.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissPdfImportError() {
+        val current = _state.value.pdfImport
+        if (current.error != null) {
+            _state.value = _state.value.copy(pdfImport = current.copy(error = null))
+        }
+    }
+
+    /**
+     * M2.2：通过 `papers.pdf` 取得内核 attachments 的真实文件路径。
+     * 只有预览对话框拿到路径后才创建 `PdfRenderer`；读取失败显示错误，不渲染占位页。
+     */
+    fun openPdfPreview(paper: StoredPaper) {
+        val workspace = _state.value.workspace ?: return
+        if (!paper.hasPdf) return
+        val paperId = paper.id
+        if (paperId.isBlank()) return
+        val title = paper.title.ifBlank { "PDF 文献" }
+        val token = ++pdfLoadToken
+        _state.value = _state.value.copy(
+            pdfPreview = PdfPreviewUiState.loading(paperId, title),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.paperPdf(workspace.project.id, paperId)
+                }
+            }.onSuccess { pdf ->
+                if (token != pdfLoadToken) return@onSuccess
+                if (_state.value.workspace?.project?.id != workspace.project.id) return@onSuccess
+                _state.value = _state.value.copy(
+                    pdfPreview = PdfPreviewUiState.fromPdf(paperId, title, pdf),
+                )
+            }.onFailure { failure ->
+                if (token != pdfLoadToken) return@onFailure
+                if (_state.value.workspace?.project?.id != workspace.project.id) return@onFailure
+                _state.value = _state.value.copy(
+                    pdfPreview = PdfPreviewUiState.failure(
+                        paperId = paperId,
+                        title = title,
+                        message = "PDF 读取失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun closePdfPreview() {
+        pdfLoadToken++
+        val preview = _state.value.pdfPreview
+        if (preview.open) {
+            _state.value = _state.value.copy(pdfPreview = PdfPreviewUiState())
+        }
+    }
+
+    /** `PdfRenderer` 打开文件后回填真实页数；页面索引在此被约束。 */
+    fun setPdfPageCount(pageCount: Int) {
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.loading) return
+        _state.value = _state.value.copy(pdfPreview = preview.withPageCount(pageCount))
+    }
+
+    fun nextPdfPage() {
+        val preview = _state.value.pdfPreview
+        _state.value = _state.value.copy(pdfPreview = preview.nextPage())
+    }
+
+    fun previousPdfPage() {
+        val preview = _state.value.pdfPreview
+        _state.value = _state.value.copy(pdfPreview = preview.previousPage())
+    }
+
+    /** 渲染失败时由预览层回报；保留路径仅用于错误说明，不显示假页。 */
+    fun setPdfPreviewError(message: String) {
+        val preview = _state.value.pdfPreview
+        if (!preview.open || message.isBlank()) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(error = message, loading = false),
+        )
     }
 
     /**
@@ -1525,6 +1666,8 @@ data class AppUiState(
     val coreLabel: String = "",
     val literature: LiteratureUiState = LiteratureUiState(),
     val library: PapersLibraryUiState = PapersLibraryUiState(),
+    val pdfImport: PdfImportUiState = PdfImportUiState(),
+    val pdfPreview: PdfPreviewUiState = PdfPreviewUiState(),
     val writing: WritingUiState = WritingUiState(),
 )
 

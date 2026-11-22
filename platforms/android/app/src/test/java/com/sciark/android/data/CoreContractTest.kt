@@ -3,6 +3,7 @@ package com.sciark.android.data
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -673,6 +674,91 @@ class CoreContractTest {
         assertEquals("lovelace2024a", result.entries[0].key)
         assertTrue(result.entries[0].bibtex.startsWith("@article{lovelace2024a"))
         assertTrue(result.thebibliography.startsWith("\\begin{thebibliography}{200}"))
+    }
+
+    @Test
+    fun `parses import PDF result with null size and duplicate flag`() {
+        val raw = """
+            {
+              "id": "req-20",
+              "ok": true,
+              "result": {
+                "paperId": "paper-9",
+                "title": "城市热岛 PDF",
+                "hasPdf": true,
+                "pdfSize": null,
+                "duplicate": true
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            ImportPdfResult.serializer(),
+        )
+        assertEquals("paper-9", result.paperId)
+        assertEquals("城市热岛 PDF", result.title)
+        assertTrue(result.hasPdf)
+        assertNull(result.pdfSize)
+        assertTrue(result.duplicate)
+    }
+
+    @Test
+    fun `parses paper pdf result and stored paper pdf fields`() {
+        val raw = """
+            {
+              "id": "req-21",
+              "ok": true,
+              "result": {
+                "path": "/data/user/0/com.sciark.android/files/core/attachments/a.pdf",
+                "size": 2048,
+                "fileName": "a.pdf"
+              }
+            }
+        """.trimIndent()
+
+        val pdf = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            PaperPdfResult.serializer(),
+        )
+        assertTrue(pdf.path.endsWith("attachments/a.pdf"))
+        assertEquals(2048L, pdf.size)
+        assertEquals("a.pdf", pdf.fileName)
+
+        val paper = CoreContract.json.decodeFromString(
+            StoredPaper.serializer(),
+            """{"id":"p-1","title":"Paper","hasPdf":true,"pdfSize":2048}""",
+        )
+        assertTrue(paper.hasPdf)
+        assertEquals(2048L, paper.pdfSize)
+
+        val legacy = CoreContract.json.decodeFromString(
+            StoredPaper.serializer(),
+            """{"id":"p-2","title":"Legacy"}""",
+        )
+        assertFalse(legacy.hasPdf)
+        assertNull(legacy.pdfSize)
+    }
+
+    @Test
+    fun `encodes import PDF and paper pdf params`() {
+        val trimmed = CoreContract.importPdfParams(
+            projectId = "  p-1  ",
+            sourcePath = "  /cache/paper.pdf  ",
+            title = "  城市热岛  ",
+        )
+        assertEquals("p-1", (trimmed["projectId"] as JsonPrimitive).content)
+        assertEquals("/cache/paper.pdf", (trimmed["sourcePath"] as JsonPrimitive).content)
+        assertEquals("城市热岛", (trimmed["title"] as JsonPrimitive).content)
+
+        val blankTitle = CoreContract.importPdfParams("p-1", "/cache/a.pdf", "   ")
+        assertFalse(blankTitle.containsKey("title"))
+        assertFalse(blankTitle.containsKey("authors"))
+        assertFalse(blankTitle.containsKey("doi"))
+
+        val pdf = CoreContract.paperPdfParams(" p-1 ", " paper-2 ")
+        assertEquals("p-1", (pdf["projectId"] as JsonPrimitive).content)
+        assertEquals("paper-2", (pdf["paperId"] as JsonPrimitive).content)
     }
 }
 

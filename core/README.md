@@ -16,9 +16,10 @@ core/
 │   │                     storage errors
 │   ├── tests/            contract, C ABI, M2/M3 integration tests + fixtures;
 │   │                     M3.1 latex tests use a stub Tectonic executable;
-│   │                     M3.2 tests cover templates, versions and BibTeX
-├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m3.ps1, smoke-m3_2.ps1
-│                         (Windows C ABI round-trips)
+│   │                     M3.2 tests cover templates, versions and BibTeX;
+│   │                     M2.2 tests cover PDF import, read and legacy schemas
+├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m2_2.ps1, smoke-m3.ps1,
+│                         smoke-m3_2.ps1 (Windows C ABI round-trips)
 ├── sciark-cli/           `sciark-cli` harness for smoke tests
 └── sciark-jni/           `sciark_jni` cdylib for Android
 ```
@@ -143,7 +144,9 @@ project's paper library without writing or migrating anything:
   defaults to `0` and must be `>= 0`. Anything else is `invalid_params`.
 - Result: `{ "total": number, "papers": PaperSummary[] }`, where `total` is the
   project-wide count ignoring `limit`/`offset` and every paper carries
-  `id,title,authors[],year,venue,doi,abstract,source,citationCount,tags[],addedAt`.
+  `id,title,authors[],year,venue,doi,abstract,source,citationCount,tags[],addedAt,
+  hasPdf,pdfSize`. `hasPdf`/`pdfSize` describe stored attachment metadata (`false`/`0`
+  for legacy rows) and never probe the filesystem; see the M2.2 section.
 - Ordering is stable: `added_at DESC, id ASC`; a native table without `added_at` uses
   its `created_at`. `total` comes from a count query on the same connection.
 - The read is schema-tolerant. A missing database file or missing `papers` table is an
@@ -272,6 +275,37 @@ payloads are in `platforms/shared/native-m3_2.sample.json`; tests are in
 `sciark-core/tests/m3_2.rs`. A cold Tectonic bundle download can exceed the 75-second
 compile budget; pre-warm `SCIARK_TECTONIC_CACHE` before the first in-app compile.
 
+## M2.2: PDF import and read
+
+M2.2 extends the M2 paper surface with local PDF attachments. It ships in
+`core.version` `0.6.0` (contract still `1`) after M3.2, so the section is kept next to the
+paper docs rather than in release order:
+
+- **`papers.importPdf`** — `{projectId,sourcePath,title?,authors?,year?,doi?}` →
+  `{paperId,title,hasPdf,pdfSize,duplicate}`. `sourcePath` must be a readable,
+  non-empty regular `.pdf` of at most 50 MiB. The file is copied to
+  `<dataDir>/attachments/<uuid>.pdf` with a temporary file and atomic rename; the source
+  is never moved or modified. The project must exist before anything is written.
+- **Duplicates.** Matching is scoped to the project, DOI first and then a normalized
+  title. A duplicate returns the existing id and title, rewrites only its attachment
+  columns (`pdf_path`, `pdf_size`, and `updated_at` when present), and sets
+  `duplicate: true`; bibliographic fields are preserved. A new paper is inserted with
+  `source: "pdf"` and a UUID v4 id.
+- **`papers.pdf`** — `{projectId,paperId}` → `{path,size,fileName}`. The paper must belong
+  to the project and the attachment must still exist on disk; otherwise `not_found`. The
+  path is absolute, `size` is the current on-disk size, and `fileName` is the stored
+  `<uuid>.pdf` basename. It is a read-only call and never copies or changes a file.
+- **Metadata.** `papers.list` always emits 13 keys, adding `hasPdf` (bool) and `pdfSize`
+  (number, `0` when absent). Both come from the stored row, not a filesystem probe.
+- **Storage.** `papers` gains `pdf_path TEXT` and `pdf_size INTEGER` additively; older
+  Electron/native tables are extended in place and every other column is preserved.
+  Missing `id`/`project_id`/`title` still reports `storage_error`.
+
+`platforms/shared/native-m2_2.sample.json` holds reference payloads;
+`core/scripts/smoke-m2_2.ps1` exercises import, duplicate attach, read and the 13-key list
+through the C ABI, and `sciark-core/tests/m2_2_pdf.rs` covers legacy/Electron schemas,
+invalid inputs and cleanup.
+
 ## Storage and environment
 
 Resolution order for the database:
@@ -311,6 +345,10 @@ Schema policy (additive only):
   the native `title` column when needed, and never rebuilt. Electron-only columns
   (`template_name`, `template_plan`, `longform`) are preserved. A `draft_versions` table
   without `id`/`draft_id`/`label` is `storage_error`.
+- The `papers` table follows the same policy: created on import, and extended with
+  `authors_json`, `created_at`, `pdf_path`, `pdf_size` and the other shared columns when
+  an Electron table lacks them. Existing rows and Electron-only columns are never
+  rewritten; a table without `id`/`project_id`/`title` is `storage_error`.
 - `PRAGMA journal_mode` is never changed; a 5 s busy timeout tolerates a running
   Electron instance.
 
@@ -348,11 +386,15 @@ executable so the suite does not depend on a real installation.
 `core/scripts/smoke-m3_2.ps1` adds the M3.2 surface through the same C ABI: the static
 template catalogue, a draft snapshot, version listing, a restore that preserves
 `createdAt`, import/list of papers and deterministic BibTeX output.
+`core/scripts/smoke-m2_2.ps1` adds the PDF surface: a real PDF is imported, listed with
+`hasPdf`/`pdfSize`, read back through `papers.pdf`, then attached to the same paper by DOI
+(duplicate) and by normalized title; invalid sources and unknown projects are checked.
 
 ```powershell
 pwsh core/scripts/smoke-abi.ps1
 pwsh core/scripts/smoke-abi.ps1 -DllPath C:\build\sciark_core.dll
 pwsh core/scripts/smoke-m2.ps1
+pwsh core/scripts/smoke-m2_2.ps1
 pwsh core/scripts/smoke-m3.ps1
 pwsh core/scripts/smoke-m3_2.ps1
 ```
@@ -430,15 +472,16 @@ the JSON envelope stays identical so payload handling is shared with the other c
 
 ## Verification
 
-Last verified on 2026-11-21 (M3.2) on Windows against the Fedora 43 WSL cross build
+Last verified on 2026-11-22 (M2.2) on Windows against the Fedora 43 WSL cross build
 (Rust 1.96):
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 130 passed, 0 failed (49 unit, 14 contract, 7 C ABI, 9 `papers.list`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (11,996,465 B, M3.2), `sciark-cli.exe` (12,068,772 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `8177A25D3860C481357552B147F9EA396BDE28CB453257D6E1D167F61D56934F` |
-| `pwsh core/scripts/smoke-abi.ps1` | all 12 ABI checks pass (version 0.5.0; status 0 round-trip; malformed request → status 1) |
+| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 139 passed, 0 failed (49 unit, 14 contract, 7 C ABI, 9 `papers.list`, 9 `m2_2_pdf`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`) |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (12,053,658 B, M2.2), `sciark-cli.exe` (12,124,946 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `CB24BCD9F66E5C78F4ECBF48B265B721D99BB48E8E8ADCE58FE346ADEFA46938` |
+| `pwsh core/scripts/smoke-abi.ps1` | all 12 ABI checks pass (version 0.6.0; status 0 round-trip; malformed request → status 1) |
 | `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe, `papers.list` mapping/paging and typed `storage_error` checks pass through P/Invoke |
+| `pwsh core/scripts/smoke-m2_2.ps1` | PDF import, duplicate attach by DOI/title, 13-key list, `papers.pdf`, blank-title fallback, unknown project/paper and missing-file handling pass through P/Invoke (38 checks) |
 | `pwsh core/scripts/smoke-m3.ps1` | draft list/get/save, blank and CJK drafts, update/createdAt, ordering and invalid payloads pass through P/Invoke (35 checks) |
 | `pwsh core/scripts/smoke-m3_2.ps1` | template catalogue, snapshot/versions/restore, identity preservation, BibTeX keys/ordering/escaping and invalid payloads pass through P/Invoke (48 checks) |
 | WinUI `NativeCore` probe (M2 build) | `Ready 0.2.0 / contract 1`; `core.version` and `app.bootstrap` round-trip against a temp database |

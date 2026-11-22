@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using SciArk.NativeCore;
 
@@ -37,6 +38,42 @@ static bool Throws<TException>(Action action)
     {
         return false;
     }
+}
+
+// Minimal one-page PDF used for the M2.2 import round-trip. It carries a correct xref table so the
+// core (and WebView2 in the app) can open it, without checking in a binary fixture.
+static byte[] BuildMinimalPdf(string text)
+{
+    var objects = new List<string>
+    {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        null!
+    };
+
+    var stream = $"BT /F1 14 Tf 20 120 Td ({text}) Tj ET";
+    objects[4] = $"<< /Length {stream.Length} >>\nstream\n{stream}\nendstream";
+
+    var builder = new StringBuilder("%PDF-1.4\n");
+    var offsets = new List<int>();
+    for (var i = 0; i < objects.Count; i++)
+    {
+        offsets.Add(builder.Length);
+        builder.Append(i + 1).Append(" 0 obj\n").Append(objects[i]).Append("\nendobj\n");
+    }
+
+    var xref = builder.Length;
+    builder.Append("xref\n0 ").Append(objects.Count + 1).Append("\n0000000000 65535 f \n");
+    foreach (var offset in offsets)
+    {
+        builder.Append(offset.ToString("D10")).Append(" 00000 n \n");
+    }
+
+    builder.Append("trailer\n<< /Size ").Append(objects.Count + 1).Append(" /Root 1 0 R >>\nstartxref\n")
+        .Append(xref).Append("\n%%EOF\n");
+    return Encoding.ASCII.GetBytes(builder.ToString());
 }
 
 Console.WriteLine("SciArk NativeCore probe");
@@ -922,11 +959,186 @@ if (status.IsReady)
             Check("demo project for UI evidence carries both citation records",
                 demoPapers.Count == 2,
                 $"project='{demoProject.Title}' papers={demoPapers.Count}");
+
+            // Give the first demo paper a real PDF attachment so the library screenshot can show the
+            // badge and the in-app viewer without a live network fetch. Core deduplicates by DOI and
+            // attaches the file to the existing record (duplicate=true).
+            var demoPdfDirectory = Environment.GetEnvironmentVariable("SCIARK_DATA_DIR");
+            if (string.IsNullOrWhiteSpace(demoPdfDirectory))
+            {
+                demoPdfDirectory = AppContext.BaseDirectory;
+            }
+
+            Directory.CreateDirectory(demoPdfDirectory);
+            var demoPdfPath = Path.Combine(demoPdfDirectory, $"demo-pdf-{Guid.NewGuid():N}.pdf");
+            try
+            {
+                File.WriteAllBytes(demoPdfPath, BuildMinimalPdf("SciArk M2.2 PDF attachment"));
+                var demoPdf = client.ImportPdf(
+                    demoProject.Id,
+                    demoPdfPath,
+                    title: "River microplastics: settling fluxes in urban channels",
+                    authors: ["Li Wei", "Chen Yu"],
+                    year: 2024,
+                    doi: "10.5555/m32-river");
+                Check("demo project attaches a PDF to the existing paper (duplicate path)",
+                    demoPdf.HasPdf && demoPdf.PdfSize > 0 && demoPdf.Duplicate && demoPapers.Any(paper => paper.Id == demoPdf.PaperId),
+                    $"paperId={demoPdf.PaperId} size={demoPdf.PdfSize} duplicate={demoPdf.Duplicate}");
+                var withPdf = client.ListPapers(demoProject.Id).Papers.Count(paper => paper.HasPdf);
+                Check("demo project library reports exactly one PDF attachment", withPdf == 1, $"papersWithPdf={withPdf}");
+            }
+            catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+            {
+                Console.WriteLine("  NOTE  demo PDF skipped: this core does not support papers.importPdf.");
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(demoPdfPath);
+                }
+                catch
+                {
+                    // Best effort: probe fixtures under the scratch data dir are disposable.
+                }
+            }
         }
     }
     else if (draftingSupported)
     {
         Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for a template/version/bibtex round-trip.");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 8. PDF import/read (`papers.importPdf`, `papers.pdf`, core 0.6.0 / M2.2). A core without these
+//    methods is reported as a degraded contract, never as a failed check.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("PDF attachments");
+
+var parsedPdfImport = JsonSerializer.Deserialize<PdfImportResult>(
+    """{"paperId":"p1","title":"River microplastics","hasPdf":true,"pdfSize":4096,"duplicate":false}""",
+    draftJsonOptions);
+Check("PdfImportResult parses paper id, size and duplicate flag",
+    parsedPdfImport is { PaperId: "p1", HasPdf: true, PdfSize: 4096, Duplicate: false },
+    $"paperId={parsedPdfImport?.PaperId} size={parsedPdfImport?.PdfSize}");
+
+var parsedPaperPdf = JsonSerializer.Deserialize<PaperPdfResult>(
+    """{"path":"C:\\data\\attachments\\a.pdf","size":4096,"fileName":"a.pdf"}""",
+    draftJsonOptions);
+Check("PaperPdfResult parses path, size and file name",
+    parsedPaperPdf is { Size: 4096, FileName: "a.pdf" } && parsedPaperPdf.Path.EndsWith("a.pdf", StringComparison.Ordinal),
+    $"path={parsedPaperPdf?.Path}");
+
+var parsedPdfList = JsonSerializer.Deserialize<PaperListResult>(
+    """{"total":1,"papers":[{"id":"p1","title":"With PDF","hasPdf":true,"pdfSize":4096}]}""",
+    draftJsonOptions);
+Check("PaperSummary parses hasPdf/pdfSize from papers.list",
+    parsedPdfList is { Papers.Count: 1 } && parsedPdfList.Papers[0] is { HasPdf: true, PdfSize: 4096 },
+    $"hasPdf={parsedPdfList?.Papers.FirstOrDefault()?.HasPdf} size={parsedPdfList?.Papers.FirstOrDefault()?.PdfSize}");
+
+var pdfSupported = false;
+if (status.IsReady)
+{
+    var fixtureDirectory = Environment.GetEnvironmentVariable("SCIARK_DATA_DIR");
+    if (string.IsNullOrWhiteSpace(fixtureDirectory))
+    {
+        fixtureDirectory = AppContext.BaseDirectory;
+    }
+
+    Directory.CreateDirectory(fixtureDirectory);
+    var fixturePath = Path.Combine(fixtureDirectory, $"probe-pdf-{Guid.NewGuid():N}.pdf");
+    try
+    {
+        File.WriteAllBytes(fixturePath, BuildMinimalPdf("SciArk probe PDF"));
+
+        try
+        {
+            client.ImportPdf("probe-project-that-does-not-exist", fixturePath);
+            pdfSupported = true;
+        }
+        catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+        {
+            Check("core without an M2.2 PDF contract degrades to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+            Console.WriteLine("  NOTE  deploy core 0.6.0 to verify papers.importPdf/papers.pdf end to end.");
+        }
+        catch (NativeCoreException ex) when (ex.Code is "not_found" or "invalid_params" or "invalid_pdf" or "unreadable_file")
+        {
+            // The method exists; it rejected the unknown project or the fixture before side effects.
+            pdfSupported = true;
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("papers.importPdf does not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+        }
+
+        if (pdfSupported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+        {
+            var pdfProject = client.CreateProject(new CreateProjectRequest
+            {
+                Title = $"Probe PDF {Guid.NewGuid():N}",
+                Field = "Probe",
+                Question = "M2.2 PDF round-trip",
+                Summary = "Disposable project created by SciArk.NativeCore.Probe."
+            });
+
+            var imported = client.ImportPdf(
+                pdfProject.Id,
+                fixturePath,
+                title: "Probe PDF paper",
+                authors: ["SciArk Probe"],
+                year: 2026,
+                doi: "10.5555/probe-pdf");
+            Check("papers.importPdf stores a new paper with the PDF attachment",
+                !string.IsNullOrWhiteSpace(imported.PaperId)
+                    && imported.HasPdf
+                    && imported.PdfSize > 0
+                    && imported.Duplicate is false,
+                $"paperId={imported.PaperId} size={imported.PdfSize} duplicate={imported.Duplicate}");
+
+            var pdfPapers = client.ListPapers(pdfProject.Id).Papers;
+            var stored = pdfPapers.FirstOrDefault(paper => paper.Id == imported.PaperId);
+            Check("papers.list reports hasPdf and pdfSize for the imported paper",
+                stored is { HasPdf: true } && stored.PdfSize == imported.PdfSize,
+                $"papers={pdfPapers.Count} hasPdf={stored?.HasPdf} size={stored?.PdfSize}");
+
+            var storedPdf = client.GetPaperPdf(pdfProject.Id, imported.PaperId);
+            Check("papers.pdf returns an existing local copy",
+                File.Exists(storedPdf.Path) && storedPdf.Size == imported.PdfSize,
+                $"path={storedPdf.Path} size={storedPdf.Size}");
+            Check("papers.pdf reports the attachment file name",
+                storedPdf.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase),
+                storedPdf.FileName);
+
+            var duplicate = client.ImportPdf(
+                pdfProject.Id,
+                fixturePath,
+                title: "Probe PDF paper",
+                authors: ["SciArk Probe"],
+                year: 2026,
+                doi: "10.5555/probe-pdf");
+            Check("papers.importPdf deduplicates by DOI and reuses the paper id",
+                duplicate.Duplicate && duplicate.PaperId == imported.PaperId && duplicate.HasPdf,
+                $"paperId={duplicate.PaperId} duplicate={duplicate.Duplicate}");
+            Check("papers.importPdf does not create a second paper row",
+                client.ListPapers(pdfProject.Id).Total == 1,
+                $"total={client.ListPapers(pdfProject.Id).Total}");
+
+            var badPaperId = Throws<NativeCoreException>(() => client.GetPaperPdf(pdfProject.Id, "does-not-exist"));
+            Check("papers.pdf rejects an unknown paper id", badPaperId);
+        }
+    }
+    finally
+    {
+        try
+        {
+            File.Delete(fixturePath);
+        }
+        catch
+        {
+            // The fixture lives in %TEMP%; a leftover file is harmless.
+        }
     }
 }
 

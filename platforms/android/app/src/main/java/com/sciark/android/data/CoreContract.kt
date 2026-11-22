@@ -151,7 +151,46 @@ data class ImportResult(
     val duplicates: Int = 0,
 )
 
-/** `papers.list` 的一条课题内已存文献；字段与内核 0.3.0 的 11 个键一一对应。 */
+/**
+ * M2.2 `papers.importPdf` 参数：源文件必须是本机可读的 `.pdf`。
+ * `sourcePath` 由 Android 端先经 SAF 复制到应用缓存，再交给内核复制到 attachments。
+ * 可选题录字段用于 PDF 内没有元数据时的补全；为空时序列化会省略。
+ */
+@Serializable
+data class ImportPdfParams(
+    val projectId: String,
+    val sourcePath: String,
+    val title: String? = null,
+    val authors: List<String>? = null,
+    val year: Long? = null,
+    val doi: String? = null,
+)
+
+/** `papers.importPdf` 的响应；`duplicate=true` 表示已把 PDF 附着到既有文献。 */
+@Serializable
+data class ImportPdfResult(
+    val paperId: String = "",
+    val title: String = "",
+    val hasPdf: Boolean = false,
+    val pdfSize: Long? = null,
+    val duplicate: Boolean = false,
+)
+
+@Serializable
+data class PaperPdfParams(
+    val projectId: String,
+    val paperId: String,
+)
+
+/** `papers.pdf` 返回的真实本地文件；内核保证文件存在且属于该课题。 */
+@Serializable
+data class PaperPdfResult(
+    val path: String = "",
+    val size: Long? = null,
+    val fileName: String = "",
+)
+
+/** `papers.list` 的一条课题内已存文献；M2.2 新增 `hasPdf` / `pdfSize`。 */
 @Serializable
 data class StoredPaper(
     val id: String = "",
@@ -165,6 +204,8 @@ data class StoredPaper(
     val citationCount: Long = 0,
     val tags: List<String> = emptyList(),
     val addedAt: String = "",
+    val hasPdf: Boolean = false,
+    val pdfSize: Long? = null,
 )
 
 /** `papers.list` 结果：total 是课题内总篇数（不受 limit/offset 影响）。 */
@@ -467,6 +508,28 @@ object CoreContract {
             offset = offset,
         ),
     ).jsonObject
+
+    fun importPdfParams(
+        projectId: String,
+        sourcePath: String,
+        title: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        ImportPdfParams.serializer(),
+        ImportPdfParams(
+            projectId = projectId.trim(),
+            sourcePath = sourcePath.trim(),
+            title = title?.trim()?.takeIf { it.isNotEmpty() },
+        ),
+    ).jsonObject
+
+    fun paperPdfParams(projectId: String, paperId: String): JsonObject =
+        json.encodeToJsonElement(
+            PaperPdfParams.serializer(),
+            PaperPdfParams(
+                projectId = projectId.trim(),
+                paperId = paperId.trim(),
+            ),
+        ).jsonObject
 
     fun draftsListParams(projectId: String): JsonObject = json.encodeToJsonElement(
         DraftListParams.serializer(),

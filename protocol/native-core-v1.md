@@ -41,7 +41,7 @@ Error:
 
 | method | params | result |
 | --- | --- | --- |
-| `core.version` | `{}` | `{ "version": "0.5.0", "contract": 1 }` |
+| `core.version` | `{}` | `{ "version": "0.6.0", "contract": 1 }` |
 | `app.bootstrap` | `{}` | `{ "projects": ProjectSummary[], "settings": Settings, "dataDir": string }` |
 | `projects.list` | `{}` | `ProjectSummary[]` |
 | `projects.open` | `{ "id": string }` | `ProjectSummary` |
@@ -54,12 +54,18 @@ Error:
 | `drafts.versions` | `{ "projectId": string, "draftId": string }` | `{ "versions": DraftVersionSummary[] }` |
 | `drafts.snapshot` | `{ "projectId": string, "draftId": string, "label"?: string }` | `{ "version": DraftVersionSummary }` |
 | `drafts.restore` | `{ "projectId": string, "draftId": string, "versionId": string }` | `{ "draft": DraftDocument }` |
+| `papers.import` | `{ "projectId": string, "records": SearchRecord[] }` | `{ "imported": number, "duplicates": number }` |
+| `papers.list` | `{ "projectId": string, "limit"?: number, "offset"?: number }` | `{ "total": number, "papers": PaperSummary[] }` |
+| `papers.importPdf` | `{ "projectId": string, "sourcePath": string, "title"?: string, "authors"?: string[], "year"?: number, "doi"?: string }` | `{ "paperId": string, "title": string, "hasPdf": boolean, "pdfSize": number, "duplicate": boolean }` |
+| `papers.pdf` | `{ "projectId": string, "paperId": string }` | `{ "path": string, "size": number, "fileName": string }` |
 | `papers.bibtex` | `{ "projectId": string, "ids": string[] }` | `{ "entries": BibtexEntry[], "thebibliography": string }` |
 
 The phase-2 `papers.*` additions landed in M2 (`papers.import`) and M2.1 (`papers.list`);
 M3 adds `drafts.list`, `drafts.get` and `drafts.save` (see the M3 section). M3.1 adds
 `latex.status` and `latex.compile`. M3.2 adds templates, draft history and bibliography
-helpers (see the M3.2 section). `chat.*` and `jobs.*` remain future.
+helpers (see the M3.2 section). M2.2 adds PDF attachments to the paper surface
+(`papers.importPdf`, `papers.pdf`, and `hasPdf`/`pdfSize` on `papers.list`), shipping in
+`core.version` 0.6.0; see the M2.2 section. `chat.*` and `jobs.*` remain future.
 
 ## Shared types
 
@@ -325,7 +331,9 @@ Result:
       "source": "crossref",
       "citationCount": 42,
       "tags": ["nlp", "transformers"],
-      "addedAt": "2026-03-04T05:06:07.000Z"
+      "addedAt": "2026-03-04T05:06:07.000Z",
+      "hasPdf": true,
+      "pdfSize": 524288
     }
   ]
 }
@@ -333,7 +341,10 @@ Result:
 
 - `total` is the project-wide count, independent of `limit`/`offset`; it equals the
   number of rows the same request would return with a large enough limit.
-- Every paper always carries all eleven keys. `year` and `doi` are nullable.
+- Every paper always carries all thirteen keys. `year` and `doi` are nullable.
+- `hasPdf` and `pdfSize` describe the stored attachment metadata: they are `false`/`0`
+  for legacy tables that predate the PDF columns and never probe the filesystem. See the
+  M2.2 section for the attachment contract.
 - `authors` comes from `authors_json` when present, else from the Electron `authors`
   JSON column; a malformed or non-array value yields `[]`. `tags` follows the same rule.
 - `citationCount` is always an integer: `0` when the column is absent or `NULL`.
@@ -739,3 +750,96 @@ Result:
   papers are selected.
 
 Reference payloads for M3.2 are in `platforms/shared/native-m3_2.sample.json`.
+
+## M2.2 additions (`core.version` 0.6.0, contract still 1)
+
+M2.2 extends the M2 paper surface with local PDF attachments. It ships after M3.2 in
+`core.version` 0.6.0; the contract stays `1` and every earlier payload keeps its shape.
+The additions are `papers.importPdf`, `papers.pdf`, two additive `papers` columns and two
+new `papers.list` fields.
+
+### `papers.importPdf`
+
+Params:
+
+```json
+{
+  "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+  "sourcePath": "C:\\Users\\me\\Downloads\\attention.pdf",
+  "title": "Attention Is All You Need",
+  "authors": ["Ada Lovelace", "Grace Hopper"],
+  "year": 2017,
+  "doi": "10.5555/attention"
+}
+```
+
+`sourcePath` is required. `title`, `authors`, `year` and `doi` are optional
+bibliographic hints used only when a new paper row is created.
+
+- The project must exist in the native database, else `not_found`. This is checked
+  before the attachment directory is created.
+- `sourcePath` must name a readable, non-empty regular `.pdf` file (the extension is
+  case-insensitive) of at most 50 MiB. Missing files, directories, empty files and
+  oversized files are `invalid_params`.
+- The file is copied to `<dataDir>/attachments/<uuid>.pdf` through a temporary file and
+  an atomic rename. The source file is never moved, modified or deleted. A failed
+  database write removes the new attachment.
+- A blank or missing `title` falls back to the source file stem, then to `未命名文献`.
+  Blank author strings are dropped. A present `year` must be `0..=3000`. A blank DOI is
+  stored as `NULL`.
+- De-duplication is scoped to the project and checks a normalized DOI first, then a
+  normalized title. With a match, the existing paper id and title are returned, and only
+  its attachment columns (`pdf_path`, `pdf_size`, plus `updated_at` when present) are
+  rewritten; title/authors/year/venue/metadata are preserved. With no match, a new row is
+  inserted with `source: "pdf"` and a UUID v4 id.
+- `pdfSize` is the stored byte count (a JSON number), `hasPdf` is always `true` on
+  success, and `duplicate` reports whether an existing paper row was reused.
+
+Result:
+
+```json
+{
+  "paperId": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60",
+  "title": "Attention Is All You Need",
+  "hasPdf": true,
+  "pdfSize": 524288,
+  "duplicate": false
+}
+```
+
+### `papers.pdf`
+
+Params: `{ "projectId": string, "paperId": string }`.
+
+- Both values are required non-empty strings, else `invalid_params`.
+- The paper must belong to the project and must have a non-empty stored attachment path.
+  A missing paper, a paper without an attachment, or an attachment that no longer exists
+  on disk is `not_found`.
+- This is a read-only method. It never creates the database or the `papers` table, and it
+  never copies or modifies a file.
+- The returned path is absolute; `size` is the current on-disk file size (not the stored
+  `pdfSize`), and `fileName` is the stored `<uuid>.pdf` basename.
+
+Result:
+
+```json
+{
+  "path": "C:\\Users\\me\\AppData\\Roaming\\SciArk\\attachments\\3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60.pdf",
+  "size": 524288,
+  "fileName": "3f0f9b7c-4e2a-4a5e-8a1d-1c2b3d4e5f60.pdf"
+}
+```
+
+### Storage and `papers.list`
+
+- The core creates `papers` with `pdf_path TEXT` and `pdf_size INTEGER`, or adds both
+  columns to an existing Electron/native table. No column or row is dropped or rewritten.
+  A `papers` table missing `id`/`project_id`/`title` remains `storage_error`.
+- `papers.list` now always emits 13 keys per paper: the original eleven plus
+  `hasPdf: boolean` and `pdfSize: number`. `hasPdf` is true when the stored `pdf_path` is
+  non-empty; `pdfSize` is the stored byte count and `0` when there is no attachment or the
+  column is absent. Neither field probes the filesystem, so a deleted attachment can still
+  appear as `hasPdf: true` until `papers.pdf` checks it.
+
+Reference payloads are in `platforms/shared/native-m2_2.sample.json`; the Windows smoke
+script is `core/scripts/smoke-m2_2.ps1`.

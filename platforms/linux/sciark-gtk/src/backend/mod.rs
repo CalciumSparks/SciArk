@@ -210,6 +210,16 @@ pub struct StoredPaper {
     pub tags: Vec<String>,
     #[serde(default)]
     pub added_at: String,
+    /// M2.2：是否已绑定 PDF 附件（core 0.6.0 起；旧 core 不返回该字段时为 false）。
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub has_pdf: bool,
+    /// M2.2：PDF 字节数；没有附件时为 `None`。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_u64"
+    )]
+    pub pdf_size: Option<u64>,
 }
 
 /// `papers.list` 的返回体：`total` 是课题库总数，`papers` 是当前分页。
@@ -220,6 +230,37 @@ pub struct PaperList {
     pub total: u64,
     #[serde(default)]
     pub papers: Vec<StoredPaper>,
+}
+
+/// `papers.importPdf` 的返回体（契约 v1，core 0.6.0 起）。
+///
+/// `duplicate:true` 表示库里已有同一篇文献，core 把 PDF 挂到已有记录上而不是新建；
+/// 两种情况都会返回可用的 `paperId` 与 `hasPdf/pdfSize`。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfImport {
+    #[serde(default)]
+    pub paper_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub has_pdf: bool,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub pdf_size: u64,
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub duplicate: bool,
+}
+
+/// `papers.pdf` 的返回体：core 把附件路径交给客户端自己去打开。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfFile {
+    #[serde(default)]
+    pub path: String,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub size: u64,
+    #[serde(default)]
+    pub file_name: String,
 }
 
 /// `drafts.list` 中的草稿摘要（契约 v1，core 0.4.0 起）。
@@ -563,6 +604,25 @@ where
     })
 }
 
+/// M2.2 的布尔字段（`hasPdf` / `duplicate`）：旧 core 不返回时按 false 处理，
+/// 也容忍 0/1 与 "true"/"false" 这类宽松编码。
+fn deserialize_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(flag)) => flag,
+        Some(Value::Number(number)) => number.as_u64().is_some_and(|n| n != 0),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            text.eq_ignore_ascii_case("true") || text == "1"
+        }
+        Some(_) => false,
+    })
+}
+
 /// `ProjectSummary`（契约 v1）。字段默认值让旧 core 的缺字段也能显示。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -816,6 +876,31 @@ impl<T: Transport> CoreClient<T> {
         decode(self.call(
             "papers.list",
             json!({ "projectId": project_id, "limit": limit, "offset": offset }),
+        )?)
+    }
+
+    /// M2.2：把一个本地 PDF 交给 core 复制进数据目录并绑定到文献记录。
+    ///
+    /// `title` 省略时由 core 自行处理（一般是取文件名）；`duplicate:true` 说明库里
+    /// 已有同一篇文献，core 会复用那条记录而不是新建。
+    pub fn import_pdf(
+        &self,
+        project_id: &str,
+        source_path: &str,
+        title: Option<&str>,
+    ) -> Result<PdfImport, CoreError> {
+        let mut params = json!({ "projectId": project_id, "sourcePath": source_path });
+        if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
+            params["title"] = json!(title);
+        }
+        decode(self.call("papers.importPdf", params)?)
+    }
+
+    /// M2.2：取某篇文献的 PDF 绝对路径与大小；没有附件时 core 返回 `not_found`。
+    pub fn paper_pdf(&self, project_id: &str, paper_id: &str) -> Result<PdfFile, CoreError> {
+        decode(self.call(
+            "papers.pdf",
+            json!({ "projectId": project_id, "paperId": paper_id }),
         )?)
     }
 
@@ -1519,5 +1604,90 @@ mod tests {
             sent["params"].get("paperIds").is_none(),
             "契约字段是 ids；客户端曾误发 paperIds"
         );
+    }
+
+    #[test]
+    fn import_pdf_sends_contract_params_and_parses_the_attachment() {
+        let (client, request) = capturing_client(json!({
+            "paperId": "b1f0c3d4-1111-4222-8333-944455556666",
+            "title": "A Study of Things",
+            "hasPdf": true,
+            "pdfSize": 1572864,
+            "duplicate": false
+        }));
+        let result = client
+            .import_pdf("p1", "/tmp/A Study of Things.pdf", Some("  A Study of Things  "))
+            .expect("应解析 PDF 导入结果");
+        assert_eq!(result.paper_id, "b1f0c3d4-1111-4222-8333-944455556666");
+        assert_eq!(result.title, "A Study of Things");
+        assert!(result.has_pdf);
+        assert_eq!(result.pdf_size, 1_572_864);
+        assert!(!result.duplicate);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.importPdf");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["sourcePath"], "/tmp/A Study of Things.pdf");
+        // title 会 trim 后再发送；authors/year/doi 是可选项，不传就不出现。
+        assert_eq!(sent["params"]["title"], "A Study of Things");
+        for absent in ["authors", "year", "doi"] {
+            assert!(
+                sent["params"].get(absent).is_none(),
+                "{absent} 没有填就不该出现在请求里"
+            );
+        }
+    }
+
+    #[test]
+    fn import_pdf_drops_a_blank_title_so_core_can_derive_one() {
+        let (client, request) = capturing_client(json!({ "paperId": "p9", "hasPdf": true }));
+        let result = client
+            .import_pdf("p1", "/tmp/scan.pdf", Some("   "))
+            .expect("应解析 PDF 导入结果");
+        // 精简 payload：缺省字段退化为空/false，而不是解析失败。
+        assert_eq!(result.title, "");
+        assert_eq!(result.pdf_size, 0);
+        assert!(!result.duplicate);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert!(sent["params"].get("title").is_none());
+    }
+
+    #[test]
+    fn papers_pdf_parses_path_size_and_file_name() {
+        let (client, request) = capturing_client(json!({
+            "path": "/home/blueice/.local/share/sciark/attachments/p1/b1f0c3d4.pdf",
+            "size": 204800,
+            "fileName": "b1f0c3d4.pdf"
+        }));
+        let file = client.paper_pdf("p1", "paper-1").expect("应解析 PDF 文件信息");
+        assert_eq!(
+            file.path,
+            "/home/blueice/.local/share/sciark/attachments/p1/b1f0c3d4.pdf"
+        );
+        assert_eq!(file.size, 204_800);
+        assert_eq!(file.file_name, "b1f0c3d4.pdf");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.pdf");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["paperId"], "paper-1");
+    }
+
+    #[test]
+    fn papers_list_reads_pdf_columns_and_defaults_for_old_core() {
+        let list: PaperList = serde_json::from_value(json!({
+            "total": 2,
+            "papers": [
+                { "id": "p1", "title": "有附件", "hasPdf": true, "pdfSize": 1048576 },
+                { "id": "p2", "title": "旧 core 记录" }
+            ]
+        }))
+        .expect("应解析含 PDF 列的文献库");
+        assert!(list.papers[0].has_pdf);
+        assert_eq!(list.papers[0].pdf_size, Some(1_048_576));
+        // 旧 core 不返回 hasPdf/pdfSize：按「没有附件」处理，而不是解析失败。
+        assert!(!list.papers[1].has_pdf);
+        assert!(list.papers[1].pdf_size.is_none());
     }
 }

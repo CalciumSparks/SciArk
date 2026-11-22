@@ -230,6 +230,76 @@ public sealed class NativeCoreClient
     }
 
     /// <summary>
+    /// Imports a local PDF into the project library (<c>papers.importPdf</c>, core 0.6.0). The core
+    /// validates the file, copies it into its attachments directory and deduplicates by DOI/title;
+    /// optional metadata is only sent when supplied. Callers should treat <c>unknown_method</c> as
+    /// "this core predates PDF import" instead of a general failure.
+    /// </summary>
+    public PdfImportResult ImportPdf(
+        string projectId,
+        string sourcePath,
+        string? title = null,
+        IReadOnlyList<string>? authors = null,
+        int? year = null,
+        string? doi = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+
+        var parameters = new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["sourcePath"] = sourcePath
+        };
+
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            parameters["title"] = title.Trim();
+        }
+
+        if (authors is { Count: > 0 })
+        {
+            var cleaned = authors
+                .Where(author => !string.IsNullOrWhiteSpace(author))
+                .Select(author => author.Trim())
+                .ToArray();
+            if (cleaned.Length > 0)
+            {
+                parameters["authors"] = cleaned;
+            }
+        }
+
+        if (year is > 0)
+        {
+            parameters["year"] = year.Value;
+        }
+
+        if (!string.IsNullOrWhiteSpace(doi))
+        {
+            parameters["doi"] = doi.Trim();
+        }
+
+        return Invoke<PdfImportResult>("papers.importPdf", parameters);
+    }
+
+    /// <summary>
+    /// Resolves the stored PDF copy for one paper (<c>papers.pdf</c>, core 0.6.0). The core checks that
+    /// the paper belongs to the project and that the file still exists; callers must not fabricate a
+    /// path when this fails.
+    /// </summary>
+    public PaperPdfResult GetPaperPdf(string projectId, string paperId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paperId);
+
+        return Invoke<PaperPdfResult>("papers.pdf", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["paperId"] = paperId
+        });
+    }
+
+    /// <summary>
     /// Lists the project's drafts, newest first (<c>drafts.list</c>, core 0.4.0). An empty project
     /// returns an empty list rather than an error. Callers should treat <c>unknown_method</c> as
     /// "this core predates the writing cabin" instead of a general failure.

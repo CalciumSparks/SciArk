@@ -84,6 +84,27 @@ class ProjectRepository(
         serializer = StoredPapersResult.serializer(),
     )
 
+    /**
+     * M2.2：把缓存中的 PDF 交给内核导入。
+     * 内核负责校验大小/存在性、复制到 attachments、去重并把 PDF 附着到既有文献。
+     */
+    fun importPdf(
+        projectId: String,
+        sourcePath: String,
+        title: String? = null,
+    ): ImportPdfResult = call(
+        method = "papers.importPdf",
+        params = CoreContract.importPdfParams(projectId, sourcePath, title),
+        serializer = ImportPdfResult.serializer(),
+    )
+
+    /** M2.2：读取某篇课题文献的 PDF 本地路径（`papers.pdf`）。 */
+    fun paperPdf(projectId: String, paperId: String): PaperPdfResult = call(
+        method = "papers.pdf",
+        params = CoreContract.paperPdfParams(projectId, paperId),
+        serializer = PaperPdfResult.serializer(),
+    )
+
     /** M3：课题草稿列表（`drafts.list`），由内核按 updatedAt 倒序返回。 */
     fun listDrafts(projectId: String): DraftListResult = call(
         method = "drafts.list",
