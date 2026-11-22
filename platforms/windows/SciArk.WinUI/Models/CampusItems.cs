@@ -10,11 +10,18 @@ namespace SciArk.WinUI.Models;
 /// </summary>
 public sealed class CampusSourceOpenEventArgs : EventArgs
 {
-    public CampusSourceOpenEventArgs(string sourceId, string label, string url)
+    public CampusSourceOpenEventArgs(
+        string sourceId,
+        string label,
+        string url,
+        CampusOriginAllowlist? allowlist = null,
+        string? school = null)
     {
         SourceId = sourceId;
         Label = label;
         Url = url;
+        Allowlist = allowlist ?? CampusOriginAllowlist.Empty;
+        School = school;
     }
 
     public string SourceId { get; }
@@ -22,6 +29,12 @@ public sealed class CampusSourceOpenEventArgs : EventArgs
     public string Label { get; }
 
     public string Url { get; }
+
+    /// <summary>M2.3.0 origin allowlist derived before the window opens.</summary>
+    public CampusOriginAllowlist Allowlist { get; }
+
+    /// <summary>Selected school name, if the entry was derived from a school.</summary>
+    public string? School { get; }
 }
 
 /// <summary>One row of the campus school picker (<c>campus.searchSchools</c>).</summary>

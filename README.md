@@ -19,7 +19,7 @@
   <code>Pi Agent SDK</code> · <code>ECharts</code> · <code>Three.js</code> · <code>pdf.js</code>
 </p>
 
-> **原生迁移（M2.5，三端已对齐）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.11 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.9.0`（177 项测试）在 PDF/RIS/写作之外新增 `campus.*`：内置 3,278 所高校的 WebVPN 入口库、选校派生 30 个数据库入口与检索模板，以及 Gate M4 页面结构规则的提议/保存/删除。三端均已落地选校与派生入口；WinUI（WebView2）与 Android（WebView）提供内嵌校园浏览器、页面结构分析与文献提取，GTK 因 WebKitGTK 6.0 缺少 GTK4 Rust 绑定改用系统浏览器 + 规则导入，边界写在 README 与 PARITY 中；校园登录本身仍由用户在客户端内完成，不落盘 Cookie。
+> **原生迁移（M2.5，三端已对齐）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.11 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.9.0`（177 项测试）在 PDF/RIS/写作之外新增 `campus.*`：内置 3,278 所高校的 WebVPN 入口库、选校派生 30 个数据库入口与检索模板，以及 Gate M4 页面结构规则的提议/保存/删除。三端均已落地选校与派生入口；WinUI（WebView2）与 Android（WebView）提供内嵌校园浏览器、页面结构分析与文献提取，GTK 因 WebKitGTK 6.0 缺少 GTK4 Rust 绑定改用系统浏览器 + 规则导入，边界写在 README 与 PARITY 中。M2.3.0 起提供应用内登录窗口：独立浏览器配置目录、来源白名单、真实 URL 可见；登录在窗口内由用户完成并显式确认「我已登录」，应用只记 `state/origin/sourceId/lastCheckedAt` 四字段，Cookie/密码/令牌不进入内核、日志或 SQLite，「退出并清除」会删除会话与站点数据；没有真实校园账号时不会声称已登录。
 >
 > - 架构与迁移门：[`docs/platform-migration/ARCHITECTURE.md`](./docs/platform-migration/ARCHITECTURE.md)
 > - 真实 parity 台账：[`docs/platform-migration/PARITY.md`](./docs/platform-migration/PARITY.md)

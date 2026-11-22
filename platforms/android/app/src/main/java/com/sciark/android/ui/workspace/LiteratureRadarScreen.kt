@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.CampusLinks
 import com.sciark.android.data.CampusPageBridge
+import com.sciark.android.data.CampusSessionState
+import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.data.CampusSource
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
@@ -120,9 +122,9 @@ data class RisCallbacks(
 )
 
 /**
- * M2.4 学校选择 + M2.5 校园源回调。
+ * M2.4 学校选择 + M2.5 校园源 + M2.3.0 应用内登录回调。
  * 学校检索、应用与清除都交给共享内核；校园源改在应用内浏览器打开，
- * 不再把入口页交给系统浏览器。
+ * 不再把入口页交给系统浏览器；登录会话只保存在本机（无 Cookie/令牌）。
  */
 data class CampusCallbacks(
     val onQueryChange: (String) -> Unit,
@@ -132,6 +134,12 @@ data class CampusCallbacks(
     val onConfirmClear: () -> Unit,
     val onDismissClear: () -> Unit,
     val onOpenSource: (String) -> Unit,
+    /** M2.3.0：「在应用内登录」——只在用户点击后打开隔离窗口。 */
+    val onOpenLogin: () -> Unit = {},
+    /** M2.3.0：「退出并清除」——清本机记录 + WebView Cookie/WebStorage。 */
+    val onLogout: () -> Unit = {},
+    /** 清掉上一次确认/拦截的中文反馈。 */
+    val onDismissSessionFeedback: () -> Unit = {},
 )
 
 /**
@@ -162,6 +170,7 @@ fun LiteratureRadarScreen(
     onRetryCampusSources: () -> Unit,
     campus: CampusUiState,
     campusCallbacks: CampusCallbacks,
+    session: CampusSessionUiState,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -190,6 +199,7 @@ fun LiteratureRadarScreen(
             sourcesError = literature.campusSourcesError,
             onRetrySources = onRetryCampusSources,
             callbacks = campusCallbacks,
+            session = session,
         )
 
         QueryPanel(
@@ -349,6 +359,7 @@ private fun CampusSchoolSection(
     sourcesError: String?,
     onRetrySources: () -> Unit,
     callbacks: CampusCallbacks,
+    session: CampusSessionUiState,
 ) {
     var sourceDialogOpen by remember { mutableStateOf(false) }
     val selected = campus.selected
@@ -514,6 +525,8 @@ private fun CampusSchoolSection(
             TintedNote(text = message, container = RustSoft, contentColor = Rust)
         }
 
+        CampusLoginSection(session = session, callbacks = callbacks)
+
         Spacer(Modifier.height(10.dp))
         when {
             sourcesLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -586,7 +599,8 @@ private fun CampusSchoolSection(
                         if (selected == null) {
                             "未选择学校：将打开目录地址；在上方选择学校后会自动套用 WebVPN 模板。"
                         } else {
-                            "已套用「${selected.name}」的 WebVPN 模板；登录态保存在应用内浏览器，下次打开仍然有效。"
+                            "已套用「${selected.name}」的 WebVPN 模板；登录在应用内窗口完成，" +
+                                "本机只记录状态、来源与确认时间（不保存 Cookie/令牌）。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
@@ -630,6 +644,78 @@ private fun CampusSchoolSection(
                 TextButton(onClick = { sourceDialogOpen = false }) { Text("关闭") }
             },
         )
+    }
+}
+
+/**
+ * M2.3.0「应用内登录」区块：状态、显式入口与清除。
+ * 只有点击「在应用内登录」才会打开 WebView；「我已登录」在窗口内、且必须过白名单与页面桥检查。
+ */
+@Composable
+private fun CampusLoginSection(
+    session: CampusSessionUiState,
+    callbacks: CampusCallbacks,
+) {
+    val (pillContainer, pillContent) = when (session.state) {
+        CampusSessionState.AUTHENTICATED -> Signal to Ink
+        CampusSessionState.EXPIRED, CampusSessionState.BLOCKED -> RustSoft to Rust
+        else -> PaperDeep to InkFaint
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "应用内登录",
+            style = MaterialTheme.typography.titleSmall,
+            color = Ink,
+            modifier = Modifier.weight(1f),
+        )
+        Pill(text = session.stateLabel, container = pillContainer, contentColor = pillContent)
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "由你在本应用内打开隔离窗口完成学校登录（含 SSO/MFA）；确认前必须已经停在校园落地页。" +
+            "应用只记录状态、来源与时间，不保存 Cookie、令牌或密码。",
+        style = MaterialTheme.typography.bodySmall,
+        color = InkSoft,
+    )
+    if (session.record.state != CampusSessionState.UNAUTHENTICATED || session.record.origin.isNotBlank()) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            session.detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PrimaryActionButton(
+            text = if (session.confirming) "确认中…" else "在应用内登录",
+            onClick = callbacks.onOpenLogin,
+            modifier = Modifier.weight(1f),
+            enabled = !session.confirming,
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(
+            onClick = callbacks.onLogout,
+            enabled = session.record.state != CampusSessionState.UNAUTHENTICATED || session.blocked,
+        ) {
+            Text("退出并清除")
+        }
+    }
+    session.message?.let { message ->
+        Spacer(Modifier.height(4.dp))
+        TintedNote(text = message, container = PineSoft, contentColor = PineDeep)
+    }
+    session.blockedMessage?.let { message ->
+        Spacer(Modifier.height(4.dp))
+        TintedNote(text = message, container = RustSoft, contentColor = Rust)
+    }
+    session.confirmError?.takeIf { it != session.blockedMessage }?.let { message ->
+        Spacer(Modifier.height(4.dp))
+        TintedNote(text = message, container = RustSoft, contentColor = Rust)
+    }
+    if (session.message != null || session.confirmError != null || session.blockedMessage != null) {
+        TextButton(onClick = callbacks.onDismissSessionFeedback) { Text("知道了") }
     }
 }
 

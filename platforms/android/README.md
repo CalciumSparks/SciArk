@@ -475,6 +475,8 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - M3.2（已完成）：模板新建、2 秒防抖自动保存、历史快照/恢复、`papers.bibtex` 引用插入
 - M2.4（已完成）：学校检索 / 使用该校 / 两步清除、当前学校卡片、按 `templates` 派生的 33 个校园源与应用内浏览器入口
 - M2.5（已完成）：应用内浏览器提取文献 → `papers.import`，页面结构 probe → propose → 保存 / 列出 / 删除
+- M2.3.0（已完成）：应用内登录（隔离 WebView 窗口 + 来源白名单 + 本机会话状态/退出清除），
+  只记录状态、来源与确认时间，不保存 Cookie、令牌或密码
 - M4 计算：等待共享内核对应方法
 - AI 与协作：等待共享设置与凭据管理方案（客户端不存密钥）
 
@@ -649,3 +651,94 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - 测试边界：模拟器没有机构登录态（知网返回安全验证页），因此「提取到真实题录 → 收入课题」
   的端到端篇数未在本轮出现；提取解析、去重与 `papers.import` 映射由 14 个 JVM 测试覆盖。
   未覆盖 ARM64 真机与已登录的 WebVPN 会话。
+
+### M2.3.0 应用内登录（2026-11-22）
+
+- 方案：按 `docs/platform-migration/M2.3-AUTH-BRIDGE.md` 的推荐方案 2 实现——由用户显式点
+  「在应用内登录」后才打开隔离的应用内 WebView 窗口（独立于系统 Chrome 的 Cookie jar），
+  窗口内完成学校 WebVPN/SSO/MFA；应用不询问、不读取、不转发账号、密码或 Cookie。
+  状态只由用户点「我已登录」显式确认产生，绝不从重定向或页面标题推断。
+- 新增 `data/CampusSession.kt`（纯 Kotlin，可在 JVM 单测）：
+  - `CampusOrigins` 用 `java.net.URI` 解析并规范化来源，只接受 http/https，拒绝
+    `userinfo`（防 `https://信任域@evil` 钓鱼）、opaque URI 与非法端口；来源展示为
+    `scheme://host[:port]`，不含路径与查询串。
+  - `CampusOriginAllowlist` 按「主机或子域」匹配（`host == allowed` 或
+    `host.endsWith(".$allowed")`），因此 `kns.cnki.net.evil.example`、`evil-kns.cnki.net`
+    不会被 `kns.cnki.net` 放行。来源集合 = 学校 WebVPN 登录页 + 学校根域 + 学校派生的
+    `templates`/`entries` + `literature.campusSources` 的检索地址（含 `{q}` 模板，先剥离
+    占位符再取来源）。
+  - `CampusSessionCodec` 严格序列化：会话 JSON 只允许 `state / origin / sourceId /
+    lastCheckedAt` 四个键；多余键、未知状态、缺来源的「已登录」一律作废，超长字段裁剪。
+  - `CampusSessionRules.confirm(probe, pageUrl, sourceId, allowlist, previous)`：
+    无页面桥结果、当前地址或桥报告的真实地址不在白名单、页面含验证码或仍是登录页，都只
+    返回诚实的拒绝；只有「白名单落地页 + 无登录墙/验证码」才写入
+    `authenticated(origin, sourceId, lastCheckedAt)`。已登录状态下遇到登录墙/验证码会
+    降级为「已过期」并写回，避免旧记录继续冒充有效会话。
+  - `CampusSessionRules.reconcile`：学校或校园源变更后若记录来源已不在白名单则标记
+    「已过期」；白名单尚未加载（空）时不误判。
+  - `CampusLoginEntry.resolve`：登录入口优先学校 `vpnLogin`，其次 `campus-db-N` 派生模板
+    （按数字排序，`campus-db-2` 先于 `campus-db-10`），再次 `entries`，最后校园源目录中
+    第一个非「手动」来源。
+- 新增 `data/CampusSessionStore.kt`：会话写入 `SharedPreferences("campus_session",
+  "campus.session.v1")`（`commit()`，无敏感字段）；`CampusWebSession.clear()` 调用
+  `CookieManager.removeAllCookies + flush` 与 `WebStorage.deleteAllData()`。
+- `AppViewModel` 新增 M2.3.0 动作：`openCampusLogin`（推导入口 + 计算白名单 + 打开窗口）、
+  `handleCampusPageUrl`、`handleCampusBlockedNavigation`、`markCampusLoginConfirming`、
+  `handleCampusLoginConfirm`、`logoutCampusSession`、`dismissCampusBlockedNavigation`、
+  `dismissCampusSessionFeedback`；在校园源加载、学校加载/应用/清除后自动
+  `reconcileCampusSession`。`MainActivity` 用 `viewModelFactory` 注入 Context 版
+  `CampusSessionStore`。
+- 界面：`CampusBrowserScreen` 顶栏在登录模式显示「M2.3.0 应用内登录」，地址栏下方常驻
+  「真实地址」与「校园白名单 N 个来源 · 站外跳转会被拦截」；`WebViewClient` 的
+  `shouldOverrideUrlLoading` 与 `onPageStarted` 双重拦截站外顶层跳转（`about:` 等内部页
+  除外），被拦截时显示中文横幅「已拦截站外跳转」并保留真实地址，不加载该页；登录态卡片
+  显示状态 Pill（未登录/已登录/已过期/被拦截）、一行诚实说明、「我已登录」「退出并清除」
+  与状态反馈。文献雷达「校园认证」卡片新增「应用内登录」小节，`CampusCallbacks` 增加
+  `onOpenLogin/onLogout/onDismissSessionFeedback`。
+- JVM 测试：`gradlew.bat --no-daemon testDebugUnitTest` → `BUILD SUCCESSFUL in 49s`，
+  **151 个测试全部通过**（129 个基线 + 新增 `CampusSessionTest` 22 个），12 个测试套件、
+  0 failures / 0 errors。新增覆盖：白名单精确主机/子域/相似域名/带凭据 URL、来源去重与
+  端口忽略、`fromCampus` 汇集学校与目录来源、中文拦截提示不泄露查询串、会话 JSON 严格四键
+  与篡改拒绝、来源规范化去掉路径/查询/凭据、确认矩阵（无 probe、站外页、站外真实地址、
+  登录墙、验证码、白名单落地页）、已登录降级为已过期、学校变更后 `reconcile` 过期、
+  空白名单不误判、退出清空、登录入口优先级（WebVPN 优先、`campus-db-2` 先于
+  `campus-db-10`、目录回退）、状态中文标签。
+- 构建：`gradlew.bat --no-daemon assembleDebug` → `BUILD SUCCESSFUL in 26s`；产物
+  `app/build/outputs/apk/debug/app-debug.apk` **43,123,030 字节**，SHA-256
+  `D7B3776EEFD2068F4AF6CF4A574CE9DE8DB1E2BAD991F03C99D44260C54A4613`；仅有一条
+  `WebSettings.databaseEnabled` 弃用警告。
+- 模拟器验收（API 35 x86_64，`SciArk_API35`；本次启动的序列号为 `emulator-5554`，任务
+  说明里的 `emulator-5556` 未在运行；设备真实网络可用，WebView 可加载真实站点）：
+  1. 文献雷达 → 校园认证卡片显示「应用内登录 · 未登录」，点「在应用内登录」后打开窗口，
+     标题「学校 WebVPN」、地址为学校派生的 WebVPN 加密入口
+     `https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421…`，真实地址与
+     「校园白名单 33 个来源」可见（`m2_3-01-login-window.png`）。
+  2. 地址栏输入 `https://example.com/` → 拒绝加载并显示中文横幅：已拦截站外跳转：
+     example.com 不在校园登录白名单内…（共 33 个来源），真实地址仍为原校园页
+     （`m2_3-02-blocked-navigation.png`）；导航到 Wiley 时其跳转
+     `wiley.scienceconnect.io` 也被同样拦截，说明重定向同样受控。
+  3. 在 WebVPN CAS 登录页点「我已登录」→ 状态「被拦截」，提示「当前页面包含验证码…」，
+     未写入登录记录（`m2_3-03-captcha-blocked.png`）；知网跳转的
+     `kns.cnki.net/verify/home` 同样被识别为验证码而拒绝。
+  4. 导航到白名单内的万方公开落地页 `https://s.wanfangdata.com.cn/paper` 后点
+     「我已登录」→ 状态「已登录」，显示来源 `https://s.wanfangdata.com.cn` 与用户确认时间
+     （`m2_3-04-authenticated.png`）。`run-as` 读取
+     `shared_prefs/campus_session.xml` 只有四个键：
+     `state=authenticated`、`origin=https://s.wanfangdata.com.cn`、
+     `sourceId=campus-login`、`lastCheckedAt=2026-11-22T15:48:28.603167Z`，无 Cookie/令牌。
+  5. 强制停止并重启应用后，文献雷达仍显示「已登录」、同一来源与确认时间
+     （`m2_3-05-persisted-after-restart.png`）。
+  6. 点「退出并清除」→ 状态回到「未登录」，提示「已退出并清除：本机记录、WebView Cookie
+     与 WebStorage 均已清空。」并弹出同名 Snackbar；`campus_session.xml` 已删除；
+     WebView 的 `Cookies` 数据库中不再含 `wanfangdata`/`qust.edu.cn`/`cnki.net` 字符串
+     （`m2_3-06-logout-cleared.png`）。
+- 诚实边界：
+  - 未完成真实的机构 SSO/MFA 登录：本轮没有学校账号凭据，CAS 登录页本身带验证码；
+    第 4 步的「已登录」是用户在**白名单内的公开落地页**上显式确认后记录的状态，证明的是
+    状态机、白名单与持久化路径，不代表已获得机构数据库权限。真实登录后的检索与提取仍需
+    有账号的用户自行验证。
+  - 「已过期」由 JVM 测试（学校/来源变更、登录墙降级）覆盖，未在设备上通过真实换校复现。
+  - 站外拦截只覆盖顶层导航（新窗口请求与重定向），未拦截页面内的子资源请求；这与
+    M2.3-AUTH-BRIDGE 的「拦截意外顶层导航」边界一致。
+  -  Cookie 清理以「文件内无校园域名字符串」为准；设备无 `sqlite3`，未做行级计数。
+  - 未覆盖 ARM64 真机；`WebSettings.databaseEnabled` 弃用警告保留。

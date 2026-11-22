@@ -33,6 +33,7 @@ import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.Settings
+import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
@@ -96,6 +97,7 @@ fun WorkspaceScreen(
     onRetryCampusSources: () -> Unit,
     campus: CampusUiState,
     campusCallbacks: CampusCallbacks,
+    campusSession: CampusSessionUiState,
 ) {
     val project = workspace.project
     val module = WorkModules.find(workspace.moduleId)
@@ -148,6 +150,7 @@ fun WorkspaceScreen(
                 onRetryCampusSources = onRetryCampusSources,
                 campus = campus,
                 campusCallbacks = campusCallbacks,
+                campusSession = campusSession,
             )
         }
     }
@@ -265,6 +268,7 @@ private fun ModuleBody(
     onRetryCampusSources: () -> Unit,
     campus: CampusUiState,
     campusCallbacks: CampusCallbacks,
+    campusSession: CampusSessionUiState,
 ) {
     when (module.id) {
         WorkModules.overview.id -> OverviewModule(project, coreLabel)
@@ -291,6 +295,7 @@ private fun ModuleBody(
             onRetryCampusSources = onRetryCampusSources,
             campus = campus,
             campusCallbacks = campusCallbacks,
+            session = campusSession,
         )
 
         WorkModules.writing.id -> WritingScreen(

@@ -112,7 +112,34 @@
                         BorderThickness="1"
                         CornerRadius="6">
                         <Grid>
-                            <WebView2 x:Name="CampusWebView" />
+                            <Grid x:Name="CampusWebViewHost" />
+                            <Border
+                                x:Name="BlockedBanner"
+                                Visibility="Collapsed"
+                                Background="{StaticResource RedSoftBrush}"
+                                BorderBrush="{StaticResource RedBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Margin="16"
+                                Padding="12"
+                                VerticalAlignment="Top">
+                                <StackPanel Spacing="6">
+                                    <TextBlock
+                                        Text="已拦截这次跳转"
+                                        Style="{StaticResource BodyTextStyle}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{StaticResource RedBrush}" />
+                                    <TextBlock
+                                        x:Name="BlockedUrlText"
+                                        Style="{StaticResource MonoTextStyle}"
+                                        FontSize="12"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        x:Name="BlockedReasonText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
                             <StackPanel
                                 x:Name="BrowserLoadingPanel"
                                 HorizontalAlignment="Center"
@@ -159,6 +186,44 @@
                                 Style="{StaticResource CaptionTextStyle}"
                                 TextWrapping="Wrap"
                                 Text="尚未打开页面。" />
+
+                            <!-- M2.3.0 session -->
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="登录状态" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock
+                                        x:Name="SessionStateText"
+                                        Style="{StaticResource BodyTextStyle}"
+                                        FontWeight="SemiBold"
+                                        Text="未登录" />
+                                    <TextBlock
+                                        x:Name="SessionDetailText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="尚未在本机记录校园登录。" />
+                                    <Button
+                                        x:Name="MarkSignedInButton"
+                                        Content="我已登录"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Click="OnMarkSignedInClick" />
+                                    <Button
+                                        x:Name="LogoutButton"
+                                        Content="退出并清除"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Click="OnLogoutClick" />
+                                    <Border
+                                        x:Name="SessionNoteBorder"
+                                        Visibility="Collapsed"
+                                        Background="{StaticResource GoldSoftBrush}"
+                                        CornerRadius="5"
+                                        Padding="10,8">
+                                        <TextBlock
+                                            x:Name="SessionNoteText"
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
 
                             <!-- Extraction -->
                             <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
@@ -329,7 +394,7 @@
                     Grid.Row="3"
                     Style="{StaticResource CaptionTextStyle}"
                     TextWrapping="Wrap"
-                    Text="WebView2 使用独立配置目录 %LOCALAPPDATA%\SciArk\campus-webview；登录状态只保留在该目录，不写入核心数据。提取出的文献会先显示条数，确认后写入当前项目的文献库。" />
+                    Text="WebView2 使用独立配置目录 %LOCALAPPDATA%\SciArk\campus-webview；本机只记录「登录状态 / 来源 / 来源 id / 确认时间」到 campus-session.json，不记录密码、Cookie 或令牌。顶层跳转只允许校园白名单内的 http/https 来源。「退出并清除」会删除配置目录与本机记录。" />
             </Grid>
         </Border>
     </Grid>

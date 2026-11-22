@@ -4,15 +4,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sciark.android.data.BootstrapResult
 import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CampusConfirmOutcome
 import com.sciark.android.data.CampusExtractResult
 import com.sciark.android.data.CampusLinks
+import com.sciark.android.data.CampusLoginEntry
+import com.sciark.android.data.CampusOriginAllowlist
 import com.sciark.android.data.CampusPageBridge
 import com.sciark.android.data.CampusPageProbe
 import com.sciark.android.data.CampusPageSchema
 import com.sciark.android.data.CampusProposePageSchemaResult
 import com.sciark.android.data.CampusSchoolSelection
 import com.sciark.android.data.CampusSchoolSummary
+import com.sciark.android.data.CampusSessionRecord
+import com.sciark.android.data.CampusSessionRules
+import com.sciark.android.data.CampusSessionState
+import com.sciark.android.data.CampusSessionStore
+import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.data.CampusSource
+import com.sciark.android.data.CampusWebSession
 import com.sciark.android.data.CitationText
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
@@ -63,9 +72,19 @@ private const val CAMPUS_SEARCH_DEBOUNCE_MS: Long = 350L
  */
 class AppViewModel(
     private val repository: ProjectRepository = ProjectRepository(),
+    /** M2.3.0 本机会话存储；为空时（单测/预览）会话只存在内存里。 */
+    private val campusSessionStore: CampusSessionStore? = null,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(AppUiState(coreLabel = repository.coreLabel))
+    private val _state = MutableStateFlow(
+        AppUiState(
+            coreLabel = repository.coreLabel,
+            campusSession = CampusSessionUiState(
+                record = campusSessionStore?.load() ?: CampusSessionRecord(),
+                loaded = true,
+            ),
+        ),
+    )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
     /** 只接受最后一次 `papers.list` 请求的结果，避免切项目时旧响应覆盖新状态。 */
@@ -335,6 +354,8 @@ class AppViewModel(
                         campusSourcesError = null,
                     )
                 }
+                // 目录刷新后重新核对本机会话：来源仍在校内则保留，否则如实降级。
+                reconcileCampusSession(sources = result.sources)
             }.onFailure { failure ->
                 updateLiterature {
                     it.copy(
@@ -348,6 +369,196 @@ class AppViewModel(
 
     fun clearCampusSourcesError() {
         updateLiterature { it.copy(campusSourcesError = null) }
+    }
+
+    // ---------------------------------------------------------------------
+    // M2.3.0 应用内校园登录：来源白名单 + 本机会话（无 Cookie/令牌落盘）
+    // ---------------------------------------------------------------------
+
+    private fun campusAllowlist(
+        sources: List<CampusSource> = _state.value.literature.campusSources,
+        school: CampusSchoolSelection? = _state.value.campus.selected,
+    ): CampusOriginAllowlist = CampusSessionRules.allowlist(sources, school)
+
+    /**
+     * 目录/学校变化后核对本机记录：来源仍在校内则保留；学校或入口被移除则降级为「已过期」。
+     * 白名单为空（目录尚未读取）时不判断，避免把正常会话误判为过期。
+     */
+    private fun reconcileCampusSession(
+        sources: List<CampusSource> = _state.value.literature.campusSources,
+        school: CampusSchoolSelection? = _state.value.campus.selected,
+    ) {
+        val session = _state.value.campusSession
+        val reconciled = CampusSessionRules.reconcile(session.record, campusAllowlist(sources, school))
+        if (reconciled == session.record) return
+        val persisted = campusSessionStore?.save(reconciled) ?: reconciled
+        _state.value = _state.value.copy(
+            campusSession = session.copy(
+                record = persisted,
+                loaded = true,
+                blocked = false,
+                blockedMessage = null,
+                message = if (persisted.state == CampusSessionState.EXPIRED) {
+                    CampusSessionRules.expiredMessage(session.record.origin)
+                } else {
+                    session.message
+                },
+            ),
+        )
+    }
+
+    /**
+     * 「在应用内登录」：由用户显式点击才打开隔离窗口。入口优先学校 WebVPN 登录页，
+     * 其次学校派生入口，最后才退回校园源目录地址；不在应用内索要密码。
+     */
+    fun openCampusLogin() {
+        val workspace = _state.value.workspace ?: return
+        val sources = _state.value.literature.campusSources
+        val school = _state.value.campus.selected
+        val target = CampusLoginEntry.resolve(school, sources)
+        if (target == null) {
+            showNotice("校园源目录里还没有可用的登录入口：请先刷新校园源，或在校园认证里选择学校")
+            return
+        }
+        reconcileCampusSession(sources, school)
+        val allowlist = campusAllowlist(sources, school)
+        _state.value = _state.value.copy(
+            campusBrowser = CampusBrowserUiState(
+                url = target.url,
+                sourceId = target.sourceId,
+                sourceLabel = target.label.ifBlank { "应用内登录" },
+                school = school?.name.orEmpty(),
+                projectId = workspace.project.id,
+                allowlistOrigins = allowlist.entries,
+                pageUrl = target.url,
+                loginMode = true,
+            ),
+        )
+        loadCampusPageSchemas()
+    }
+
+    /** WebView 每次顶层导航后回传真实地址：界面必须显示它，确认登录也以它为准。 */
+    fun handleCampusPageUrl(url: String) {
+        val browser = _state.value.campusBrowser ?: return
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed == browser.pageUrl) return
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(pageUrl = trimmed),
+        )
+    }
+
+    /** WebView 拒绝站外顶层跳转后回传：只报告与提示，绝不改变会话状态。 */
+    fun handleCampusBlockedNavigation(url: String) {
+        val browser = _state.value.campusBrowser ?: return
+        val allowlist = CampusOriginAllowlist.of(browser.allowlistOrigins)
+        val message = allowlist.blockMessage(url)
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(
+                blockedNavigationUrl = url.trim().take(600),
+                blockedNavigationMessage = message,
+            ),
+        )
+        showNotice(message)
+    }
+
+    fun dismissCampusBlockedNavigation() {
+        val browser = _state.value.campusBrowser ?: return
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(
+                blockedNavigationUrl = null,
+                blockedNavigationMessage = null,
+            ),
+        )
+    }
+
+    fun markCampusLoginConfirming() {
+        val session = _state.value.campusSession
+        _state.value = _state.value.copy(
+            campusSession = session.copy(
+                confirming = true,
+                blocked = false,
+                blockedMessage = null,
+                confirmError = null,
+                message = null,
+            ),
+        )
+    }
+
+    /**
+     * 「我已登录」的唯一落点：页面桥结果 + 用户点击 + 白名单 + 登录墙/验证码检查，
+     * 全部通过才写入 authenticated；任何异常都保持诚实状态。
+     */
+    fun handleCampusLoginConfirm(raw: String?, pageUrl: String) {
+        val browser = _state.value.campusBrowser
+        val session = _state.value.campusSession
+        val sourceId = browser?.sourceId.orEmpty()
+        val probe = raw?.let {
+            runCatching { CampusPageBridge.parseProbe(it, sourceId, "") }.getOrNull()
+        }
+        val confirmUrl = pageUrl.trim()
+            .ifBlank { browser?.pageUrl.orEmpty() }
+            .ifBlank { browser?.url.orEmpty() }
+        val allowlist = CampusOriginAllowlist.of(browser?.allowlistOrigins.orEmpty())
+        val outcome = CampusSessionRules.confirm(
+            probe = probe,
+            pageUrl = confirmUrl,
+            sourceId = sourceId,
+            allowlist = allowlist,
+            previous = session.record,
+        )
+        val refused = outcome as? CampusConfirmOutcome.Refused
+        val persisted = when {
+            outcome is CampusConfirmOutcome.Confirmed ->
+                campusSessionStore?.save(outcome.record) ?: outcome.record
+            refused != null && refused.record != session.record ->
+                campusSessionStore?.save(refused.record) ?: refused.record
+            else -> session.record
+        }
+        val blocked = refused?.state == CampusSessionState.BLOCKED
+        _state.value = _state.value.copy(
+            campusSession = session.copy(
+                record = persisted,
+                loaded = true,
+                confirming = false,
+                blocked = blocked,
+                blockedMessage = if (blocked) refused?.message else null,
+                confirmError = refused?.message,
+                message = (outcome as? CampusConfirmOutcome.Confirmed)?.message,
+            ),
+        )
+    }
+
+    fun dismissCampusSessionFeedback() {
+        val session = _state.value.campusSession
+        _state.value = _state.value.copy(
+            campusSession = session.copy(
+                blocked = false,
+                blockedMessage = null,
+                confirmError = null,
+                message = null,
+            ),
+        )
+    }
+
+    /** 「退出并清除」：删除本机记录 + 清空 WebView Cookie/WebStorage，窗口回到未登录页。 */
+    fun logoutCampusSession() {
+        campusSessionStore?.clear()
+        CampusWebSession.clear()
+        val browser = _state.value.campusBrowser
+        _state.value = _state.value.copy(
+            campusSession = CampusSessionUiState(
+                loaded = true,
+                message = "已退出并清除：本机记录、WebView Cookie 与 WebStorage 均已清空。",
+            ),
+            campusBrowser = browser?.copy(
+                url = browser.pageUrl.ifBlank { browser.url },
+                pageUrl = browser.pageUrl.ifBlank { browser.url },
+                blockedNavigationUrl = null,
+                blockedNavigationMessage = null,
+                reloadCount = browser.reloadCount + 1,
+            ),
+            notice = "已退出并清除本机校园会话",
+        )
     }
 
     // ---------------------------------------------------------------------
@@ -455,6 +666,8 @@ class AppViewModel(
                         selectedError = null,
                     ),
                 )
+                // 学校更换后，旧记录的登录来源可能已不在白名单内。
+                reconcileCampusSession(school = result.school)
             }.onFailure { failure ->
                 if (token != campusSelectedToken) return@onFailure
                 _state.value = _state.value.copy(
@@ -495,6 +708,7 @@ class AppViewModel(
                     campusBrowser = null,
                     notice = "已切换到学校「${applied.school.name.ifBlank { trimmed }}」",
                 )
+                reconcileCampusSession(school = applied.school)
             }.onFailure { failure ->
                 _state.value = _state.value.copy(
                     campus = _state.value.campus.copy(
@@ -545,6 +759,8 @@ class AppViewModel(
                     campusBrowser = null,
                     notice = "已清除学校选择",
                 )
+                // 学校被清除后，记录里依赖该校 WebVPN 来源的会话应降级为“已过期”。
+                reconcileCampusSession(school = null)
             }.onFailure { failure ->
                 val unknownMethod = failure is CoreException && failure.code == "unknown_method"
                 _state.value = _state.value.copy(
@@ -561,6 +777,9 @@ class AppViewModel(
                     ),
                     campusBrowser = if (unknownMethod) null else _state.value.campusBrowser,
                 )
+                if (unknownMethod) {
+                    reconcileCampusSession(school = null)
+                }
             }
         }
     }
@@ -583,6 +802,8 @@ class AppViewModel(
             showNotice("该校园源没有可用地址，请稍后重试或检查内核目录")
             return
         }
+        reconcileCampusSession()
+        val allowlist = campusAllowlist()
         _state.value = _state.value.copy(
             campusBrowser = CampusBrowserUiState(
                 url = url,
@@ -590,6 +811,8 @@ class AppViewModel(
                 sourceLabel = source?.label.orEmpty(),
                 school = school?.name.orEmpty(),
                 projectId = workspace.project.id,
+                allowlistOrigins = allowlist.entries,
+                pageUrl = url,
             ),
         )
         loadCampusPageSchemas()
@@ -2297,6 +2520,8 @@ data class AppUiState(
     val writing: WritingUiState = WritingUiState(),
     val campus: CampusUiState = CampusUiState(),
     val campusBrowser: CampusBrowserUiState? = null,
+    /** M2.3.0：应用内校园登录的本机会话与瞬态反馈。 */
+    val campusSession: CampusSessionUiState = CampusSessionUiState(),
 )
 
 data class LaunchUiState(
@@ -2386,4 +2611,15 @@ data class CampusBrowserUiState(
     val schemasLoading: Boolean = false,
     val schemasLoaded: Boolean = false,
     val schemasError: String? = null,
+    /** M2.3.0：本次窗口的来源白名单（规范化 origin 列表），用于拦截站外跳转。 */
+    val allowlistOrigins: List<String> = emptyList(),
+    /** M2.3.0：WebView 当前真实地址（界面必须显示，不能只显示入口地址）。 */
+    val pageUrl: String = "",
+    /** M2.3.0：被拦截的站外地址与中文提示。 */
+    val blockedNavigationUrl: String? = null,
+    val blockedNavigationMessage: String? = null,
+    /** M2.3.0：由「在应用内登录」打开，界面显示登录说明与会话卡片。 */
+    val loginMode: Boolean = false,
+    /** 退出并清除后递增，触发 WebView 重新加载入口页。 */
+    val reloadCount: Int = 0,
 )

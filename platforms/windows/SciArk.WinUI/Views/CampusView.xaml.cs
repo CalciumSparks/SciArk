@@ -28,6 +28,7 @@ public sealed partial class CampusView : UserControl
     private CampusSchoolDetail? _detail;
     private bool _initialized;
     private bool _schoolBusy;
+    private bool _sessionClearBusy;
 
     public CampusView()
     {
@@ -96,11 +97,15 @@ public sealed partial class CampusView : UserControl
             SchoolStateText.Text = "读取已选学校失败：" + DescribeCoreError(ex);
             RenderSelection();
             RebuildSources();
+            UpdateLoginEntry();
+            RefreshSession();
             return;
         }
 
         RenderSelection();
         RebuildSources();
+        UpdateLoginEntry();
+        RefreshSession();
         SchoolStateText.Text = _selection is null
             ? "输入关键词开始搜索。"
             : $"已选择「{_selection.Name}」。搜索其他学校可替换当前选择。";
@@ -311,6 +316,7 @@ public sealed partial class CampusView : UserControl
             await LoadDetailAsync(name);
             RenderSelection();
             RebuildSources();
+            UpdateLoginEntry();
             SchoolResultsList.Visibility = Visibility.Collapsed;
             SchoolStateText.Text = $"已选择「{selection.Name}」。检索入口已按该校 WebVPN 网关派生。";
 
@@ -351,6 +357,7 @@ public sealed partial class CampusView : UserControl
         _detail = null;
         CurrentSchoolBorder.Visibility = Visibility.Collapsed;
         RebuildSources();
+        UpdateLoginEntry();
         SchoolStateText.Text = "已清除本次窗口的学校显示。";
         ClearSchoolNoteText.Text =
             "说明：核心 0.9.0 协议目前没有提供清除已保存学校的写入方法（只有 campus.applySchool / campus.selectedSchool），"
@@ -367,8 +374,203 @@ public sealed partial class CampusView : UserControl
             return;
         }
 
-        SourceOpenRequested?.Invoke(this, new CampusSourceOpenEventArgs(row.Id, row.Label, row.Url));
+        SourceOpenRequested?.Invoke(
+            this,
+            new CampusSourceOpenEventArgs(
+                row.Id,
+                row.Label,
+                row.Url!,
+                CampusOriginAllowlist.Build(_catalogue, _selection),
+                _selection?.Name));
     }
+
+    // ---------------------------------------------------------------------------------------
+    // M2.3.0 in-app login entry and client-local session state.
+    // ---------------------------------------------------------------------------------------
+
+    private void OnCampusLoginClick(object sender, RoutedEventArgs e)
+    {
+        var target = ResolveLoginTarget();
+        if (target is null)
+        {
+            ShowSessionNote("没有可用的校园入口：请先选择学校，或确认核心已返回校园来源。");
+            return;
+        }
+
+        CampusSessionNoteText.Visibility = Visibility.Collapsed;
+        SourceOpenRequested?.Invoke(
+            this,
+            new CampusSourceOpenEventArgs(
+                target.SourceId,
+                target.Label,
+                target.Url,
+                CampusOriginAllowlist.Build(_catalogue, _selection),
+                _selection?.Name));
+    }
+
+    private void UpdateLoginEntry()
+    {
+        var target = ResolveLoginTarget();
+        CampusLoginButton.IsEnabled = target is not null;
+        CampusLoginTargetText.Text = target is null
+            ? "没有可用的校园入口：请先选择学校，或确认核心已返回校园来源。"
+            : target.Url;
+    }
+
+    /// <summary>
+    /// Re-reads the client-local session record. Called when the section loads, after the campus
+    /// window closes and after 退出并清除.
+    /// </summary>
+    public void RefreshSession()
+    {
+        var ok = CampusSessionStore.TryLoad(out var record, out var error);
+        var now = DateTimeOffset.Now;
+        var state = CampusSessionPolicy.Evaluate(record, now);
+
+        CampusSessionStateText.Text = CampusSessionPolicy.Label(state);
+        CampusSessionStateText.Foreground = state switch
+        {
+            CampusSessionState.SignedIn => CampusLabels.ResolveBrush("PineBrush"),
+            CampusSessionState.Expired => CampusLabels.ResolveBrush("GoldBrush"),
+            CampusSessionState.Blocked => CampusLabels.ResolveBrush("RedBrush"),
+            _ => CampusLabels.ResolveBrush("MutedBrush"),
+        };
+        CampusSessionDetailText.Text = CampusSessionPolicy.Describe(record, now);
+
+        if (!ok && !string.IsNullOrWhiteSpace(error))
+        {
+            ShowSessionNote(error);
+        }
+    }
+
+    private async void OnCampusClearSessionClick(object sender, RoutedEventArgs e)
+    {
+        if (_sessionClearBusy)
+        {
+            return;
+        }
+
+        _sessionClearBusy = true;
+        CampusSessionClearButton.IsEnabled = false;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "退出并清除本地校园登录？",
+                Content = "这会删除 %LOCALAPPDATA%\\SciArk\\campus-webview 中的 WebView2 配置目录，"
+                    + "并清除本机的校园登录记录。学校账号本身不会被退出或修改。若校园检索窗口还开着，请先关闭它。",
+                PrimaryButtonText = "退出并清除",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close,
+            };
+
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            var cleared = CampusSessionStore.TryClear(out var sessionError);
+            var deleted = CampusWebProfile.TryDeleteProfileDirectory(out var profileError);
+            if (deleted)
+            {
+                CampusWebProfile.ClearResetMarker();
+            }
+            else
+            {
+                CampusWebProfile.RequestReset();
+            }
+
+            CampusSessionNoteText.Text = (cleared, deleted) switch
+            {
+                (true, true) => "已退出并清除：本机登录记录与 WebView2 配置目录都已删除。",
+                (true, false) => "本机登录记录已清除，但 WebView2 配置目录仍被占用（可能还有校园窗口没关）；"
+                    + "已安排下次打开时重试。在清理完成前，请勿把本机登录视为已完全清除。",
+                (false, true) => "WebView2 配置目录已删除，但本机登录记录清除失败：" + sessionError,
+                (false, false) => "清除未完成：" + sessionError + " " + profileError,
+            };
+            CampusSessionNoteText.Visibility = Visibility.Visible;
+            RefreshSession();
+        }
+        catch (Exception ex)
+        {
+            ShowSessionNote("退出并清除失败：" + ex.Message);
+        }
+        finally
+        {
+            _sessionClearBusy = false;
+            CampusSessionClearButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowSessionNote(string message)
+    {
+        CampusSessionNoteText.Text = message;
+        CampusSessionNoteText.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// The explicit 在应用内登录 target: the selected school's derived entry (cnki / wanfang /
+    /// scholar first, then other templates, entries and finally the school root), or the first
+    /// catalogue source with a URL when no school is selected.
+    /// </summary>
+    private LoginTarget? ResolveLoginTarget()
+    {
+        if (_selection is not null)
+        {
+            foreach (var key in new[] { "cnki", "wanfang", "scholar" })
+            {
+                if (_selection.Templates.TryGetValue(key, out var template)
+                    && CampusLabels.ToOpenableUrl(template) is { } templateUrl)
+                {
+                    return new LoginTarget(templateUrl, key, $"在应用内登录 · {_selection.Name}");
+                }
+            }
+
+            foreach (var pair in _selection.Templates.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (CampusLabels.ToOpenableUrl(pair.Value) is { } templateUrl)
+                {
+                    return new LoginTarget(templateUrl, pair.Key, $"在应用内登录 · {_selection.Name}");
+                }
+            }
+
+            foreach (var pair in _selection.Entries)
+            {
+                if (CampusLabels.ToOpenableUrl(pair.Value) is { } entryUrl)
+                {
+                    return new LoginTarget(entryUrl, "campus-entry", $"在应用内登录 · {_selection.Name}");
+                }
+            }
+
+            foreach (var root in _selection.Roots)
+            {
+                var host = root.Trim();
+                if (host.Length == 0)
+                {
+                    continue;
+                }
+
+                var candidate = host.Contains("://", StringComparison.Ordinal) ? host : "https://" + host;
+                if (CampusLabels.ToOpenableUrl(candidate) is { } rootUrl)
+                {
+                    return new LoginTarget(rootUrl, "campus-root", $"在应用内登录 · {_selection.Name}");
+                }
+            }
+        }
+
+        foreach (var source in _catalogue)
+        {
+            if (CampusLabels.ToOpenableUrl(source.SearchUrl) is { } catalogueUrl)
+            {
+                return new LoginTarget(catalogueUrl, source.Id, $"在应用内登录 · {source.Label}");
+            }
+        }
+
+        return null;
+    }
+
+    private sealed record LoginTarget(string Url, string SourceId, string Label);
 
     private void ShowSchoolError(string message)
     {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using SciArk.NativeCore;
@@ -1511,6 +1512,259 @@ if (status.IsReady && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY")
 else if (status.IsReady && campusRegistrySupported)
 {
     Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for the campus apply/schema round-trip.");
+}
+
+// ---------------------------------------------------------------------------------------------
+// 10. M2.3.0 in-app campus login: origin allowlist + client-local session state machine.
+//     These checks never touch the real %LOCALAPPDATA% profile; they use throwaway temp folders.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("M2.3.0 campus login (allowlist / session)");
+
+var probeSources = new List<CampusSourceInfo>
+{
+    new() { Id = "campus-cnki", Label = "CNKI", Group = "chinese", SearchUrl = "https://kns.cnki.net/kns8s/defaultresult/index?kw={q}" },
+    new() { Id = "campus-wanfang", Label = "万方", Group = "chinese", SearchUrl = "https://s.wanfangdata.com.cn/paper?q={q}" },
+    new() { Id = "campus-manual", Label = "需登录入口", Group = "trial", Manual = true },
+};
+
+var probeSelection = new CampusSchoolSelection
+{
+    Name = "探针大学",
+    Roots = ["qust.edu.cn"],
+    VpnHost = "webvpn.qust.edu.cn",
+    Templates =
+    {
+        ["cnki"] = "https://webvpn.qust.edu.cn/https/abc123/kns8s/defaultresult/index",
+        ["campus-db-1"] = "https://webvpn.qust.edu.cn/https/def456/",
+    },
+    Entries = { ["图书馆"] = "https://lib.qust.edu.cn/" },
+};
+
+var probeAllowlist = CampusOriginAllowlist.Build(probeSources, probeSelection);
+Check("allowlist is derived from catalogue sources and the selected school",
+    probeAllowlist.Origins.Contains("https://kns.cnki.net")
+    && probeAllowlist.Origins.Contains("https://webvpn.qust.edu.cn")
+    && probeAllowlist.Domains.Contains("qust.edu.cn"),
+    probeAllowlist.Describe());
+Check("allowlist allows a catalogue search page",
+    probeAllowlist.Allows("https://kns.cnki.net/kns8s/defaultresult/index?kw=graph"));
+Check("allowlist allows a subdomain of the selected school root",
+    probeAllowlist.Allows("https://lib.qust.edu.cn/portal"));
+Check("allowlist blocks an unrelated origin",
+    !probeAllowlist.Allows("https://evil.example.com/login"));
+Check("allowlist blocks non-http(s) addresses",
+    !probeAllowlist.Allows("file:///C:/Windows/win.ini")
+    && !probeAllowlist.Allows("javascript:alert(1)"));
+Check("allowlist ignores manual sources without a URL",
+    probeAllowlist.Origins.All(origin => !origin.Contains("manual", StringComparison.OrdinalIgnoreCase)));
+Check("allowlist reports a Chinese reason for a blocked origin",
+    !probeAllowlist.Allows("https://evil.example.com/", out var blockedReason)
+    && !string.IsNullOrWhiteSpace(blockedReason));
+
+var probeDetail = new CampusSchoolDetail
+{
+    Name = "探针大学",
+    Roots = ["qust.edu.cn"],
+    Vpn = new CampusVpn { Host = "webvpn.qust.edu.cn" },
+    Templates = { ["cnki"] = "https://webvpn.qust.edu.cn/https/abc123/" },
+    Entries = { ["图书馆"] = "https://lib.qust.edu.cn/" },
+};
+var probeAllowlistFromDetail = CampusOriginAllowlist.Build(probeSources, probeDetail);
+Check("allowlist built from campus.school detail matches the selection build",
+    probeAllowlistFromDetail.Allows("https://lib.qust.edu.cn/")
+    && probeAllowlistFromDetail.Domains.Contains("qust.edu.cn"));
+
+var landingUrl = "https://kns.cnki.net/kns8s/defaultresult/index?kw=graph";
+var landingProbe = new CampusPageProbe { Url = landingUrl, Title = "检索结果", Source = "campus-cnki" };
+var allowedGate = CampusLoginGate.Evaluate(landingUrl, probeAllowlist, landingProbe);
+Check("login gate allows an allowlisted landing page without a login wall",
+    allowedGate.Kind == CampusLoginGateKind.Allowed
+    && allowedGate.IsAllowed
+    && allowedGate.Origin == "https://kns.cnki.net",
+    allowedGate.Kind.ToString());
+Check("login gate blocks a login wall",
+    CampusLoginGate.Evaluate(landingUrl, probeAllowlist, new CampusPageProbe { Url = landingUrl, LoginWall = true })
+        .Kind == CampusLoginGateKind.LoginWall);
+Check("login gate blocks a CAPTCHA page",
+    CampusLoginGate.Evaluate(landingUrl, probeAllowlist, new CampusPageProbe { Url = landingUrl, Captcha = true })
+        .Kind == CampusLoginGateKind.Captcha);
+Check("login gate refuses a non-allowlisted origin",
+    CampusLoginGate.Evaluate("https://evil.example.com/", probeAllowlist, landingProbe)
+        .Kind == CampusLoginGateKind.NotAllowlisted);
+Check("login gate refuses a non-http scheme",
+    CampusLoginGate.Evaluate("file:///C:/secret.txt", probeAllowlist, landingProbe)
+        .Kind == CampusLoginGateKind.SchemeRejected);
+Check("login gate treats about:blank as not loaded",
+    CampusLoginGate.Evaluate("about:blank", probeAllowlist, landingProbe)
+        .Kind == CampusLoginGateKind.NotLoaded);
+Check("login gate refuses when the page probe is unavailable",
+    CampusLoginGate.Evaluate(landingUrl, probeAllowlist, null)
+        .Kind == CampusLoginGateKind.ProbeUnavailable);
+
+var probeScratchRoot = Path.Combine(AppContext.BaseDirectory, "probe-scratch");
+var sessionRoot = Path.Combine(probeScratchRoot, "m230-session-" + Guid.NewGuid().ToString("N"));
+var sessionFile = Path.Combine(sessionRoot, "campus-session.json");
+try
+{
+    var now = DateTimeOffset.UtcNow;
+    var signedIn = new CampusSessionRecord
+    {
+        State = CampusSessionStates.SignedIn,
+        Origin = "https://kns.cnki.net/kns8s/defaultresult/index?kw=graph",
+        SourceId = "campus-cnki",
+        LastCheckedAt = now.ToString("O", CultureInfo.InvariantCulture),
+    };
+    Check("session record saves into a scratch folder",
+        CampusSessionStore.TrySave(signedIn, out var saveError, sessionFile), saveError);
+    Check("session record loads back",
+        CampusSessionStore.TryLoad(out var loaded, out var loadError, sessionFile) && loaded is not null,
+        loadError);
+    Check("session origin is stored without path or query",
+        loaded?.Origin == "https://kns.cnki.net", loaded?.Origin);
+    Check("session sourceId round-trips", loaded?.SourceId == "campus-cnki", loaded?.SourceId);
+
+    var json = File.ReadAllText(sessionFile);
+    using (var document = JsonDocument.Parse(json))
+    {
+        var keys = document.RootElement.EnumerateObject()
+            .Select(property => property.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        Check("session JSON contains exactly the four whitelisted keys",
+            keys.SetEquals(["state", "origin", "sourceId", "lastCheckedAt"]),
+            string.Join(",", keys));
+    }
+
+    Check("session JSON contains no cookie/token/password material",
+        !json.Contains("cookie", StringComparison.OrdinalIgnoreCase)
+        && !json.Contains("token", StringComparison.OrdinalIgnoreCase)
+        && !json.Contains("password", StringComparison.OrdinalIgnoreCase)
+        && !json.Contains("authorization", StringComparison.OrdinalIgnoreCase));
+
+    Check("session.save rejects an unknown state",
+        !CampusSessionStore.TrySave(
+            new CampusSessionRecord
+            {
+                State = "loggedIn",
+                Origin = "https://kns.cnki.net",
+                LastCheckedAt = now.ToString("O", CultureInfo.InvariantCulture),
+            },
+            out _,
+            sessionFile));
+    Check("session.save rejects a non-http origin for a signed-in record",
+        !CampusSessionStore.TrySave(
+            new CampusSessionRecord
+            {
+                State = CampusSessionStates.SignedIn,
+                Origin = "file:///C:/secret",
+                LastCheckedAt = now.ToString("O", CultureInfo.InvariantCulture),
+            },
+            out _,
+            sessionFile));
+
+    Check("session policy reports a fresh confirmation as 已登录",
+        CampusSessionPolicy.Evaluate(loaded, now) == CampusSessionState.SignedIn
+        && CampusSessionPolicy.Label(CampusSessionState.SignedIn) == "已登录");
+    Check("session policy reports an old confirmation as 已过期",
+        CampusSessionPolicy.Evaluate(
+            new CampusSessionRecord
+            {
+                State = CampusSessionStates.SignedIn,
+                Origin = "https://kns.cnki.net",
+                LastCheckedAt = now.AddHours(-9).ToString("O", CultureInfo.InvariantCulture),
+            },
+            now) == CampusSessionState.Expired
+        && CampusSessionPolicy.Label(CampusSessionState.Expired) == "已过期");
+    Check("session policy reports a blocked page as 被拦截",
+        CampusSessionPolicy.Evaluate(
+            new CampusSessionRecord
+            {
+                State = CampusSessionStates.Blocked,
+                Origin = "https://kns.cnki.net",
+                LastCheckedAt = now.ToString("O", CultureInfo.InvariantCulture),
+            },
+            now) == CampusSessionState.Blocked
+        && CampusSessionPolicy.Label(CampusSessionState.Blocked) == "被拦截");
+    Check("session policy reports a missing record as 未登录",
+        CampusSessionPolicy.Evaluate(null, now) == CampusSessionState.SignedOut
+        && CampusSessionPolicy.Label(CampusSessionState.SignedOut) == "未登录");
+    Check("session policy treats an unknown stored state as 未登录",
+        CampusSessionPolicy.Evaluate(
+            new CampusSessionRecord { State = "whatever", Origin = "https://kns.cnki.net" },
+            now) == CampusSessionState.SignedOut);
+
+    Check("session.clear removes the local record",
+        CampusSessionStore.TryClear(out var clearError, sessionFile)
+        && !File.Exists(sessionFile)
+        && CampusSessionStore.TryLoad(out var afterClear, out _, sessionFile)
+        && afterClear is null,
+        clearError);
+
+    File.WriteAllText(sessionFile, "{ this is not json");
+    Check("session.load fails closed on malformed JSON",
+        !CampusSessionStore.TryLoad(out var malformed, out var malformedError, sessionFile)
+        && malformed is null
+        && !string.IsNullOrWhiteSpace(malformedError));
+}
+finally
+{
+    try
+    {
+        if (Directory.Exists(sessionRoot))
+        {
+            Directory.Delete(sessionRoot, recursive: true);
+        }
+    }
+    catch (Exception)
+    {
+        // A leftover scratch folder in %TEMP% must never fail the probe run.
+    }
+}
+
+var profileRoot = Path.Combine(probeScratchRoot, "sciark-probe-campus-webview-" + Guid.NewGuid().ToString("N"));
+try
+{
+    Directory.CreateDirectory(Path.Combine(profileRoot, "Default"));
+    File.WriteAllText(Path.Combine(profileRoot, "Default", "Preferences"), "{}");
+    Check("profile delete removes a disposable campus-webview folder",
+        CampusWebProfile.TryDeleteDirectory(profileRoot, out var profileError) && !Directory.Exists(profileRoot),
+        profileError);
+    Check("profile delete refuses a path outside campus-webview",
+        !CampusWebProfile.TryDeleteDirectory(Path.GetTempPath(), out var refusal)
+        && !string.IsNullOrWhiteSpace(refusal));
+}
+finally
+{
+    try
+    {
+        if (Directory.Exists(profileRoot))
+        {
+            Directory.Delete(profileRoot, recursive: true);
+        }
+    }
+    catch (Exception)
+    {
+        // Best effort cleanup only.
+    }
+}
+
+if (status.IsReady)
+{
+    try
+    {
+        var liveSources = client.GetCampusSources();
+        var liveSelection = client.GetSelectedCampusSchool();
+        var liveAllowlist = CampusOriginAllowlist.Build(liveSources.Sources, liveSelection);
+        Check("live catalogue produces a non-empty allowlist", liveAllowlist.Count > 0, liveAllowlist.Describe());
+        if (liveSelection is not null && liveSelection.Roots.Count > 0)
+        {
+            Check("live selected school adds its root domains", liveAllowlist.Domains.Count > 0);
+        }
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("live catalogue can be turned into an allowlist", false, $"code={ex.Code} message={ex.Message}");
+    }
 }
 
 Console.WriteLine();

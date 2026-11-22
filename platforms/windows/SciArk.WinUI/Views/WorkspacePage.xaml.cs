@@ -378,13 +378,22 @@ public sealed partial class WorkspacePage : Page
         }
 
         CampusBrowserOverlay.Visibility = Visibility.Visible;
-        await CampusBrowserOverlay.OpenAsync(e.Label, e.Url, _args.Project.Id, e.SourceId);
+        await CampusBrowserOverlay.OpenAsync(
+            e.Label,
+            e.Url,
+            _args.Project.Id,
+            e.SourceId,
+            e.Allowlist,
+            e.School);
     }
 
     private void OnCampusBrowserCloseRequested(object? sender, EventArgs e)
     {
         CampusBrowserOverlay.Visibility = Visibility.Collapsed;
+        CampusSection.RefreshSession();
     }
+
+    private void OnCampusSessionChanged(object? sender, EventArgs e) => CampusSection.RefreshSession();
 
     private async void OnCampusPapersImported(object? sender, CampusPapersImportedEventArgs e)
     {

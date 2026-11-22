@@ -52,6 +52,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
 
             campusBrowser != null -> CampusBrowserScreen(
                 state = campusBrowser,
+                session = state.campusSession,
                 onBack = viewModel::closeCampusBrowser,
                 onExtractStart = viewModel::markCampusExtractStarted,
                 onExtractRaw = viewModel::handleCampusExtract,
@@ -61,6 +62,13 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onSaveSchema = viewModel::saveCampusPageSchema,
                 onDeleteSchema = viewModel::deleteCampusPageSchema,
                 onRefreshSchemas = { viewModel.loadCampusPageSchemas(force = true) },
+                onLoginConfirmStart = viewModel::markCampusLoginConfirming,
+                onLoginConfirmRaw = viewModel::handleCampusLoginConfirm,
+                onLogout = viewModel::logoutCampusSession,
+                onPageUrl = viewModel::handleCampusPageUrl,
+                onBlockedNavigation = viewModel::handleCampusBlockedNavigation,
+                onDismissBlockedNavigation = viewModel::dismissCampusBlockedNavigation,
+                onDismissSessionFeedback = viewModel::dismissCampusSessionFeedback,
             )
 
             workspace != null -> WorkspaceScreen(
@@ -140,7 +148,11 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onConfirmClear = viewModel::confirmClearCampusSchool,
                     onDismissClear = viewModel::dismissClearCampusSchool,
                     onOpenSource = viewModel::openCampusBrowser,
+                    onOpenLogin = viewModel::openCampusLogin,
+                    onLogout = viewModel::logoutCampusSession,
+                    onDismissSessionFeedback = viewModel::dismissCampusSessionFeedback,
                 ),
+                campusSession = state.campusSession,
             )
 
             else -> LaunchScreen(

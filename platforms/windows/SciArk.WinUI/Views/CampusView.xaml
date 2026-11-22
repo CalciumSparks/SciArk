@@ -159,6 +159,67 @@
             </StackPanel>
         </Border>
 
+        <!-- M2.3.0 in-app login -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="在应用内登录" Style="{StaticResource SectionTitleTextStyle}" />
+                <TextBlock
+                    Style="{StaticResource CaptionTextStyle}"
+                    TextWrapping="Wrap"
+                    Text="在独立的 WebView2 配置目录中打开校园入口：已选学校时打开该校的派生检索入口，否则打开第一个可用的校园来源。只有当前页在校园白名单内、且不是登录墙或验证码页时，才能点击窗口内的「我已登录」记录本机登录状态。SciArk 不读取、不保存密码、Cookie 或令牌。" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        x:Name="CampusLoginButton"
+                        Content="在应用内登录"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Click="OnCampusLoginClick" />
+                    <TextBlock
+                        x:Name="CampusLoginTargetText"
+                        Grid.Column="1"
+                        Style="{StaticResource CaptionTextStyle}"
+                        VerticalAlignment="Center"
+                        TextWrapping="Wrap"
+                        Text="正在准备登录入口…" />
+                </Grid>
+                <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="CampusSessionStateText"
+                                Style="{StaticResource BodyTextStyle}"
+                                FontWeight="SemiBold"
+                                Text="未登录" />
+                            <Button
+                                x:Name="CampusSessionClearButton"
+                                Grid.Column="1"
+                                Content="退出并清除"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Click="OnCampusClearSessionClick" />
+                        </Grid>
+                        <TextBlock
+                            x:Name="CampusSessionDetailText"
+                            Style="{StaticResource CaptionTextStyle}"
+                            TextWrapping="Wrap"
+                            Text="尚未在本机记录校园登录。" />
+                        <TextBlock
+                            x:Name="CampusSessionNoteText"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Foreground="{StaticResource GoldBrush}"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
         <!-- M2.4 campus sources -->
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="10">

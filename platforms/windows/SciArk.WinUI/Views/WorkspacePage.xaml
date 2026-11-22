@@ -783,6 +783,7 @@
                                  Grid.ColumnSpan="2"
                                  Visibility="Collapsed"
                                  CloseRequested="OnCampusBrowserCloseRequested"
+                                 SessionChanged="OnCampusSessionChanged"
                                  PapersImported="OnCampusPapersImported" />
     </Grid>
 </Page>

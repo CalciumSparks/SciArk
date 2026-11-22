@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,10 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sciark.android.data.CampusExtractResult
 import com.sciark.android.data.CampusLinks
+import com.sciark.android.data.CampusOriginAllowlist
 import com.sciark.android.data.CampusPageBridge
 import com.sciark.android.data.CampusPageProbe
 import com.sciark.android.data.CampusPageSchema
 import com.sciark.android.data.CampusProposePageSchemaResult
+import com.sciark.android.data.CampusSessionState
+import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.CampusBrowserUiState
 import com.sciark.android.ui.components.BackButton
 import com.sciark.android.ui.components.ErrorNotice
@@ -65,6 +70,7 @@ import com.sciark.android.ui.components.Pill
 import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.SciArkTopBar
 import com.sciark.android.ui.components.SectionCard
+import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
@@ -76,17 +82,23 @@ import com.sciark.android.ui.theme.Paper
 import com.sciark.android.ui.theme.PaperDeep
 import com.sciark.android.ui.theme.PaperRaised
 import com.sciark.android.ui.theme.Pine
+import com.sciark.android.ui.theme.PineDeep
+import com.sciark.android.ui.theme.PineSoft
+import com.sciark.android.ui.theme.Rust
+import com.sciark.android.ui.theme.RustSoft
 import com.sciark.android.ui.theme.Signal
 import com.sciark.android.ui.theme.SignalDark
 import com.sciark.android.ui.theme.SkySoft
 
 /**
- * M2.5 校园浏览器：在应用内打开学校 WebVPN / 数据库页面，负责 WebView 生命周期、
- * Cookie 持久化与页面桥脚本注入。提取/分析与页面结构规则交给 ViewModel。
+ * M2.3.0 / M2.5 校园浏览器：在应用内打开学校 WebVPN / 数据库页面，负责 WebView 生命周期、
+ * Cookie 持久化与页面桥脚本注入。登录状态只由用户点「我已登录」确认，地址栏始终可见真实地址，
+ * 任何站外跳转都会被白名单拦截并给出中文提示。
  */
 @Composable
 fun CampusBrowserScreen(
     state: CampusBrowserUiState,
+    session: CampusSessionUiState,
     onBack: () -> Unit,
     onExtractStart: () -> Unit,
     onExtractRaw: (String?) -> Unit,
@@ -96,6 +108,13 @@ fun CampusBrowserScreen(
     onSaveSchema: (CampusPageSchema) -> Unit,
     onDeleteSchema: (String) -> Unit,
     onRefreshSchemas: () -> Unit,
+    onLoginConfirmStart: () -> Unit,
+    onLoginConfirmRaw: (String?, String) -> Unit,
+    onLogout: () -> Unit,
+    onPageUrl: (String) -> Unit,
+    onBlockedNavigation: (String) -> Unit,
+    onDismissBlockedNavigation: () -> Unit,
+    onDismissSessionFeedback: () -> Unit,
 ) {
     val context = LocalContext.current
     val bridgeScript = remember {
@@ -103,15 +122,22 @@ fun CampusBrowserScreen(
             context.assets.open(CampusPageBridge.ASSET_NAME).bufferedReader().use { it.readText() }
         }.getOrElse { "" }
     }
+    val allowlist = remember(state.allowlistOrigins) { CampusOriginAllowlist.of(state.allowlistOrigins) }
     var address by rememberSaveable { mutableStateOf(state.url) }
     var pageTitle by remember { mutableStateOf(state.title) }
     var loading by remember { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var currentUrl by remember { mutableStateOf(state.pageUrl.ifBlank { state.url }) }
 
     fun navigateTo(input: String) {
         val normalized = CampusLinks.normalizeAddress(input)
         if (normalized.isEmpty()) return
+        if (!allowlist.allows(normalized)) {
+            onBlockedNavigation(normalized)
+            return
+        }
         address = normalized
+        currentUrl = normalized
         webView?.loadUrl(normalized)
     }
 
@@ -137,6 +163,25 @@ fun CampusBrowserScreen(
         view.evaluateJavascript(CampusPageBridge.probeScript()) { raw -> onProbeRaw(raw) }
     }
 
+    fun runConfirmLogin() {
+        val view = webView ?: return
+        onLoginConfirmStart()
+        if (bridgeScript.isEmpty()) {
+            onLoginConfirmRaw(null, currentUrl)
+            return
+        }
+        view.evaluateJavascript(CampusPageBridge.injectScript(bridgeScript), null)
+        view.evaluateJavascript(CampusPageBridge.probeScript()) { raw -> onLoginConfirmRaw(raw, currentUrl) }
+    }
+
+    // 退出并清除后 ViewModel 会抬高 reloadCount：回到入口页，不携带旧页面状态。
+    LaunchedEffect(state.reloadCount) {
+        if (state.reloadCount <= 0) return@LaunchedEffect
+        address = state.url
+        currentUrl = state.url
+        webView?.loadUrl(state.url)
+    }
+
     BackHandler {
         if (webView?.canGoBack() == true) webView?.goBack() else onBack()
     }
@@ -153,7 +198,7 @@ fun CampusBrowserScreen(
             .distinct()
             .joinToString(" · ")
         SciArkTopBar(
-            eyebrow = "M2.5 校园浏览器",
+            eyebrow = if (state.loginMode) "M2.3.0 应用内登录" else "M2.5 校园浏览器",
             title = state.sourceLabel.ifEmpty { pageTitle.ifEmpty { "校园数据库" } },
             meta = meta.ifEmpty { null },
             actions = { BackButton(onClick = onBack) },
@@ -161,14 +206,46 @@ fun CampusBrowserScreen(
 
         AddressBar(
             address = address,
+            realUrl = state.pageUrl,
+            allowlistCount = state.allowlistOrigins.size,
             onAddressChange = { address = it },
             onGo = { navigateTo(address) },
             onBack = {
                 if (webView?.canGoBack() == true) webView?.goBack() else onBack()
             },
             onReload = { webView?.reload() },
-            onHome = { webView?.loadUrl(state.url) },
+            onHome = {
+                address = state.url
+                currentUrl = state.url
+                webView?.loadUrl(state.url)
+            },
         )
+
+        state.blockedNavigationMessage?.let { message ->
+            Column(
+                modifier = Modifier.fillMaxWidth().background(RustSoft).padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text("已拦截站外跳转", style = MaterialTheme.typography.labelLarge, color = Rust)
+                Spacer(Modifier.height(2.dp))
+                Text(message, style = MaterialTheme.typography.bodySmall, color = Rust)
+                TextButton(
+                    onClick = onDismissBlockedNavigation,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                ) {
+                    Text("知道了", style = MaterialTheme.typography.labelMedium, color = Rust)
+                }
+            }
+        }
+
+        if (state.loginMode || session.record.state != CampusSessionState.UNAUTHENTICATED || session.blocked) {
+            CampusSessionBar(
+                session = session,
+                confirming = session.confirming,
+                onConfirm = ::runConfirmLogin,
+                onLogout = onLogout,
+                onDismiss = onDismissSessionFeedback,
+            )
+        }
 
         if (loading) {
             LinearProgressIndicator(
@@ -184,11 +261,19 @@ fun CampusBrowserScreen(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         setupCampusWebView(
-                            onStarted = { loading = true },
+                            allows = { url -> allowlist.allows(url) },
+                            onBlocked = onBlockedNavigation,
+                            onStarted = { url ->
+                                loading = true
+                                currentUrl = url
+                                onPageUrl(url)
+                            },
                             onFinished = { url, title ->
                                 loading = false
                                 address = url
+                                currentUrl = url
                                 pageTitle = title
+                                onPageUrl(url)
                             },
                         )
                         webView = this
@@ -224,7 +309,9 @@ fun CampusBrowserScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 private fun WebView.setupCampusWebView(
-    onStarted: () -> Unit,
+    allows: (String) -> Boolean,
+    onBlocked: (String) -> Unit,
+    onStarted: (String) -> Unit,
     onFinished: (String, String) -> Unit,
 ) {
     val cookieManager = CookieManager.getInstance()
@@ -242,7 +329,18 @@ private fun WebView.setupCampusWebView(
     webViewClient = object : WebViewClient() {
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
-            onStarted()
+            val target = url.orEmpty()
+            if (isInternalPage(target)) {
+                onStarted(target)
+                return
+            }
+            // 站外重定向同样要拦截：只放行白名单，避免被 30x 带到任意站点。
+            if (!allows(target)) {
+                view?.stopLoading()
+                onBlocked(target)
+                return
+            }
+            onStarted(target)
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
@@ -253,8 +351,16 @@ private fun WebView.setupCampusWebView(
 
         override fun shouldOverrideUrlLoading(
             view: WebView?,
-            request: android.webkit.WebResourceRequest?,
-        ): Boolean = false
+            request: WebResourceRequest?,
+        ): Boolean {
+            val target = request?.url?.toString().orEmpty()
+            if (isInternalPage(target)) return false
+            if (!allows(target)) {
+                onBlocked(target)
+                return true
+            }
+            return false
+        }
     }
 
     webChromeClient = object : WebChromeClient() {
@@ -265,9 +371,15 @@ private fun WebView.setupCampusWebView(
     }
 }
 
+/** WebView 自身的空白页/内部页不参与白名单判断。 */
+private fun isInternalPage(url: String): Boolean =
+    url.isEmpty() || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")
+
 @Composable
 private fun AddressBar(
     address: String,
+    realUrl: String,
+    allowlistCount: Int,
     onAddressChange: (String) -> Unit,
     onGo: () -> Unit,
     onBack: () -> Unit,
@@ -301,6 +413,89 @@ private fun AddressBar(
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onGo, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text("前往", style = MaterialTheme.typography.labelMedium, color = SignalDark)
+            }
+        }
+        if (realUrl.isNotBlank()) {
+            Text(
+                text = "真实地址：$realUrl",
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "校园白名单 $allowlistCount 个来源 · 站外跳转会被拦截",
+            style = MaterialTheme.typography.labelSmall,
+            color = InkFaint,
+        )
+    }
+}
+
+/**
+ * 应用内登录状态条：只展示诚实状态与用户确认结果，绝不因为跳转或页面自述就把状态改成已登录。
+ */
+@Composable
+private fun CampusSessionBar(
+    session: CampusSessionUiState,
+    confirming: Boolean,
+    onConfirm: () -> Unit,
+    onLogout: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val pillContainer = when (session.state) {
+        CampusSessionState.AUTHENTICATED -> PineSoft
+        CampusSessionState.EXPIRED, CampusSessionState.BLOCKED -> RustSoft
+        else -> PaperDeep
+    }
+    val pillContent = when (session.state) {
+        CampusSessionState.AUTHENTICATED -> PineDeep
+        CampusSessionState.EXPIRED, CampusSessionState.BLOCKED -> Rust
+        else -> InkFaint
+    }
+    val summary = when (session.state) {
+        CampusSessionState.AUTHENTICATED ->
+            "已记录用户确认的登录：${session.origin}（${session.record.lastCheckedAt}）。本机只保存状态、来源与时间，不含 Cookie/令牌。"
+        CampusSessionState.EXPIRED ->
+            "记录的登录已失效：请重新完成学校登录，停在登录后的落地页再确认。"
+        CampusSessionState.BLOCKED ->
+            "当前页面是登录墙或验证码：不会被记录为已登录，也不会据此给出校园检索结果。"
+        else ->
+            "尚未记录登录：在本窗口完成学校登录（含 SSO/MFA），停在登录后的落地页再点「我已登录」。"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().background(PaperDeep).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "应用内登录 · M2.3.0",
+                style = MaterialTheme.typography.labelMedium,
+                color = SignalDark,
+                modifier = Modifier.weight(1f),
+            )
+            Pill(session.stateLabel, pillContainer, pillContent)
+        }
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = InkSoft)
+        session.blockedMessage?.let { TintedNote(it, RustSoft, Rust) }
+        session.confirmError?.takeIf { it != session.blockedMessage }?.let { TintedNote(it, RustSoft, Rust) }
+        session.message?.let { TintedNote(it, PineSoft, PineDeep) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PrimaryActionButton(
+                text = if (confirming) "确认中…" else "我已登录",
+                onClick = onConfirm,
+                enabled = !confirming,
+                modifier = Modifier.width(130.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onLogout, enabled = !confirming) {
+                Text("退出并清除", style = MaterialTheme.typography.labelLarge, color = Rust)
+            }
+            Spacer(Modifier.weight(1f))
+            if (session.blockedMessage != null || session.confirmError != null || session.message != null) {
+                TextButton(onClick = onDismiss) {
+                    Text("知道了", style = MaterialTheme.typography.labelMedium, color = InkFaint)
+                }
             }
         }
     }
@@ -338,7 +533,7 @@ private fun CampusActionBar(
         }
         NoteLine(
             if (bridgeReady) {
-                "提取与分析只读取当前页面的公开内容，不会读取 Cookie 或密码；登录请在页面内手动完成。"
+                "提取与分析只读取当前页面的公开内容，不会读取 Cookie 或密码；登录在本窗口内完成，落地页点上方「我已登录」确认。"
             } else {
                 "assets/campus-page.js 缺失：无法提取文献或分析页面结构。"
             },

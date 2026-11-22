@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -44,10 +45,7 @@ public sealed partial class CampusBrowserView : UserControl
     private const string BridgeResourceName = "SciArk.WinUI.campus-page.js";
     private const string BridgeVersion = "sciark-campus-page@1";
 
-    private static readonly string UserDataFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SciArk",
-        "campus-webview");
+    private static readonly string UserDataFolder = CampusWebProfile.ProfileDirectory;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -82,6 +80,11 @@ public sealed partial class CampusBrowserView : UserControl
     private bool _probeBusy;
     private bool _schemaBusy;
     private bool _schemasLoaded;
+    private WebView2? _webView;
+    private CampusOriginAllowlist _allowlist = CampusOriginAllowlist.Empty;
+    private bool _sessionBusy;
+
+    private CoreWebView2? Core => _webView?.CoreWebView2;
 
     public CampusBrowserView()
     {
@@ -89,13 +92,16 @@ public sealed partial class CampusBrowserView : UserControl
         SelectorList.ItemsSource = _selectors;
         SavedSchemaList.ItemsSource = _schemas;
 
-        CampusWebView.CoreWebView2Initialized += OnCoreWebView2Initialized;
         BrowserLoadingRing.IsActive = false;
         BrowserLoadingPanel.Visibility = Visibility.Collapsed;
+        RefreshSessionPanel();
     }
 
     /// <summary>Raised when the user closes the campus browser.</summary>
     public event EventHandler? CloseRequested;
+
+    /// <summary>Raised after 我已登录 or 退出并清除 changed the client-local session record.</summary>
+    public event EventHandler? SessionChanged;
 
     /// <summary>Raised after <c>papers.import</c> accepted extracted records.</summary>
     public event EventHandler<CampusPapersImportedEventArgs>? PapersImported;
@@ -104,10 +110,17 @@ public sealed partial class CampusBrowserView : UserControl
     /// Opens <paramref name="url"/> in the campus browser for <paramref name="projectId"/>. The
     /// caller makes this control visible first; initialization failures are shown in place.
     /// </summary>
-    public async Task OpenAsync(string label, string url, string projectId, string sourceId)
+    public async Task OpenAsync(
+        string label,
+        string url,
+        string projectId,
+        string sourceId,
+        CampusOriginAllowlist? allowlist = null,
+        string? school = null)
     {
         _projectId = projectId;
         _sourceId = sourceId;
+        _allowlist = allowlist ?? CampusOriginAllowlist.Empty;
         _proposal = null;
         _selectors.Clear();
         SaveSchemaButton.IsEnabled = false;
@@ -116,10 +129,15 @@ public sealed partial class CampusBrowserView : UserControl
         ProbeNoteBorder.Visibility = Visibility.Collapsed;
         ExtractStateText.Text = "尚未提取。";
         ExtractNoteBorder.Visibility = Visibility.Collapsed;
+        SessionNoteBorder.Visibility = Visibility.Collapsed;
+        HideBlockedBanner();
         HideBrowserError();
+        RefreshSessionPanel();
 
         BrowserTitleText.Text = string.IsNullOrWhiteSpace(label) ? "校园检索窗口" : label;
-        BrowserSubtitleText.Text = "在独立 WebView2 配置目录中打开校园入口；SciArk 不读取或保存登录凭据。";
+        BrowserSubtitleText.Text = string.IsNullOrWhiteSpace(school)
+            ? "独立 WebView2 配置目录；顶层跳转只允许校园白名单内的 http/https 来源。"
+            : $"独立 WebView2 配置目录 · {school}；顶层跳转只允许校园白名单内的 http/https 来源。";
         BrowserAddressBox.Text = url;
         BrowserStatusText.Text = "正在准备 WebView2…";
         BrowserLoadingText.Text = "正在准备校园窗口…";
@@ -151,28 +169,32 @@ public sealed partial class CampusBrowserView : UserControl
 
     private async Task EnsureWebViewAsync()
     {
-        if (_webViewReady)
+        if (_webViewReady && Core is not null)
         {
-            return;
-        }
-
-        if (CampusWebView.CoreWebView2 is not null)
-        {
-            _webViewReady = true;
             return;
         }
 
         try
         {
+            // A previous 退出并清除 is retried before a new profile is opened; otherwise the new
+            // window could silently reuse cookies the user already asked to wipe.
+            if (CampusWebProfile.HasPendingReset()
+                && !CampusWebProfile.TryApplyPendingReset(out var cleanupError))
+            {
+                ShowSessionNote("上次「退出并清除」尚未完成：" + cleanupError
+                    + " 本窗口可能仍保留旧的登录状态；请关闭所有校园窗口后重试。");
+            }
+
             Directory.CreateDirectory(UserDataFolder);
             _environment ??= await CoreWebView2Environment.CreateWithOptionsAsync(
                 browserExecutableFolder: null,
                 userDataFolder: UserDataFolder,
                 options: new CoreWebView2EnvironmentOptions());
-            await CampusWebView.EnsureCoreWebView2Async(_environment);
 
-            var core = CampusWebView.CoreWebView2;
-            if (core is null)
+            _webView ??= CreateWebView();
+            await _webView.EnsureCoreWebView2Async(_environment);
+
+            if (Core is not { } core)
             {
                 throw new InvalidOperationException("WebView2 返回了空的 CoreWebView2 实例。");
             }
@@ -184,8 +206,9 @@ public sealed partial class CampusBrowserView : UserControl
             core.HistoryChanged += OnHistoryChanged;
 
             _webViewReady = true;
-            BrowserStatusText.Text = "校园窗口已就绪。登录状态只保存在 "
-                + "%LOCALAPPDATA%\\SciArk\\campus-webview。";
+            BrowserStatusText.Text = "校园窗口已就绪。顶层跳转只允许白名单内的 http/https 来源（"
+                + _allowlist.Describe() + "）。";
+            UpdateHistoryButtons();
         }
         catch (Exception ex)
         {
@@ -198,8 +221,33 @@ public sealed partial class CampusBrowserView : UserControl
         }
     }
 
+    private WebView2 CreateWebView()
+    {
+        var view = new WebView2();
+        view.CoreWebView2Initialized += OnCoreWebView2Initialized;
+        CampusWebViewHost.Children.Add(view);
+        return view;
+    }
+
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        if (string.IsNullOrWhiteSpace(args.Uri)
+            || args.Uri.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!_allowlist.Allows(args.Uri, out var reason))
+        {
+            args.Cancel = true;
+            BrowserLoadingPanel.Visibility = Visibility.Collapsed;
+            BrowserLoadingRing.IsActive = false;
+            ShowBlockedBanner(args.Uri, reason);
+            BrowserStatusText.Text = "已拦截这次跳转：目标不在校园白名单内。";
+            return;
+        }
+
+        HideBlockedBanner();
         BrowserLoadingPanel.Visibility = Visibility.Visible;
         BrowserLoadingRing.IsActive = true;
         BrowserLoadingText.Text = "正在加载页面…";
@@ -212,7 +260,7 @@ public sealed partial class CampusBrowserView : UserControl
         BrowserLoadingPanel.Visibility = Visibility.Collapsed;
         BrowserLoadingRing.IsActive = false;
 
-        var core = CampusWebView.CoreWebView2;
+        var core = Core;
         if (core is not null && !string.IsNullOrWhiteSpace(core.Source))
         {
             BrowserAddressBox.Text = core.Source;
@@ -227,6 +275,7 @@ public sealed partial class CampusBrowserView : UserControl
         else
         {
             HideBrowserError();
+            HideBlockedBanner();
             BrowserStatusText.Text = "页面已加载。可登录学校门户并打开检索结果页后提取文献。";
         }
     }
@@ -236,7 +285,7 @@ public sealed partial class CampusBrowserView : UserControl
         // Campus portals often open result links with target=_blank; keep the user inside the same
         // isolated profile rather than spawning an unmanaged popup window.
         args.Handled = true;
-        if (!string.IsNullOrWhiteSpace(args.Uri) && CampusWebView.CoreWebView2 is { } core)
+        if (!string.IsNullOrWhiteSpace(args.Uri) && Core is { } core)
         {
             core.Navigate(args.Uri);
         }
@@ -244,7 +293,7 @@ public sealed partial class CampusBrowserView : UserControl
 
     private void OnDocumentTitleChanged(CoreWebView2 sender, object args)
     {
-        var title = CampusWebView.CoreWebView2?.DocumentTitle;
+        var title = Core?.DocumentTitle;
         if (!string.IsNullOrWhiteSpace(title))
         {
             BrowserSubtitleText.Text = title.Trim();
@@ -255,7 +304,7 @@ public sealed partial class CampusBrowserView : UserControl
 
     private void UpdateHistoryButtons()
     {
-        var core = CampusWebView.CoreWebView2;
+        var core = Core;
         BrowserBackButton.IsEnabled = core?.CanGoBack ?? false;
         BrowserForwardButton.IsEnabled = core?.CanGoForward ?? false;
         BrowserReloadButton.IsEnabled = core is not null;
@@ -263,7 +312,7 @@ public sealed partial class CampusBrowserView : UserControl
 
     private void NavigateTo(string address)
     {
-        if (CampusWebView.CoreWebView2 is not { } core)
+        if (Core is not { } core)
         {
             ShowBrowserError("WebView2 尚未初始化，无法打开地址。");
             return;
@@ -276,6 +325,14 @@ public sealed partial class CampusBrowserView : UserControl
             return;
         }
 
+        if (!_allowlist.Allows(normalized, out var reason))
+        {
+            ShowBlockedBanner(normalized, reason);
+            BrowserStatusText.Text = "地址栏输入的地址不在校园白名单内，未打开。";
+            return;
+        }
+
+        HideBlockedBanner();
         BrowserAddressBox.Text = normalized;
         core.Navigate(normalized);
     }
@@ -307,23 +364,23 @@ public sealed partial class CampusBrowserView : UserControl
 
     private void OnBackClick(object sender, RoutedEventArgs e)
     {
-        if (CampusWebView.CoreWebView2?.CanGoBack == true)
+        if (Core is { CanGoBack: true } core)
         {
-            CampusWebView.CoreWebView2.GoBack();
+            core.GoBack();
         }
     }
 
     private void OnForwardClick(object sender, RoutedEventArgs e)
     {
-        if (CampusWebView.CoreWebView2?.CanGoForward == true)
+        if (Core is { CanGoForward: true } core)
         {
-            CampusWebView.CoreWebView2.GoForward();
+            core.GoForward();
         }
     }
 
     private void OnReloadClick(object sender, RoutedEventArgs e)
     {
-        CampusWebView.CoreWebView2?.Reload();
+        Core?.Reload();
     }
 
     private void OnGoClick(object sender, RoutedEventArgs e) => NavigateTo(BrowserAddressBox.Text);
@@ -341,7 +398,7 @@ public sealed partial class CampusBrowserView : UserControl
 
     private async void OnExternalClick(object sender, RoutedEventArgs e)
     {
-        var address = CampusWebView.CoreWebView2?.Source;
+        var address = Core?.Source;
         if (string.IsNullOrWhiteSpace(address))
         {
             address = NormalizeAddress(BrowserAddressBox.Text);
@@ -378,7 +435,7 @@ public sealed partial class CampusBrowserView : UserControl
 
     private async Task<bool> EnsureBridgeAsync()
     {
-        if (CampusWebView.CoreWebView2 is not { } core)
+        if (Core is not { } core)
         {
             BrowserStatusText.Text = "WebView2 尚未初始化，无法执行页面脚本。";
             return false;
@@ -417,7 +474,7 @@ public sealed partial class CampusBrowserView : UserControl
 
         try
         {
-            var raw = await CampusWebView.CoreWebView2!.ExecuteScriptAsync(expression);
+            var raw = await Core!.ExecuteScriptAsync(expression);
             return string.IsNullOrWhiteSpace(raw) || raw == "null" ? null : raw;
         }
         catch (Exception ex)
@@ -738,6 +795,268 @@ public sealed partial class CampusBrowserView : UserControl
     }
 
     private async void OnRefreshSchemasClick(object sender, RoutedEventArgs e) => await LoadSchemasAsync();
+
+    // ---------------------------------------------------------------------------------------
+    // M2.3.0 client-local login state: 我已登录 / 退出并清除 / blocked navigation.
+    // ---------------------------------------------------------------------------------------
+
+    private void RefreshSessionPanel()
+    {
+        CampusSessionStore.TryLoad(out var record, out var error);
+        var now = DateTimeOffset.Now;
+        var state = CampusSessionPolicy.Evaluate(record, now);
+
+        SessionStateText.Text = CampusSessionPolicy.Label(state);
+        SessionStateText.Foreground = state switch
+        {
+            CampusSessionState.SignedIn => CampusLabels.ResolveBrush("PineBrush"),
+            CampusSessionState.Expired => CampusLabels.ResolveBrush("GoldBrush"),
+            CampusSessionState.Blocked => CampusLabels.ResolveBrush("RedBrush"),
+            _ => CampusLabels.ResolveBrush("MutedBrush"),
+        };
+        SessionDetailText.Text = CampusSessionPolicy.Describe(record, now);
+
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            ShowSessionNote(error);
+        }
+    }
+
+    private async void OnMarkSignedInClick(object sender, RoutedEventArgs e)
+    {
+        if (_sessionBusy)
+        {
+            return;
+        }
+
+        _sessionBusy = true;
+        MarkSignedInButton.IsEnabled = false;
+        SessionNoteBorder.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            if (Core is not { } core)
+            {
+                ShowSessionNote("校园窗口尚未初始化，无法确认登录。");
+                return;
+            }
+
+            var pageUrl = core.Source;
+            CampusPageProbe? probe = null;
+            if (!string.IsNullOrWhiteSpace(pageUrl)
+                && !pageUrl.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+            {
+                var raw = await ExecuteBridgeAsync("sciarkCampus.probe()");
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    try
+                    {
+                        probe = JsonSerializer.Deserialize<CampusPageProbe>(raw, JsonOptions);
+                    }
+                    catch (JsonException)
+                    {
+                        probe = null;
+                    }
+                }
+            }
+
+            var gate = CampusLoginGate.Evaluate(pageUrl, _allowlist, probe);
+            if (gate.IsAllowed)
+            {
+                var record = new CampusSessionRecord
+                {
+                    State = CampusSessionStates.SignedIn,
+                    Origin = gate.Origin ?? string.Empty,
+                    SourceId = _sourceId,
+                    LastCheckedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                };
+                if (!CampusSessionStore.TrySave(record, out var saveError))
+                {
+                    ShowSessionNote("无法保存本地登录状态：" + saveError);
+                    return;
+                }
+
+                ShowSessionNote(gate.Message);
+                SessionChanged?.Invoke(this, EventArgs.Empty);
+            }
+            else if (gate.IsBlocked)
+            {
+                var record = new CampusSessionRecord
+                {
+                    State = CampusSessionStates.Blocked,
+                    Origin = gate.Origin ?? string.Empty,
+                    SourceId = _sourceId,
+                    LastCheckedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                };
+                if (!CampusSessionStore.TrySave(record, out var saveError))
+                {
+                    ShowSessionNote(gate.Message + "（本地记录写入失败：" + saveError + "）");
+                    return;
+                }
+
+                ShowSessionNote(gate.Message);
+                SessionChanged?.Invoke(this, EventArgs.Empty);
+            }
+            else
+            {
+                ShowSessionNote(gate.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowSessionNote("确认登录失败：" + ex.Message);
+        }
+        finally
+        {
+            _sessionBusy = false;
+            MarkSignedInButton.IsEnabled = true;
+            RefreshSessionPanel();
+        }
+    }
+
+    private async void OnLogoutClick(object sender, RoutedEventArgs e)
+    {
+        if (_sessionBusy)
+        {
+            return;
+        }
+
+        _sessionBusy = true;
+        LogoutButton.IsEnabled = false;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "退出并清除本地校园登录？",
+                Content = "这会删除 %LOCALAPPDATA%\\SciArk\\campus-webview 中的 WebView2 配置目录，"
+                    + "并清除本机的校园登录记录。学校账号本身不会被退出或修改。",
+                PrimaryButtonText = "退出并清除",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            await DisposeWebViewAsync();
+            var cleared = CampusSessionStore.TryClear(out var sessionError);
+            var deleted = CampusWebProfile.TryDeleteProfileDirectory(out var profileError);
+            if (deleted)
+            {
+                CampusWebProfile.ClearResetMarker();
+            }
+            else
+            {
+                CampusWebProfile.RequestReset();
+            }
+
+            HideBlockedBanner();
+            BrowserAddressBox.Text = string.Empty;
+            BrowserStatusText.Text = "已退出并清除本机校园登录。";
+
+            var message = (cleared, deleted) switch
+            {
+                (true, true) => "已退出并清除：本机登录记录与 WebView2 配置目录都已删除。请重新点击「在应用内登录」。",
+                (true, false) => "本机登录记录已清除，但 WebView2 配置目录仍被占用（可能还有校园窗口没关）；"
+                    + "已安排下次打开时重试。在清理完成前，请勿把本机登录视为已完全清除。",
+                (false, true) => "WebView2 配置目录已删除，但本机登录记录清除失败：" + sessionError,
+                (false, false) => "清除未完成：" + sessionError + " " + profileError,
+            };
+            SessionChanged?.Invoke(this, EventArgs.Empty);
+
+            var done = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "退出并清除",
+                Content = message,
+                CloseButtonText = "知道了",
+            };
+            await done.ShowAsync();
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            ShowSessionNote("退出并清除失败：" + ex.Message);
+        }
+        finally
+        {
+            _sessionBusy = false;
+            LogoutButton.IsEnabled = true;
+            RefreshSessionPanel();
+        }
+    }
+
+    /// <summary>
+    /// Closes the WebView2 control and asks Chromium to delete the dedicated profile. The folder may
+    /// still be locked while the browser process exits; the caller reports that honestly and leaves
+    /// a retry marker instead of claiming a clean logout.
+    /// </summary>
+    private async Task DisposeWebViewAsync()
+    {
+        var core = Core;
+        if (core is not null)
+        {
+            core.NavigationStarting -= OnNavigationStarting;
+            core.NavigationCompleted -= OnNavigationCompleted;
+            core.NewWindowRequested -= OnNewWindowRequested;
+            core.DocumentTitleChanged -= OnDocumentTitleChanged;
+            core.HistoryChanged -= OnHistoryChanged;
+
+            try
+            {
+                core.Profile.Delete();
+            }
+            catch (Exception)
+            {
+                // The folder delete below is the authoritative result.
+            }
+        }
+
+        if (_webView is not null)
+        {
+            try
+            {
+                _webView.Close();
+            }
+            catch (Exception)
+            {
+                // A control that never initialized has nothing to close.
+            }
+
+            CampusWebViewHost.Children.Remove(_webView);
+            _webView = null;
+        }
+
+        _webViewReady = false;
+        _environment = null;
+        await Task.CompletedTask;
+    }
+
+    private void ShowBlockedBanner(string? url, string? reason)
+    {
+        BlockedUrlText.Text = string.IsNullOrWhiteSpace(url) ? "（未知地址）" : url;
+        BlockedReasonText.Text = (string.IsNullOrWhiteSpace(reason)
+                ? "该地址不在校园白名单内。"
+                : "已拦截：" + reason + "。")
+            + " 白名单只包含 literature.campusSources 的来源域名和所选学校的入口域名；"
+            + "如学校登录需要其他域名，请改用「系统浏览器」。";
+        BlockedBanner.Visibility = Visibility.Visible;
+    }
+
+    private void HideBlockedBanner()
+    {
+        BlockedBanner.Visibility = Visibility.Collapsed;
+        BlockedUrlText.Text = string.Empty;
+        BlockedReasonText.Text = string.Empty;
+    }
+
+    private void ShowSessionNote(string message)
+    {
+        SessionNoteText.Text = message;
+        SessionNoteBorder.Visibility = Visibility.Visible;
+    }
 
     // ---------------------------------------------------------------------------------------
     // Small UI helpers.

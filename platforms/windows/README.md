@@ -1,9 +1,9 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.3.0 校园登录 / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
 并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件 / RIS 导入**、
-**校园认证与校园浏览器（M2.4 / M2.5）**，以及 M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX
+**应用内校园登录与校园浏览器（M2.3.0 / M2.4 / M2.5）**，以及 M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX
 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
@@ -27,6 +27,12 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
   `%LOCALAPPDATA%\SciArk\campus-webview`），注入共享 `campus-page.js` 后用 `extract(50)` 提取
   文献并交给 `papers.import`；`probe()` → `campus.proposePageSchema` 展示 10 个选择器，并可
   `savePageSchema / pageSchemas / deletePageSchema` 保存、列出与删除页面结构
+- **应用内校园登录**（02，M2.3.0）：选好学校后点「在应用内登录」，在同一个 WebView2 浮层里打开该校
+  派生入口（cnki / wanfang / scholar 优先），地址栏始终显示真实 URL；白名单由 33 个校园源主机 + 该校
+  根域名（含子域）派生，越界跳转会被拦截并显示目标 URL 与原因；登录状态只记录在客户端本地
+  `%LOCALAPPDATA%\SciArk\campus-session.json`（仅 state / origin / sourceId / lastCheckedAt），
+  「我已登录」需当前页在白名单内且桥探测未发现登录墙 / 验证码；「退出并清除」删除 WebView2 配置目录
+  与本地记录。状态只有 未登录 / 已登录 / 已过期 / 被拦截 四种，不把跳转或登录页当成已登录
 - **写作舱**（06）：`drafts.list / get / save` 的草稿列表与标题、章节列表、LaTeX 源码编辑器
   （等宽、主 tab）与章节内容编辑器（次 tab）、保存按钮；打开课题时重读，空课题可创建空白草稿；
   显示核心返回的保存时间与字数；核心没有 drafts 契约时明确降级
@@ -231,6 +237,34 @@ PDF 按钮走降级提示，文献库其余功能仍正常。
 DLL；0.8.0 上学校检索 / 选择 / 33 个源仍可用，页面结构面板显示「核心还没有该方法」的中文降级提示，
 不会把未知方法显示成空列表，也不会伪造保存成功。
 
+### 在应用内登录（M2.3.0）
+
+「校园检索入口」上方的「在应用内登录」卡片把 M2.3.0 的登录切片收在一处，客户端不读取、不保存任何
+账号密码、Cookie 或 WebVPN 令牌：
+
+- **打开入口**：选中学校后按钮启用，目标入口按 `campus.school` 的 `templates` 解析（优先 `cnki` /
+  `wanfang` / `scholar`，再次是其余 `campus-db-N`，然后学校 `entries`，最后是目录里的校方门户）；
+  没有可用入口时按钮禁用并显示中文原因。点击后复用应用内浏览器浮层，地址栏显示真实 URL
+- **来源白名单**：`CampusOriginAllowlist` 只接受 `http` / `https`，允许集合由
+  `literature.campusSources` 中有 URL 的来源主机、选中学校的 33 个派生模板 / 已购入口主机、
+  WebVPN 主机与学校根域名（含子域）组成；顶层导航越界时取消这次跳转，浮层顶部显示
+  「已拦截这次跳转」、完整目标 URL 与原因，并保留当前页。只做导航层拦截，不修改页面内容
+- **本地登录状态**：`%LOCALAPPDATA%\SciArk\campus-session.json` 只有 `state` / `origin` /
+  `sourceId` / `lastCheckedAt` 四个字段（`CampusSessionStore`，无 Cookie / 令牌 / 密码）；文件损坏、
+  未知状态或非 http(s) origin 时按未登录失败关闭。状态机：`未登录`（无记录）、`已登录`
+  （用户确认且未超过 8 小时）、`已过期`（超过 8 小时，仅客户端启发式，不向学校服务器校验）、
+  `被拦截`（最近一次确认时页面是登录墙 / 验证码）。界面明确说明这是本地记录
+- **我已登录**：点击后先注入共享桥执行 `sciarkCampus.probe()` 读取当前页 URL / 登录墙 / 验证码，
+  再经 `CampusLoginGate` 判定：不在白名单 → 拒绝并提示；登录墙 / 验证码 → 记录为「被拦截」；
+  其余才记录「已登录（用户确认，时间）」。绝不因为一次跳转就报告已登录
+- **退出并清除**：确认后释放 WebView2、调用 `CoreWebView2Profile.Delete()` 并尽力删除
+  `%LOCALAPPDATA%\SciArk\campus-webview`，同时清除本地记录；目录被占用删不掉时写入
+  `campus-webview.reset` 标记，下次打开浮层前重试。结果按「已删除 / 关闭窗口后删除 / 删除失败」
+  如实显示，不谎报
+- **不做的事**：不要求用户在 SciArk 里输入密码、不读密码框、不导出 Cookie、不自动提交登录表单、
+  不在后台刷新会话、不把未登录页面上的条目当成校园检索结果；CARSI / 学校 SSO 的跳转目标若不在
+  白名单会被拦截，界面提示改用「系统浏览器」或 RIS 导入
+
 ## 写作舱（06）
 
 模块 06 的草稿编辑器全部走核心 `drafts.*`，客户端不直接打开 SQLite、不缓存草稿：
@@ -332,6 +366,7 @@ platforms/windows/
 │  ├─ LatexContracts.cs     #   latex.status / latex.compile 的状态、错误与编译结果模型
 │  ├─ DraftM32Contracts.cs  #   模板、版本快照、恢复与 BibTeX 结果模型
 │  ├─ CampusContracts.cs    #   campus.* 学校 / 选择 / 页面结构模型（M2.4 / M2.5）
+│  ├─ CampusSession.cs      #   来源白名单、登录闸门与客户端本地登录状态（M2.3.0，无 UI 依赖）
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
@@ -342,8 +377,8 @@ platforms/windows/
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
    ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
    ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库 / 校园 + 06 写作舱）
-   ├─ Views/CampusView.*    # 02 校园认证：学校检索、当前学校卡片、33 个校园源
-   ├─ Views/CampusBrowserView.* # 应用内 WebView2 校园浏览器：提取文献 / 分析页面结构
+   ├─ Views/CampusView.*    # 02 校园认证：学校检索、当前学校卡片、在应用内登录与会话状态、33 个校园源
+   ├─ Views/CampusBrowserView.* # 应用内 WebView2 校园浏览器：来源白名单 / 登录状态、提取文献 / 分析页面结构
    ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑、模板、自动保存、版本、引用、编译预览
    ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
    ├─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
@@ -411,6 +446,17 @@ M2.4 / M2.5 的校园检查：`CampusSchoolSummary` / `CampusSchoolDetail` / `Ca
 notes，登录墙会降低置信度并给出提示；设置 `SCIARK_PROBE_LIBRARY=1` 时再做 `campus.applySchool` →
 `campus.selectedSchool` 回读、`campus.savePageSchema` 存储与按 id 更新、`campus.pageSchemas` 列表、
 id / 选择器 / confidence 归一化、`campus.deletePageSchema` 删除与未知 id 空操作往返。
+M2.3.0 的校园登录检查（全部无头、不联网、不落真实凭据）：`CampusOriginAllowlist` 从合成
+`literature.campusSources` + 选中学校（根域名 `qust.edu.cn`、WebVPN 主机、模板 / 入口）派生后，
+允许来源检索页与学校子域、拒绝无关来源与非 http(s)、忽略无 URL 的 manual 源、中文拒绝原因，
+且用 `campus.school` 详情派生与用选择派生结果一致；`CampusLoginGate` 的允许 / 登录墙 / 验证码 /
+越界 / 非 http / `about:blank` / 无 probe 七种结果；`CampusSessionStore` 写入 scratch
+`campus-session.json` → 回读 → 断言 JSON 恰好四个键、无 cookie/token/password 字样、origin 去掉
+路径与查询、sourceId 往返、拒绝未知状态与非 http 的已登录 origin；`CampusSessionPolicy` 新鲜确认 =
+已登录、9 小时前 = 已过期、被拦截记录 = 被拦截、无记录 / 未知状态 = 未登录；`clear` 删除文件、
+损坏 JSON 失败关闭；`CampusWebProfile.TryDeleteProfileDirectory` 在一次性 `*-campus-webview-*`
+目录上真实删除，并拒绝对 `campus-webview` 之外的路径动手。循环不写 `%TEMP%`（本机探针子进程写
+`%TEMP%` 会被拒绝），scratch 放在探针输出目录的 `probe-scratch/` 并在 `finally` 清理。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
@@ -472,6 +518,10 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | 解决方案构建（M2.5 最终） | `dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` | **0 警告 0 错误**（7.05s，core 0.9.0 DLL 已在输出目录） |
 | 探针（core 0.9.0 + 校园 / 页面结构） | `SCIARK_CORE_DLL=<0.9.0 dll>`、`SCIARK_DATA_DIR='<workspace scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **120/120 通过，退出码 0**；21 项校园检查全 PASS，含学校检索 / 精确排序 / 33 模板 / CARSI、propose 选择器与登录墙、apply → selectedSchool、save → upsert → list → normalize → delete 往返 |
 | 探针（core 0.9.0，默认只读） | 同上但不设置 `SCIARK_PROBE_LIBRARY` | **69/69 通过，退出码 0**；校园只读检查全 PASS，apply / schema 写入往返按 NOTE 跳过 |
+| 解决方案构建（M2.3.0 最终） | `dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` | **0 警告 0 错误**（20.41s，core 0.9.0 DLL 已在输出目录） |
+| 探针（core 0.9.0 + 校园登录，M2.3.0） | `SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`、`SCIARK_DATA_DIR='<repo>\.research\probe-scratch-m230'`，运行重新构建的 `SciArk.NativeCore.Probe\bin\Debug\net9.0\SciArk.NativeCore.Probe.exe` | **154/154 通过，退出码 0**；新增 M2.3.0 段 50 项全 PASS：白名单派生 / 允许 / 拒绝 / 中文原因、闸门七态、session 四字段白名单与无凭据断言、状态机四态、clear / 损坏 JSON / profile 目录真实删除 |
+| 探针（core 0.9.0，默认只读，M2.3.0） | 同上但不设置 `SCIARK_PROBE_LIBRARY` / `SCIARK_PROBE_DEMO` | **104/104 通过，退出码 0**；M2.3.0 只读检查全 PASS，写入往返按 NOTE 跳过 |
+| 应用内登录（M2.3.0，真实界面） | 02 校园 → 在应用内登录 → 打开浮层 | **本轮未做真实学校 SSO 手动验证**（只做了构建 + 无头探针）；界面路径、白名单拦截、会话状态与清除逻辑见下方「已知限制」 |
 
 > 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
 > `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、
@@ -513,6 +563,16 @@ Release 构建不包含这些分支。
   依赖学校页面本身。本次只做了构建与无头探针验证，**没有在真实窗口里逐校点击验证**，也没有校园 UI
   自动化测试；提取结果依赖页面 DOM，识别不到时按桥的中文提示要求用户改用 RIS 导入。校园浏览器同样
   需要系统 WebView2 运行时
+- 应用内登录（M2.3.0）：本轮只完成构建 + 无头探针（白名单、闸门、会话状态机、目录删除），**没有在
+  真实学校 SSO / WebVPN / CARSI 上手动跑通一次完整登录**，也没有校园 UI 自动化测试。白名单是全
+  目录来源主机 + 该校根域名的保守超集，CARSI 身份提供方、出版社 / DOI 跳转等校外域名会被拦截，
+  界面引导用户改用「系统浏览器」或 RIS 导入（这是有意的安全边界，不是缺陷）；「已登录」的判定依赖
+  共享桥的启发式登录墙 / 验证码探测（`sciarkCampus.probe()`），页面结构特殊时可能误判为登录墙，
+  此时只提示而不写已登录；「已过期」是客户端 8 小时启发式，不向学校服务器校验；「退出并清除」的
+  目录删除是 best-effort（WebView2 进程延迟退出时先写 `campus-webview.reset` 标记，下次打开前重试），
+  真实磁盘上是否删净取决于 WebView2 运行时；会话只存在 `%LOCALAPPDATA%\SciArk\campus-session.json`
+  的四个字段里，不含任何 Cookie / 令牌 / 密码，但登录态本身仍由 WebView2 配置目录承载，清除前该目录
+  里会有学校站点自己的 Cookie —— 这属于浏览器配置目录，不是 SciArk 的数据文件
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储
 - 不做 SQLite 直连、不缓存凭据、不写 Electron/Android/Linux 源码

@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sciark.android.data.CampusSessionStore
 import com.sciark.android.ui.AppViewModel
 import com.sciark.android.ui.SciArkApp
 import com.sciark.android.ui.theme.SciArkTheme
@@ -12,7 +15,14 @@ import com.sciark.core.NativeCore
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: AppViewModel by viewModels()
+    /** M2.3.0：会话记录注入 ViewModel，确保进程重启后仍能读取本机状态（不含 Cookie/令牌）。 */
+    private val viewModel: AppViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                AppViewModel(campusSessionStore = CampusSessionStore(applicationContext))
+            }
+        }
+    }
 
     /**
      * 共享内核需要应用私有目录：先由 libsciark_env.so 写入 SCIARK_DATA_DIR，
