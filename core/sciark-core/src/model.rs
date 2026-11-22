@@ -3,6 +3,8 @@
 //! Field names and enum spellings are part of `protocol/native-core-v1.md`. The JSON
 //! representation stays camelCase; Rust fields use snake_case and rename explicitly.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Version of the JSON contract implemented by this core.
@@ -164,6 +166,9 @@ pub struct Settings {
     pub theme: Theme,
     pub locale: String,
     pub onboarded: bool,
+    /// M2.4 campus selection. Missing in older stores, hence optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campus: Option<CampusSettings>,
 }
 
 impl Default for Settings {
@@ -172,7 +177,61 @@ impl Default for Settings {
             theme: Theme::Voyage,
             locale: DEFAULT_LOCALE.to_string(),
             onboarded: false,
+            campus: None,
         }
+    }
+}
+
+/// `campus` section of `settings.json`; the Electron app uses the same nesting.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSettings {
+    #[serde(default)]
+    pub school: Option<CampusSchoolSelection>,
+}
+
+/// Selected school, matching Electron's `CampusSchoolSelection`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSchoolSelection {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub roots: Vec<String>,
+    #[serde(default)]
+    pub vpn_host: String,
+    #[serde(default)]
+    pub vpn_type: String,
+    #[serde(default)]
+    pub vpn_login: String,
+    #[serde(default)]
+    pub carsi_idp: String,
+    #[serde(default)]
+    pub templates: BTreeMap<String, String>,
+    #[serde(default)]
+    pub entries: BTreeMap<String, String>,
+    #[serde(default)]
+    pub derived_at: String,
+}
+
+impl CampusSchoolSelection {
+    /// Normalize a selection read from disk the same way Electron's
+    /// `normalizeCampusSchoolSelection` does: a non-empty trimmed name is required,
+    /// strings are trimmed and empty template/entry values are dropped.
+    pub fn normalized(mut self) -> Option<Self> {
+        self.name = self.name.trim().to_string();
+        if self.name.is_empty() {
+            return None;
+        }
+        self.vpn_host = self.vpn_host.trim().to_string();
+        self.vpn_type = self.vpn_type.trim().to_string();
+        self.vpn_login = self.vpn_login.trim().to_string();
+        self.carsi_idp = self.carsi_idp.trim().to_string();
+        self.derived_at = self.derived_at.trim().to_string();
+        self.roots.retain(|root| !root.trim().is_empty());
+        self.templates.retain(|_, url| !url.trim().is_empty());
+        self.entries.retain(|_, url| !url.trim().is_empty());
+        Some(self)
     }
 }
 

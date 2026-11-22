@@ -15,6 +15,7 @@
 //! The examples in `tests/` are the executable form of `protocol/native-core-v1.md`.
 
 pub mod bibtex;
+pub mod campus;
 pub mod dispatch;
 pub mod drafts;
 pub mod error;
@@ -32,6 +33,7 @@ pub mod templates;
 pub mod versions;
 
 pub use bibtex::{BibtexEntry, BibtexParams, BibtexResult};
+pub use campus::{Access, Carsi, Platform, SchoolSummary, Stats, Unsupported, Vpn};
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
 pub use drafts::{
     DraftDocument, DraftSection, DraftSummary, GetDraftParams, ListDraftsParams, ListDraftsResult,
@@ -46,8 +48,8 @@ pub use literature::{
     SourcesResult,
 };
 pub use model::{
-    Bootstrap, CreateProjectParams, ProjectSummary, ResearchType, Settings, Stage, Theme,
-    CONTRACT_VERSION,
+    Bootstrap, CampusSchoolSelection, CampusSettings, CreateProjectParams, ProjectSummary,
+    ResearchType, Settings, Stage, Theme, CONTRACT_VERSION,
 };
 pub use papers::{
     ImportPapersParams, ImportPdfParams, ImportPdfResult, ImportRecord, ImportResult,

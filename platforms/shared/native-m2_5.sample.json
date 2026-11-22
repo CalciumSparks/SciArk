@@ -1,0 +1,182 @@
+{
+  "contract": 1,
+  "errors": {
+    "campus.deletePageSchema.emptyId": {
+      "code": "invalid_params",
+      "message": "params.id must be a non-empty string"
+    },
+    "campus.proposePageSchema.missingUrl": {
+      "code": "invalid_params",
+      "message": "probe.url must be a non-empty string"
+    }
+  },
+  "examples": {
+    "campus.deletePageSchema": {
+      "deleted": true,
+      "schemas": []
+    },
+    "campus.pageSchemas": {
+      "schemas": []
+    },
+    "campus.proposePageSchema": {
+      "confidence": 0.9,
+      "notes": "来源：校内数据库 1。 启发式捕获：1 个表单、1 组候选条目。",
+      "schema": {
+        "abstractSelector": "div.search-results-item [class*=\"abstract\"], div.search-results-item .abstract, div.search-results-item .summary",
+        "aiModel": "",
+        "authorsSelector": "div.search-results-item [class*=\"author\"], div.search-results-item .authors",
+        "capturedAt": "2026-11-22T00:00:00.000Z",
+        "confidence": 0.9,
+        "generatedBy": "heuristic",
+        "id": "page-075432d3841a156f",
+        "itemSelector": "div.search-results-item",
+        "linkSelector": "div.search-results-item a",
+        "nextPageSelector": "a[rel=\"next\"], .pagination a.next, a[class*=\"next\"], a[title*=\"下一页\"], a[title*=\"Next\"]",
+        "notes": "来源：校内数据库 1。 启发式捕获：1 个表单、1 组候选条目。",
+        "platformId": "web_of_science",
+        "queryInputSelector": "input#searchInput",
+        "school": "",
+        "source": "campus-db-1",
+        "submitSelector": "button#search-button",
+        "title": "Web of Science - 检索",
+        "titleSelector": "div.search-results-item a",
+        "url": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/wos/woscc/basic-search",
+        "venueSelector": "div.search-results-item [class*=\"source\"], div.search-results-item [class*=\"journal\"], div.search-results-item .journal",
+        "yearSelector": "div.search-results-item [class*=\"year\"], div.search-results-item .date"
+      }
+    },
+    "campus.savePageSchema": {
+      "schema": {
+        "abstractSelector": "div.search-results-item [class*=\"abstract\"], div.search-results-item .abstract, div.search-results-item .summary",
+        "aiModel": "",
+        "authorsSelector": "div.search-results-item [class*=\"author\"], div.search-results-item .authors",
+        "capturedAt": "2026-11-22T00:00:00.000Z",
+        "confidence": 0.9,
+        "generatedBy": "heuristic",
+        "id": "page-075432d3841a156f",
+        "itemSelector": "div.search-results-item",
+        "linkSelector": "div.search-results-item a",
+        "nextPageSelector": "a[rel=\"next\"], .pagination a.next, a[class*=\"next\"], a[title*=\"下一页\"], a[title*=\"Next\"]",
+        "notes": "来源：校内数据库 1。 启发式捕获：1 个表单、1 组候选条目。",
+        "platformId": "web_of_science",
+        "queryInputSelector": "input#searchInput",
+        "school": "",
+        "source": "campus-db-1",
+        "submitSelector": "button#search-button",
+        "title": "Web of Science - 检索",
+        "titleSelector": "div.search-results-item a",
+        "url": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/wos/woscc/basic-search",
+        "venueSelector": "div.search-results-item [class*=\"source\"], div.search-results-item [class*=\"journal\"], div.search-results-item .journal",
+        "yearSelector": "div.search-results-item [class*=\"year\"], div.search-results-item .date"
+      },
+      "schemas": [
+        {
+          "abstractSelector": "div.search-results-item [class*=\"abstract\"], div.search-results-item .abstract, div.search-results-item .summary",
+          "aiModel": "",
+          "authorsSelector": "div.search-results-item [class*=\"author\"], div.search-results-item .authors",
+          "capturedAt": "2026-11-22T00:00:00.000Z",
+          "confidence": 0.9,
+          "generatedBy": "heuristic",
+          "id": "page-075432d3841a156f",
+          "itemSelector": "div.search-results-item",
+          "linkSelector": "div.search-results-item a",
+          "nextPageSelector": "a[rel=\"next\"], .pagination a.next, a[class*=\"next\"], a[title*=\"下一页\"], a[title*=\"Next\"]",
+          "notes": "来源：校内数据库 1。 启发式捕获：1 个表单、1 组候选条目。",
+          "platformId": "web_of_science",
+          "queryInputSelector": "input#searchInput",
+          "school": "",
+          "source": "campus-db-1",
+          "submitSelector": "button#search-button",
+          "title": "Web of Science - 检索",
+          "titleSelector": "div.search-results-item a",
+          "url": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/wos/woscc/basic-search",
+          "venueSelector": "div.search-results-item [class*=\"source\"], div.search-results-item [class*=\"journal\"], div.search-results-item .journal",
+          "yearSelector": "div.search-results-item [class*=\"year\"], div.search-results-item .date"
+        }
+      ]
+    }
+  },
+  "note": "Reference payloads for the M2.5 native half of Gate M4. The probe is a captured Web of Science campus search page; the propose, list, save and delete results are actual sciark-cli responses against a scratch data directory. The proposal id is derived from the URL, so repeated probes of the same page upsert one row; list is captured before the save and delete afterwards. Electron runs the real DOM probe and optional AI refinement; the native core only stores the resulting schemas.",
+  "requests": {
+    "campus.deletePageSchema": {
+      "id": "page-075432d3841a156f"
+    },
+    "campus.pageSchemas": {},
+    "campus.proposePageSchema": {
+      "probe": {
+        "candidates": [
+          {
+            "count": 12,
+            "sampleTitles": [
+              "A Review of Deep Learning for Scientific Discovery",
+              "Campus Access and Federated Identity",
+              "Bibliometrics in Practice"
+            ],
+            "selector": "div.search-results-item"
+          }
+        ],
+        "captcha": false,
+        "capturedAt": "2026-11-22T00:00:00.000Z",
+        "forms": [
+          {
+            "action": "/wos/woscc/basic-search",
+            "inputs": [
+              {
+                "name": "q",
+                "placeholder": "检索论文标题",
+                "selector": "input#searchInput",
+                "type": "text"
+              },
+              {
+                "name": "searchType",
+                "placeholder": "title",
+                "selector": "input[name=\"searchType\"]",
+                "type": "hidden"
+              },
+              {
+                "name": "",
+                "placeholder": "",
+                "selector": "button#search-button",
+                "type": "submit"
+              }
+            ],
+            "method": "get",
+            "selector": "form#search-form"
+          }
+        ],
+        "loginWall": false,
+        "platformId": "web_of_science",
+        "source": "campus-db-1",
+        "text": "Web of Science 检索 结果 12 条",
+        "title": "Web of Science - 检索",
+        "url": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/wos/woscc/basic-search"
+      }
+    },
+    "campus.savePageSchema": {
+      "schema": {
+        "abstractSelector": "div.search-results-item [class*=\"abstract\"], div.search-results-item .abstract, div.search-results-item .summary",
+        "aiModel": "",
+        "authorsSelector": "div.search-results-item [class*=\"author\"], div.search-results-item .authors",
+        "capturedAt": "2026-11-22T00:00:00.000Z",
+        "confidence": 0.9,
+        "generatedBy": "heuristic",
+        "id": "page-075432d3841a156f",
+        "itemSelector": "div.search-results-item",
+        "linkSelector": "div.search-results-item a",
+        "nextPageSelector": "a[rel=\"next\"], .pagination a.next, a[class*=\"next\"], a[title*=\"下一页\"], a[title*=\"Next\"]",
+        "notes": "来源：校内数据库 1。 启发式捕获：1 个表单、1 组候选条目。",
+        "platformId": "web_of_science",
+        "queryInputSelector": "input#searchInput",
+        "school": "",
+        "source": "campus-db-1",
+        "submitSelector": "button#search-button",
+        "title": "Web of Science - 检索",
+        "titleSelector": "div.search-results-item a",
+        "url": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/wos/woscc/basic-search",
+        "venueSelector": "div.search-results-item [class*=\"source\"], div.search-results-item [class*=\"journal\"], div.search-results-item .journal",
+        "yearSelector": "div.search-results-item [class*=\"year\"], div.search-results-item .date"
+      }
+    }
+  },
+  "version": "0.9.0"
+}

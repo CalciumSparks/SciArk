@@ -280,7 +280,7 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
         id: "campus-db-10",
         label: "外文电子图书",
         group: "foreign",
-        search_url: Some("http://211.87.158.73/"),
+        search_url: Some("https://www.iresearchbook.cn/"),
     },
     CampusDefinition {
         id: "campus-db-11",
@@ -340,7 +340,7 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
         id: "campus-db-20",
         label: "方正图书",
         group: "chinese",
-        search_url: Some("http://211.87.158.70/Usp"),
+        search_url: Some("https://www.apabi.com/"),
     },
     CampusDefinition {
         id: "campus-db-21",
@@ -352,13 +352,13 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
         id: "campus-db-22",
         label: "智博（外文学术·科研服务）平台",
         group: "trial",
-        search_url: Some("https://library.qust.edu.cn/info/1041/3320.htm"),
+        search_url: Some("https://www.zbscholar.cn/"),
     },
     CampusDefinition {
         id: "campus-db-23",
         label: "掌阅精选数字图书馆",
         group: "trial",
-        search_url: Some("https://se.zhangyue.com/channel/index?appId=da19d331"),
+        search_url: Some("https://se.zhangyue.com/channel/index"),
     },
     CampusDefinition {
         id: "campus-db-24",
@@ -370,7 +370,7 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
         id: "campus-db-25",
         label: "书香中国",
         group: "trial",
-        search_url: Some("https://sxqust.chineseall.cn/search/keyword"),
+        search_url: Some("https://www.chineseall.cn/search/keyword"),
     },
     CampusDefinition {
         id: "campus-db-26",
@@ -394,7 +394,7 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
         id: "campus-db-29",
         label: "懒人听书线上资源",
         group: "trial",
-        search_url: Some("https://library2.lrts.me/lrts/home?org=qusttsg"),
+        search_url: Some("https://www.lrts.me/"),
     },
     CampusDefinition {
         id: "campus-db-30",

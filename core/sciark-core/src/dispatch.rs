@@ -6,6 +6,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::bibtex::{self, BibtexParams, BibtexResult};
+use crate::campus;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
@@ -14,7 +15,7 @@ use crate::literature::{self, parse_search_params};
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
-use crate::settings::load_settings;
+use crate::settings::{load_campus_school, load_settings, save_campus_selection};
 use crate::storage::attach_storage_data;
 use crate::store::Store;
 use crate::templates;
@@ -170,6 +171,24 @@ impl Core {
             }
             "literature.sources" => to_value(&literature::sources(), "literature sources"),
             "literature.campusSources" => to_value(&literature::campus_sources(), "campus sources"),
+            "campus.registry" => campus::registry_result(),
+            "campus.searchSchools" => campus::search_schools(params),
+            "campus.school" => campus::school_detail(params),
+            "campus.deriveEntry" => campus::derive_entry(params),
+            "campus.selectedSchool" => {
+                let school = load_campus_school(&self.paths.data_dir);
+                Ok(json!({ "school": school }))
+            }
+            "campus.applySchool" => {
+                let selection = campus::selection_from_params(params)?;
+                let settings = save_campus_selection(&self.paths.data_dir, &selection)?;
+                Ok(json!({ "school": selection, "settings": settings }))
+            }
+            "campus.pageSchemaContract" => Ok(campus::page_schema_contract()),
+            "campus.proposePageSchema" => campus::page_schema::propose(&params),
+            "campus.pageSchemas" => campus::page_schema::list(&self.paths.data_dir),
+            "campus.savePageSchema" => campus::page_schema::save(&self.paths.data_dir, &params),
+            "campus.deletePageSchema" => campus::page_schema::delete(&self.paths.data_dir, &params),
             "literature.search" => {
                 let params = parse_search_params(&params)?;
                 let result = literature::search(&params)?;

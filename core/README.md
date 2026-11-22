@@ -306,6 +306,76 @@ paper docs rather than in release order:
 through the C ABI, and `sciark-core/tests/m2_2_pdf.rs` covers legacy/Electron schemas,
 invalid inputs and cleanup.
 
+## M2.4: campus registry and WebVPN derivation
+
+M2.4 bundles the national campus registry and exposes it over the same JSON-RPC surface;
+`core.version` is `0.9.0` since M2.5 (contract still `1`). Both `resources/campus/university-wvpn.json`
+(3,278 schools, 30 platforms, 8,730 verified entries) and `database-map.json` are embedded
+with `include_str!` and parsed once behind a `OnceLock`; no network or credentials are used.
+
+- **`campus.registry`** — `{}` → `{schema,generatedAt,stats,platforms}`. The platform
+  catalogue is complete; `stats` reports 3,278 schools, 835 with WebVPN, 291 with verified
+  entries, 993 with CARSI and 8,730 entries.
+- **`campus.searchSchools`** — `{query?,limit?,filter?}` → `{query,total,schools}`. Ranking
+  is exact name 100, name prefix 80, name substring 60, exact alias 70, alias substring 40,
+  root domain 30 and WebVPN-host substring 20, with ties by name. `filter` is
+  `all`/`webvpn`/`carsi`/`none`; `limit` defaults to 30 and is clamped to 200.
+- **`campus.school`** — `{name}` → `CampusSchoolDetail` with roots, aliases, CARSI, VPN,
+  verified entries and `templates`. The templates map holds `campus-db-1`…`campus-db-30`
+  plus `cnki`, `wanfang` and `scholar`; it is empty when the school has no WebVPN host.
+  Unknown names are `not_found`.
+- **`campus.deriveEntry`** — `{vpnHost,key?,target}` → `{url,token,host,path}`. The wengine
+  token is derived in pure Rust (`core/sciark-core/src/campus/aes.rs`, AES-128 + CFB128, no
+  new crates): `hex(key) + hex(AES-128-CFB(key=iv=key, target host))`. The key defaults to
+  `wrdvpnisthebest!` and must be exactly 16 bytes.
+- **`campus.selectedSchool` / `campus.applySchool`** — the first returns the persisted
+  selection or `null`; the second derives all templates and stores the Electron
+  `CampusSchoolSelection` under `campus.school` in `settings.json`. Other settings keys are
+  preserved and the write goes through a temporary file plus rename.
+- **`campus.pageSchemaContract`** — `{}` → the Gate M4 vocabulary: the ten selector field
+  names (`queryInputSelector`, `submitSelector`, `itemSelector`, `titleSelector`,
+  `linkSelector`, `authorsSelector`, `yearSelector`, `venueSelector`, `abstractSelector`,
+  `nextPageSelector`), the `heuristic|ai|user` provenance enum, and the 0–1 confidence range.
+  Electron does the DOM probe/AI refinement; the core only publishes the shape.
+
+`platforms/shared/native-m2_4.sample.json` holds reference payloads;
+`core/sciark-core/tests/m2_4.rs` covers the registry stats, the QUST templates, both token
+vectors, search ranking/filter/limit, the unknown-school error, settings round-trip and the
+page-schema vocabulary.
+
+## M2.5: campus page schemas
+
+M2.5 adds the persistence and deterministic half of Gate M4: `core.version` is `0.9.0`
+(contract still `1`, the M2.4 registry is unchanged). Electron still owns the DOM probe and
+the optional AI refinement; the native core turns a probe into a heuristic schema and
+stores the result in `settings.json`.
+
+- **`campus.proposePageSchema`** — `{probe}` → `{schema,confidence,notes}`. Deterministic:
+  the first form with a search-like input (`name`/`placeholder`/`selector` containing
+  keywords such as `query`, `search`, `检索`, `关键词`, or a standalone `q` token) supplies
+  `queryInputSelector`/`submitSelector`; the candidate group with at least three items and
+  the most sample titles supplies `itemSelector`; `titleSelector`/`linkSelector` point at
+  the densest link inside it, and sibling-cell selectors are appended for
+  authors/year/venue/abstract plus a pager selector for the next page. Confidence starts at
+  0.15 with bonuses for a search input, a submit control, an item container and a title
+  link, penalties for a login wall, a captcha and an empty probe, then is clamped to
+  `0.2`–`0.9` and rounded to two decimals. `generatedBy` is always `heuristic`; the notes
+  are Chinese sentences. A probe without `url` is `invalid_params`. The id is `page-` plus
+  an FNV-1a hash of the URL, so re-probing a page upserts the same row.
+- **`campus.pageSchemas` / `campus.savePageSchema` / `campus.deletePageSchema`** — read,
+  upsert and delete schemas under `campus.pageSchemas` in `settings.json`, using exactly
+  the Electron `CampusPageSchema` keys. Saving strips unknown fields, trims every string,
+  truncates selectors to 400 characters, generates a UUID when `id` is empty, upserts by
+  `id`, and keeps the newest 100 entries. The write goes through the same
+  temporary-file-plus-rename as `campus.applySchool` and preserves every other key;
+  malformed settings are never overwritten (`storage_error`). Deleting a blank or missing
+  `id` is `invalid_params`; deleting an unknown id reports `deleted:false`.
+
+`platforms/shared/native-m2_5.sample.json` holds the probe fixture and reference payloads;
+`core/sciark-core/tests/m2_5.rs` covers the selector heuristics, the login-wall/captcha
+penalties, invalid params, persistence round-trip, upsert, the 100-entry cap, selector
+trimming and the Electron payload shape.
+
 ## Storage and environment
 
 Resolution order for the database:
@@ -318,9 +388,13 @@ Resolution order for the database:
    - macOS: `~/Library/Application Support/SciArk`
    - Linux: `$XDG_CONFIG_HOME/SciArk`, else `~/.config/SciArk`
 
-`settings.json` is read from the data directory; only `ui.theme`, `locale` and
-`onboarded` are used. Unknown themes fall back to `voyage`, unknown locales to
-`zh-CN`. Secrets (`secrets.bin`, OS keychain) are never opened.
+`settings.json` is read from the data directory; `ui.theme`, `locale`, `onboarded` and the
+optional `campus.school` selection are used. Unknown themes fall back to `voyage`, unknown
+locales to `zh-CN`. Since M2.4, `campus.applySchool` writes the selection atomically while
+preserving every other key; malformed or oversized settings are never overwritten. Since
+M2.5 the same file carries `campus.pageSchemas` (at most 100 entries) written by
+`campus.savePageSchema`/`campus.deletePageSchema`. Secrets (`secrets.bin`, OS keychain) are
+never opened.
 
 Typesetting has its own environment, independent of the database:
 
@@ -472,13 +546,16 @@ the JSON envelope stays identical so payload handling is shared with the other c
 
 ## Verification
 
-Last verified on 2026-11-22 (M2.2) on Windows against the Fedora 43 WSL cross build
+Last verified on 2026-11-22 (M2.5) on Windows against the Fedora 43 WSL cross build
 (Rust 1.96):
 
 | command | outcome |
 | --- | --- |
-| `CARGO_TARGET_DIR=/home/blueice/.cache/sciark-core-target cargo test --offline` | 139 passed, 0 failed (49 unit, 14 contract, 7 C ABI, 9 `papers.list`, 9 `m2_2_pdf`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`) |
-| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (12,053,658 B, M2.2), `sciark-cli.exe` (12,124,946 B), `libsciark_core.dll.a` under `target/x86_64-pc-windows-gnu/release/`; DLL SHA-256 `CB24BCD9F66E5C78F4ECBF48B265B721D99BB48E8E8ADCE58FE346ADEFA46938` |
+| `cargo test --offline` | 177 passed, 0 failed (60 unit, 14 contract, 7 C ABI, 9 `papers.list`, 9 `m2_2_pdf`, 8 `m2_3`, 10 `m2_4`, 9 `m2_5`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`) |
+| `cargo fmt --all -- --check` | clean |
+| `cargo clippy --offline --all-targets -- -D warnings` | clean |
+| `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (15,270,129 B), `sciark-cli.exe` (15,341,925 B), `libsciark_core.dll.a` (2,944 B) under `target/x86_64-pc-windows-gnu/release/`; the staged `target/release/sciark_core.dll` is byte-identical, SHA-256 `92F56E5CE6FC2C902EDE61D7CF346D8AEE953426D07BB118D33F0B9D3C8D341C` |
+| `cargo build --release -p sciark-jni --target {aarch64,x86_64}-linux-android` | `libsciark_jni.so` 11,820,968 B (arm64-v8a) and 11,647,048 B (x86_64), NDK r27 API 26; SHA-256 `FC933EE7CE801D4B2098F119EEA454C0FA2F09BE47F82CE265A82B61C71C8A27` / `DDB80C211B71B8C29776203912CA9E74477A600B7BAD9B841CA57741A1A9B4E8`; both export `Java_com_sciark_core_NativeCore_invoke` |
 | `pwsh core/scripts/smoke-abi.ps1` | all 12 ABI checks pass (version 0.6.0; status 0 round-trip; malformed request → status 1) |
 | `pwsh core/scripts/smoke-m2.ps1` | catalogue, import dedupe, `papers.list` mapping/paging and typed `storage_error` checks pass through P/Invoke |
 | `pwsh core/scripts/smoke-m2_2.ps1` | PDF import, duplicate attach by DOI/title, 13-key list, `papers.pdf`, blank-title fallback, unknown project/paper and missing-file handling pass through P/Invoke (38 checks) |

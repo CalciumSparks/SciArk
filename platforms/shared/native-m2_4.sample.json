@@ -1,0 +1,507 @@
+{
+  "contract": 1,
+  "version": "0.8.0",
+  "note": "Reference payloads for the M2.4 campus registry. The registry payload is complete (all 30 platforms); search, school and deriveEntry results are actual responses for the requests above. derivedAt in applySchool payloads is generated at call time, so the value here is illustrative.",
+  "requests": {
+    "campus.registry": {},
+    "campus.searchSchools": {
+      "query": "青岛科技",
+      "limit": 5
+    },
+    "campus.school": {
+      "name": "青岛科技大学"
+    },
+    "campus.deriveEntry": {
+      "vpnHost": "wvpn.qust.edu.cn",
+      "target": "https://www.webofscience.com/"
+    }
+  },
+  "examples": {
+    "campus.registry": {
+      "generatedAt": "2026-11-22",
+      "platforms": [
+        {
+          "carsiLikely": true,
+          "category": "外文索引/引文",
+          "hosts": [
+            "www.webofscience.com"
+          ],
+          "id": "web_of_science",
+          "name": "Web of Science",
+          "note": "科睿唯安引文索引平台，旧域名 webofknowledge.com 已迁移",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文视频/智库",
+          "hosts": [
+            "zk.libvideo.com"
+          ],
+          "id": "zhishi_shijie",
+          "name": "知识视界智库系统",
+          "note": "知识视界系列另有视频教育资源库、红色经典专题库、产学研学习平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文视频",
+          "hosts": [
+            "www.hnhzjcm.com"
+          ],
+          "id": "traditional_culture_video",
+          "name": "优秀传统文化视频库",
+          "note": "河南华之杰文化传播有限公司制作",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "外文全文",
+          "hosts": [
+            "www.sciencedirect.com"
+          ],
+          "id": "sciencedirect",
+          "name": "ScienceDirect",
+          "note": "Elsevier 全文平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文心理",
+          "hosts": [
+            "zxpsy.net"
+          ],
+          "id": "zhixin_psy",
+          "name": "知心心理资源平台",
+          "note": "心理健康与心理学科资源平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文科研服务",
+          "hosts": [
+            "yanzhi.kingbooks.com.cn"
+          ],
+          "id": "yanzhi",
+          "name": "研知科研支持数据库",
+          "note": "原“寻知”系列，文献计量与 AI 科研支持",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "外文化学",
+          "hosts": [
+            "scifinder.cas.org"
+          ],
+          "id": "scifinder",
+          "name": "SciFinder",
+          "note": "美国化学文摘社，需注册个人账号",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "中文全文",
+          "hosts": [
+            "www.cnki.net"
+          ],
+          "id": "cnki",
+          "name": "CNKI 中国知网",
+          "note": "知网主站，机构 IP 认证",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "外文检索/科研服务",
+          "hosts": [
+            "www.zbscholar.cn"
+          ],
+          "id": "zhibo",
+          "name": "智博（外文学术•科研服务）平台",
+          "note": "实测 www.zbscholar.cn 返回 200；en.zbscholar.net 在本机网络 TLS 握手失败",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "外文全文",
+          "hosts": [
+            "onlinelibrary.wiley.com"
+          ],
+          "id": "wiley",
+          "name": "WILEY",
+          "note": "Wiley Online Library",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "se.zhangyue.com"
+          ],
+          "id": "zhangyue",
+          "name": "掌阅精选数字图书馆",
+          "note": "PC 端 se.zhangyue.com/channel/index?appId=xxx（各校 appId 不同），H5 端 s.zhangyue.com",
+          "path": "/channel/index"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文财经",
+          "hosts": [
+            "www.drcnet.com.cn"
+          ],
+          "id": "drcnet",
+          "name": "国研网",
+          "note": "教育版常走 edu.drcnet.com.cn",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "外文全文",
+          "hosts": [
+            "pubs.acs.org"
+          ],
+          "id": "acs",
+          "name": "ACS 美国化学会",
+          "note": "ACS Publications",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "m-tob.jd.com"
+          ],
+          "id": "jd_reading",
+          "name": "京东读书专业版",
+          "note": "机构版，需在 IP 范围内注册个人账号",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文财经",
+          "hosts": [
+            "www.infobank.cn"
+          ],
+          "id": "bjinfobank",
+          "name": "高校财经数据库",
+          "note": "中国资讯行在线数据库；实测 www.infobank.cn HTTP 200，www.bjinfobank.com 仅 HTTP 可用（HTTPS 握手失败）",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "外文全文",
+          "hosts": [
+            "pubs.rsc.org"
+          ],
+          "id": "rsc",
+          "name": "RSC 英国皇家化学会",
+          "note": "RSC Publishing",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文法律",
+          "hosts": [
+            "www.pkulaw.com"
+          ],
+          "id": "pkulaw",
+          "name": "北大法宝",
+          "note": "法律法规检索系统",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "www.chineseall.cn"
+          ],
+          "id": "chineseall",
+          "name": "书香中国",
+          "note": "各校子域名如 xxx.chineseall.cn",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "中文全文",
+          "hosts": [
+            "www.cqvip.com"
+          ],
+          "id": "cqvip",
+          "name": "维普期刊",
+          "note": "维普中文期刊服务平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "外文全文",
+          "hosts": [
+            "ieeexplore.ieee.org"
+          ],
+          "id": "ieee",
+          "name": "IEEE Electronic Library (IEL)",
+          "note": "IEEE Xplore",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "book.qq.com"
+          ],
+          "id": "qq_reading",
+          "name": "QQ阅读",
+          "note": "腾讯文学机构阅读平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": true,
+          "category": "中文全文",
+          "hosts": [
+            "www.wanfangdata.com.cn"
+          ],
+          "id": "wanfang",
+          "name": "万方数据",
+          "note": "万方知识服务平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "外文学位论文",
+          "hosts": [
+            "www.oadds.cn"
+          ],
+          "id": "dds",
+          "name": "国道博硕论文库 DDS",
+          "note": "北京中加国道科技",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "www.cipread.cn"
+          ],
+          "id": "cipread",
+          "name": "化学工业出版社电子图书馆",
+          "note": "化学工业出版社自出版电子书",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "外文教学资源",
+          "hosts": [
+            "www.metel.cn"
+          ],
+          "id": "metel",
+          "name": "Metel 国道教学资源库",
+          "note": "多媒体教学资源库",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "book.chaoxing.com"
+          ],
+          "id": "chaoxing",
+          "name": "超星图书",
+          "note": "超星汇雅电子书；读秀为 www.duxiu.com",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "www.zhiyuebook.com"
+          ],
+          "id": "zhiyue",
+          "name": "电子工业出版社（知阅）在线电子书",
+          "note": "电子工业出版社电子书平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "外文电子书",
+          "hosts": [
+            "www.iresearchbook.cn"
+          ],
+          "id": "foreign_ebooks",
+          "name": "外文电子图书（爱学术 / 易阅通）",
+          "note": "实测 www.iresearchbook.cn/f 返回『爱学术-读者首页』（中国教育图书进出口公司外文电子书聚合平台）；各校也可能指向 EBSCO eBook / Springer，需按校确认",
+          "path": "/f"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文有声书",
+          "hosts": [
+            "www.lrts.me"
+          ],
+          "id": "lrts",
+          "name": "懒人听书线上资源",
+          "note": "有声书平台",
+          "path": "/"
+        },
+        {
+          "carsiLikely": false,
+          "category": "中文电子书",
+          "hosts": [
+            "www.apabi.com"
+          ],
+          "id": "apabi",
+          "name": "方正图书",
+          "note": "方正阿帕比数字图书馆，多为校内镜像",
+          "path": "/"
+        }
+      ],
+      "schema": "sciark-campus-registry@1",
+      "source": {
+        "algorithm": {
+          "cipher": "AES-128-CFB",
+          "defaultKey": "wrdvpnisthebest!",
+          "product": "网瑞达 WebVPN / wengine",
+          "token": "hex(key) + hex(AES-128-CFB(key, target_host))",
+          "url": "https://{vpn_host}/https/{token}/{path}"
+        },
+        "apkSha256": "D5548A5070C44CEFE76AC28B516C872DCBEDAC8C0C174DCD12946053DAB1FA00",
+        "derivedFrom": "WakeUp 唤醒课程表 (com.suda.yzune.wakeupschedule) base.apk.1 内置数据 + 全网探测",
+        "privacy": "只收录公开可发现的校外访问入口；不包含账号、密码、Cookie 或任何会话数据。",
+        "title": "全国高校图书馆数据库 WebVPN 校外入口库"
+      },
+      "stats": {
+        "carsi": 993,
+        "entries": 8730,
+        "schools": 3278,
+        "withEntries": 291,
+        "withWebvpn": 835
+      }
+    },
+    "campus.searchSchools": {
+      "query": "青岛科技",
+      "schools": [
+        {
+          "access": "webvpn",
+          "carsiIdp": "https://idp.qust.edu.cn/idp/shibboleth",
+          "entryCount": 30,
+          "name": "青岛科技大学",
+          "roots": [
+            "qust.edu.cn"
+          ],
+          "vpnHost": "wvpn.qust.edu.cn",
+          "vpnProduct": "网瑞达 WebVPN (wengine)"
+        },
+        {
+          "access": "none",
+          "carsiIdp": "",
+          "entryCount": 0,
+          "name": "青岛科技大学高密校区",
+          "roots": [],
+          "vpnHost": "",
+          "vpnProduct": ""
+        }
+      ],
+      "total": 2
+    },
+    "campus.school": {
+      "access": "webvpn",
+      "aliases": [],
+      "carsi": {
+        "idp": "https://idp.qust.edu.cn/idp/shibboleth",
+        "onlineSince": "2023-12-26"
+      },
+      "entries": {
+        "acs": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0e2438f69316b4330079bab/",
+        "apabi": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22620695277468aa395/",
+        "bjinfobank": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22e3e6e5f7c0987a7d6562d/",
+        "chaoxing": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421f2f84e9769336051711080a29f1b203aee/",
+        "chineseall": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22438615e7b1b8cad94596d368a/",
+        "cipread": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2243978427b098de29b5b/",
+        "cnki": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2243e635930068cb8/",
+        "cqvip": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d224217e596e468aa395/",
+        "dds": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d228316c546d468aa2/",
+        "drcnet": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d223226b5e7b1cc7af97586d3653/",
+        "foreign_ebooks": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22e226d437b099baf90572c3a0357a808/f",
+        "ieee": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421f9f244993f20645f6c0dc7a59d50267b1ab4a9/",
+        "jd_reading": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fdba5593257e6254300b86a1/",
+        "lrts": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22b227c4330058c/",
+        "metel": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22a357c5572468aa2/",
+        "pkulaw": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2373b7d5c7f1fc7af9758/",
+        "qq_reading": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421f2f84e976921791e7d0784/",
+        "rsc": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0e2438f69227b5330079bab/",
+        "sciencedirect": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d234336155700b8ca891472636a6d29e640e/",
+        "scifinder": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3f4489a2e3e6c556c468aad8b1b2c2753/",
+        "traditional_culture_video": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22f3e604a740b84e29b5a2e/",
+        "wanfang": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2303166567f068ea89941227bfcd3ca21bd0c/",
+        "web_of_science": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/",
+        "wiley": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fff94d95293564597c1a88be811b343cb55cc5e3193677/",
+        "yanzhi": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e9f64f862f39265b77068eae975a2826f4ee33a3b568c7/",
+        "zhangyue": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3f20f862f316657671d8ce29b5a2e/channel/index",
+        "zhibo": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d23d327b53760785ad8a1b203b/",
+        "zhishi_shijie": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421eafc0f902e327e597a0d86e29b5a2e/",
+        "zhixin_psy": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421eaef518f3e7e66556a/",
+        "zhiyue": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d23d3861496b0d8ba3975e6d369889/"
+      },
+      "entryCount": 30,
+      "jwc": "http://jwglxt.qust.edu.cn/jwglxt",
+      "name": "青岛科技大学",
+      "roots": [
+        "qust.edu.cn"
+      ],
+      "templates": {
+        "campus-db-1": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/wos/woscc/basic-search",
+        "campus-db-10": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22e226d437b099baf90572c3a0357a808/",
+        "campus-db-11": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22f3e604a740b84e29b5a2e/huazhijie_pc",
+        "campus-db-12": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e9f64f862f39265b77068eae975a2826f4ee33a3b568c7/paper/zs.py?k=TI%3A{q}&co=0&zh=&m=1",
+        "campus-db-13": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fbf952d2243e635930068cb8/kns8s/defaultresult/index?kw={q}&korder=SU",
+        "campus-db-14": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d223226b5e7b1cc7af97586d3653/",
+        "campus-db-15": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2253a615e78078bad965e6d3670bb/indexShow.do?method=index",
+        "campus-db-16": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2373b7d5c7f1fc7af9758/",
+        "campus-db-17": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e1fe4a9d297e6b41680199e29b5a2e/Qikan/Search/Index?key={q}",
+        "campus-db-18": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3b9569d2936695e790c88b8991b203a8f933f43/paper?q={q}",
+        "campus-db-19": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2342364597c1a88be811b203aa9/book/search?sw={q}&Field=1",
+        "campus-db-2": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d234336155700b8ca891472636a6d29e640e/search?qs={q}",
+        "campus-db-20": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22620695277468aa395/",
+        "campus-db-21": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421eaef518f3e7e66556a/",
+        "campus-db-22": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d23d327b53760785ad8a1b203b/",
+        "campus-db-23": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3f20f862f316657671d8ce29b5a2e/channel/index",
+        "campus-db-24": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fdba5593257e6254300b86a1/search_dosearch?serch={q}",
+        "campus-db-25": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22438615e7b1b8cad94596d368a/search/keyword",
+        "campus-db-26": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fafe4f9b2f356b48300b86a1/responsive/list?keyword={q}",
+        "campus-db-27": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2243978427b098de29b5b/",
+        "campus-db-28": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d23d3861496b0d8ba3975e6d369889/result?k={q}&type=keyword",
+        "campus-db-29": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22b227c4330058c/",
+        "campus-db-3": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3f4489a2e3e6c556c4587e29b54307b61904d/search",
+        "campus-db-30": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e2fd55d2343f6e446a0787a9d6562d/index/search/{q}",
+        "campus-db-4": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fff94d95293564597c1a88be811b343cb55cc5e3193677/action/doSearch?AllField={q}",
+        "campus-db-5": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0e2438f69316b4330079bab/action/doSearch?AllField={q}",
+        "campus-db-6": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0e2438f69227b5330079bab/en/results?searchtext={q}",
+        "campus-db-7": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421f9f244993f20645f6c0dc7a59d50267b1ab4a9/search/searchresult.jsp?queryText={q}",
+        "campus-db-8": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421f4f352d2202567547f07c7af96/result?fast={q}",
+        "campus-db-9": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22a357c5572468aa2/search/fast/course?complex={q}",
+        "cnki": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2243e635930068cb8/kns8s/defaultresult/index?kw={q}&korder=SU",
+        "scholar": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3f449932b317a1e790786ab94506d362d18/scholar?q={q}",
+        "wanfang": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d2303166567f068ea89941227bfcd3ca21bd0c/paper?q={q}"
+      },
+      "unsupported": null,
+      "vpn": {
+        "confidence": "confirmed",
+        "customKey": false,
+        "host": "wvpn.qust.edu.cn",
+        "key": "wrdvpnisthebest!",
+        "login": "https://wvpn.qust.edu.cn/login",
+        "product": "网瑞达 WebVPN (wengine)",
+        "source": "deep-verify",
+        "type": "wrdvpn"
+      }
+    },
+    "campus.deriveEntry": {
+      "host": "www.webofscience.com",
+      "path": "/",
+      "token": "77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852",
+      "url": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d230356a5f781b8aa59d5b20301c1db852/"
+    }
+  },
+  "errors": {
+    "campus.school.unknown": {
+      "code": "not_found",
+      "message": "unknown school: 不存在的大学"
+    }
+  }
+}
