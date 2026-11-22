@@ -117,6 +117,349 @@ pub struct CampusSources {
     pub sources: Vec<CampusSource>,
 }
 
+// ---------------------------------------------------------------------------
+// M2.4：校园注册表、选校与派生入口
+// ---------------------------------------------------------------------------
+
+/// 与 core 契约一致的十项页面选择器（Gate M4）。
+pub const CAMPUS_PAGE_FIELDS: [&str; 10] = [
+    "queryInputSelector",
+    "submitSelector",
+    "itemSelector",
+    "titleSelector",
+    "linkSelector",
+    "authorsSelector",
+    "yearSelector",
+    "venueSelector",
+    "abstractSelector",
+    "nextPageSelector",
+];
+
+/// `campus.pageSchemaContract.generatedBy` 允许的三个来源。
+pub const CAMPUS_PAGE_GENERATED_BY: [&str; 3] = ["heuristic", "ai", "user"];
+
+/// core 会把选择器裁剪到 400 个字符；客户端保存前保持同一上限。
+pub const CAMPUS_PAGE_MAX_SELECTOR: usize = 400;
+
+/// `campus.searchSchools` 结果中的一所学校。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSchoolSummary {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub roots: Vec<String>,
+    #[serde(default)]
+    pub vpn_host: String,
+    /// 人类可读的 WebVPN 产品名，例如“网瑞达 WebVPN (wengine)”。
+    #[serde(default)]
+    pub vpn_product: String,
+    #[serde(default)]
+    pub carsi_idp: String,
+    #[serde(default)]
+    pub entry_count: u64,
+    /// `webvpn` / `carsi` / `portal` / `none`。
+    #[serde(default)]
+    pub access: String,
+}
+
+impl CampusSchoolSummary {
+    /// 学校结果行的中文认证方式。
+    pub fn access_label(&self) -> &'static str {
+        access_label(&self.access)
+    }
+}
+
+/// `campus.searchSchools` 的返回体。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSchoolSearch {
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub schools: Vec<CampusSchoolSummary>,
+}
+
+/// 已保存的学校选择（`campus.selectedSchool` / `campus.applySchool`）。
+///
+/// 它与 Electron 的 `CampusSchoolSelection` 完全同形，core 存在
+/// `settings.json` 的 `campus.school` 下。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSchoolSelection {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub roots: Vec<String>,
+    #[serde(default)]
+    pub vpn_host: String,
+    #[serde(default)]
+    pub vpn_type: String,
+    #[serde(default)]
+    pub vpn_login: String,
+    #[serde(default)]
+    pub carsi_idp: String,
+    /// `campus-db-1` .. `campus-db-30` 加 `cnki` / `wanfang` / `scholar`。
+    #[serde(default)]
+    pub templates: std::collections::BTreeMap<String, String>,
+    /// 学校已验证的平台入口（platform id -> URL）。
+    #[serde(default)]
+    pub entries: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub derived_at: String,
+}
+
+impl CampusSchoolSelection {
+    /// 已派生的入口数量；没有 WebVPN 主机的学校为 0。
+    pub fn derived_count(&self) -> usize {
+        self.templates.len()
+    }
+
+    /// 从该校模板里取一个入口的派生 URL；没有选中学校或该校无 WebVPN 时返回 `None`。
+    pub fn template(&self, id: &str) -> Option<&str> {
+        self.templates
+            .get(id)
+            .map(String::as_str)
+            .filter(|url| !url.trim().is_empty())
+    }
+}
+
+/// `campus.selectedSchool` 的返回体：未选校时 `school` 为 `null`。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusSelectedSchool {
+    #[serde(default)]
+    pub school: Option<CampusSchoolSelection>,
+}
+
+/// `campus.applySchool` 的返回体。客户端只消费 `school`，`settings` 仍由
+/// `app.bootstrap` / `settings.get` 提供，避免在两个地方维护 Settings 解析。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusApplySchool {
+    #[serde(default)]
+    pub school: Option<CampusSchoolSelection>,
+}
+
+pub fn access_label(access: &str) -> &'static str {
+    match access {
+        "webvpn" => "WebVPN",
+        "carsi" => "CARSI",
+        "portal" => "门户",
+        "none" => "无认证",
+        _ => "未知",
+    }
+}
+
+// ---------------------------------------------------------------------------
+// M2.5：Gate M4 页面提取规则
+// ---------------------------------------------------------------------------
+
+/// 一条校园结果页的提取规则（`campus.pageSchemas` 的元素）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusPageSchema {
+    /// 空 id 表示由 core 生成 UUID；同一 id 重复保存是 upsert。
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub school: String,
+    /// `campus-db-N` 或 `cnki` / `wanfang` / `scholar`。
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub platform_id: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub query_input_selector: String,
+    #[serde(default)]
+    pub submit_selector: String,
+    #[serde(default)]
+    pub item_selector: String,
+    #[serde(default)]
+    pub title_selector: String,
+    #[serde(default)]
+    pub link_selector: String,
+    #[serde(default)]
+    pub authors_selector: String,
+    #[serde(default)]
+    pub year_selector: String,
+    #[serde(default)]
+    pub venue_selector: String,
+    #[serde(default)]
+    pub abstract_selector: String,
+    #[serde(default)]
+    pub next_page_selector: String,
+    /// `heuristic` / `ai` / `user`。
+    #[serde(default)]
+    pub generated_by: String,
+    #[serde(default)]
+    pub confidence: f64,
+    #[serde(default)]
+    pub ai_model: String,
+    #[serde(default)]
+    pub captured_at: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+/// `campus.pageSchemas` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusPageSchemas {
+    #[serde(default)]
+    pub schemas: Vec<CampusPageSchema>,
+}
+
+/// `campus.savePageSchema` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusPageSaveResult {
+    #[serde(default)]
+    pub schema: Option<CampusPageSchema>,
+    #[serde(default)]
+    pub schemas: Vec<CampusPageSchema>,
+}
+
+/// `campus.deletePageSchema` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusPageDeleteResult {
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub schemas: Vec<CampusPageSchema>,
+}
+
+/// `campus.proposePageSchema` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusPageProposal {
+    #[serde(default)]
+    pub schema: Option<CampusPageSchema>,
+    #[serde(default)]
+    pub confidence: f64,
+    #[serde(default)]
+    pub notes: String,
+}
+
+/// 解析并校验一份手工编辑/导入的页面规则 JSON。
+///
+/// 校验与 core 的保存规则一致：十项选择器必须存在且为字符串，item/title/link
+/// 不能为空；`generatedBy` 必须是契约允许的值；`confidence` 必须是 0.0–1.0 的
+/// 有限数字；`url` 不能为空。选择器会像 core 一样裁剪到 400 个字符。
+pub fn parse_campus_page_schema(raw: &str) -> Result<CampusPageSchema, Vec<String>> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|error| vec![format!("JSON 解析失败：{error}")])?;
+    let Some(object) = value.as_object() else {
+        return Err(vec!["规则必须是一个 JSON 对象。".into()]);
+    };
+    let mut errors = Vec::new();
+    let schema = CampusPageSchema {
+        id: take_schema_string(object, "id", false, &mut errors),
+        school: take_schema_string(object, "school", false, &mut errors),
+        source: take_schema_string(object, "source", false, &mut errors),
+        platform_id: take_schema_string(object, "platformId", false, &mut errors),
+        url: take_schema_string(object, "url", true, &mut errors),
+        title: take_schema_string(object, "title", false, &mut errors),
+        query_input_selector: take_schema_selector(object, "queryInputSelector", &mut errors),
+        submit_selector: take_schema_selector(object, "submitSelector", &mut errors),
+        item_selector: take_schema_selector(object, "itemSelector", &mut errors),
+        title_selector: take_schema_selector(object, "titleSelector", &mut errors),
+        link_selector: take_schema_selector(object, "linkSelector", &mut errors),
+        authors_selector: take_schema_selector(object, "authorsSelector", &mut errors),
+        year_selector: take_schema_selector(object, "yearSelector", &mut errors),
+        venue_selector: take_schema_selector(object, "venueSelector", &mut errors),
+        abstract_selector: take_schema_selector(object, "abstractSelector", &mut errors),
+        next_page_selector: take_schema_selector(object, "nextPageSelector", &mut errors),
+        generated_by: take_schema_string(object, "generatedBy", true, &mut errors),
+        confidence: 0.0,
+        ai_model: take_schema_string(object, "aiModel", false, &mut errors),
+        captured_at: take_schema_string(object, "capturedAt", false, &mut errors),
+        notes: take_schema_string(object, "notes", false, &mut errors),
+    };
+
+    if schema.url.is_empty() {
+        errors.push("url 不能为空：规则要绑定到一个校园结果页。".into());
+    }
+    if !CAMPUS_PAGE_GENERATED_BY.contains(&schema.generated_by.as_str()) {
+        errors.push(format!(
+            "generatedBy 必须是 {} 之一，收到“{}”。",
+            CAMPUS_PAGE_GENERATED_BY.join(" / "),
+            schema.generated_by
+        ));
+    }
+    let confidence = match object.get("confidence") {
+        Some(value) => match value.as_f64() {
+            Some(number) if number.is_finite() && (0.0..=1.0).contains(&number) => Some(number),
+            Some(number) => {
+                errors.push(format!("confidence 必须在 0.0–1.0 之间，收到 {number}。"));
+                None
+            }
+            None => {
+                errors.push("confidence 必须是数字。".into());
+                None
+            }
+        },
+        None => {
+            errors.push("缺少字段 confidence。".into());
+            None
+        }
+    };
+    for (label, value) in [
+        ("itemSelector", schema.item_selector.as_str()),
+        ("titleSelector", schema.title_selector.as_str()),
+        ("linkSelector", schema.link_selector.as_str()),
+    ] {
+        if value.is_empty() {
+            errors.push(format!(
+                "{label} 不能为空：结果列表、标题和链接是提取的最少字段。"
+            ));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok(CampusPageSchema {
+        confidence: confidence.unwrap_or(0.0),
+        ..schema
+    })
+}
+
+fn take_schema_string(
+    object: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    required: bool,
+    errors: &mut Vec<String>,
+) -> String {
+    match object.get(key) {
+        Some(serde_json::Value::String(value)) => value.trim().to_string(),
+        Some(_) => {
+            errors.push(format!("字段 {key} 必须是字符串。"));
+            String::new()
+        }
+        None if required => {
+            errors.push(format!("缺少字段 {key}。"));
+            String::new()
+        }
+        None => String::new(),
+    }
+}
+
+fn take_schema_selector(
+    object: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    errors: &mut Vec<String>,
+) -> String {
+    let value = take_schema_string(object, key, true, errors);
+    value.chars().take(CAMPUS_PAGE_MAX_SELECTOR).collect()
+}
+
 /// 单个来源的检索状态（`literature.search` 的 `reports`）。
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -897,6 +1240,68 @@ impl<T: Transport> CoreClient<T> {
     pub fn campus_sources(&self) -> Result<Vec<CampusSource>, CoreError> {
         let sources: CampusSources = decode(self.call("literature.campusSources", json!({}))?)?;
         Ok(sources.sources)
+    }
+
+    /// M2.4：按校名/别名/域名检索 core 内置的 WebVPN 注册表。
+    pub fn search_campus_schools(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> Result<CampusSchoolSearch, CoreError> {
+        decode(self.call(
+            "campus.searchSchools",
+            json!({ "query": query, "limit": limit }),
+        )?)
+    }
+
+    /// M2.4：读取 settings 中已保存的学校选择；未选校时返回 `None`。
+    pub fn selected_campus_school(&self) -> Result<Option<CampusSchoolSelection>, CoreError> {
+        let selected: CampusSelectedSchool =
+            decode(self.call("campus.selectedSchool", json!({}))?)?;
+        Ok(selected.school)
+    }
+
+    /// M2.4：选校并让 core 派生 33 个校园入口。core 目前没有清除学校的方法。
+    pub fn apply_campus_school(&self, name: &str) -> Result<CampusSchoolSelection, CoreError> {
+        let applied: CampusApplySchool =
+            decode(self.call("campus.applySchool", json!({ "name": name }))?)?;
+        applied
+            .school
+            .ok_or_else(|| CoreError::Decode("campus.applySchool 没有返回 school".into()))
+    }
+
+    /// M2.5：读取已保存的 Gate M4 页面规则。
+    pub fn campus_page_schemas(&self) -> Result<Vec<CampusPageSchema>, CoreError> {
+        let list: CampusPageSchemas = decode(self.call("campus.pageSchemas", json!({}))?)?;
+        Ok(list.schemas)
+    }
+
+    /// M2.5：从一份 `CampusPageProbe` JSON 生成启发式规则。
+    pub fn propose_campus_page_schema(
+        &self,
+        probe: &Value,
+    ) -> Result<CampusPageProposal, CoreError> {
+        decode(self.call("campus.proposePageSchema", json!({ "probe": probe }))?)
+    }
+
+    /// M2.5：保存（upsert）一条页面规则，返回规范化后的规则与最新列表。
+    pub fn save_campus_page_schema(
+        &self,
+        schema: &CampusPageSchema,
+    ) -> Result<(CampusPageSchema, Vec<CampusPageSchema>), CoreError> {
+        let schema = serde_json::to_value(schema)
+            .map_err(|error| CoreError::Decode(format!("无法序列化页面规则：{error}")))?;
+        let saved: CampusPageSaveResult =
+            decode(self.call("campus.savePageSchema", json!({ "schema": schema }))?)?;
+        let schema = saved
+            .schema
+            .ok_or_else(|| CoreError::Decode("campus.savePageSchema 没有返回 schema".into()))?;
+        Ok((schema, saved.schemas))
+    }
+
+    /// M2.5：删除一条页面规则；空 id 由 core 报 `invalid_params`。
+    pub fn delete_campus_page_schema(&self, id: &str) -> Result<CampusPageDeleteResult, CoreError> {
+        decode(self.call("campus.deletePageSchema", json!({ "id": id }))?)
     }
 
     /// M2：检索文献。`sources` 为空表示全部已启用来源；`limit` 契约范围 1..=50。
@@ -1897,8 +2302,295 @@ mod tests {
         let sources = client.campus_sources().expect("应解析校园源目录");
         assert_eq!(sources.len(), 2);
         assert_eq!(sources[0].label, "Web of Science");
-        assert_eq!(sources[0].search_url.as_deref(), Some("http://webofscience.clarivate.cn/"));
+        assert_eq!(
+            sources[0].search_url.as_deref(),
+            Some("http://webofscience.clarivate.cn/")
+        );
         assert!(sources[1].manual);
     }
 
+    // ---- M2.4 / M2.5 ------------------------------------------------------
+
+    /// M2.4 共享参考负载；与 WinUI/Android 使用同一份注册表响应。
+    const M24_SAMPLE: &str = include_str!("../../../../shared/native-m2_4.sample.json");
+
+    #[test]
+    fn campus_school_search_uses_the_shared_m2_4_sample() {
+        let sample: Value = serde_json::from_str(M24_SAMPLE).expect("M2.4 参考负载应是 JSON");
+        let (client, request) =
+            capturing_client(sample["examples"]["campus.searchSchools"].clone());
+
+        let result = client
+            .search_campus_schools("青岛科技", 5)
+            .expect("应解析 campus.searchSchools");
+        assert_eq!(result.total, 2);
+        assert_eq!(result.schools[0].name, "青岛科技大学");
+        assert_eq!(result.schools[0].vpn_host, "wvpn.qust.edu.cn");
+        assert_eq!(result.schools[0].vpn_product, "网瑞达 WebVPN (wengine)");
+        assert_eq!(result.schools[0].entry_count, 30);
+        assert_eq!(result.schools[0].access, "webvpn");
+        assert_eq!(result.schools[0].access_label(), "WebVPN");
+        assert_eq!(result.schools[1].access_label(), "无认证");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.searchSchools");
+        assert_eq!(sent["params"], json!({ "query": "青岛科技", "limit": 5 }));
+    }
+
+    #[test]
+    fn campus_selection_and_apply_follow_the_contract_shape() {
+        let (client, request) = capturing_client(json!({ "school": null }));
+        assert!(client
+            .selected_campus_school()
+            .expect("应解析未选校状态")
+            .is_none());
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.selectedSchool");
+        assert_eq!(sent["params"], json!({}));
+
+        let selection = json!({
+            "name": "青岛科技大学",
+            "roots": ["qust.edu.cn"],
+            "vpnHost": "wvpn.qust.edu.cn",
+            "vpnType": "wengine",
+            "vpnLogin": "https://wvpn.qust.edu.cn/login",
+            "carsiIdp": "https://idp.qust.edu.cn/idp/shibboleth",
+            "templates": {
+                "campus-db-1": "https://wvpn.qust.edu.cn/https/abc/wos/woscc/basic-search",
+                "cnki": "https://wvpn.qust.edu.cn/https/abc/?kw={q}"
+            },
+            "entries": { "web_of_science": "https://wvpn.qust.edu.cn/https/abc/" },
+            "derivedAt": "2026-11-22T00:00:00.000Z"
+        });
+        let (client, request) = capturing_client(json!({
+            "school": selection,
+            "settings": { "profiles": [] }
+        }));
+        let applied = client
+            .apply_campus_school("青岛科技大学")
+            .expect("应解析 campus.applySchool");
+        assert_eq!(applied.name, "青岛科技大学");
+        assert_eq!(applied.vpn_type, "wengine");
+        assert_eq!(applied.derived_count(), 2);
+        assert_eq!(
+            applied.template("campus-db-1"),
+            Some("https://wvpn.qust.edu.cn/https/abc/wos/woscc/basic-search")
+        );
+        assert_eq!(applied.template("campus-db-2"), None);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.applySchool");
+        assert_eq!(sent["params"], json!({ "name": "青岛科技大学" }));
+    }
+
+    const VALID_PAGE_SCHEMA: &str = r#"{
+        "id": "",
+        "school": "青岛科技大学",
+        "source": "campus-db-1",
+        "platformId": "web_of_science",
+        "url": "https://wvpn.qust.edu.cn/https/abc/wos/woscc/basic-search",
+        "title": "Web of Science",
+        "queryInputSelector": "input#search-q",
+        "submitSelector": "form#search-form button[type=submit]",
+        "itemSelector": "div.result-item",
+        "titleSelector": "a.title",
+        "linkSelector": "a.title",
+        "authorsSelector": "span.authors",
+        "yearSelector": "span.year",
+        "venueSelector": "span.venue",
+        "abstractSelector": "div.abstract",
+        "nextPageSelector": "a.next-page",
+        "generatedBy": "user",
+        "confidence": 1.0,
+        "aiModel": "",
+        "capturedAt": "2026-11-22T00:00:00.000Z",
+        "notes": "手工编辑"
+    }"#;
+
+    #[test]
+    fn page_schema_parser_accepts_the_contract_shape_and_trims_selectors() {
+        let schema = parse_campus_page_schema(VALID_PAGE_SCHEMA).expect("规则应通过校验");
+        assert_eq!(schema.school, "青岛科技大学");
+        assert_eq!(schema.query_input_selector, "input#search-q");
+        assert_eq!(schema.generated_by, "user");
+        assert_eq!(schema.confidence, 1.0);
+
+        let mut value: Value = serde_json::from_str(VALID_PAGE_SCHEMA).expect("规则是 JSON");
+        value["itemSelector"] = json!("x".repeat(CAMPUS_PAGE_MAX_SELECTOR + 50));
+        let trimmed = parse_campus_page_schema(&value.to_string()).expect("超长选择器应被裁剪");
+        assert_eq!(
+            trimmed.item_selector.chars().count(),
+            CAMPUS_PAGE_MAX_SELECTOR
+        );
+    }
+
+    #[test]
+    fn page_schema_parser_reports_every_missing_or_invalid_field() {
+        let mut value: Value = serde_json::from_str(VALID_PAGE_SCHEMA).expect("规则是 JSON");
+        value
+            .as_object_mut()
+            .expect("对象")
+            .remove("nextPageSelector");
+        value["generatedBy"] = json!("magic");
+        value["confidence"] = json!(1.5);
+        value["itemSelector"] = json!("");
+        let errors = parse_campus_page_schema(&value.to_string()).expect_err("应报告错误");
+        let joined = errors.join("\n");
+        assert!(joined.contains("缺少字段 nextPageSelector"), "{joined}");
+        assert!(joined.contains("generatedBy"), "{joined}");
+        assert!(joined.contains("confidence 必须在 0.0–1.0"), "{joined}");
+        assert!(joined.contains("itemSelector 不能为空"), "{joined}");
+
+        let without_confidence = VALID_PAGE_SCHEMA.replace("\"confidence\": 1.0,", "");
+        let errors = parse_campus_page_schema(&without_confidence).expect_err("应缺字段报错");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("缺少字段 confidence")),
+            "{errors:?}"
+        );
+        assert!(
+            parse_campus_page_schema("not json").is_err(),
+            "非 JSON 应报错"
+        );
+    }
+
+    #[test]
+    fn page_schema_calls_serialize_contract_methods_and_params() {
+        let schema: CampusPageSchema =
+            parse_campus_page_schema(VALID_PAGE_SCHEMA).expect("规则应通过校验");
+
+        let (client, request) = capturing_client(json!({ "schemas": [schema.clone()] }));
+        let list = client.campus_page_schemas().expect("应解析规则列表");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].source, "campus-db-1");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.pageSchemas");
+        assert_eq!(sent["params"], json!({}));
+
+        let saved_json = json!({
+            "schema": {
+                "id": "rule-1",
+                "school": "青岛科技大学",
+                "source": "campus-db-1",
+                "platformId": "web_of_science",
+                "url": "https://wvpn.qust.edu.cn/https/abc/wos/woscc/basic-search",
+                "title": "Web of Science",
+                "queryInputSelector": "input#search-q",
+                "submitSelector": "form#search-form button[type=submit]",
+                "itemSelector": "div.result-item",
+                "titleSelector": "a.title",
+                "linkSelector": "a.title",
+                "authorsSelector": "span.authors",
+                "yearSelector": "span.year",
+                "venueSelector": "span.venue",
+                "abstractSelector": "div.abstract",
+                "nextPageSelector": "a.next-page",
+                "generatedBy": "user",
+                "confidence": 1.0,
+                "aiModel": "",
+                "capturedAt": "2026-11-22T00:00:00.000Z",
+                "notes": "手工编辑"
+            },
+            "schemas": []
+        });
+        let (client, request) = capturing_client(saved_json);
+        let (saved, all) = client
+            .save_campus_page_schema(&schema)
+            .expect("应解析保存结果");
+        assert_eq!(saved.id, "rule-1");
+        assert!(all.is_empty());
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.savePageSchema");
+        assert_eq!(sent["params"]["schema"]["generatedBy"], "user");
+        assert_eq!(
+            sent["params"]["schema"]["queryInputSelector"],
+            "input#search-q"
+        );
+
+        let (client, request) = capturing_client(json!({
+            "deleted": true,
+            "schemas": []
+        }));
+        let deleted = client
+            .delete_campus_page_schema("rule-1")
+            .expect("应解析删除结果");
+        assert!(deleted.deleted);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.deletePageSchema");
+        assert_eq!(sent["params"], json!({ "id": "rule-1" }));
+
+        let probe = json!({
+            "url": "https://wvpn.qust.edu.cn/https/abc/wos/woscc/basic-search",
+            "title": "Web of Science",
+            "source": "campus-db-1",
+            "platformId": "web_of_science",
+            "loginWall": false,
+            "captcha": false,
+            "forms": [],
+            "candidates": [],
+            "text": "",
+            "capturedAt": "2026-11-22T00:00:00.000Z"
+        });
+        let (client, request) = capturing_client(json!({
+            "schema": schema,
+            "confidence": 0.7,
+            "notes": "网页表单提供了查询框"
+        }));
+        let proposal = client
+            .propose_campus_page_schema(&probe)
+            .expect("应解析启发式规则");
+        assert_eq!(proposal.confidence, 0.7);
+        assert_eq!(
+            proposal.schema.as_ref().expect("schema").generated_by,
+            "user"
+        );
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "campus.proposePageSchema");
+        assert_eq!(sent["params"]["probe"]["url"], probe["url"]);
+    }
+
+    /// `platforms/shared/native-m2_5.sample.json` 是真实 core 0.9.0 的响应。
+    /// 这里用它锁定客户端类型与本地校验器，避免共享契约样例漂移。
+    #[test]
+    fn shared_m2_5_sample_round_trips_page_schema_types() {
+        const SAMPLE: &str = include_str!("../../../../shared/native-m2_5.sample.json");
+        let sample: Value = serde_json::from_str(SAMPLE).expect("M2.5 样例应为 JSON");
+
+        let request_schema = &sample["requests"]["campus.savePageSchema"]["schema"];
+        let parsed = parse_campus_page_schema(&request_schema.to_string())
+            .expect("共享样例中的规则应通过本地校验");
+        assert_eq!(parsed.id, "page-075432d3841a156f");
+        assert_eq!(parsed.generated_by, "heuristic");
+        assert!((parsed.confidence - 0.9).abs() < f64::EPSILON);
+        assert!(parsed.item_selector.contains("search-results-item"));
+        assert_eq!(parsed.link_selector, "div.search-results-item a");
+
+        let proposal: CampusPageProposal =
+            serde_json::from_value(sample["examples"]["campus.proposePageSchema"].clone())
+                .expect("应解析共享 propose 样例");
+        let proposed = proposal.schema.expect("propose 样例应带规则");
+        assert_eq!(proposed.id, parsed.id);
+        assert_eq!(proposed.generated_by, "heuristic");
+        assert!((0.2..=0.9).contains(&proposal.confidence));
+        assert!(!proposal.notes.is_empty());
+
+        let listed: CampusPageSchemas =
+            serde_json::from_value(sample["examples"]["campus.pageSchemas"].clone())
+                .expect("应解析共享 pageSchemas 样例");
+        assert!(listed.schemas.is_empty());
+
+        let saved: CampusPageSaveResult =
+            serde_json::from_value(sample["examples"]["campus.savePageSchema"].clone())
+                .expect("应解析共享 save 样例");
+        assert_eq!(saved.schema.expect("save 样例应带规则").id, parsed.id);
+        assert_eq!(saved.schemas.len(), 1);
+        assert_eq!(saved.schemas[0].id, parsed.id);
+
+        let deleted: CampusPageDeleteResult =
+            serde_json::from_value(sample["examples"]["campus.deletePageSchema"].clone())
+                .expect("应解析共享 delete 样例");
+        assert!(deleted.deleted);
+        assert!(deleted.schemas.is_empty());
+    }
 }

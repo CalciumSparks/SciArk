@@ -30,6 +30,15 @@
     <ProjectReference Include="..\SciArk.NativeCore\SciArk.NativeCore.csproj" />
   </ItemGroup>
 
+  <!-- M2.5 page bridge: platforms/shared/campus-page.js is embedded verbatim (single source of
+       truth shared with the Electron, Android and GTK clients; it is read with
+       Assembly.GetManifestResourceStream at run time). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\shared\campus-page.js"
+                      Link="Assets\campus-page.js"
+                      LogicalName="SciArk.WinUI.campus-page.js" />
+  </ItemGroup>
+
   <!-- NativeCore: the Rust core is shipped next to the executable. Developers can drop a
        freshly built sciark_core.dll into the project root and it is copied on build. -->
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\sciark_core.dll')">

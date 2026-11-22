@@ -57,6 +57,7 @@ impl Transport for NativeTransport {
 mod tests {
     use super::*;
     use sciark_core::CorePaths;
+    use serde_json::json;
 
     use crate::backend::{
         CoreClient, CreateProjectInput, DraftSaveInput, DraftSection, LiteratureRecord,
@@ -447,6 +448,102 @@ mod tests {
                 eprintln!("sciark-core 尚未实现 papers.importRis；GTK 界面会显示明确的版本提示。");
             }
             Err(error) => panic!("papers.importRis 失败：{error:?}"),
+        }
+
+        // ---- M2.4：校园注册表检索与选校（core 0.8.0+）----------------------
+        // 0.8.0 已有 registry/searchSchools/selectedSchool/applySchool；旧 core
+        // 返回 method_not_found 时跳过，界面会显示「需要 0.8.0」。
+        match client.search_campus_schools("青岛科技", 10) {
+            Ok(result) => {
+                assert_eq!(result.query, "青岛科技");
+                assert!(!result.schools.is_empty(), "中文校名应能检索到学校");
+                let target = result
+                    .schools
+                    .iter()
+                    .find(|school| school.name.contains("青岛科技"))
+                    .expect("样例注册表应含青岛科技大学");
+                assert!(!target.roots.is_empty());
+                assert_eq!(target.access, "webvpn");
+                assert!(target.entry_count > 0);
+
+                match client.apply_campus_school(&target.name) {
+                    Ok(selection) => {
+                        assert_eq!(selection.name, target.name);
+                        assert!(
+                            !selection.templates.is_empty(),
+                            "有 WebVPN 的学校应派生校园入口：{selection:?}"
+                        );
+                        assert!(selection.template("campus-db-1").is_some());
+                        let selected = client
+                            .selected_campus_school()
+                            .expect("campus.selectedSchool");
+                        assert_eq!(
+                            selected.as_ref().map(|school| school.name.as_str()),
+                            Some(selection.name.as_str()),
+                            "applySchool 后 selectedSchool 应回读同一学校"
+                        );
+                    }
+                    Err(error) if error.code() == Some("method_not_found") => {
+                        eprintln!("sciark-core 尚未实现 campus.applySchool；界面会显示版本提示。");
+                    }
+                    Err(error) => panic!("campus.applySchool 失败：{error:?}"),
+                }
+            }
+            Err(error) if error.code() == Some("method_not_found") => {
+                eprintln!("sciark-core 尚未实现 campus.searchSchools；界面会显示版本提示。");
+            }
+            Err(error) => panic!("campus.searchSchools 失败：{error:?}"),
+        }
+
+        // ---- M2.5：Gate M4 页面规则（core 0.9.0+）--------------------------
+        // 0.9.0 尚未落地时这里必然 method_not_found；不伪造通过，明确跳过。
+        match client.campus_page_schemas() {
+            Ok(schemas) => {
+                assert!(schemas.len() <= 100, "core 最多保存 100 条页面规则");
+                let probe = json!({
+                    "url": "https://example.edu/search?q=test",
+                    "title": "Example 检索",
+                    "source": "campus-db-1",
+                    "platformId": "example",
+                    "loginWall": false,
+                    "captcha": false,
+                    "forms": [],
+                    "candidates": [],
+                    "text": "",
+                    "capturedAt": "2026-11-22T00:00:00.000Z"
+                });
+                match client.propose_campus_page_schema(&probe) {
+                    Ok(proposal) => {
+                        let schema = proposal.schema.expect("propose 应返回 schema");
+                        assert_eq!(schema.generated_by, "heuristic");
+                        assert!(
+                            (0.2..=0.9).contains(&proposal.confidence),
+                            "置信度应在 0.2–0.9：{}",
+                            proposal.confidence
+                        );
+                        let (saved, all) = client
+                            .save_campus_page_schema(&schema)
+                            .expect("campus.savePageSchema");
+                        assert!(!saved.id.is_empty(), "空 id 应由 core 生成 UUID");
+                        assert!(all.iter().any(|item| item.id == saved.id));
+                        let deleted = client
+                            .delete_campus_page_schema(&saved.id)
+                            .expect("campus.deletePageSchema");
+                        assert!(deleted.deleted);
+                        assert!(!deleted.schemas.iter().any(|item| item.id == saved.id));
+                    }
+                    Err(error) if error.code() == Some("method_not_found") => {
+                        eprintln!(
+                            "sciark-core 尚未实现 campus.proposePageSchema；GTK 会显示需要 0.9.0。"
+                        );
+                    }
+                    Err(error) => panic!("campus.proposePageSchema 失败：{error:?}"),
+                }
+            }
+            Err(error) if error.code() == Some("method_not_found") => {
+                eprintln!("sciark-core 尚未实现 campus.pageSchemas；GTK 会显示需要 0.9.0。");
+            }
+            Err(error) => panic!("campus.pageSchemas 失败：{error:?}"),
         }
 
         // M3.1：latex.status 只探测本机 Tectonic，不编译、不写草稿；

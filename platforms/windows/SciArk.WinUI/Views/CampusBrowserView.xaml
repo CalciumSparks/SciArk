@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="SciArk.WinUI.Views.CampusBrowserView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:SciArk.WinUI.Models">
+
+    <Grid Background="{StaticResource ScrimBrush}">
+        <Border
+            Margin="24"
+            Background="{StaticResource PaperBrush}"
+            BorderBrush="{StaticResource LineStrongBrush}"
+            BorderThickness="1"
+            CornerRadius="10">
+            <Grid Padding="16" RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Header -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock
+                            x:Name="BrowserTitleText"
+                            Style="{StaticResource SectionTitleTextStyle}"
+                            Text="校园检索窗口"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            x:Name="BrowserSubtitleText"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="在独立 WebView2 配置目录中打开校园入口；SciArk 不读取或保存登录凭据。"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button
+                        x:Name="BrowserCloseButton"
+                        Grid.Column="1"
+                        Content="关闭"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Click="OnCloseClick"
+                        VerticalAlignment="Top" />
+                </Grid>
+
+                <!-- Address bar -->
+                <Grid ColumnSpacing="6" RowSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        x:Name="BrowserBackButton"
+                        Content="←"
+                        Style="{StaticResource CircleGhostButtonStyle}"
+                        Click="OnBackClick"
+                        ToolTipService.ToolTip="后退" />
+                    <Button
+                        x:Name="BrowserForwardButton"
+                        Grid.Column="1"
+                        Content="→"
+                        Style="{StaticResource CircleGhostButtonStyle}"
+                        Click="OnForwardClick"
+                        ToolTipService.ToolTip="前进" />
+                    <Button
+                        x:Name="BrowserReloadButton"
+                        Grid.Column="2"
+                        Content="↻"
+                        Style="{StaticResource CircleGhostButtonStyle}"
+                        Click="OnReloadClick"
+                        ToolTipService.ToolTip="重新加载" />
+                    <TextBox
+                        x:Name="BrowserAddressBox"
+                        Grid.Column="3"
+                        Style="{StaticResource FieldTextBoxStyle}"
+                        PlaceholderText="https://…"
+                        KeyDown="OnAddressKeyDown" />
+                    <Button
+                        x:Name="BrowserGoButton"
+                        Grid.Column="4"
+                        Content="打开"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="OnGoClick" />
+                    <Button
+                        x:Name="BrowserExternalButton"
+                        Grid.Column="5"
+                        Content="系统浏览器"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Click="OnExternalClick"
+                        ToolTipService.ToolTip="仅在页面无法在应用中显示时使用" />
+                </Grid>
+
+                <!-- Browser + tools -->
+                <Grid Grid.Row="2" ColumnSpacing="12" MinHeight="420">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="380" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border
+                        Grid.Column="0"
+                        Background="{StaticResource PaperWhiteBrush}"
+                        BorderBrush="{StaticResource LineSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                        <Grid>
+                            <WebView2 x:Name="CampusWebView" />
+                            <StackPanel
+                                x:Name="BrowserLoadingPanel"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="8">
+                                <ProgressRing x:Name="BrowserLoadingRing" IsActive="True" Width="28" Height="28" />
+                                <TextBlock
+                                    x:Name="BrowserLoadingText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="正在准备校园窗口…" />
+                            </StackPanel>
+                            <Border
+                                x:Name="BrowserErrorBorder"
+                                Visibility="Collapsed"
+                                Background="{StaticResource PaperWarmBrush}"
+                                BorderBrush="{StaticResource RedBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Margin="24"
+                                Padding="16"
+                                VerticalAlignment="Center">
+                                <StackPanel Spacing="10">
+                                    <TextBlock
+                                        Text="校园窗口加载失败"
+                                        Style="{StaticResource SectionTitleTextStyle}"
+                                        Foreground="{StaticResource RedBrush}" />
+                                    <TextBlock
+                                        x:Name="BrowserErrorText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="若页面始终无法显示，可点上方「系统浏览器」在 Edge 中完成登录并导出 RIS；此功能不会绕过学校的访问控制。" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="10">
+                            <TextBlock
+                                x:Name="BrowserStatusText"
+                                Style="{StaticResource CaptionTextStyle}"
+                                TextWrapping="Wrap"
+                                Text="尚未打开页面。" />
+
+                            <!-- Extraction -->
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="页面提取" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="先在此窗口登录学校门户并打开检索结果页，再点「提取文献」。客户端只读取当前页面的公开文本，不读取 Cookie、密码或登录凭据。" />
+                                    <Button
+                                        x:Name="ExtractButton"
+                                        Content="提取文献"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Click="OnExtractClick" />
+                                    <TextBlock
+                                        x:Name="ExtractStateText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="尚未提取。" />
+                                    <Border
+                                        x:Name="ExtractNoteBorder"
+                                        Visibility="Collapsed"
+                                        Background="{StaticResource GoldSoftBrush}"
+                                        CornerRadius="5"
+                                        Padding="10,8">
+                                        <TextBlock
+                                            x:Name="ExtractNoteText"
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Probe / schema -->
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="页面结构" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="「分析页面结构」会在当前页面做只读 DOM 探测，然后由核心用固定启发式规则给出十个选择器。提取结果是否准确仍需人工核对。" />
+                                    <Button
+                                        x:Name="ProbeButton"
+                                        Content="分析页面结构"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Click="OnProbeClick" />
+                                    <TextBlock
+                                        x:Name="ProbeStateText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="尚未分析。" />
+                                    <Border
+                                        x:Name="ProbeNoteBorder"
+                                        Visibility="Collapsed"
+                                        Background="{StaticResource GoldSoftBrush}"
+                                        CornerRadius="5"
+                                        Padding="10,8">
+                                        <TextBlock
+                                            x:Name="ProbeNoteText"
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </Border>
+                                    <ItemsControl x:Name="SelectorList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:CampusSelectorItem">
+                                                <Grid ColumnSpacing="6" Padding="0,3">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="74" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock
+                                                        Text="{x:Bind Label}"
+                                                        Style="{StaticResource CaptionTextStyle}"
+                                                        Foreground="{StaticResource MutedBrush}" />
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        Text="{x:Bind SelectorText}"
+                                                        Style="{StaticResource MonoTextStyle}"
+                                                        FontSize="11"
+                                                        Foreground="{x:Bind TextBrush}"
+                                                        TextWrapping="Wrap" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button
+                                            x:Name="SaveSchemaButton"
+                                            Content="保存为页面规则"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            IsEnabled="False"
+                                            Click="OnSaveSchemaClick" />
+                                        <TextBlock
+                                            x:Name="SchemaSaveStateText"
+                                            Grid.Column="1"
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            TextWrapping="Wrap"
+                                            VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Saved schemas -->
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <Grid>
+                                        <TextBlock Text="已保存的页面规则" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <Button
+                                            x:Name="SchemaRefreshButton"
+                                            Content="刷新"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            HorizontalAlignment="Right"
+                                            Click="OnRefreshSchemasClick" />
+                                    </Grid>
+                                    <TextBlock
+                                        x:Name="SchemaStateText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Text="尚未读取。" />
+                                    <ItemsControl x:Name="SavedSchemaList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:CampusPageSchemaItem">
+                                                <Border
+                                                    BorderBrush="{StaticResource LineSoftBrush}"
+                                                    BorderThickness="0,0,0,1"
+                                                    Padding="0,2">
+                                                    <Grid ColumnSpacing="8" Padding="0,6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Spacing="1">
+                                                            <TextBlock
+                                                                Text="{x:Bind Title}"
+                                                                Style="{StaticResource BodyTextStyle}"
+                                                                TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock
+                                                                Text="{x:Bind MetaLine}"
+                                                                Style="{StaticResource CaptionTextStyle}"
+                                                                TextWrapping="Wrap" />
+                                                            <TextBlock
+                                                                Text="{x:Bind SelectorCountLabel}"
+                                                                Style="{StaticResource CaptionTextStyle}" />
+                                                        </StackPanel>
+                                                        <Button
+                                                            Grid.Column="1"
+                                                            Content="删除"
+                                                            Tag="{x:Bind Id}"
+                                                            Style="{StaticResource GhostButtonStyle}"
+                                                            Click="OnDeleteSchemaClick"
+                                                            VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <TextBlock
+                    Grid.Row="3"
+                    Style="{StaticResource CaptionTextStyle}"
+                    TextWrapping="Wrap"
+                    Text="WebView2 使用独立配置目录 %LOCALAPPDATA%\SciArk\campus-webview；登录状态只保留在该目录，不写入核心数据。提取出的文献会先显示条数，确认后写入当前项目的文献库。" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

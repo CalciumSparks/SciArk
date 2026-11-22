@@ -680,6 +680,118 @@ public sealed class NativeCoreClient
         return compiled;
     }
 
+    // ---------------------------------------------------------------------------------------
+    // M2.4 campus registry (core 0.8.0) and M2.5 page schemas (core 0.9.0)
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Searches the bundled national campus registry (<c>campus.searchSchools</c>, core 0.8.0).
+    /// An empty query returns every school up to <paramref name="limit"/>; ranking is performed by
+    /// the core (exact name, prefix, alias, root and VPN host matches).
+    /// </summary>
+    public CampusSchoolSearchResult SearchCampusSchools(string? query = null, int limit = 30, string? filter = null)
+    {
+        if (limit < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be at least 1");
+        }
+
+        var parameters = new Dictionary<string, object?>
+        {
+            ["query"] = query?.Trim() ?? string.Empty,
+            ["limit"] = limit
+        };
+        if (!string.IsNullOrWhiteSpace(filter))
+        {
+            parameters["filter"] = filter.Trim();
+        }
+
+        return Invoke<CampusSchoolSearchResult>("campus.searchSchools", parameters);
+    }
+
+    /// <summary>Reads one registry row with its derived WebVPN templates (<c>campus.school</c>).</summary>
+    public CampusSchoolDetail GetCampusSchool(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return Invoke<CampusSchoolDetail>("campus.school", new Dictionary<string, object?>
+        {
+            ["name"] = name.Trim()
+        });
+    }
+
+    /// <summary>
+    /// Selects a school and persists the derived WebVPN templates in core settings
+    /// (<c>campus.applySchool</c>). The returned selection is the authoritative snapshot.
+    /// </summary>
+    public CampusSchoolSelection ApplyCampusSchool(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var result = Invoke<CampusApplySchoolResult>("campus.applySchool", new Dictionary<string, object?>
+        {
+            ["name"] = name.Trim()
+        });
+        return result.School
+               ?? throw new NativeCoreInvocationException(0, "campus.applySchool 没有返回学校选择。", null);
+    }
+
+    /// <summary>Reads the persisted school selection; null when none has been applied yet.</summary>
+    public CampusSchoolSelection? GetSelectedCampusSchool()
+    {
+        var result = Invoke<CampusSelectedSchoolResult>("campus.selectedSchool");
+        return result.School;
+    }
+
+    /// <summary>
+    /// Asks the core's deterministic heuristic to turn a DOM probe into a page schema
+    /// (<c>campus.proposePageSchema</c>, core 0.9.0). The probe must carry its URL.
+    /// </summary>
+    public CampusPageSchemaProposal ProposeCampusPageSchema(CampusPageProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        if (string.IsNullOrWhiteSpace(probe.Url))
+        {
+            throw new ArgumentException("probe.url is required by campus.proposePageSchema", nameof(probe));
+        }
+
+        // The bridge does not stamp capturedAt; the core only stores it, so fill it locally.
+        if (string.IsNullOrWhiteSpace(probe.CapturedAt))
+        {
+            probe.CapturedAt = DateTimeOffset.UtcNow.ToString("o");
+        }
+
+        return Invoke<CampusPageSchemaProposal>("campus.proposePageSchema", new Dictionary<string, object?>
+        {
+            ["probe"] = probe
+        });
+    }
+
+    /// <summary>Lists the campus page schemas stored in core settings (<c>campus.pageSchemas</c>).</summary>
+    public IReadOnlyList<CampusPageSchema> GetCampusPageSchemas()
+    {
+        var result = Invoke<CampusPageSchemaList>("campus.pageSchemas");
+        return result.Schemas;
+    }
+
+    /// <summary>Upserts a schema by id (<c>campus.savePageSchema</c>); returns the saved list.</summary>
+    public CampusPageSchemaSaveResult SaveCampusPageSchema(CampusPageSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        return Invoke<CampusPageSchemaSaveResult>("campus.savePageSchema", new Dictionary<string, object?>
+        {
+            ["schema"] = schema
+        });
+    }
+
+    /// <summary>Deletes one schema by id (<c>campus.deletePageSchema</c>); returns the saved list.</summary>
+    public CampusPageSchemaDeleteResult DeleteCampusPageSchema(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return Invoke<CampusPageSchemaDeleteResult>("campus.deletePageSchema", new Dictionary<string, object?>
+        {
+            ["id"] = id.Trim()
+        });
+    }
+
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
     public static string? ReadNativeVersionString()
     {

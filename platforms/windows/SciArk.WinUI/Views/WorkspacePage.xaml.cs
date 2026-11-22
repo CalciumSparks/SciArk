@@ -22,7 +22,6 @@ public sealed partial class WorkspacePage : Page
 {
     private readonly Dictionary<string, NavEntry> _nav = new();
     private readonly ObservableCollection<LiteratureItem> _literatureResults = new();
-    private readonly ObservableCollection<CampusSourceItem> _campusSources = new();
     private WorkspaceNavigationArgs? _args;
     private WorkspaceModule? _active;
     private bool _literatureBusy;
@@ -51,7 +50,6 @@ public sealed partial class WorkspacePage : Page
     {
         InitializeComponent();
         LiteratureResultsList.ItemsSource = _literatureResults;
-        CampusSourcesList.ItemsSource = _campusSources;
         StoredPapersList.ItemsSource = _storedPapers;
 
         // WebView2 runtime failures surface here instead of silently leaving an empty black pane.
@@ -206,7 +204,7 @@ public sealed partial class WorkspacePage : Page
         if (isLiterature)
         {
             _ = EnsureLiteratureSourcesAsync();
-            _ = EnsureCampusSourcesAsync();
+            _ = CampusSection.EnsureInitializedAsync();
             if (!_storedPapersLoaded)
             {
                 _ = LoadStoredPapersAsync();
@@ -372,35 +370,27 @@ public sealed partial class WorkspacePage : Page
         }
     }
 
-    private async Task EnsureCampusSourcesAsync()
+    private async void OnCampusSourceOpenRequested(object? sender, CampusSourceOpenEventArgs e)
     {
-        try
-        {
-            var list = await Task.Run(() => App.Core.GetCampusSources());
-            _campusSources.Clear();
-            foreach (var source in list.Sources)
-            {
-                _campusSources.Add(new CampusSourceItem(source));
-            }
-        }
-        catch (NativeCoreException)
-        {
-            // Core < 0.7.0 has no campus catalogue; the radar still works for Crossref/OpenAlex.
-            _campusSources.Clear();
-        }
-    }
-
-    private async void OnCampusSourceOpenClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string url } || string.IsNullOrWhiteSpace(url))
+        if (_args is null || string.IsNullOrWhiteSpace(e.Url))
         {
             return;
         }
 
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-        {
-            await Launcher.LaunchUriAsync(uri);
-        }
+        CampusBrowserOverlay.Visibility = Visibility.Visible;
+        await CampusBrowserOverlay.OpenAsync(e.Label, e.Url, _args.Project.Id, e.SourceId);
+    }
+
+    private void OnCampusBrowserCloseRequested(object? sender, EventArgs e)
+    {
+        CampusBrowserOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private async void OnCampusPapersImported(object? sender, CampusPapersImportedEventArgs e)
+    {
+        // The campus browser reports its own imported/duplicate counts; the page only refreshes
+        // the stored library so the new rows appear without a manual refresh.
+        await LoadStoredPapersAsync(force: true);
     }
 
     private void ApplyLiteratureSources(LiteratureSourceList list)

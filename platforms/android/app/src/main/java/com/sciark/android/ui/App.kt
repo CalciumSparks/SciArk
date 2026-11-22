@@ -14,6 +14,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sciark.android.ui.components.PaperBackground
 import com.sciark.android.ui.launch.LaunchScreen
 import com.sciark.android.ui.launch.NewProjectScreen
+import com.sciark.android.ui.workspace.CampusBrowserScreen
+import com.sciark.android.ui.workspace.CampusCallbacks
 import com.sciark.android.ui.workspace.PdfCallbacks
 import com.sciark.android.ui.workspace.RisCallbacks
 import com.sciark.android.ui.workspace.WorkspaceScreen
@@ -35,6 +37,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
     }
 
     val workspace = state.workspace
+    val campusBrowser = state.campusBrowser
     BackHandler(enabled = state.newProjectOpen) { viewModel.closeNewProject() }
     BackHandler(enabled = !state.newProjectOpen && workspace != null) { viewModel.backToLaunch() }
 
@@ -45,6 +48,19 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 busy = state.creating,
                 onBack = viewModel::closeNewProject,
                 onCreate = viewModel::createProject,
+            )
+
+            campusBrowser != null -> CampusBrowserScreen(
+                state = campusBrowser,
+                onBack = viewModel::closeCampusBrowser,
+                onExtractStart = viewModel::markCampusExtractStarted,
+                onExtractRaw = viewModel::handleCampusExtract,
+                onProbeStart = viewModel::markCampusProbeStarted,
+                onProbeRaw = viewModel::handleCampusProbe,
+                onImport = viewModel::importCampusExtracted,
+                onSaveSchema = viewModel::saveCampusPageSchema,
+                onDeleteSchema = viewModel::deleteCampusPageSchema,
+                onRefreshSchemas = { viewModel.loadCampusPageSchemas(force = true) },
             )
 
             workspace != null -> WorkspaceScreen(
@@ -115,6 +131,16 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onRetryStoredPapers = viewModel::retryStoredPapers,
                 onRetryLiteratureSources = viewModel::loadLiteratureSources,
                 onRetryCampusSources = { viewModel.loadCampusSources(force = true) },
+                campus = state.campus,
+                campusCallbacks = CampusCallbacks(
+                    onQueryChange = viewModel::setCampusSchoolQuery,
+                    onSearch = viewModel::searchCampusSchools,
+                    onApplySchool = viewModel::applyCampusSchool,
+                    onRequestClear = viewModel::requestClearCampusSchool,
+                    onConfirmClear = viewModel::confirmClearCampusSchool,
+                    onDismissClear = viewModel::dismissClearCampusSchool,
+                    onOpenSource = viewModel::openCampusBrowser,
+                ),
             )
 
             else -> LaunchScreen(

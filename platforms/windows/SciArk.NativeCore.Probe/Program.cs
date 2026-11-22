@@ -1280,6 +1280,239 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 9. M2.4 campus registry and M2.5 page schemas (core 0.8.0 / 0.9.0)
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("Campus registry and page schemas");
+
+// Client-side argument guards run without a deployed core.
+Check("campus.searchSchools validates limit before calling the core",
+    Throws<ArgumentOutOfRangeException>(() => client.SearchCampusSchools(limit: 0)));
+Check("campus.proposePageSchema requires a probe URL locally",
+    Throws<ArgumentException>(() => client.ProposeCampusPageSchema(new CampusPageProbe())));
+Check("campus.deletePageSchema requires a non-empty id locally",
+    Throws<ArgumentException>(() => client.DeleteCampusPageSchema("  ")));
+
+var campusRegistrySupported = false;
+var probe = new CampusPageProbe
+{
+    Url = "https://webvpn.tsinghua.edu.cn/https/probe/wos/woscc/basic-search",
+    Title = "Web of Science 检索结果",
+    Source = "campus-db-1",
+    PlatformId = "web_of_science",
+    Forms =
+    [
+        new CampusPageForm
+        {
+            Selector = "form#search",
+            Action = "/wos/woscc/basic-search",
+            Method = "get",
+            Inputs =
+            [
+                new CampusPageFormInput { Name = "kw", Type = "text", Placeholder = "检索", Selector = "input#kw" },
+                new CampusPageFormInput { Name = "submit", Type = "submit", Selector = "button[type=submit]" },
+            ]
+        }
+    ],
+    Candidates =
+    [
+        new CampusPageCandidate
+        {
+            Selector = "div.result-item",
+            Count = 5,
+            SampleTitles = ["Probe campus result alpha", "Probe campus result beta", "Probe campus result gamma"],
+        }
+    ]
+};
+
+CampusPageSchemaProposal? proposal = null;
+if (status.IsReady)
+{
+    try
+    {
+        var search = client.SearchCampusSchools("清华大学", limit: 3);
+        campusRegistrySupported = true;
+        Check("campus.searchSchools echoes the query and returns matches",
+            search.Query == "清华大学" && search.Total >= 1 && search.Schools.Count >= 1,
+            $"query='{search.Query}' total={search.Total} returned={search.Schools.Count}");
+        Check("campus.searchSchools ranks the exact school name first",
+            search.Schools.Count > 0 && search.Schools[0].Name == "清华大学",
+            search.Schools.Count > 0 ? search.Schools[0].Name : "no rows");
+
+        var summary = search.Schools.Count > 0 ? search.Schools[0] : null;
+        Check("campus.searchSchools exposes the registry access fields",
+            summary is not null
+                && summary.Roots.Contains("tsinghua.edu.cn")
+                && summary.VpnHost == "webvpn.tsinghua.edu.cn"
+                && summary.Access == "webvpn"
+                && summary.EntryCount > 0
+                && !string.IsNullOrWhiteSpace(summary.CarsiIdp),
+            summary is null
+                ? "no rows"
+                : $"roots={string.Join(",", summary.Roots)} vpnHost={summary.VpnHost} access={summary.Access} entries={summary.EntryCount}");
+
+        var detail = client.GetCampusSchool("清华大学");
+        Check("campus.school derives 30 database rows plus the three channels",
+            detail.Name == "清华大学"
+                && detail.Templates.Count == 33
+                && detail.Templates.ContainsKey("campus-db-1")
+                && detail.Templates.ContainsKey("cnki")
+                && detail.Templates.ContainsKey("wanfang")
+                && detail.Templates.ContainsKey("scholar")
+                && detail.Templates["campus-db-1"].StartsWith("https://webvpn.tsinghua.edu.cn/https/", StringComparison.Ordinal),
+            $"templates={detail.Templates.Count}");
+        Check("campus.school reports WebVPN and CARSI metadata",
+            detail.Access == "webvpn"
+                && detail.Vpn?.Host == "webvpn.tsinghua.edu.cn"
+                && !string.IsNullOrWhiteSpace(detail.Vpn.Product)
+                && detail.Carsi?.Idp == "https://idp.tsinghua.edu.cn/idp/shibboleth",
+            $"vpn={detail.Vpn?.Host} product={detail.Vpn?.Product} carsi={detail.Carsi?.Idp}");
+
+        try
+        {
+            client.GetCampusSchool("不存在的学校 Probe");
+            Check("campus.school returns not_found for an unknown school", false, "expected NativeCoreException");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("campus.school returns not_found for an unknown school", ex.Code == "not_found", $"code={ex.Code}");
+        }
+
+        try
+        {
+            client.SearchCampusSchools("清华", limit: 1, filter: "bogus");
+            Check("campus.searchSchools rejects an unknown access filter", false, "expected invalid_params");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("campus.searchSchools rejects an unknown access filter", ex.Code == "invalid_params", $"code={ex.Code}");
+        }
+
+        proposal = client.ProposeCampusPageSchema(probe);
+        Check("campus.proposePageSchema derives selectors from the probe",
+            proposal.Schema is not null
+                && proposal.Schema.Id.StartsWith("page-", StringComparison.Ordinal)
+                && proposal.Schema.QueryInputSelector == "input#kw"
+                && proposal.Schema.SubmitSelector == "button[type=submit]"
+                && proposal.Schema.ItemSelector == "div.result-item"
+                && !string.IsNullOrWhiteSpace(proposal.Schema.TitleSelector)
+                && !string.IsNullOrWhiteSpace(proposal.Schema.NextPageSelector),
+            proposal.Schema is null
+                ? "no schema"
+                : $"query={proposal.Schema.QueryInputSelector} item={proposal.Schema.ItemSelector} title={proposal.Schema.TitleSelector}");
+        Check("campus.proposePageSchema clamps confidence and stamps provenance",
+            proposal.Schema is not null
+                && proposal.Confidence is >= 0.2 and <= 0.9
+                && Math.Abs(proposal.Confidence - 0.9) < 0.001
+                && proposal.Schema.GeneratedBy == "heuristic"
+                && !string.IsNullOrWhiteSpace(proposal.Schema.CapturedAt)
+                && proposal.Notes.Contains("启发式捕获"),
+            $"confidence={proposal.Confidence} generatedBy={proposal.Schema?.GeneratedBy} notes='{proposal.Notes}'");
+
+        var wallProbe = new CampusPageProbe
+        {
+            Url = probe.Url,
+            Title = "统一身份认证",
+            Source = probe.Source,
+            LoginWall = true,
+            Candidates = probe.Candidates,
+        };
+        var wallProposal = client.ProposeCampusPageSchema(wallProbe);
+        Check("campus.proposePageSchema lowers confidence and warns on a login wall",
+            wallProposal.Confidence < proposal.Confidence && wallProposal.Notes.Contains("登录墙"),
+            $"confidence={wallProposal.Confidence} notes='{wallProposal.Notes}'");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_implemented" or "not_impl")
+    {
+        Check("core without M2.4/M2.5 degrades the campus contract to a JSON error", !string.IsNullOrWhiteSpace(ex.Code), ex.Code);
+        Console.WriteLine("  NOTE  deploy core 0.9.0 to verify the campus registry and page-schema mapping.");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("campus M2.4/M2.5 calls do not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+    }
+}
+
+if (status.IsReady && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1" && proposal?.Schema is not null)
+{
+    try
+    {
+        var selection = client.ApplyCampusSchool("清华大学");
+        Check("campus.applySchool persists a WebVPN selection with 33 templates",
+            selection.Name == "清华大学"
+                && selection.VpnHost == "webvpn.tsinghua.edu.cn"
+                && selection.Templates.Count == 33
+                && !string.IsNullOrWhiteSpace(selection.DerivedAt),
+            $"school={selection.Name} templates={selection.Templates.Count} derivedAt={selection.DerivedAt}");
+
+        var selected = client.GetSelectedCampusSchool();
+        Check("campus.selectedSchool reads back the applied selection",
+            selected?.Name == "清华大学" && selected?.Templates.Count == 33,
+            selected is null ? "no selection" : $"school={selected.Name} templates={selected.Templates.Count}");
+
+        var saved = client.SaveCampusPageSchema(proposal.Schema);
+        var savedId = saved.Schema?.Id ?? string.Empty;
+        Check("campus.savePageSchema stores the proposed schema",
+            !string.IsNullOrEmpty(savedId)
+                && saved.Schemas.Any(schema => schema.Id == savedId)
+                && saved.Schemas.Count(schema => schema.Id == savedId) == 1,
+            $"savedId={savedId} schemas={saved.Schemas.Count}");
+
+        var upserted = client.SaveCampusPageSchema(proposal.Schema);
+        Check("campus.savePageSchema upserts by the stable proposal id",
+            upserted.Schemas.Count(schema => schema.Id == savedId) == 1
+                && upserted.Schemas.Count == saved.Schemas.Count,
+            $"before={saved.Schemas.Count} after={upserted.Schemas.Count}");
+
+        var listed = client.GetCampusPageSchemas();
+        Check("campus.pageSchemas lists the saved schemas",
+            listed.Count == upserted.Schemas.Count && listed.Any(schema => schema.Id == savedId),
+            $"listed={listed.Count} expected={upserted.Schemas.Count}");
+
+        var normalized = client.SaveCampusPageSchema(new CampusPageSchema
+        {
+            Url = "https://webvpn.tsinghua.edu.cn/https/probe/normalize",
+            Title = "规范化探针",
+            ItemSelector = new string('a', 450),
+            GeneratedBy = "bogus",
+            Confidence = 2.0,
+            Notes = "probe normalization",
+        });
+        Check("campus.savePageSchema normalizes ids, selectors and confidence",
+            normalized.Schema is not null
+                && normalized.Schema.Id.Length > 0
+                && normalized.Schema.ItemSelector.Length == 400
+                && normalized.Schema.GeneratedBy == "heuristic"
+                && Math.Abs(normalized.Schema.Confidence - 1.0) < 0.001,
+            normalized.Schema is null
+                ? "no schema"
+                : $"id={normalized.Schema.Id} selectors={normalized.Schema.ItemSelector.Length} generatedBy={normalized.Schema.GeneratedBy} confidence={normalized.Schema.Confidence}");
+        if (normalized.Schema is not null)
+        {
+            client.DeleteCampusPageSchema(normalized.Schema.Id);
+        }
+
+        var deleted = client.DeleteCampusPageSchema(savedId);
+        Check("campus.deletePageSchema removes the saved schema",
+            deleted.Deleted && deleted.Schemas.All(schema => schema.Id != savedId),
+            $"deleted={deleted.Deleted} schemas={deleted.Schemas.Count}");
+
+        var missing = client.DeleteCampusPageSchema("probe-missing-schema-id");
+        Check("campus.deletePageSchema reports an unknown id without deleting rows",
+            !missing.Deleted && missing.Schemas.Count == deleted.Schemas.Count,
+            $"deleted={missing.Deleted} schemas={missing.Schemas.Count}");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("campus apply/schema round-trip does not fail unexpectedly", false, $"code={ex.Code} message={ex.Message}");
+    }
+}
+else if (status.IsReady && campusRegistrySupported)
+{
+    Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for the campus apply/schema round-trip.");
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

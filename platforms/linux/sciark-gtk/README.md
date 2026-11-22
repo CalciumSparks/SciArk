@@ -1,11 +1,11 @@
-# SciArk GTK 4 客户端（Linux，M2.3a + M3.2）
+# SciArk GTK 4 客户端（Linux，M2.3a + M2.4 + M2.5 + M3.2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
 没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
 
 当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.2 PDF 附件（导入 /
-外部打开）+ M2.3a RIS 导入 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 /
-版本历史 / 引用**：
+外部打开）+ M2.3a RIS 导入 + M2.4 校园认证源与学校选择 + M2.5 Gate M4 页面规则 +
+M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -25,6 +25,24 @@
   UTF-8 文本（上限 10 MiB）交给 core 的 `papers.importRis`，固定带 `source: "campus"`
   与 `tags: ["Campus"]`；成功后显示 core 返回的「已导入 N 篇」/「M 条已存在」/「部分导入」
   三态中文状态并立即刷新 `papers.list`，core 版本过旧或拒绝文件时显示明确原因；
+- 校园学校（M2.4）：文献库顶部「选择学校」用 `campus.searchSchools` 检索
+  `name` / `roots` / WebVPN 主机 / 接入方式 / 入口数，点「使用该校」调用
+  `campus.applySchool` 把选择写入 core 的设置；当前学校卡片显示 WebVPN 主机、
+  产品、入口数、CARSI IdP 与派生时间。core 没有「清除学校」方法，因此界面只展示
+  当前选择、不发送 `campus.school: null`，也不伪造清除按钮；
+- 校园入口派生（M2.4）：文献库顶部「校园源」仍列出 core 的 33 条
+  `literature.campusSources`；选中学校后，`campus-db-N` 行优先使用
+  `campus.selectedSchool` 返回的 `templates[id]`（`campus.deriveEntry` 的派生 WebVPN
+  地址，界面标「WebVPN 派生」），没有派生地址时回退到目录里的原始 `searchUrl`；
+  打开动作仍交给系统浏览器 `gtk::show_uri`，SciArk 不接触校园账号、Cookie 或会话；
+- 页面规则（M2.5，Gate M4）：文献库顶部「页面规则」管理 `campus.pageSchemas`
+  的结果页提取规则：已保存列表可删除；「导入 JSON」页签从文件或粘贴框读入规则，
+  本地校验十项选择器、`generatedBy` 与 `confidence` 后经 `campus.savePageSchema`
+  保存；「探测生成」页签粘贴 Electron/手工采集的 probe JSON，经
+  `campus.proposePageSchema` 生成启发式规则、显示 confidence/notes 并可保存。
+  GTK 4 没有可用的 WebKitGTK 6.0 Rust 绑定（`webkit2gtk` 是 GTK3），因此本轮
+  **没有应用内校园浏览器，也没有内嵌 DOM 探测**；probe 必须来自 Electron 或手工
+  采集，界面与 README 都明确标注这一限制；
 - 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
   与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
   LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
@@ -191,13 +209,19 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 78 passed：envelope / fixture（含 M3.2 模板目录、版本方法与 M2.2 PDF、M2.3a RIS
-# 方法的 unavailable）/ native core 往返（含 drafts.templates / papers.bibtex /
-# snapshot / restore / papers.importPdf / papers.pdf / papers.importRis）/
+# 93 passed：envelope / fixture（含 M3.2 模板目录、版本方法与 M2.2 PDF、M2.3a RIS
+# 方法的 unavailable，以及 M2.4/M2.5 campus 方法的 unavailable）/ native core 往返
+# （含 drafts.templates / papers.bibtex / snapshot / restore / papers.importPdf /
+# papers.pdf / papers.importRis / campus.searchSchools / campus.applySchool /
+# campus.selectedSchool / campus.proposePageSchema / campus.pageSchemas /
+# campus.savePageSchema / campus.deletePageSchema）/
 # M2 契约参数 / papers.list / M2.2 PDF 导入与打开的契约参数、徽标与大小文案、
 # 文件名→标题、pdf 错误文案、官方样例负载解析 /
 # M2.3a RIS 导入与去重契约参数、campus/Campus 固定来源标签、BOM/空文件/超限提示、
 # 成功·全部重复·部分重复三态文案与错误文案 /
+# M2.4 学校检索与选择契约参数、共享 native-m2_4 样例、学校卡片与入口 URL 文案 /
+# M2.5 页面规则解析/裁剪/错误文案、保存·列表·删除·探测契约参数、共享
+# native-m2_5 样例（真实 core 0.9.0 响应）/
 # M3 drafts 契约参数与草稿信封 /
 # M3.1 latex.status·latex.compile 契约与错误文案 / M3.2 drafts.templates·
 # drafts.versions·drafts.snapshot·drafts.restore·papers.bibtex 契约参数 /
@@ -210,8 +234,10 @@ CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
 papers.import → papers.list → drafts.list/get/save → drafts.templates →
 papers.bibtex（含 not_found）→ drafts.snapshot → drafts.versions →
 drafts.restore（含 not_found）→ papers.importPdf → papers.pdf（含 not_found）→
-papers.importRis → papers.list → latex.status`，验证客户端序列化与 core 方法表一致，
-并核对真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
+papers.importRis → papers.list → campus.searchSchools → campus.applySchool →
+campus.selectedSchool → campus.pageSchemas → campus.proposePageSchema →
+campus.savePageSchema → campus.deletePageSchema → latex.status`，验证客户端序列化与
+core 方法表一致，并核对真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
 `papers.bibtex` 保持请求顺序且每个条目都有 `\bibitem{key}`、快照标签留空时由 core
 命名为「未命名快照」、恢复不改 `createdAt` 也不会隐式新建快照、
 `papers.importPdf` 会把 PDF 复制进数据目录并让 `papers.list` 出现 `hasPdf`/`pdfSize`、
@@ -219,7 +245,11 @@ papers.importRis → papers.list → latex.status`，验证客户端序列化与
 缺失的源文件是 `invalid_params`；`papers.importRis` 导入两条 RIS 后
 `{imported:2, duplicates:0}`、`papers.list` 总数从 3 变为 5 且 RIS 行的 `source` 为
 `campus`、`tags` 含 `Campus`，第二次导入同一条目为 `{imported:0, duplicates:2}`、
-总数不变（core 尚未实现某个方法时该分支按契约错误跳过，不产生假数据）。
+总数不变；M2.4 的学校检索返回 QUST 的 `roots` / `vpnHost` / `entryCount`，
+`campus.applySchool` 的 `templates` 含 `campus-db-1` 且 `campus.selectedSchool` 读回
+同一选择；M2.5 的 probe 生成规则 `generatedBy` 恒为 `heuristic`、confidence 在
+0.2–0.9，保存后列表包含该 id，删除后 `deleted:true` 且列表不再包含它
+（core 尚未实现某个方法时该分支按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
 
@@ -313,7 +343,11 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 `papers.import`、`papers.list`、`papers.importPdf`、`papers.pdf`、`papers.importRis`、
 `papers.bibtex`、
 `drafts.list`、`drafts.get`、`drafts.save`、`drafts.templates`、`drafts.versions`、
-`drafts.snapshot`、`drafts.restore`、`latex.status`、`latex.compile`。
+`drafts.snapshot`、`drafts.restore`、`latex.status`、`latex.compile`、
+`literature.campusSources`、`campus.registry`、`campus.searchSchools`、`campus.school`、
+`campus.deriveEntry`、`campus.selectedSchool`、`campus.applySchool`、
+`campus.pageSchemaContract`、`campus.proposePageSchema`、`campus.pageSchemas`、
+`campus.savePageSchema`、`campus.deletePageSchema`。
 
 `literature.search` 由 core 负责网络、超时、去重与 DOI 归一化；单个来源失败时
 仍返回 `ok:true`，GTK 层按 `reports` 渲染每个来源的 ok/empty/error 状态。
@@ -344,6 +378,28 @@ M2.3a 的 RIS 导入使用 `papers.importRis {projectId, ris, source?, tags?}` �
 `invalid_ris` / `ris_too_large` / `too_many_records` / `not_found` / `storage_error`
 分别给出中文原因。导入成功后立即用 `papers.list` 刷新计数与列表。样例后端对
 `papers.importRis` 返回 `unavailable`，不产生任何编造记录。
+
+M2.4 学校选择使用 `campus.searchSchools {query, limit}` →
+`{query, total, schools:[CampusSchoolSummary]}`、`campus.selectedSchool {}` →
+`{school: CampusSchoolSelection|null}` 与 `campus.applySchool {name}` →
+`{school, settings}`。客户端把 `limit` 固定为 30，学校行显示 `name` / `roots` /
+`vpnHost` / `vpnProduct` / `access` / `entryCount`，`access` 映射为
+WebVPN / CARSI / 门户 / 无认证；应用后当前学校卡片显示 `vpnHost`、`vpnType`、
+`entryCount`、`carsiIdp` 与 `derivedAt`。`CampusSchoolSelection.templates` 是
+`campus-db-N` / `cnki` / `wanfang` / `scholar` 到派生 URL 的映射（没有 WebVPN 时为空），
+校园源对话框只在模板存在时替换目录 URL，并标「WebVPN 派生」；其余仍用目录里的
+`searchUrl`。core 目前没有清除学校的方法，客户端不会写 `campus.school: null`，
+界面也不显示不可用的清除按钮。
+
+M2.5 页面规则使用 `campus.pageSchemas {}`、`campus.savePageSchema {schema}`、
+`campus.deletePageSchema {id}` 与 `campus.proposePageSchema {probe}`。
+`CampusPageSchema` 的 `id` 为空时由 core 生成 UUID，同一 id 重复保存是 upsert；
+客户端本地校验十项选择器均为字符串、item/title/link 非空、`generatedBy` ∈
+`heuristic` / `ai` / `user`、`confidence` 是 0.0–1.0 的有限数、`url` 非空，并把
+选择器裁剪到 400 字符，然后才发给 core；core 仍会做自己的规范化。探测页签发的是
+Electron/手工采集的 probe JSON（`url` 必填），返回的规则 `generatedBy` 恒为
+`heuristic`，confidence 在 0.2–0.9，界面展示 `notes` 且保存前不伪造规则。样例后端对
+M2.4/M2.5 方法返回 `unavailable`，不返回编造的学校或规则。
 
 M3 写作舱使用 `drafts.list {projectId}`、`drafts.get {projectId, draftId?}` 与
 `drafts.save {projectId, draft}`。`drafts.list` 返回按更新时间倒序的草稿摘要
@@ -417,6 +473,7 @@ src/
     workspace.rs       工作区：模块侧栏 + 研究工作台
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
     library.rs         M2.1 已收入文献 + M2.2 PDF 附件 + M2.3a RIS 导入：计数、分页列表、导入、徽标、外部打开
+    campus.rs          M2.4/M2.5：学校选择与当前学校卡片、派生校园入口、页面规则导入/探测/保存/删除
     writing.rs         M3/M3.1/M3.2 写作舱：草稿、章节、模板、自动保存、版本历史、引用、编译预览
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
@@ -450,10 +507,42 @@ src/
 - M2.3a 的 RIS 导入只接受本机 UTF-8 文本文件（10 MiB / 500 条上限由 core 执行），
   不支持在线抓取 RIS 或 GBK/Big5 等其它编码；来源固定为 `campus`、标签固定为
   `Campus`，界面暂不提供修改来源/标签的表单，也不做导入预览或逐条勾选。
+- M2.4/M2.5 **没有应用内校园浏览器**：GTK 4 目前没有可用的 WebKitGTK 6.0 Rust
+  绑定（`webkitgtk` crate 不存在，`webkit2gtk` 只支持 GTK3），因此不嵌入 WebView、
+  不执行校园页面的 DOM 探测，校园入口只能交给系统浏览器（`gtk::show_uri`），
+  SciArk 不读取或保存校园账号、Cookie、WebVPN 会话。页面规则的 probe 需由 Electron
+  端或手工采集后粘贴/导入；GTK 端负责规则校验、存储与列表管理，不负责页面抓取。
+- core 0.9.0 没有「清除已选学校」RPC，界面只显示当前学校与重新选择，不提供清除按钮；
+  页面规则列表由 core 持有（最多 100 条），GTK 不做本地缓存或离线编辑。
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。
 
-## M2.3 campus catalogue
+## M2.3–M2.5 campus work
 
-Library header → `校园源` lists the core `literature.campusSources` catalogue (33 entries). `打开` passes the entry URL to the system browser; SciArk never sees campus passwords or cookies. Build/test evidence: `cargo test --offline` 79 passed.
+Library header → `校园源` lists the core `literature.campusSources` catalogue (33 entries).
+With a school applied, entries with a `templates[id]` from `campus.selectedSchool` open
+the derived WebVPN URL and are labelled `WebVPN 派生`; other entries keep the catalogue
+URL. `打开` always hands the URL to the system browser (`gtk::show_uri`); SciArk never
+sees campus passwords, cookies or WebVPN sessions. `选择学校` searches
+`campus.searchSchools` and applies via `campus.applySchool`; `页面规则` manages
+`campus.pageSchemas` (import/paste JSON with local selector validation, save, list,
+delete) and can propose a rule from a pasted probe fixture through
+`campus.proposePageSchema`.
+
+There is intentionally **no in-app campus browser and no embedded DOM probe** in this
+GTK client: GTK 4 has no usable WebKitGTK 6.0 Rust binding, so the probe fixture must be
+captured by the Electron client or by hand. This limitation is stated in the dialogs and
+in “已知限制” above. The GTK test/backend layer still exercises the real core 0.9.0
+campus methods through `NativeTransport`.
+
+Build/test evidence (native core 0.9.0, offline):
+
+```text
+cargo test --offline   # 93 passed; 0 failed; 0 ignored
+cargo build --offline  # Finished `dev` profile, no warnings
+```
+
+A WSLg capture run (`--capture`, `SCIARK_DATA_DIR` pointed at a scratch directory)
+produced the existing launcher/literature/library/writing screenshots; the capture
+script does not open the new campus dialogs, so no screenshot is claimed for them.

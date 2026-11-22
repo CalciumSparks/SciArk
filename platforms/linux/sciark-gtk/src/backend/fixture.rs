@@ -206,6 +206,27 @@ impl FixtureTransport {
                     "reason": "样例后端没有排版引擎：请去掉 --fixture，并安装 Tectonic 或设置 SCIARK_TECTONIC。",
                 }),
             ),
+            // 校园注册表与选校结果来自 core 内置数据 + settings.json，样例后端不伪造。
+            "campus.registry"
+            | "campus.searchSchools"
+            | "campus.school"
+            | "campus.deriveEntry"
+            | "campus.selectedSchool"
+            | "campus.applySchool" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有校园注册表：检索学校与派生 WebVPN 入口需要 native core 0.8.0+（去掉 --fixture 启动）。",
+            ),
+            // 页面规则落在 core 的 campus 数据库表里，样例后端不伪造 Gate M4 结果。
+            "campus.pageSchemaContract"
+            | "campus.proposePageSchema"
+            | "campus.pageSchemas"
+            | "campus.savePageSchema"
+            | "campus.deletePageSchema" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有页面规则库：Gate M4 规则需要 native core 0.9.0+（去掉 --fixture 启动）。",
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",

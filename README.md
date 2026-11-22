@@ -19,7 +19,7 @@
   <code>Pi Agent SDK</code> · <code>ECharts</code> · <code>Three.js</code> · <code>pdf.js</code>
 </p>
 
-> **原生迁移（M2.3a + M3.2，进行中）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.10 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.7.0` 增加 PDF 导入/读取（`papers.importPdf`/`papers.pdf`）与认证源 RIS 交接（`papers.importRis`），并提供 `literature.campusSources` 目录；WinUI/GTK/Android 均已接入「导入 RIS」，校园登录本身仍由用户在浏览器完成；WinUI、GTK 与 Android 文献雷达均新增 33 个校园源目录与系统浏览器打开入口（不保存 Cookie）。
+> **原生迁移（M2.5，三端已对齐）**：Windows 转向 **WinUI 3 + Windows App SDK (C#)**，Android 转向 **Kotlin + Jetpack Compose**，Linux 转向 **GTK 4**；三端共享 Rust core（JSON 契约 + C ABI/JNI）。Electron 2.11 保留为行为参考与现有发行版，不再作为原生客户端的功能目标。当前 core `0.9.0`（177 项测试）在 PDF/RIS/写作之外新增 `campus.*`：内置 3,278 所高校的 WebVPN 入口库、选校派生 30 个数据库入口与检索模板，以及 Gate M4 页面结构规则的提议/保存/删除。三端均已落地选校与派生入口；WinUI（WebView2）与 Android（WebView）提供内嵌校园浏览器、页面结构分析与文献提取，GTK 因 WebKitGTK 6.0 缺少 GTK4 Rust 绑定改用系统浏览器 + 规则导入，边界写在 README 与 PARITY 中；校园登录本身仍由用户在客户端内完成，不落盘 Cookie。
 >
 > - 架构与迁移门：[`docs/platform-migration/ARCHITECTURE.md`](./docs/platform-migration/ARCHITECTURE.md)
 > - 真实 parity 台账：[`docs/platform-migration/PARITY.md`](./docs/platform-migration/PARITY.md)
@@ -28,7 +28,7 @@
 > <img src="./docs/screenshots/native/winui-writing-m32-templates.png" width="49%" alt="WinUI 3 写作舱模板选择">
 > <img src="./docs/screenshots/native/gtk-writing-m32-template.png" width="49%" alt="GTK 4 写作舱模板选择">
 >
-> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.6.0 / contract 1`；右：Linux GTK 4 同一契约。M2.2 增加 PDF 导入/读取（WinUI WebView2、GTK 系统查看器、Android PdfRenderer），校园认证源延后 M2.3；M3.2 覆盖四套模板、显式快照/版本恢复、自动保存、`papers.bibtex` 引用插入与自包含 `thebibliography`，并保留 M3.1 的真实 Tectonic 编译预览；Android 提供相同写作工具，但桌面排版仍明确禁用。Android API 35 x86_64 模拟器已验证启动、建项、M2 检索/收入、PDF 导入与 PdfRenderer 页预览、RIS 导入（`sample-m23.ris` → 新增 1 条，tags `Campus/SciArk/WOS`）、33 个校园源目录与系统浏览器入口、M3 模板/自动保存与快照对话框；引用/恢复仍待完整点测：<a href="./docs/screenshots/native/android-pdf-preview.png">PDF 截图</a> · <a href="./docs/screenshots/native/android-ris-import.png">RIS 截图</a> · <a href="./docs/screenshots/native/android-campus-sources.png">校园源截图</a>。</sub>
+> <sub>左：Windows WinUI 3 写作舱，NativeCore `0.9.0 / contract 1`；右：Linux GTK 4 同一契约。M2.2 覆盖 PDF 导入/读取（WinUI WebView2、GTK 系统查看器、Android PdfRenderer）；M2.3 覆盖认证源 RIS 交接与 33 源目录；M3.2 覆盖四套模板、显式快照/版本恢复、自动保存、`papers.bibtex` 引用插入与自包含 `thebibliography`，并保留 M3.1 的真实 Tectonic 编译预览（Android 明确禁用桌面排版）。M2.4/M2.5 在三端加入选校、派生入口与页面规则：core 0.9.0 177 项测试，WinUI Probe 120/120（含 21 项 campus 检查）、GTK 93 项测试（真实 core 往返）、Android 129 项 JVM 测试（APK 43,123,030 B，SHA256 `D7E27D99…36F95`）。Android API 35 x86_64 模拟器已验证启动、建项、M2 检索/收入、PDF/RIS 导入、33 源目录、选校（`wvpn.qust.edu.cn · 30 入口` → 持久化 `campus.school` → 33 个派生模板）、内嵌校园浏览器、页面结构分析（10 选择器 + 置信度 0.20）与规则保存/删除；无真实 WebVPN 会话时提取返回「0 条」并如实提示：<a href="./platforms/android/docs/screenshots/m2_4-school-selected.png">选校截图</a> · <a href="./platforms/android/docs/screenshots/m2_5-campus-browser.png">校园浏览器截图</a> · <a href="./platforms/android/docs/screenshots/m2_5-propose-extract.png">页面规则截图</a>。</sub>
 
 ![研究工作台](./docs/screenshots/v2/workbench-research.png)
 

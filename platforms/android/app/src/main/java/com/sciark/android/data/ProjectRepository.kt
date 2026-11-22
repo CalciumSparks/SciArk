@@ -58,6 +58,64 @@ class ProjectRepository(
         serializer = CampusSourcesResult.serializer(),
     )
 
+    /** M2.4：按名称/别名/根域名检索内置学校注册表（默认最多 30 条）。 */
+    fun searchCampusSchools(query: String, limit: Int = 30): CampusSchoolSearchResult = call(
+        method = "campus.searchSchools",
+        params = CoreContract.campusSearchSchoolsParams(query, limit),
+        serializer = CampusSchoolSearchResult.serializer(),
+    )
+
+    /** M2.4：内核里已保存的学校选择；没有选择时 school 为 null。 */
+    fun selectedCampusSchool(): CampusSelectedSchoolResult = call(
+        method = "campus.selectedSchool",
+        serializer = CampusSelectedSchoolResult.serializer(),
+    )
+
+    /** M2.4：应用学校并把选择写入内核 settings（返回学校与最新 settings）。 */
+    fun applyCampusSchool(name: String): CampusApplySchoolResult = call(
+        method = "campus.applySchool",
+        params = CoreContract.campusApplySchoolParams(name),
+        serializer = CampusApplySchoolResult.serializer(),
+    )
+
+    /**
+     * 清除学校选择。
+     *
+     * 0.8.0 / 0.9.0 契约里没有 `campus.clearSchool`（Electron 是直接改写 settings）。
+     * 这里仍先尝试该 RPC：内核新增后即可生效；旧内核会返回 `unknown_method`，
+     * 由 ViewModel 退化为“本机隐藏选择”，并向用户如实说明。
+     */
+    fun clearCampusSchool(): JsonObject = call(
+        method = "campus.clearSchool",
+        serializer = JsonObject.serializer(),
+    )
+
+    /** M2.5：把浏览器探测到的页面结构交给内核生成十个选择器（启发式，确定性）。 */
+    fun proposeCampusPageSchema(probe: CampusPageProbe): CampusProposePageSchemaResult = call(
+        method = "campus.proposePageSchema",
+        params = CoreContract.campusProposePageSchemaParams(probe),
+        serializer = CampusProposePageSchemaResult.serializer(),
+    )
+
+    /** M2.5：已保存的页面结构规则（最多 100 条，Electron 兼容）。 */
+    fun campusPageSchemas(): CampusPageSchemasResult = call(
+        method = "campus.pageSchemas",
+        serializer = CampusPageSchemasResult.serializer(),
+    )
+
+    /** M2.5：保存/覆盖页面结构规则；id 为空时由内核生成 UUID。 */
+    fun saveCampusPageSchema(schema: CampusPageSchema): CampusSavePageSchemaResult = call(
+        method = "campus.savePageSchema",
+        params = CoreContract.campusSavePageSchemaParams(schema),
+        serializer = CampusSavePageSchemaResult.serializer(),
+    )
+
+    fun deleteCampusPageSchema(id: String): CampusDeletePageSchemaResult = call(
+        method = "campus.deletePageSchema",
+        params = CoreContract.campusDeletePageSchemaParams(id),
+        serializer = CampusDeletePageSchemaResult.serializer(),
+    )
+
     /** M2：跨源检索。sources 为空时由内核使用默认数据源。 */
     fun searchLiterature(
         query: String,

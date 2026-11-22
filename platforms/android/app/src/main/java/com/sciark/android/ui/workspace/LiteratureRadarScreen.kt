@@ -1,6 +1,5 @@
 package com.sciark.android.ui.workspace
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.CampusLinks
+import com.sciark.android.data.CampusPageBridge
 import com.sciark.android.data.CampusSource
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
@@ -56,6 +58,7 @@ import com.sciark.android.data.RisFiles
 import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.SourceReport
 import com.sciark.android.data.StoredPaper
+import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.components.DemoCoreNotice
@@ -84,6 +87,7 @@ import com.sciark.android.ui.theme.PineDeep
 import com.sciark.android.ui.theme.PineSoft
 import com.sciark.android.ui.theme.Rust
 import com.sciark.android.ui.theme.RustSoft
+import com.sciark.android.ui.theme.Signal
 import com.sciark.android.ui.theme.SkyDeep
 import com.sciark.android.ui.theme.SkySoft
 import com.sciark.android.ui.theme.Gold
@@ -116,6 +120,21 @@ data class RisCallbacks(
 )
 
 /**
+ * M2.4 学校选择 + M2.5 校园源回调。
+ * 学校检索、应用与清除都交给共享内核；校园源改在应用内浏览器打开，
+ * 不再把入口页交给系统浏览器。
+ */
+data class CampusCallbacks(
+    val onQueryChange: (String) -> Unit,
+    val onSearch: () -> Unit,
+    val onApplySchool: (String) -> Unit,
+    val onRequestClear: () -> Unit,
+    val onConfirmClear: () -> Unit,
+    val onDismissClear: () -> Unit,
+    val onOpenSource: (String) -> Unit,
+)
+
+/**
  * M2 文献雷达。所有结果都来自共享内核的 `literature.search` 响应；
  * `literature.sources` 决定可勾选的数据源，`papers.import` 把选中条目收入当前课题。
  * DemoCore 没有联网检索能力，会返回 unsupported 错误，界面如实展示而不是伪造结果。
@@ -141,6 +160,8 @@ fun LiteratureRadarScreen(
     onRetryLibrary: () -> Unit,
     onRetrySources: () -> Unit,
     onRetryCampusSources: () -> Unit,
+    campus: CampusUiState,
+    campusCallbacks: CampusCallbacks,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -162,11 +183,13 @@ fun LiteratureRadarScreen(
             onRetry = onRetrySources,
         )
 
-        CampusSourcesSection(
+        CampusSchoolSection(
+            campus = campus,
             sources = literature.campusSources,
-            loading = literature.campusSourcesLoading,
-            error = literature.campusSourcesError,
-            onRetry = onRetryCampusSources,
+            sourcesLoading = literature.campusSourcesLoading,
+            sourcesError = literature.campusSourcesError,
+            onRetrySources = onRetryCampusSources,
+            callbacks = campusCallbacks,
         )
 
         QueryPanel(
@@ -319,27 +342,181 @@ private fun SourceRow(source: LiteratureSource, checked: Boolean, onToggle: () -
 }
 
 @Composable
-private fun CampusSourcesSection(
+private fun CampusSchoolSection(
+    campus: CampusUiState,
     sources: List<CampusSource>,
-    loading: Boolean,
-    error: String?,
-    onRetry: () -> Unit,
+    sourcesLoading: Boolean,
+    sourcesError: String?,
+    onRetrySources: () -> Unit,
+    callbacks: CampusCallbacks,
 ) {
-    var open by remember { mutableStateOf(false) }
-    var launchError by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
+    var sourceDialogOpen by remember { mutableStateOf(false) }
+    val selected = campus.selected
+    val templates = selected?.templates.orEmpty()
 
     SectionCard {
-        EyebrowLabel("校园认证源")
+        EyebrowLabel("校园认证 · M2.4")
         Text(
-            "共 ${sources.size} 个已核验入口。登录、验证码和机构权限都在系统浏览器中完成；" +
-                "SciArk 不接收也不保存账号、Cookie 或 WebVPN 会话。",
+            "先选择学校：内核会用该校的 WebVPN 主机与密钥推导数据库入口，再在应用内浏览器完成登录与提取。" +
+                "SciArk 不接收账号、密码或 Cookie，浏览器只把页面上的公开题录交给内核。",
             style = MaterialTheme.typography.bodySmall,
             color = InkSoft,
         )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = campus.schoolQuery,
+            onValueChange = callbacks.onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("学校名称") },
+            placeholder = { Text("例如 青岛科技大学") },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { callbacks.onSearch() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Pine,
+                unfocusedBorderColor = LineStrong,
+                focusedTextColor = Ink,
+                unfocusedTextColor = Ink,
+            ),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (campus.schoolQuery.trim().length < 2) {
+                    "输入至少 2 个字符开始检索"
+                } else {
+                    "检索结果 ${campus.total} 所（按匹配度排序）"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = callbacks.onSearch, enabled = !campus.searching) {
+                Text(if (campus.searching) "检索中…" else "检索")
+            }
+        }
+
+        campus.searchError?.let { message ->
+            Spacer(Modifier.height(6.dp))
+            ErrorNotice(message = message, title = "学校检索失败")
+        }
+
+        if (campus.searching) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Pine,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("正在检索学校…", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        }
+
+        if (campus.searched && !campus.searching && campus.schools.isEmpty() && campus.searchError == null) {
+            Text(
+                "内核没有匹配的学校，可换用全称、简称或域名再试。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+
+        campus.schools.forEach { school ->
+            val using = selected?.name == school.name
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(school.name, style = MaterialTheme.typography.titleSmall, color = Ink)
+                    Text(
+                        text = schoolSummaryLine(school),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Muted,
+                    )
+                }
+                if (using) {
+                    Pill(text = "使用中", container = Signal, contentColor = Ink)
+                } else {
+                    TextButton(
+                        onClick = { callbacks.onApplySchool(school.name) },
+                        enabled = campus.applyingName == null,
+                    ) {
+                        Text(if (campus.applyingName == school.name) "应用中…" else "使用该校")
+                    }
+                }
+            }
+        }
+
+        campus.applyError?.let { message ->
+            Spacer(Modifier.height(6.dp))
+            ErrorNotice(message = message, title = "切换学校失败")
+        }
+        campus.selectedError?.let { message ->
+            Spacer(Modifier.height(6.dp))
+            ErrorNotice(message = message, title = "学校选择读取失败")
+        }
+
         Spacer(Modifier.height(8.dp))
         when {
-            loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+            selected != null -> {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(selected.name, style = MaterialTheme.typography.titleSmall, color = PineDeep)
+                        Text(
+                            listOfNotNull(
+                                selected.vpnType.takeIf { it.isNotBlank() }?.let { "类型 $it" },
+                                selected.vpnHost.takeIf { it.isNotBlank() }?.let { "VPN $it" },
+                                CampusPageBridge.accessLabel(
+                                    if (selected.templates.isNotEmpty()) "webvpn" else "portal",
+                                ),
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Muted,
+                        )
+                    }
+                    TextButton(onClick = callbacks.onRequestClear) { Text("清除") }
+                }
+                Text(
+                    "已派生 ${templates.size} 个数据库模板 · ${selected.entries.size} 个入口",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkFaint,
+                )
+            }
+
+            campus.selectedLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Pine,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("正在读取内核里保存的学校…", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+
+            else -> Text(
+                "尚未选择学校：校园源会退回目录地址，登录后仍可打开并提取。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+        if (campus.clearedLocally) {
+            Spacer(Modifier.height(6.dp))
+            TintedNote(
+                text = "当前仅在本机隐藏了学校选择；内核还没有 campus.clearSchool 方法。",
+                container = RustSoft,
+                contentColor = Rust,
+            )
+        }
+        campus.clearError?.let { message ->
+            Spacer(Modifier.height(6.dp))
+            TintedNote(text = message, container = RustSoft, contentColor = Rust)
+        }
+
+        Spacer(Modifier.height(10.dp))
+        when {
+            sourcesLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
@@ -349,32 +526,54 @@ private fun CampusSourcesSection(
                 Text("正在读取校园源目录…", style = MaterialTheme.typography.bodySmall, color = Muted)
             }
 
-            error != null -> ErrorNotice(message = error, onRetry = onRetry, title = "校园源不可用")
+            sourcesError != null -> ErrorNotice(
+                message = sourcesError,
+                onRetry = onRetrySources,
+                title = "校园源不可用",
+            )
 
             else -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (sources.isEmpty()) "内核未返回校园源目录。" else "在浏览器登录后导出 RIS，再回到下方「导入 RIS」。",
+                    if (sources.isEmpty()) {
+                        "内核未返回校园源目录。"
+                    } else {
+                        "共 ${sources.size} 个已核验入口，在应用内浏览器打开；提取结果直接进入下方文献库。"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { open = true }, enabled = sources.isNotEmpty()) {
+                TextButton(onClick = { sourceDialogOpen = true }, enabled = sources.isNotEmpty()) {
                     Text("查看校园源")
                 }
             }
         }
-        launchError?.let { message ->
-            Spacer(Modifier.height(6.dp))
-            ErrorNotice(message = message, title = "无法打开浏览器")
-        }
     }
 
-    if (open) {
+    if (campus.clearConfirmOpen) {
         AlertDialog(
-            onDismissRequest = { open = false },
+            onDismissRequest = callbacks.onDismissClear,
+            title = { Text("清除学校选择？") },
+            text = {
+                Text("清除后校园源会退回目录地址；需要 WebVPN 派生入口时再重新选择学校。")
+            },
+            confirmButton = {
+                TextButton(onClick = callbacks.onConfirmClear, enabled = !campus.clearing) {
+                    Text(if (campus.clearing) "清除中…" else "确认清除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = callbacks.onDismissClear) { Text("取消") }
+            },
+        )
+    }
+
+    if (sourceDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { sourceDialogOpen = false },
             title = { Text("校园认证源 · ${sources.size} 个") },
             text = {
                 Column(
@@ -384,13 +583,18 @@ private fun CampusSourcesSection(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Text(
-                        "SciArk 只打开入口页；登录态留在浏览器。需要导出时，在数据库页面导出 RIS 后回到文献雷达导入。",
+                        if (selected == null) {
+                            "未选择学校：将打开目录地址；在上方选择学校后会自动套用 WebVPN 模板。"
+                        } else {
+                            "已套用「${selected.name}」的 WebVPN 模板；登录态保存在应用内浏览器，下次打开仍然有效。"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
                     Spacer(Modifier.height(8.dp))
                     sources.forEach { source ->
-                        val entry = source.searchUrl.replace(Regex("\\{[^}]+\\}"), "").trim()
+                        val resolved = CampusLinks.resolve(source.id, templates, source.searchUrl)
+                        val derived = CampusLinks.hasTemplate(source.id, templates)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -398,10 +602,14 @@ private fun CampusSourcesSection(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(source.label, style = MaterialTheme.typography.bodyMedium, color = Ink)
                                 Text(
-                                    "${campusGroupLabel(source.group)} · ${source.id}",
+                                    "${campusGroupLabel(source.group)} · ${source.id}" +
+                                        if (derived) " · WebVPN" else "",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Muted,
                                 )
+                                if (resolved.isBlank()) {
+                                    Text("无可用地址", style = MaterialTheme.typography.labelSmall, color = Rust)
+                                }
                             }
                             if (source.manual) {
                                 Pill(text = "手动", container = PaperDeep, contentColor = InkFaint)
@@ -409,26 +617,32 @@ private fun CampusSourcesSection(
                             Spacer(Modifier.width(6.dp))
                             TextButton(
                                 onClick = {
-                                    if (entry.isBlank()) {
-                                        launchError = "「${source.label}」没有可打开的入口地址。"
-                                        return@TextButton
-                                    }
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry)))
-                                    }.onFailure {
-                                        launchError = "没有可用浏览器，或入口地址无效。"
-                                    }
+                                    sourceDialogOpen = false
+                                    callbacks.onOpenSource(source.id)
                                 },
+                                enabled = resolved.isNotBlank(),
                             ) { Text("打开") }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { open = false }) { Text("关闭") }
+                TextButton(onClick = { sourceDialogOpen = false }) { Text("关闭") }
             },
         )
     }
+}
+
+/** 学校行摘要：根域 / VPN 主机 / 访问方式 / 入口数，全部来自内核摘要字段。 */
+private fun schoolSummaryLine(school: com.sciark.android.data.CampusSchoolSummary): String = buildString {
+    school.roots.firstOrNull()?.takeIf { it.isNotBlank() }?.let { append("根域 $it") }
+    school.vpnHost.takeIf { it.isNotBlank() }?.let {
+        if (isNotEmpty()) append(" · ")
+        append("VPN $it")
+    }
+    if (isNotEmpty()) append(" · ")
+    append(CampusPageBridge.accessLabel(school.access))
+    append(" · 入口 ${school.entryCount}")
 }
 
 private fun campusGroupLabel(group: String): String = when (group) {

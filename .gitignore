@@ -29,3 +29,4 @@ platforms/android/**/build/
 platforms/android/local.properties
 platforms/linux/**/target/
 .native-smoke/
+platforms/windows/**/sciark_core.dll

@@ -1,9 +1,10 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a + M3 / M3.1 / M3.2 写作舱）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
-并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件 / RIS 导入**，以及
-M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
+并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件 / RIS 导入**、
+**校园认证与校园浏览器（M2.4 / M2.5）**，以及 M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX
+排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
 
 - 最近课题列表、打开 `.sciarkproj`、新建课题（标题 / 领域 / 研究问题 / 研究类型 / 当前阶段）
 - 工作区壳：左侧 00–09 模块导航 + 课题档案 + 原生核心状态
@@ -20,6 +21,12 @@ M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX 排版预览、模
   核心 `papers.importRis`（`source=campus`、`tags=['Campus']`）；解析、DOI / 标题去重和入库都由核心
   完成，界面按新增 / 重复 / 部分导入 / 无记录 / 空文件 / 10 MB 超限 / 核心未部署分别给出中文说明，
   成功后刷新已收入文献库，不伪造条目
+- **校园认证 / 校园浏览器**（02，M2.4 / M2.5）：`campus.searchSchools / school / applySchool /
+  selectedSchool` 提供学校检索、当前学校卡片与 33 个校园源；每个校园源按选中学校的 `templates`
+  解析成 WebVPN 入口。校园浏览器是独立的 WebView2 浮层（持久配置目录
+  `%LOCALAPPDATA%\SciArk\campus-webview`），注入共享 `campus-page.js` 后用 `extract(50)` 提取
+  文献并交给 `papers.import`；`probe()` → `campus.proposePageSchema` 展示 10 个选择器，并可
+  `savePageSchema / pageSchemas / deletePageSchema` 保存、列出与删除页面结构
 - **写作舱**（06）：`drafts.list / get / save` 的草稿列表与标题、章节列表、LaTeX 源码编辑器
   （等宽、主 tab）与章节内容编辑器（次 tab）、保存按钮；打开课题时重读，空课题可创建空白草稿；
   显示核心返回的保存时间与字数；核心没有 drafts 契约时明确降级
@@ -182,6 +189,48 @@ papers.list」，雷达检索和收入本身仍可使用。
 `papers.importPdf` / `papers.pdf` / `hasPdf` / `pdfSize` 需要 **core 0.6.0** 的 DLL；0.5.0 上
 PDF 按钮走降级提示，文献库其余功能仍正常。
 
+## 校园认证与校园浏览器（M2.4 / M2.5）
+
+02 文献雷达下方的「校园认证」卡片把这些能力收在一处，全部通过 `campus.*` 契约完成；客户端不直接
+访问学校门户，也不保存任何账号密码、Cookie 或 WebVPN 令牌：
+
+- **学校选择器**：输入停止 350ms 后调用 `campus.searchSchools {query, limit:30}`，行内显示学校名、
+  根域名、WebVPN 主机、访问方式徽标（WebVPN / CARSI / 门户 / 无直连入口）和入口数量；点选后调用
+  `campus.applySchool {name}` 并按规范重新读取 `campus.school`，卡片显示当前学校、WebVPN 主机、
+  VPN 类型与产品、入口 / 模板数量、CARSI IdP 与派生时间。当前学校来自 `campus.selectedSchool`，
+  打开应用即可恢复；空查询按核心语义返回入口库中的全部学校（最多 30 条），不做本地伪造
+- **33 个校园源**：「校园认证源」列表保持核心 `literature.campusSources` 的 33 项（`campus-cnki`、
+  `campus-wanfang`、`campus-scholar` 与 `campus-db-1..30`）。选中学校后，每个 `campus-db-N` 按
+  `campus.school` 的 `templates` 解析成该校 WebVPN 检索入口（三个频道同理映射到 `cnki` / `wanfang` /
+  `scholar`）；没有模板时回退到核心目录里的校方门户 URL；两者都没有时该行禁用，并显示
+  「需先选择学校」/「暂无入口」中文说明，不伪造地址
+- **应用内浏览器**：点校园源行打开页面级 WebView2 浮层，使用独立的持久化配置目录
+  `%LOCALAPPDATA%\SciArk\campus-webview`，不读取系统浏览器的 Cookie；地址栏只接受 `http` /
+  `https`（缺少协议时补 `https://`），支持后退 / 前进 / 刷新 / 回车跳转 / 在系统浏览器打开。
+  URL 始终可见；登录、验证码、WebVPN / CARSI 权限问题都由学校页面本身提示，SciArk 不绕过任何
+  访问控制，也不会把登录页当成检索结果
+- **提取文献**：在浮层里完成学校登录、打开检索结果页后点「提取文献」。客户端通过
+  `ExecuteScriptAsync` 注入共享桥 `platforms/shared/campus-page.js`（嵌入为资源
+  `SciArk.WinUI.campus-page.js`，与 Electron 端同一份 `sciark-campus-page@1` 源码），调用
+  `sciarkCampus.extract(50)`。桥只做只读 DOM 抽取，不读取密码框内容、不自动提交；识别到的记录
+  映射为 `papers.import {projectId, records}`（`source=campus`），界面显示「当前页识别 X 条，
+  导入 Y 条，重复 Z 条」与桥 / 核心返回的中文 warning 原文；登录页或未识别到条目时明确说明，
+  不伪造结果。导入成功后自动刷新「已收入文献」
+- **分析页面结构**：点「分析页面结构」调用 `sciarkCampus.probe()` 读取当前页的 URL、标题、表单、
+  候选条目与登录墙 / 验证码标记，再调 `campus.proposePageSchema {probe}`。面板列出 10 个选择器
+  （检索框 / 提交按钮 / 条目容器 / 标题 / 链接 / 作者 / 年份 / 来源 / 摘要 / 下一页）、置信度与核心
+  notes；登录墙、验证码、候选条目为 0 时额外警告。只做启发式建议，不会自动点击、填表或提交页面
+- **保存 / 列表 / 删除**：确认后「保存页面结构」调用 `campus.savePageSchema {schema}`（同一 URL 的
+  提案带稳定 id，重复保存是更新而不是新增）；「已保存结构」列出 `campus.pageSchemas`，可逐条
+  `campus.deletePageSchema {id}` 删除。结构保存在核心 `settings.json` 的 `campus.pageSchemas`，
+  最多 100 条，选择器截断 400 字符由核心执行，客户端不自行改写
+
+当前学校卡片上的「清除选择」只清除当前窗口的展示：协议 0.9.0 没有 `campus.clearSchool` 这类写入
+方法，客户端不会伪造一个不存在的契约；重启后仍会从核心设置恢复上次选择，界面会如实提示这一点。
+`campus.proposePageSchema / pageSchemas / savePageSchema / deletePageSchema` 需要 **core 0.9.0** 的
+DLL；0.8.0 上学校检索 / 选择 / 33 个源仍可用，页面结构面板显示「核心还没有该方法」的中文降级提示，
+不会把未知方法显示成空列表，也不会伪造保存成功。
+
 ## 写作舱（06）
 
 模块 06 的草稿编辑器全部走核心 `drafts.*`，客户端不直接打开 SQLite、不缓存草稿：
@@ -282,6 +331,7 @@ platforms/windows/
 │  ├─ DraftContracts.cs     #   drafts.list/get/save 的草稿、章节、保存请求模型
 │  ├─ LatexContracts.cs     #   latex.status / latex.compile 的状态、错误与编译结果模型
 │  ├─ DraftM32Contracts.cs  #   模板、版本快照、恢复与 BibTeX 结果模型
+│  ├─ CampusContracts.cs    #   campus.* 学校 / 选择 / 页面结构模型（M2.4 / M2.5）
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
@@ -291,10 +341,13 @@ platforms/windows/
    ├─ Styles/Theme.xaml     # paper/pine 调色板、字体、Light 主题覆盖
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
    ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
-   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库 + 06 写作舱）
+   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库 / 校园 + 06 写作舱）
+   ├─ Views/CampusView.*    # 02 校园认证：学校检索、当前学校卡片、33 个校园源
+   ├─ Views/CampusBrowserView.* # 应用内 WebView2 校园浏览器：提取文献 / 分析页面结构
    ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑、模板、自动保存、版本、引用、编译预览
    ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
    ├─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
+   ├─ Models/CampusItems.cs # 学校行 / 校园源行 / 页面结构与选择器行模型
    ├─ Models/DraftItems.cs  # 草稿列表行 / 章节行 / 本地字数估算
    └─ Models/DraftM32Items.cs # 模板行 / 版本行模型
 ```
@@ -350,6 +403,14 @@ JSON 形状、0.5.0 核心上的 `unknown_method` 降级；设置 `SCIARK_PROBE_
 导入一个真实最小 PDF → `papers.list` 的 `hasPdf` / `pdfSize` 一致 → `papers.pdf` 返回存在的
 本机文件 / 大小 / `.pdf` 文件名 → 同 DOI 再导入得到 `duplicate:true` 且 paper 行数不变 →
 未知 paper id 报错。
+M2.4 / M2.5 的校园检查：`CampusSchoolSummary` / `CampusSchoolDetail` / `CampusSchoolSelection` /
+`CampusPageProbe` / `CampusPageSchema` 的 JSON 形状与本地参数校验；真实入口库上的
+`campus.searchSchools` 查询回显、精确校名优先、access / vpn / CARSI / 入口数量字段；`campus.school`
+的 33 个模板（`campus-db-1` 起于该校 WebVPN）与未知学校的 `not_found`；只读的
+`campus.proposePageSchema` 在合成 probe 上产出 10 个选择器、稳定 `page-` id、置信度与启发式中文
+notes，登录墙会降低置信度并给出提示；设置 `SCIARK_PROBE_LIBRARY=1` 时再做 `campus.applySchool` →
+`campus.selectedSchool` 回读、`campus.savePageSchema` 存储与按 id 更新、`campus.pageSchemas` 列表、
+id / 选择器 / confidence 归一化、`campus.deletePageSchema` 删除与未知 id 空操作往返。
 
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
@@ -373,6 +434,7 @@ JSON 形状、0.5.0 核心上的 `unknown_method` 降级；设置 `SCIARK_PROBE_
 
 实测记录（2026-11-22，.NET SDK 9.0.321，M2.2 使用 `sciark_core.dll` **0.6.0** / contract 1，
 `12,053,658` 字节，SHA256 `CB24BCD9F66E5C78F4ECBF48B265B721D99BB48E8E8ADCE58FE346ADEFA46938`；
+M2.4 / M2.5 的行使用 `sciark_core.dll` **0.9.0**（`15,270,129` 字节，2026-11-22 构建）；
 M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 
 | 检查 | 命令 | 结果 |
@@ -407,6 +469,9 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | 收入 | 勾选 1 条 → 收入当前课题（M2 记录，0.3.0 DLL） | 雷达结果保留；`已收入 1 篇，重复 0 篇；当前课题库中共 1 篇，本次会话累计收入 1 篇。` |
 | 文献库重载 | 重新启动进程 → 打开同一课题 → 02（M2 记录，0.3.0 DLL） | 未检索也显示 `共 1 篇` 与已存文献行（`papers.list` 从库重载） |
 | 空文献库 | 新建课题 → 02（M2 记录，0.3.0 DLL） | `共 0 篇` + 「还没有收入文献。检索后勾选结果并点击「收入当前课题」…」 |
+| 解决方案构建（M2.5 最终） | `dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` | **0 警告 0 错误**（7.05s，core 0.9.0 DLL 已在输出目录） |
+| 探针（core 0.9.0 + 校园 / 页面结构） | `SCIARK_CORE_DLL=<0.9.0 dll>`、`SCIARK_DATA_DIR='<workspace scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **120/120 通过，退出码 0**；21 项校园检查全 PASS，含学校检索 / 精确排序 / 33 模板 / CARSI、propose 选择器与登录墙、apply → selectedSchool、save → upsert → list → normalize → delete 往返 |
+| 探针（core 0.9.0，默认只读） | 同上但不设置 `SCIARK_PROBE_LIBRARY` | **69/69 通过，退出码 0**；校园只读检查全 PASS，apply / schema 写入往返按 NOTE 跳过 |
 
 > 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
 > `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、
@@ -443,6 +508,11 @@ Release 构建不包含这些分支。
 - 编译失败的完整日志只显示在界面中，不落盘；临时 PDF 的清理是 best-effort（WebView2 仍占用时
   会在下次打开写作舱时删除），不写入项目目录、不上传源码
 - 01 研究航图 / 03 方案设计仍是占位页（M2/M3）；04–09 等 M3/M4
+- 校园认证（M2.4 / M2.5）：清除选择只影响当前窗口（core 0.9.0 没有 clear 写入方法），重启会恢复
+  上次选择；页面结构只做启发式建议，不自动填写或提交页面；登录、CARSI / WebVPN 跳转与验证码流程
+  依赖学校页面本身。本次只做了构建与无头探针验证，**没有在真实窗口里逐校点击验证**，也没有校园 UI
+  自动化测试；提取结果依赖页面 DOM，识别不到时按桥的中文提示要求用户改用 RIS 导入。校园浏览器同样
+  需要系统 WebView2 运行时
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储
 - 不做 SQLite 直连、不缓存凭据、不写 Electron/Android/Linux 源码

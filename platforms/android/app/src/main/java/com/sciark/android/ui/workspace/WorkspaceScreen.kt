@@ -33,6 +33,7 @@ import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.Settings
+import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.WorkspaceState
@@ -93,6 +94,8 @@ fun WorkspaceScreen(
     onRetryStoredPapers: () -> Unit,
     onRetryLiteratureSources: () -> Unit,
     onRetryCampusSources: () -> Unit,
+    campus: CampusUiState,
+    campusCallbacks: CampusCallbacks,
 ) {
     val project = workspace.project
     val module = WorkModules.find(workspace.moduleId)
@@ -143,6 +146,8 @@ fun WorkspaceScreen(
                 onRetryStoredPapers = onRetryStoredPapers,
                 onRetryLiteratureSources = onRetryLiteratureSources,
                 onRetryCampusSources = onRetryCampusSources,
+                campus = campus,
+                campusCallbacks = campusCallbacks,
             )
         }
     }
@@ -258,6 +263,8 @@ private fun ModuleBody(
     onRetryStoredPapers: () -> Unit,
     onRetryLiteratureSources: () -> Unit,
     onRetryCampusSources: () -> Unit,
+    campus: CampusUiState,
+    campusCallbacks: CampusCallbacks,
 ) {
     when (module.id) {
         WorkModules.overview.id -> OverviewModule(project, coreLabel)
@@ -282,6 +289,8 @@ private fun ModuleBody(
             onRetryLibrary = onRetryStoredPapers,
             onRetrySources = onRetryLiteratureSources,
             onRetryCampusSources = onRetryCampusSources,
+            campus = campus,
+            campusCallbacks = campusCallbacks,
         )
 
         WorkModules.writing.id -> WritingScreen(

@@ -1,4 +1,4 @@
-# SciArk Android（M1–M3.2，含 M2.2 PDF、M2.3a RIS 导入与 M2.3 校园源目录）
+# SciArk Android（M1–M3.2，含 M2.2 PDF、M2.3a RIS 导入与 M2.4/M2.5 校园联动）
 
 SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
 
@@ -15,9 +15,20 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
   （`application/x-research-info-systems` / `text/plain` / `*/*` 兜底）读取 ≤10 MiB RIS 文本，
   交内核 `papers.importRis {projectId, ris, source:'campus', tags:['Campus']}` 解析去重；
   成功、全部重复、部分重复与错误都有中文状态，成功后刷新 `papers.list(force)`。
-- **M2.3（基础版）**：文献雷达新增「校园认证源 · 33 个」折叠区与「查看校园源」对话框，
-  列出知网、万方、Google Scholar 与 30 个订阅库；「打开」交给系统浏览器，登录、验证码和
-  机构权限都在浏览器内完成。SciArk 不接收也不保存账号、Cookie 或 WebVPN 会话。
+- **M2.3（基础版，其「打开」路径已被 M2.4/M2.5 取代）**：文献雷达新增「校园认证源 · 33 个」
+  折叠区与「查看校园源」对话框，列出知网、万方、Google Scholar 与 30 个订阅库。
+- **M2.4**：校园认证区支持按校名 / 根域 / VPN 主机检索学校（`campus.searchSchools`，350 ms 防抖，
+  显示根域、WebVPN 主机、访问方式与入口数），「使用该校」调用 `campus.applySchool` 把学校选择与
+  派生模板写入内核设置；当前学校卡片显示 VPN 类型、主机与「已派生 N 个数据库模板 · M 个入口」，
+  并提供两步确认的「清除」。「查看校园源」对话框用所选学校的 `templates` 把 `campus-db-N`
+  解析为真实 WebVPN 地址（无模板时退回目录地址），点「打开」进入应用内浏览器。
+- **M2.5**：新增「M2.5 校园浏览器」：Compose + `AndroidView` WebView，启用 JS 与 DOM Storage，
+  经 `CookieManager` 接受 Cookie 并在页面结束 / 退出时 `flush()`（登录态持久化在应用内浏览器），
+  带地址栏、后退 / 重载 / 入口页 / 前往。页面内「提取文献」注入 `assets/campus-page.js` 后调用
+  `sciarkCampus.extract(50)`，把题录映射为 `papers.import` 记录并显示中文篇数 / 告警；
+  「分析页面结构」调用 `probe()`，交内核 `campus.proposePageSchema` 生成十条选择器与置信度，
+  可 `campus.savePageSchema` 保存、`campus.pageSchemas` 列出、`campus.deletePageSchema` 删除。
+  提取只读取页面公开内容，不读取账号、Cookie 或密码，也不自动提交表单。
 - **M3（基础版）**：新增「06 写作舱」，通过 `drafts.list/get/save` 读写共享内核中的
   LaTeX 草稿：草稿列表与新建、章节页签、章节正文编辑、LaTeX 源码编辑、保存、
   字数统计与未保存/已保存状态。
@@ -47,17 +58,20 @@ platforms/android/
 ├── app/build.gradle.kts
 ├── app/src/main/
 │   ├── AndroidManifest.xml             # 仅 INTERNET（由共享内核发起检索请求）
+│   ├── assets/campus-page.js           # M2.5 页面桥（与 platforms/shared 同源、逐字节一致）
 │   ├── cpp/sciark_env.c                # 把 SCIARK_DATA_DIR 指向应用私有目录
 │   ├── jniLibs/arm64-v8a/              # libsciark_jni.so + libsciark_env.so
 │   ├── jniLibs/x86_64/                 # 同上
 │   ├── java/com/sciark/core/           # NativeCore（JNI 入口，包名固定 com.sciark.core）
 │   ├── java/com/sciark/android/
 │   │   ├── MainActivity.kt
-│   │   ├── data/                       # 契约、仓库、DemoCore、草稿/排版/PDF 状态模型、内核选择
-│   │   └── ui/                         # 启动页、新建、工作区、文献雷达、写作舱、PDF 预览、组件、主题
+│   │   ├── data/                       # 契约、仓库、DemoCore、草稿/排版/PDF 状态模型、内核选择、
+│   │   │                               # 校园契约 CampusContracts.kt（M2.4/M2.5 模型 + 页面桥解析）
+│   │   └── ui/                         # 启动页、新建、工作区、文献雷达、校园浏览器、写作舱、PDF 预览、组件、主题
 │   └── res/                            # 主题、颜色、图标
 ├── app/src/test/java/com/sciark/android/data/
 │   ├── CoreContractTest.kt             # JSON 信封 / M2–M3.2 契约解析与编码
+│   ├── CampusContractsTest.kt          # M2.4 学校/模板解析、M2.5 页面桥与选择器映射（14 个）
 │   ├── DemoRepositoryTest.kt           # DemoCore、仓库往返、unsupported 语义
 │   ├── PdfSupportTest.kt               # PDF 命名/大小/文件头与预览状态机
 │   ├── TypesettingTest.kt              # latex.status 状态模型与禁用语义
@@ -411,18 +425,19 @@ $bin = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973\toolchains\llvm\prebuilt
 APK 仅打包 `arm64-v8a` 与 `x86_64` 两个 ABI；其他 ABI 的设备会因缺少原生库回退到 DemoCore。
 如需 32 位支持，按同样方式交叉编译并放入 `armeabi-v7a` / `x86`。
 
-> **当前 `libsciark_jni.so` 已按共享内核 0.7.0 重新交叉编译**（M2.3a，在 WSL Fedora 43、
-> Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。产物为
-> arm64-v8a 8,786,936 字节、x86_64 8,550,832 字节；`nm -D` 可见
+> **当前 `libsciark_jni.so` 已按共享内核 0.9.0 重新交叉编译**（M2.4/M2.5，在 WSL Fedora 43、
+> Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。未 strip 产物为
+> arm64-v8a 11,820,968 字节、x86_64 11,647,048 字节；`nm -D` 可见
 > `Java_com_sciark_core_NativeCore_invoke`，`strings` 可检到
-> `invalid drafts.list/get/save params`、`invalid drafts.versions params`、
-> `invalid papers.bibtex params`、`invalid papers.importPdf params`、
-> `invalid papers.importRis params`、`invalid papers.pdf params`、
+> `campus.searchSchools`、`campus.applySchool`、`campus.selectedSchool`、
+> `campus.proposePageSchema`、`campus.pageSchemas`、`campus.savePageSchema`、
+> `campus.deletePageSchema`，以及
+> `invalid papers.importPdf params`、`invalid papers.importRis params`、
 > `invalid latex.compile params` 与 `typesetting is desktop-only in M3.1`。APK 中经 strip
-> 打包的两个 ABI 库同样包含这些字符串。
+> 打包的两个 ABI 库为 9,447,704 / 9,996,264 字节，同样包含以上 M2.4/M2.5 方法字符串。
 > Windows 本机没有 Rust Android target，构建此类 `.so` 需要 Linux/WSL 加 Android
-> 标准库与 NDK r27。若换回不含 M2.2/M2.3a 方法的旧库，PDF/RIS 导入与预览会显示真实的
-> `unknown_method` 错误并保留本地题录，不会伪造结果；草稿、模板、历史与引用同样保持诚实降级。
+> 标准库与 NDK r27。若换回不含 M2.4/M2.5 方法的旧库，学校检索与 `campus.*` 会显示真实的
+> `unknown_method` 错误；页面结构分析、保存与删除规则同样会失败，客户端不会伪造学校或规则。
 
 ## 权限说明
 
@@ -458,6 +473,8 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - M3（基础版已完成）：写作舱的草稿列表/新建/章节正文/LaTeX 源码/保存与字数状态
 - M3.1（已完成）：`latex.status` 桌面端排版能力探测与禁用状态；Android 不编译、不渲染 PDF
 - M3.2（已完成）：模板新建、2 秒防抖自动保存、历史快照/恢复、`papers.bibtex` 引用插入
+- M2.4（已完成）：学校检索 / 使用该校 / 两步清除、当前学校卡片、按 `templates` 派生的 33 个校园源与应用内浏览器入口
+- M2.5（已完成）：应用内浏览器提取文献 → `papers.import`，页面结构 probe → propose → 保存 / 列出 / 删除
 - M4 计算：等待共享内核对应方法
 - AI 与协作：等待共享设置与凭据管理方案（客户端不存密钥）
 
@@ -572,3 +589,63 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   ScienceDirect、SciFinder、WILEY 等，WOS/SciFinder 标「手动」，「打开」进入系统浏览器。
   截图 `docs/screenshots/native/android-campus-sources.png`。
 - 测试边界：未新增 JVM 测试；Compose 对话框与系统浏览器跳转由代码审查和模拟器运行验证。
+
+### M2.4/M2.5 校园联动（2026-11-22）
+
+- 契约来源：`protocol/native-core-v1.md` 的 M2.4 / M2.5 章节与
+  `platforms/shared/native-m2_4.sample.json`；页面桥 `platforms/shared/campus-page.js`
+  （17,123 字节，SHA-256 `3DEE412D065263F71685DCD962EAC88352995DF5B8E0084E19CA8F6FD13EB94D`）
+  原样复制为 `app/src/main/assets/campus-page.js`，由 `WebView.evaluateJavascript` 注入。
+  客户端只发送协议列出的参数（`searchSchools {query, limit}`、`applySchool {name}`、
+  `proposePageSchema {probe}`、`savePageSchema {schema}`、`deletePageSchema {id}`），
+  对响应做宽容解析并裁剪到与桌面端一致的页面上限。
+- 实现：`data/CampusContracts.kt`（M2.4/M2.5 模型、`CampusPageBridge` 页面桥解析与
+  提取/探测脚本、`CampusLinks` 模板解析与占位符剥离）、`ProjectRepository` 新增
+  `searchCampusSchools/selectedCampusSchool/applyCampusSchool/clearCampusSchool/
+  proposeCampusPageSchema/campusPageSchemas/saveCampusPageSchema/deleteCampusPageSchema`、
+  `AppViewModel` 新增校园检索防抖（350 ms）、当前学校加载、切换、两步清除、
+  浏览器打开/关闭、提取与探测回调、规则保存/列出/删除、导入状态（约 30 个新状态字段）、
+  `ui/workspace/CampusBrowserScreen.kt`（WebView + 地址栏 + 提取/结构分析结果面板 +
+  规则列表），以及文献雷达里的「校园认证 · M2.4」检索与当前学校卡片。
+- JVM 测试：`gradlew.bat --no-daemon testDebugUnitTest` → **129 个测试全部通过**
+  （115 个基线 + `CampusContractsTest` 14 个）。新增覆盖：`evaluateJavascript` 双重编码
+  JSON 解码、probe 裁剪（表单 10 / 输入 20 / 候选 8 / 文本 8000）、缺失 probe 的
+  `bridge_error`、提取题录映射（作者去重、年份 0→null、DOI/标题去重、空标题丢弃）、
+  模板优先与 `{q}` 剥离、地址补全、选择器 400 字符裁剪，以及八个新仓库方法的请求编码
+  （`limit` 夹到 200、probe/schema 序列化、CRUD 顺序 `pageSchemas → save → delete`）。
+- 构建：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug` → `BUILD SUCCESSFUL in 41s`。
+  产物 `app/build/outputs/apk/debug/app-debug.apk` **43,123,030 字节**，SHA-256
+  `D7E27D995EEAECB4842A453FF9C61A5688D9480E638D9074655B655A68036F95`；包内
+  `lib/arm64-v8a/libsciark_jni.so` 9,447,704、`lib/x86_64/libsciark_jni.so` 9,996,264 字节
+  （未 strip 源文件 11,820,968 / 11,647,048 字节，Gradle `stripDebugDebugSymbols` 后入包），
+  `assets/campus-page.js` 17,123 字节。
+- 模拟器验收（API 35 x86_64，`SciArk_API35`，内核 NativeCore，设备序列号
+  `emulator-5556`）：输入 `qust` → 「检索结果 2 所」；青岛科技大学行显示
+  `根域 qust.edu.cn · VPN wvpn.qust.edu.cn · WebVPN · 入口 30`，重庆科技大学为
+  `cqust.edu.cn · 入口 0`；「使用该校」后卡片显示 `类型 wrdvpn · VPN wvpn.qust.edu.cn ·
+  WebVPN` 与「已派生 33 个数据库模板 · 30 个入口」。内核 `files/core/settings.json`
+  出现 `campus.school`（含 33 个 `templates`、30 个 `entries`、`derivedAt`），强制停止并
+  重启后卡片由 `campus.selectedSchool` 重新载入。「查看校园源」弹窗标题
+  「校园认证源 · 33 个」，提示「已套用「青岛科技大学」的 WebVPN 模板」，`campus-db-1..4`
+  带「WebVPN」徽标；「打开」进入应用内「M2.5 校园浏览器」，地址栏为派生的
+  `wvpn.qust.edu.cn` 加密链接（知网跳转到 `kns.cnki.net/verify/home` 安全验证页）。
+  截图：`docs/screenshots/m2_4-school-search.png`、`m2_4-school-selected.png`、
+  `m2_4-campus-sources-derived.png`、`m2_5-campus-browser.png`、`m2_5-propose-extract.png`。
+- 页面结构与提取运行时：在安全验证页点「分析页面结构」→ 内核 `campus.proposePageSchema`
+  返回「建议规则（置信度 0.20）」、十条选择器与说明「来源：中国知网。 启发式捕获：0 个表单、
+  0 组候选条目。 未识别到稳定的结果条目容器。」；「保存为页面结构规则」后提示
+  「已保存规则：安全验证」，`settings.json` 的 `campus.pageSchemas` 出现
+  `id=page-1ce5f38d70dd78b8`（`generatedBy=heuristic`、`confidence=0.2`），规则列表显示
+  「青岛科技大学 · heuristic」；「删除」后回落为「尚未保存页面结构规则。」且
+  `campus.pageSchemas` 变为 `[]`。点「提取文献」→ 面板显示「0 条」与桥的真实告警
+  「未在当前页识别到文献条目：请确认已打开检索结果页，或改用 RIS 导入。」——验证页没有
+  结果条目，界面如实呈现，不伪造题录。
+- 运行时缺陷与修复：Android 的 ICU 正则不接受只转义左花括号的 `\{[^}]+}`（JVM 桌面实现
+  接受），`CampusLinks` 初始化时抛 `PatternSyntaxException`；已改为 `\{[^}]+\}` 并在
+  真机流程中复验（学校检索、模板解析、浏览器打开均恢复）。
+- 清除学校：协议与 0.9.0 内核均没有 `campus.clearSchool`，客户端按两步确认先尝试该 RPC，
+  收到 `unknown_method` 后只在本机隐藏并如实提示「当前仅在本机隐藏了学校选择；内核还没有
+  campus.clearSchool 方法。」，不伪造内核已被清除；内核 `settings.json` 中的学校选择保留。
+- 测试边界：模拟器没有机构登录态（知网返回安全验证页），因此「提取到真实题录 → 收入课题」
+  的端到端篇数未在本轮出现；提取解析、去重与 `papers.import` 映射由 14 个 JVM 测试覆盖。
+  未覆盖 ARM64 真机与已登录的 WebVPN 会话。

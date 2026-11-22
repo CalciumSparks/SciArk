@@ -594,6 +594,40 @@ object CoreContract {
         DraftListParams(projectId = projectId.trim()),
     ).jsonObject
 
+    /** M2.4 `campus.searchSchools` 参数；limit 由内核兜底到 1..200。 */
+    fun campusSearchSchoolsParams(query: String, limit: Int = 30): JsonObject = buildJsonObject {
+        put("query", query.trim())
+        put("limit", limit.coerceIn(1, 200))
+    }
+
+    fun campusSchoolParams(name: String): JsonObject = buildJsonObject { put("name", name.trim()) }
+
+    fun campusApplySchoolParams(name: String): JsonObject = buildJsonObject { put("name", name.trim()) }
+
+    /** M2.5 `campus.proposePageSchema` 参数：probe 先按契约裁剪再提交。 */
+    fun campusProposePageSchemaParams(probe: CampusPageProbe): JsonObject = buildJsonObject {
+        put(
+            "probe",
+            json.encodeToJsonElement(
+                CampusPageProbe.serializer(),
+                CampusPageBridge.sanitizeProbe(probe),
+            ),
+        )
+    }
+
+    fun campusSavePageSchemaParams(schema: CampusPageSchema): JsonObject = buildJsonObject {
+        put(
+            "schema",
+            json.encodeToJsonElement(
+                CampusPageSchema.serializer(),
+                CampusPageBridge.sanitizeSchema(schema),
+            ),
+        )
+    }
+
+    fun campusDeletePageSchemaParams(id: String): JsonObject =
+        buildJsonObject { put("id", id.trim()) }
+
     fun draftGetParams(projectId: String, draftId: String? = null): JsonObject =
         json.encodeToJsonElement(
             DraftGetParams.serializer(),

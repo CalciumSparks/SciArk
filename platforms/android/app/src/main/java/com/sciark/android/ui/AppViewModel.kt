@@ -4,6 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sciark.android.data.BootstrapResult
 import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CampusExtractResult
+import com.sciark.android.data.CampusLinks
+import com.sciark.android.data.CampusPageBridge
+import com.sciark.android.data.CampusPageProbe
+import com.sciark.android.data.CampusPageSchema
+import com.sciark.android.data.CampusProposePageSchemaResult
+import com.sciark.android.data.CampusSchoolSelection
+import com.sciark.android.data.CampusSchoolSummary
 import com.sciark.android.data.CampusSource
 import com.sciark.android.data.CitationText
 import com.sciark.android.data.CoreContract
@@ -46,6 +54,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
 
+/** 学校检索防抖；与 Electron 端保持一致，避免每次按键都打内核。 */
+private const val CAMPUS_SEARCH_DEBOUNCE_MS: Long = 350L
+
 /**
  * 启动 → 新建 → 工作区 三段式导航。
  * 状态全部在这里聚合并以单一 StateFlow 暴露，Compose 只做无状态渲染。
@@ -80,6 +91,14 @@ class AppViewModel(
     private var versionsLoadToken: Int = 0
 
     private var citationsLoadToken: Int = 0
+
+    /** M2.4 学校检索：输入防抖任务与响应令牌。 */
+    private var campusSearchJob: Job? = null
+    private var campusSearchToken: Int = 0
+    private var campusSelectedToken: Int = 0
+
+    /** M2.5 页面结构规则列表的响应令牌。 */
+    private var campusSchemasToken: Int = 0
 
     init {
         refresh()
@@ -128,6 +147,8 @@ class AppViewModel(
                 typeset = typeset,
                 templates = templates,
             ),
+            // 校园浏览器属于上一个工作区，换项目时关闭，避免把 A 项目的页面提取结果导入 B 项目。
+            campusBrowser = null,
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -214,7 +235,11 @@ class AppViewModel(
 
     fun backToLaunch() {
         cancelAutosave()
-        _state.value = _state.value.copy(workspace = null, newProjectOpen = false)
+        _state.value = _state.value.copy(
+            workspace = null,
+            newProjectOpen = false,
+            campusBrowser = null,
+        )
     }
 
     fun openNewProject() {
@@ -242,6 +267,8 @@ class AppViewModel(
             if (!library.loaded && !library.loading) {
                 loadStoredPapers(workspace.project.id)
             }
+            // 学校选择是内核级设置：进入文献模块时读取一次，用于校园源地址与当前学校卡片。
+            loadSelectedCampusSchool()
         }
         if (moduleId == WorkModules.writing.id) {
             // 项目打开时已经预取；这里兜底处理“进入工作区后内核才就绪”的旧状态。
@@ -321,6 +348,486 @@ class AppViewModel(
 
     fun clearCampusSourcesError() {
         updateLiterature { it.copy(campusSourcesError = null) }
+    }
+
+    // ---------------------------------------------------------------------
+    // M2.4 学校检索 / 应用 / 清除
+    // ---------------------------------------------------------------------
+
+    /** 学校检索输入：2 个字符起、350ms 防抖；输入变化会取消上一轮请求。 */
+    fun setCampusSchoolQuery(query: String) {
+        campusSearchJob?.cancel()
+        val trimmed = query.trim()
+        val campus = _state.value.campus
+        if (trimmed.length < 2) {
+            campusSearchToken++
+            _state.value = _state.value.copy(
+                campus = campus.copy(
+                    schoolQuery = query,
+                    searching = false,
+                    searched = false,
+                    total = 0,
+                    schools = emptyList(),
+                    searchError = null,
+                ),
+            )
+            return
+        }
+        _state.value = _state.value.copy(
+            campus = campus.copy(schoolQuery = query, searchError = null),
+        )
+        campusSearchJob = viewModelScope.launch {
+            delay(CAMPUS_SEARCH_DEBOUNCE_MS)
+            performCampusSchoolSearch(trimmed)
+        }
+    }
+
+    /** 立即检索（键盘“检索”键或按钮），不等待防抖。 */
+    fun searchCampusSchools() {
+        campusSearchJob?.cancel()
+        val query = _state.value.campus.schoolQuery.trim()
+        if (query.length < 2) {
+            _state.value = _state.value.copy(
+                campus = _state.value.campus.copy(
+                    searchError = "输入至少 2 个字符开始检索",
+                    searched = false,
+                    schools = emptyList(),
+                    total = 0,
+                ),
+            )
+            return
+        }
+        viewModelScope.launch { performCampusSchoolSearch(query) }
+    }
+
+    private suspend fun performCampusSchoolSearch(query: String) {
+        val token = ++campusSearchToken
+        _state.value = _state.value.copy(
+            campus = _state.value.campus.copy(searching = true, searchError = null),
+        )
+        runCatching {
+            withContext(Dispatchers.IO) { repository.searchCampusSchools(query, limit = 30) }
+        }.onSuccess { result ->
+            if (token != campusSearchToken) return@onSuccess
+            if (_state.value.campus.schoolQuery.trim() != query) return@onSuccess
+            _state.value = _state.value.copy(
+                campus = _state.value.campus.copy(
+                    searching = false,
+                    searched = true,
+                    total = result.total,
+                    schools = result.schools,
+                    searchError = null,
+                ),
+            )
+        }.onFailure { failure ->
+            if (token != campusSearchToken) return@onFailure
+            _state.value = _state.value.copy(
+                campus = _state.value.campus.copy(
+                    searching = false,
+                    searched = true,
+                    schools = emptyList(),
+                    total = 0,
+                    searchError = "学校检索失败：${describe(failure)}",
+                ),
+            )
+        }
+    }
+
+    /** 读取内核里已保存的学校；清除后（本机隐藏）不再自动读取。 */
+    fun loadSelectedCampusSchool(force: Boolean = false) {
+        val campus = _state.value.campus
+        if (campus.selectedLoading || (campus.selectedLoaded && !force)) return
+        if (campus.clearedLocally && !force) return
+        val token = ++campusSelectedToken
+        _state.value = _state.value.copy(
+            campus = campus.copy(selectedLoading = true, selectedError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.selectedCampusSchool() }
+            }.onSuccess { result ->
+                if (token != campusSelectedToken) return@onSuccess
+                _state.value = _state.value.copy(
+                    campus = _state.value.campus.copy(
+                        selected = result.school,
+                        selectedLoading = false,
+                        selectedLoaded = true,
+                        selectedError = null,
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != campusSelectedToken) return@onFailure
+                _state.value = _state.value.copy(
+                    campus = _state.value.campus.copy(
+                        selectedLoading = false,
+                        selectedLoaded = true,
+                        selectedError = "学校选择读取失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 使用该校：`campus.applySchool` 会把选择写入内核 settings，并返回学校模板。 */
+    fun applyCampusSchool(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        if (_state.value.campus.applyingName != null) return
+        _state.value = _state.value.copy(
+            campus = _state.value.campus.copy(applyingName = trimmed, applyError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.applyCampusSchool(trimmed) }
+            }.onSuccess { applied ->
+                _state.value = _state.value.copy(
+                    campus = _state.value.campus.copy(
+                        selected = applied.school,
+                        selectedLoading = false,
+                        selectedLoaded = true,
+                        selectedError = null,
+                        applyingName = null,
+                        applyError = null,
+                        clearedLocally = false,
+                        clearConfirmOpen = false,
+                        clearError = null,
+                    ),
+                    campusBrowser = null,
+                    notice = "已切换到学校「${applied.school.name.ifBlank { trimmed }}」",
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    campus = _state.value.campus.copy(
+                        applyingName = null,
+                        applyError = "切换学校失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun requestClearCampusSchool() {
+        _state.value = _state.value.copy(
+            campus = _state.value.campus.copy(clearConfirmOpen = true, clearError = null),
+        )
+    }
+
+    fun dismissClearCampusSchool() {
+        _state.value = _state.value.copy(
+            campus = _state.value.campus.copy(clearConfirmOpen = false),
+        )
+    }
+
+    /**
+     * 清除学校选择。契约里没有 `campus.clearSchool`：先尝试该 RPC，内核返回
+     * unknown_method 时退化为“本机隐藏”，并如实告知用户内核中仍留有选择。
+     */
+    fun confirmClearCampusSchool() {
+        if (_state.value.campus.clearing) return
+        _state.value = _state.value.copy(
+            campus = _state.value.campus.copy(
+                clearConfirmOpen = false,
+                clearing = true,
+                clearError = null,
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.clearCampusSchool() }
+            }.onSuccess {
+                _state.value = _state.value.copy(
+                    campus = _state.value.campus.copy(
+                        selected = null,
+                        clearing = false,
+                        clearedLocally = false,
+                        clearError = null,
+                    ),
+                    campusBrowser = null,
+                    notice = "已清除学校选择",
+                )
+            }.onFailure { failure ->
+                val unknownMethod = failure is CoreException && failure.code == "unknown_method"
+                _state.value = _state.value.copy(
+                    campus = _state.value.campus.copy(
+                        selected = if (unknownMethod) null else _state.value.campus.selected,
+                        clearing = false,
+                        clearedLocally = unknownMethod || _state.value.campus.clearedLocally,
+                        clearError = if (unknownMethod) {
+                            "内核尚未提供清除学校的方法（campus.clearSchool）：已在本机隐藏所选学校；" +
+                                "内核中保存的选择会在重启应用并重新读取后再次出现。"
+                        } else {
+                            "清除学校失败：${describe(failure)}"
+                        },
+                    ),
+                    campusBrowser = if (unknownMethod) null else _state.value.campusBrowser,
+                )
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // M2.5 校园浏览器 / 页面桥
+    // ---------------------------------------------------------------------
+
+    /** 打开应用内校园浏览器：优先使用学校 WebVPN 模板，否则退回目录地址。 */
+    fun openCampusBrowser(sourceId: String) {
+        val workspace = _state.value.workspace ?: return
+        val source = _state.value.literature.campusSources.firstOrNull { it.id == sourceId }
+        val school = _state.value.campus.selected
+        val url = CampusLinks.resolve(
+            sourceId = sourceId,
+            templates = school?.templates.orEmpty(),
+            fallback = source?.searchUrl.orEmpty(),
+        )
+        if (url.isBlank()) {
+            showNotice("该校园源没有可用地址，请稍后重试或检查内核目录")
+            return
+        }
+        _state.value = _state.value.copy(
+            campusBrowser = CampusBrowserUiState(
+                url = url,
+                sourceId = sourceId,
+                sourceLabel = source?.label.orEmpty(),
+                school = school?.name.orEmpty(),
+                projectId = workspace.project.id,
+            ),
+        )
+        loadCampusPageSchemas()
+    }
+
+    fun closeCampusBrowser() {
+        _state.value = _state.value.copy(campusBrowser = null)
+    }
+
+    fun markCampusExtractStarted() {
+        val browser = _state.value.campusBrowser ?: return
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(
+                extracting = true,
+                extract = null,
+                extractError = null,
+                importing = false,
+                importError = null,
+            ),
+        )
+    }
+
+    fun markCampusProbeStarted() {
+        val browser = _state.value.campusBrowser ?: return
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(
+                probing = true,
+                probe = null,
+                proposal = null,
+                proposalError = null,
+                savedSchema = null,
+            ),
+        )
+    }
+
+    /** 处理 `sciarkCampus.extract(50)` 的原始回传值。 */
+    fun handleCampusExtract(raw: String?) {
+        val browser = _state.value.campusBrowser ?: return
+        runCatching { CampusPageBridge.parseExtract(raw) }
+            .onSuccess { result ->
+                _state.value = _state.value.copy(
+                    campusBrowser = browser.copy(
+                        extracting = false,
+                        extract = result,
+                        extractError = null,
+                    ),
+                )
+            }
+            .onFailure { failure ->
+                _state.value = _state.value.copy(
+                    campusBrowser = browser.copy(
+                        extracting = false,
+                        extract = null,
+                        extractError = "文献提取失败：${describe(failure)}",
+                    ),
+                )
+            }
+    }
+
+    /** 处理 `sciarkCampus.probe()` 的原始回传值，并交给内核生成页面结构规则。 */
+    fun handleCampusProbe(raw: String?) {
+        val browser = _state.value.campusBrowser ?: return
+        val probe = runCatching { CampusPageBridge.parseProbe(raw, browser.sourceId, "") }
+            .getOrElse { failure ->
+                _state.value = _state.value.copy(
+                    campusBrowser = browser.copy(
+                        probing = false,
+                        proposalError = "页面结构分析失败：${describe(failure)}",
+                    ),
+                )
+                return
+            }
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(probing = true, probe = probe, proposalError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.proposeCampusPageSchema(probe) }
+            }.onSuccess { proposal ->
+                val current = _state.value.campusBrowser ?: return@onSuccess
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        probing = false,
+                        proposal = proposal,
+                        proposalError = null,
+                    ),
+                )
+            }.onFailure { failure ->
+                val current = _state.value.campusBrowser ?: return@onFailure
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        probing = false,
+                        proposal = null,
+                        proposalError = "页面结构分析失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun loadCampusPageSchemas(force: Boolean = false) {
+        val browser = _state.value.campusBrowser ?: return
+        if (browser.schemasLoading || (browser.schemasLoaded && !force)) return
+        val token = ++campusSchemasToken
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(schemasLoading = true, schemasError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.campusPageSchemas() }
+            }.onSuccess { result ->
+                if (token != campusSchemasToken) return@onSuccess
+                val current = _state.value.campusBrowser ?: return@onSuccess
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        schemas = result.schemas,
+                        schemasLoading = false,
+                        schemasLoaded = true,
+                        schemasError = null,
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != campusSchemasToken) return@onFailure
+                val current = _state.value.campusBrowser ?: return@onFailure
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        schemasLoading = false,
+                        schemasLoaded = true,
+                        schemasError = "页面结构规则读取失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 保存页面结构规则：补齐当前学校/来源/地址后再交给内核 upsert。 */
+    fun saveCampusPageSchema(schema: CampusPageSchema) {
+        val browser = _state.value.campusBrowser ?: return
+        val school = _state.value.campus.selected
+        val prepared = CampusPageBridge.sanitizeSchema(
+            schema.copy(
+                school = schema.school.ifBlank { school?.name.orEmpty() },
+                source = schema.source.ifBlank { browser.sourceId },
+                url = schema.url.ifBlank { browser.url },
+                title = schema.title.ifBlank { browser.title },
+                capturedAt = schema.capturedAt.ifBlank { CampusPageBridge.nowIso() },
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.saveCampusPageSchema(prepared) }
+            }.onSuccess { saved ->
+                val current = _state.value.campusBrowser ?: return@onSuccess
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        savedSchema = saved.schema,
+                        schemas = saved.schemas,
+                        schemasLoaded = true,
+                        schemasError = null,
+                    ),
+                    notice = "已保存页面结构规则",
+                )
+            }.onFailure { failure ->
+                val current = _state.value.campusBrowser ?: return@onFailure
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        proposalError = "保存页面结构规则失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun deleteCampusPageSchema(id: String) {
+        if (id.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.deleteCampusPageSchema(id) }
+            }.onSuccess { deleted ->
+                val current = _state.value.campusBrowser ?: return@onSuccess
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        schemas = deleted.schemas,
+                        savedSchema = current.savedSchema?.takeIf { it.id != id },
+                    ),
+                    notice = if (deleted.deleted) "已删除页面结构规则" else "页面结构规则不存在，已刷新列表",
+                )
+            }.onFailure { failure ->
+                val current = _state.value.campusBrowser ?: return@onFailure
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        schemasError = "删除页面结构规则失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 把浏览器里提取到的文献收入当前课题（复用 `papers.import`）。 */
+    fun importCampusExtracted() {
+        val workspace = _state.value.workspace ?: return
+        val browser = _state.value.campusBrowser ?: return
+        val result = browser.extract ?: return
+        if (browser.importing) return
+        val records = CampusPageBridge.toPaperRecords(result)
+        if (records.isEmpty()) {
+            _state.value = _state.value.copy(
+                campusBrowser = browser.copy(importError = "当前页面没有可导入的文献记录"),
+            )
+            return
+        }
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(importing = true, importError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.importPapers(workspace.project.id, records)
+                }
+            }.onSuccess { imported ->
+                val current = _state.value.campusBrowser
+                if (_state.value.workspace?.project?.id == workspace.project.id) {
+                    _state.value = _state.value.copy(
+                        campusBrowser = current?.copy(importing = false, importError = null),
+                        notice = CampusPageBridge.importSummary(imported.imported, imported.duplicates),
+                    )
+                    loadStoredPapers(workspace.project.id, force = true)
+                }
+            }.onFailure { failure ->
+                val current = _state.value.campusBrowser ?: return@onFailure
+                _state.value = _state.value.copy(
+                    campusBrowser = current.copy(
+                        importing = false,
+                        importError = "导入失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
     }
 
     fun setLiteratureQuery(query: String) {
@@ -1788,6 +2295,8 @@ data class AppUiState(
     val risImport: RisImportUiState = RisImportUiState(),
     val pdfPreview: PdfPreviewUiState = PdfPreviewUiState(),
     val writing: WritingUiState = WritingUiState(),
+    val campus: CampusUiState = CampusUiState(),
+    val campusBrowser: CampusBrowserUiState? = null,
 )
 
 data class LaunchUiState(
@@ -1830,4 +2339,51 @@ data class PapersLibraryUiState(
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val error: String? = null,
+)
+
+/**
+ * M2.4 校园学校选择状态：检索结果、已应用的学校，以及“清除”的两步确认。
+ * [clearedLocally] 表示内核没有 `campus.clearSchool`，用户清除后仅在本机隐藏。
+ */
+data class CampusUiState(
+    val schoolQuery: String = "",
+    val searching: Boolean = false,
+    val searched: Boolean = false,
+    val total: Int = 0,
+    val schools: List<CampusSchoolSummary> = emptyList(),
+    val searchError: String? = null,
+    val selected: CampusSchoolSelection? = null,
+    val selectedLoading: Boolean = false,
+    val selectedLoaded: Boolean = false,
+    val selectedError: String? = null,
+    val applyingName: String? = null,
+    val applyError: String? = null,
+    val clearConfirmOpen: Boolean = false,
+    val clearing: Boolean = false,
+    val clearedLocally: Boolean = false,
+    val clearError: String? = null,
+)
+
+/** M2.5 应用内校园浏览器的界面状态：页面桥提取结果与页面结构规则。 */
+data class CampusBrowserUiState(
+    val url: String = "",
+    val sourceId: String = "",
+    val sourceLabel: String = "",
+    val school: String = "",
+    val title: String = "",
+    val projectId: String = "",
+    val extracting: Boolean = false,
+    val extract: CampusExtractResult? = null,
+    val extractError: String? = null,
+    val importing: Boolean = false,
+    val importError: String? = null,
+    val probing: Boolean = false,
+    val probe: CampusPageProbe? = null,
+    val proposal: CampusProposePageSchemaResult? = null,
+    val proposalError: String? = null,
+    val savedSchema: CampusPageSchema? = null,
+    val schemas: List<CampusPageSchema> = emptyList(),
+    val schemasLoading: Boolean = false,
+    val schemasLoaded: Boolean = false,
+    val schemasError: String? = null,
 )
