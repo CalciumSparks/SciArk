@@ -236,6 +236,9 @@
   var ADAPTERS = [
     {
       id: 'cnki',
+      // 结构优先：经 WebVPN 代理后 location.hostname 一律是 wvpn.*，
+      // 只按主机名选适配器会全部落到通用兜底，所以先看页面结构。
+      probe: '.result-table-list',
       test: function (host) {
         return host.indexOf('cnki.net') >= 0
       },
@@ -255,6 +258,7 @@
     },
     {
       id: 'webofscience',
+      probe: 'app-record, #searchResults .search-results-item',
       test: function (host) {
         return host.indexOf('webofscience') >= 0
       },
@@ -282,6 +286,7 @@
     },
     {
       id: 'sciencedirect',
+      probe: 'li.ResultItem, .search-result-item',
       test: function (host) {
         return host.indexOf('sciencedirect') >= 0 || host.indexOf('elsevier') >= 0
       },
@@ -300,24 +305,50 @@
     },
     {
       id: 'ieee',
+      probe: 'xpl-results-item',
       test: function (host) {
         return host.indexOf('ieee') >= 0
       },
       rows: 'xpl-results-item, li.List-item, .List-item',
       map: function (row) {
         var link = first(row, ['h3 a', 'a.result-title-link', '.title a'])
+        var description = textOf(first(row, ['p.description', '.description', '.publisher-info']))
+        // IEEE 的 description 形如
+        // "Journal: IEEE Journal of X|Year: 2024|Volume: 2|Pages: 1-9"，
+        // 直接整串当出处会把 "Year: … | Volume: …" 一起带进题录。
+        var parts = description.split('|').map(function (part) {
+          return clean(part, 140)
+        })
+        var venue = ''
+        for (var i = 0; i < parts.length; i += 1) {
+          var typed = /^(?:Journal|Book|Conference|Standard|Trade Journal):\s*(.+)$/i.exec(parts[i])
+          if (typed) {
+            venue = typed[1]
+            break
+          }
+        }
+        if (!venue) {
+          for (var j = 0; j < parts.length; j += 1) {
+            if (/^(?:Year|Volume|Pages|ISSN|DOI|Publisher):/i.test(parts[j])) continue
+            if (parts[j]) {
+              venue = parts[j]
+              break
+            }
+          }
+        }
         return {
           title: textOf(link),
           url: absoluteUrl(link && link.getAttribute('href')),
           authors: textList(row, ['.author', '.authors', '.author-list']),
-          venue: textOf(first(row, ['.publication-title', '.publisher-info'])),
-          year: yearFrom(textOf(first(row, ['.publication-year', '.pub-year']))) || yearFrom(textOf(row)),
+          venue: clean(venue, 160),
+          year: yearFrom(description) || yearFrom(textOf(row)),
           doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
         }
       }
     },
     {
       id: 'wanfang',
+      probe: '.ResultList .Item, .normal-list .item',
       test: function (host) {
         return host.indexOf('wanfangdata') >= 0
       },
@@ -336,6 +367,7 @@
     },
     {
       id: 'scholar',
+      probe: '.gs_r, .gs_ri',
       test: function (host) {
         return host.indexOf('scholar.google') >= 0
       },
@@ -385,8 +417,10 @@
         var row = rows[j]
         var link = first(row, ['a[href]'])
         if (!link) continue
+        if (row.closest && row.closest('nav, header, footer, aside')) continue
         var title = textOf(link)
-        if (title.length < 8) continue
+        if (title.length < 12) continue
+        if (/^(search|home|login|sign in|search history|browse|help|about|contact|menu|all)$/i.test(title)) continue
         var text = textOf(row)
         records.push({
           title: title,
@@ -428,20 +462,32 @@
     }
   }
 
-  function extract(limit) {
-    var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
-    var host = String(location.hostname || '').toLowerCase()
-    var adapter = null
+  function pickAdapter(host) {
+    // 先按页面结构判定：经 WebVPN 代理后 location.hostname 一律是 `wvpn.*`，
+    // 只按主机名判定会让所有站点落到通用兜底，抓到导航链接而不是文献。
     for (var i = 0; i < ADAPTERS.length; i += 1) {
+      var probe = ADAPTERS[i].probe
+      if (!probe) continue
       try {
-        if (ADAPTERS[i].test(host)) {
-          adapter = ADAPTERS[i]
-          break
-        }
+        if (document.querySelector(probe)) return ADAPTERS[i]
+      } catch (error) {
+        /* 选择器写错时继续尝试下一个 */
+      }
+    }
+    for (var j = 0; j < ADAPTERS.length; j += 1) {
+      try {
+        if (ADAPTERS[j].test(host)) return ADAPTERS[j]
       } catch (error) {
         /* ignore */
       }
     }
+    return null
+  }
+
+  function extract(limit) {
+    var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
+    var host = String(location.hostname || '').toLowerCase()
+    var adapter = pickAdapter(host)
     var records = []
     if (adapter) {
       var nodes = []

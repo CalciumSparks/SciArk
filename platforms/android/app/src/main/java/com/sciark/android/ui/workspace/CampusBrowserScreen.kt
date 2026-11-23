@@ -373,7 +373,13 @@ private fun WebView.setupCampusWebView(
 
 /** WebView 自身的空白页/内部页不参与白名单判断。 */
 private fun isInternalPage(url: String): Boolean =
-    url.isEmpty() || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")
+    url.isEmpty() ||
+        url.startsWith("about:") ||
+        url.startsWith("data:") ||
+        url.startsWith("javascript:") ||
+        // WebView 内部渲染与下载使用 blob:/filesystem:，不是站外跳转，不能弹拦截横幅。
+        url.startsWith("blob:") ||
+        url.startsWith("filesystem:")
 
 @Composable
 private fun AddressBar(

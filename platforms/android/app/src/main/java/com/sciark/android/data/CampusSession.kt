@@ -122,6 +122,13 @@ object CampusOrigins {
     private const val DEFAULT_HTTP_PORT: Int = 80
     private const val DEFAULT_HTTPS_PORT: Int = 443
 
+    /**
+     * 无限大的地址上限没有意义，但 2048 不足以容纳真实校园登录回跳：
+     * 青岛科技大学的 CAS 回跳地址带 `ticket=` JWT，实测约 1.1 K 字符且会随
+     * `path=` 参数再次转义，超过 2 K 属于正常现象。8192 仍能挡住异常输入。
+     */
+    const val MAX_URL_LENGTH: Int = 8192
+
     data class Origin(val scheme: String, val host: String, val port: Int) {
         val label: String
             get() {
@@ -132,7 +139,7 @@ object CampusOrigins {
 
     fun parse(url: String?): Origin? {
         val text = url?.trim().orEmpty()
-        if (text.isEmpty() || text.length > 2048) return null
+        if (text.isEmpty() || text.length > MAX_URL_LENGTH) return null
         val uri = try {
             URI(text)
         } catch (e: URISyntaxException) {

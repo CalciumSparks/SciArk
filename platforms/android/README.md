@@ -695,18 +695,18 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   显示状态 Pill（未登录/已登录/已过期/被拦截）、一行诚实说明、「我已登录」「退出并清除」
   与状态反馈。文献雷达「校园认证」卡片新增「应用内登录」小节，`CampusCallbacks` 增加
   `onOpenLogin/onLogout/onDismissSessionFeedback`。
-- JVM 测试：`gradlew.bat --no-daemon testDebugUnitTest` → `BUILD SUCCESSFUL in 49s`，
-  **151 个测试全部通过**（129 个基线 + 新增 `CampusSessionTest` 22 个），12 个测试套件、
-  0 failures / 0 errors。新增覆盖：白名单精确主机/子域/相似域名/带凭据 URL、来源去重与
+- JVM 测试：`gradlew.bat --no-daemon testDebugUnitTest` → `BUILD SUCCESSFUL`，
+  **152 个测试全部通过**（129 个基线 + `CampusSessionTest` 22 个 + 真实 ticket 回跳 1 个），
+  12 个测试套件、0 failures / 0 errors。新增覆盖：白名单精确主机/子域/相似域名/带凭据 URL、来源去重与
   端口忽略、`fromCampus` 汇集学校与目录来源、中文拦截提示不泄露查询串、会话 JSON 严格四键
   与篡改拒绝、来源规范化去掉路径/查询/凭据、确认矩阵（无 probe、站外页、站外真实地址、
   登录墙、验证码、白名单落地页）、已登录降级为已过期、学校变更后 `reconcile` 过期、
   空白名单不误判、退出清空、登录入口优先级（WebVPN 优先、`campus-db-2` 先于
   `campus-db-10`、目录回退）、状态中文标签。
-- 构建：`gradlew.bat --no-daemon assembleDebug` → `BUILD SUCCESSFUL in 26s`；产物
+- 构建：`gradlew.bat --no-daemon assembleDebug` → `BUILD SUCCESSFUL`；产物
   `app/build/outputs/apk/debug/app-debug.apk` **43,123,030 字节**，SHA-256
-  `D7B3776EEFD2068F4AF6CF4A574CE9DE8DB1E2BAD991F03C99D44260C54A4613`；仅有一条
-  `WebSettings.databaseEnabled` 弃用警告。
+  `A76DCEE354C52AE8BC434F453307EB991557F88BC5E8EFC37954A38609690E82`（真实账号实测后的
+  桥与解析修复版本）；仅有一条 `WebSettings.databaseEnabled` 弃用警告。
 - 模拟器验收（API 35 x86_64，`SciArk_API35`；本次启动的序列号为 `emulator-5554`，任务
   说明里的 `emulator-5556` 未在运行；设备真实网络可用，WebView 可加载真实站点）：
   1. 文献雷达 → 校园认证卡片显示「应用内登录 · 未登录」，点「在应用内登录」后打开窗口，
@@ -732,13 +732,55 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
      与 WebStorage 均已清空。」并弹出同名 Snackbar；`campus_session.xml` 已删除；
      WebView 的 `Cookies` 数据库中不再含 `wanfangdata`/`qust.edu.cn`/`cnki.net` 字符串
      （`m2_3-06-logout-cleared.png`）。
+### M2.3.0 真实账号实测（2026-11-23）
+
+用户提供本人的测试账号（凭据只用于本轮实测，不写入仓库、日志、会话 JSON 或提交记录）。
+在 API 35 x86_64 模拟器上完整走通「登录 → 认证页面 → 提取 → 入库」：
+
+1. 文献雷达 → 校园认证卡片 →「在应用内登录」→ 应用内 WebView 打开学校派生入口，
+   CAS 页标题「登录 - 青岛科技大学」。在窗口内用 CDP（WebView 调试）提交登录表单，
+   经 CAS 跳转 `数智青科` 门户 `main.html#/IndexStudent`，回跳 URL 带约 1.1 KB 的 ticket。
+2. 点「我已登录」后写入四键会话：
+   `state=authenticated`、`origin=https://wvpn.qust.edu.cn`、`sourceId=campus-login`、
+   `lastCheckedAt=2026-11-23T14:58:37.811884Z`，无账号、无 Cookie、无令牌。
+   强制停止、重装 APK 后仍显示「已登录」。
+3. 在应用内窗口打开 IEEE Xplore（经 WebVPN）：
+   `search/searchresult.jsp?queryText=perovskite` 显示
+   `Access provided by: Qingdao University of Science and Technology`，标题
+   「IEEE Xplore Search Results」。
+4. 「提取文献」→ **21 条**真实题录（标题/作者/年份/出处齐全），预览前 8 条；
+   「收入当前课题」后库中由 3 篇变为 **24 篇**，21 条均为 `source=campus`
+   （`m2_3-real-login-ieee-extract.png`、`m2_3-real-login-imported-24.png`）。
+5. 同一会话下 CNKI 直连检索落到滑块验证码（`verify/home?captchaType=blockPuzzle`），
+   万方/维普直连落到 `about:blank`：应用如实提示，不伪造记录。
+
+实测中发现并修复 3 个真实缺陷：
+
+- `CampusSession.kt`：`CampusOrigins` 原上限 2,048 字符，真实 CAS 回跳 URL（带 `path=`
+  二次转义）超限被拒，表现为点「我已登录」报「当前地址不是可核验的 http/https 页面」。
+  改为 8,192 并新增回归测试 `campusOriginsKeepRealisticCasTicketUrls`。
+- `CampusBrowserScreen.kt`：`isInternalPage` 未包含 `blob:`/`filesystem:`，门户内资源
+  被误判为站外跳转并弹「已拦截站外跳转」。两者现按窗口内部页面处理。
+- `platforms/shared/campus-page.js`（并同步 `assets/campus-page.js`）：适配器只按
+  `location.hostname` 选择，经 WebVPN 后主机名恒为 `wvpn.qust.edu.cn`，IEEE/CNKI 适配器
+  全部落空，通用兜底抓到「Search History」等导航文字。改为**先按页面结构 probe、再用
+  主机名兜底**；IEEE 出处按 `Journal:/Book:/Conference:` 分段解析，不再把
+  `Year: … | Volume: …` 带进题录；通用兜底跳过 `nav/header/footer/aside`、短标题与导航词。
+
 - 诚实边界：
-  - 未完成真实的机构 SSO/MFA 登录：本轮没有学校账号凭据，CAS 登录页本身带验证码；
-    第 4 步的「已登录」是用户在**白名单内的公开落地页**上显式确认后记录的状态，证明的是
-    状态机、白名单与持久化路径，不代表已获得机构数据库权限。真实登录后的检索与提取仍需
-    有账号的用户自行验证。
+  - WinUI 走同一套契约与桥，但本轮未用真实账号复跑；GTK 无 GTK4 WebKit 绑定，仍是
+    系统浏览器 + RIS 交接。
+  - CNKI 滑块验证码、万方/维普 `about:blank` 未绕过，属于站点侧限制；提取只在用户已
+    打开的真实结果页上工作。
+  - 「已过期」仍由 JVM 测试覆盖，未在设备上通过真实换校复现。
+  - 站外拦截只覆盖顶层导航（新窗口与重定向），不拦截页面内子资源。
+  - 未覆盖 ARM64 真机；`WebSettings.databaseEnabled` 弃用警告保留。
+
+- 早期（无账号）验收记录，保留作为状态机证据：当时没有学校账号，第 4 步的「已登录」是
+  用户在**白名单内的公开落地页**上显式确认后记录的状态，只能证明状态机、白名单与持久化
+  路径；2026-11-23 的真实账号实测已补上机构 SSO 与真实检索/入库这一段。
   - 「已过期」由 JVM 测试（学校/来源变更、登录墙降级）覆盖，未在设备上通过真实换校复现。
   - 站外拦截只覆盖顶层导航（新窗口请求与重定向），未拦截页面内的子资源请求；这与
     M2.3-AUTH-BRIDGE 的「拦截意外顶层导航」边界一致。
-  -  Cookie 清理以「文件内无校园域名字符串」为准；设备无 `sqlite3`，未做行级计数。
+  - Cookie 清理以「文件内无校园域名字符串」为准；设备无 `sqlite3`，未做行级计数。
   - 未覆盖 ARM64 真机；`WebSettings.databaseEnabled` 弃用警告保留。

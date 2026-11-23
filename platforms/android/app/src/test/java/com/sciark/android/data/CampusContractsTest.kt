@@ -275,6 +275,23 @@ class CampusContractsTest {
         assertEquals("rule-1", CoreContract.campusDeletePageSchemaParams(" rule-1 ")["id"]?.jsonPrimitive?.content)
     }
 
+    /**
+     * 真实案例：青岛科技大学 WebVPN 的 CAS 回跳地址带 `ticket=` JWT，
+     * 加上 `path=` 再次转义后约 1.1 K 字符。旧的 2048 上限会让「我已登录」直接失败，
+     * 这里把长地址锁进回归测试。
+     */
+    @Test
+    fun campusOriginsKeepRealisticCasTicketUrls() {
+        val ticket = "eyJhbGciOiJIUzI1NiJ9." + "A".repeat(2000) + ".c2ln"
+        val longUrl =
+            "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0f85388263c26416b1b9de29d51367b4195/" +
+                "?path=https%3A%2F%2Fportal.qust.edu.cn%2Fmain.html%23%2F&redirect=true&ticket=" + ticket
+        assertTrue(longUrl.length > 2048)
+        assertEquals("https://wvpn.qust.edu.cn", CampusOrigins.originOf(longUrl))
+        assertEquals("wvpn.qust.edu.cn", CampusOrigins.hostOf(longUrl))
+        assertNull(CampusOrigins.parse("https://wvpn.qust.edu.cn/" + "a".repeat(CampusOrigins.MAX_URL_LENGTH)))
+    }
+
     /** 只解析请求、按方法返回 `result` 的假内核；不经过 JNI。 */
     private class FakeCore(
         private val resultFor: (method: String, params: JsonObject) -> String,
