@@ -33,6 +33,13 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
   `%LOCALAPPDATA%\SciArk\campus-session.json`（仅 state / origin / sourceId / lastCheckedAt），
   「我已登录」需当前页在白名单内且桥探测未发现登录墙 / 验证码；「退出并清除」删除 WebView2 配置目录
   与本地记录。状态只有 未登录 / 已登录 / 已过期 / 被拦截 四种，不把跳转或登录页当成已登录
+  - **受限主机回退**：当 `%LOCALAPPDATA%\SciArk` 被安全软件拦截时，WebView2 配置目录与会话文件
+    依次回退到 `native-data-dir.txt` 指定的数据目录、再回退到 `%TEMP%\SciArk`；浮层脚注与状态行会
+    显示实际使用的目录，「退出并清除」删除全部副本
+  - **真实账号实测（2026-11-24）**：CAS 登录 → IEEE Xplore（`Access provided by: Qingdao University of
+    Science and Technology`）→「我已登录」写入 `state:"signedIn"` →「提取文献」显示
+    `当前页识别 21 条，导入 21 条，重复 0 条`，课题库 `papers` 恰为 21 条 `campus` 记录；
+    截图 `docs/screenshots/m2_3-real-login-imported-21.png`
 - **写作舱**（06）：`drafts.list / get / save` 的草稿列表与标题、章节列表、LaTeX 源码编辑器
   （等宽、主 tab）与章节内容编辑器（次 tab）、保存按钮；打开课题时重读，空课题可创建空白草稿；
   显示核心返回的保存时间与字数；核心没有 drafts 契约时明确降级

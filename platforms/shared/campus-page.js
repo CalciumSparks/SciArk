@@ -90,21 +90,33 @@
   }
 
   function looksLikeLoginText(text) {
-    return /登录|登陆|log\s*in|sign\s*in|统一身份认证|账号登录|密码/.test(text)
+    return /统一身份认证|账号登录|用户名.{0,12}密码|密码.{0,12}(登录|登陆)|please\s+sign\s*in\s+to\s+continue/i.test(text)
   }
 
-  function detectLoginWall() {
+  function detectLoginWall(contentCount) {
+    // 门户站点常把个人登录框折在页面某处（例如 IEEE 的 personal sign-in），
+    // 只要当前页已能识别出成行的文献条目，就说明用户已经进到了可检索的页面。
+    if (contentCount >= 1) return false
     try {
-      if (document.querySelector('input[type="password"]')) return true
-      if (document.querySelector('#password, [name="password"], [name="passwd"]')) return true
+      var password = document.querySelector('input[type="password"]')
+      if (password) {
+        var box = password.getBoundingClientRect()
+        if (box.width > 4 && box.height > 4) return true
+      }
     } catch (error) {
       /* ignore */
     }
-    var probeNodes = document.querySelectorAll('form, .login, .login-box, #login, #loginForm')
+    // Only real login containers count. Treating every <form> as a login wall misfires on
+    // scholarly search pages, whose header merely carries a "Sign In" link.
+    var probeNodes = document.querySelectorAll(
+      '.login, .login-box, #login, #loginForm, form[action*="login" i], form[action*="cas" i], form[action*="auth" i]'
+    )
     for (var i = 0; i < probeNodes.length && i < 8; i += 1) {
       if (looksLikeLoginText(textOf(probeNodes[i]))) return true
     }
-    return /请先登录|登录后|会话已过期|session\s+expired/i.test(clean(document.body && document.body.innerText, 1200))
+    return /请先登录|登录后查看|会话已过期|session\s+(has\s+)?expired/i.test(
+      clean(document.body && document.body.innerText, 1200)
+    )
   }
 
   function detectCaptcha() {
@@ -451,10 +463,11 @@
   }
 
   function probe() {
+    var records = collectRecords(3)
     return {
       url: location.href,
       title: clean(document.title, 300),
-      loginWall: detectLoginWall(),
+      loginWall: detectLoginWall(records.length),
       captcha: detectCaptcha(),
       forms: probeForms(),
       candidates: probeCandidates(),
@@ -484,8 +497,7 @@
     return null
   }
 
-  function extract(limit) {
-    var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
+  function collectRecords(max) {
     var host = String(location.hostname || '').toLowerCase()
     var adapter = pickAdapter(host)
     var records = []
@@ -506,7 +518,12 @@
       }
     }
     if (records.length === 0) records = genericExtract(max)
-    records = dedupe(records).slice(0, max)
+    return dedupe(records).slice(0, max)
+  }
+
+  function extract(limit) {
+    var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
+    var records = collectRecords(max)
     var warning = ''
     if (records.length === 0) {
       warning = detectLoginWall()

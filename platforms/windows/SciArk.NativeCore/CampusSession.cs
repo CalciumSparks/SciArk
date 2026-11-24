@@ -81,7 +81,63 @@ public static class CampusSessionStore
 
     public static string SessionDirectory => CampusWebProfile.RootDirectory;
 
-    public static string SessionFilePath => Path.Combine(SessionDirectory, "campus-session.json");
+    /// <summary>Primary location: <c>%LOCALAPPDATA%\SciArk\campus-session.json</c>.</summary>
+    public static string SessionFilePath => Path.Combine(SessionDirectory, SessionFileName);
+
+    private const string SessionFileName = "campus-session.json";
+
+    /// <summary>
+    /// Candidate locations for the local record, in preference order. Endpoint protection on some
+    /// managed Windows machines denies writes below <c>%LOCALAPPDATA%\SciArk</c>; the record then
+    /// falls back to the data directory (honouring <c>SCIARK_DATA_DIR</c>/<c>native-data-dir.txt</c>)
+    /// and finally to the temporary directory, mirroring the WebView2 profile fallback.
+    /// </summary>
+    public static IReadOnlyList<string> SessionFileCandidates()
+    {
+        var candidates = new List<string>();
+
+        void Add(string? directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return;
+            }
+
+            string path;
+            try
+            {
+                path = Path.Combine(directory, SessionFileName);
+            }
+            catch (ArgumentException)
+            {
+                return;
+            }
+
+            foreach (var existing in candidates)
+            {
+                if (string.Equals(existing, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+
+            candidates.Add(path);
+        }
+
+        Add(SessionDirectory);
+
+        try
+        {
+            Add(DataDirectoryPreference.DescribeCurrentTarget().DataDir);
+        }
+        catch
+        {
+            // A missing preference file is not an error: the primary location is still tried first.
+        }
+
+        Add(Path.Combine(Path.GetTempPath(), "SciArk"));
+        return candidates;
+    }
 
     /// <summary>
     /// Loads the local record. Returns true with <paramref name="record"/> null when no record exists.
@@ -91,7 +147,23 @@ public static class CampusSessionStore
     {
         record = null;
         error = null;
-        var path = string.IsNullOrWhiteSpace(filePath) ? SessionFilePath : filePath;
+        string? path = string.IsNullOrWhiteSpace(filePath) ? null : filePath;
+        if (path is null)
+        {
+            foreach (var candidate in SessionFileCandidates())
+            {
+                if (File.Exists(candidate))
+                {
+                    path = candidate;
+                    break;
+                }
+            }
+
+            if (path is null)
+            {
+                return true;
+            }
+        }
 
         try
         {
@@ -160,7 +232,40 @@ public static class CampusSessionStore
     public static bool TrySave(CampusSessionRecord record, out string? error, string? filePath = null)
     {
         error = null;
-        var path = string.IsNullOrWhiteSpace(filePath) ? SessionFilePath : filePath;
+
+        if (!TryNormalizeRecord(record, out var normalizedRecord, out var normalizeError))
+        {
+            error = normalizeError;
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(filePath))
+        {
+            return TryWriteRecord(normalizedRecord, filePath, out error);
+        }
+
+        var attempted = new List<string>();
+        foreach (var candidate in SessionFileCandidates())
+        {
+            if (TryWriteRecord(normalizedRecord, candidate, out _))
+            {
+                return true;
+            }
+
+            attempted.Add(candidate);
+        }
+
+        error = "保存本地登录记录失败：无法写入任何候选位置（" + string.Join("；", attempted) + "）。";
+        return false;
+    }
+
+    private static bool TryNormalizeRecord(
+        CampusSessionRecord record,
+        out CampusSessionRecord normalizedRecord,
+        out string? error)
+    {
+        normalizedRecord = record;
+        error = null;
         var state = record.State?.Trim() ?? string.Empty;
 
         if (!CampusSessionStates.IsKnown(state))
@@ -195,14 +300,19 @@ public static class CampusSessionStore
             timestamp = checkedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
         }
 
-        var normalizedRecord = new CampusSessionRecord
+        normalizedRecord = new CampusSessionRecord
         {
             State = state,
             Origin = origin,
             SourceId = NormalizeSourceId(record.SourceId),
             LastCheckedAt = timestamp,
         };
+        return true;
+    }
 
+    private static bool TryWriteRecord(CampusSessionRecord record, string path, out string? error)
+    {
+        error = null;
         try
         {
             var directory = Path.GetDirectoryName(path);
@@ -211,13 +321,13 @@ public static class CampusSessionStore
                 Directory.CreateDirectory(directory);
             }
 
-            var json = JsonSerializer.Serialize(normalizedRecord, JsonOptions);
+            var json = JsonSerializer.Serialize(record, JsonOptions);
             File.WriteAllText(path, json, new UTF8Encoding(false));
             return true;
         }
         catch (Exception ex)
         {
-            error = "保存本地登录记录失败：" + ex.Message;
+            error = ex.Message;
             return false;
         }
     }
@@ -226,21 +336,39 @@ public static class CampusSessionStore
     public static bool TryClear(out string? error, string? filePath = null)
     {
         error = null;
-        var path = string.IsNullOrWhiteSpace(filePath) ? SessionFilePath : filePath;
-        try
+        var paths = new List<string>();
+        if (!string.IsNullOrWhiteSpace(filePath))
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-
-            return true;
+            paths.Add(filePath);
         }
-        catch (Exception ex)
+        else
         {
-            error = "清除本地登录记录失败：" + ex.Message;
+            paths.AddRange(SessionFileCandidates());
+        }
+
+        var failures = new List<string>();
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add(path + "：" + ex.Message);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            error = "清除本地登录记录失败：" + string.Join("；", failures);
             return false;
         }
+
+        return true;
     }
 
     /// <summary>Canonicalizes any absolute http(s) URL to a lower-case <c>scheme://host[:port]</c> origin.</summary>
@@ -813,8 +941,70 @@ public static class CampusWebProfile
         }
     }
 
-    public static bool TryDeleteProfileDirectory(out string? error) =>
-        TryDeleteDirectory(ProfileDirectory, out error);
+    /// <summary>
+    /// Profile folders tried in order by the in-app campus window. The primary lives under
+    /// <c>%LOCALAPPDATA%\SciArk</c>; managed Windows hosts sometimes deny writes there, so the window
+    /// falls back to the selected data directory and then to temp. 退出并清除 removes every candidate
+    /// so a fallback profile cannot keep a stale session alive.
+    /// </summary>
+    public static IReadOnlyList<string> ProfileCandidates()
+    {
+        var candidates = new List<string> { ProfileDirectory };
+        try
+        {
+            var dataDir = DataDirectoryPreference.DescribeCurrentTarget().DataDir;
+            if (!string.IsNullOrWhiteSpace(dataDir))
+            {
+                candidates.Add(Path.Combine(dataDir, ProfileFolderName));
+            }
+        }
+        catch (Exception)
+        {
+            // A broken data-directory preference only removes one fallback, never the primary.
+        }
+
+        try
+        {
+            candidates.Add(Path.Combine(Path.GetTempPath(), "SciArk", ProfileFolderName));
+        }
+        catch (Exception)
+        {
+            // Without a temp path the earlier candidates remain.
+        }
+
+        var unique = new List<string>();
+        foreach (var candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            if (unique.Exists(existing => existing.Equals(candidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            unique.Add(candidate);
+        }
+
+        return unique;
+    }
+
+    public static bool TryDeleteProfileDirectory(out string? error)
+    {
+        error = null;
+        foreach (var candidate in ProfileCandidates())
+        {
+            if (!TryDeleteDirectory(candidate, out var candidateError))
+            {
+                error = candidateError;
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public static bool TryApplyPendingReset(out string? error)
     {

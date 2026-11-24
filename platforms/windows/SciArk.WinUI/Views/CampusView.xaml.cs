@@ -458,7 +458,8 @@ public sealed partial class CampusView : UserControl
             {
                 XamlRoot = XamlRoot,
                 Title = "退出并清除本地校园登录？",
-                Content = "这会删除 %LOCALAPPDATA%\\SciArk\\campus-webview 中的 WebView2 配置目录，"
+                Content = "这会删除本机的校园 WebView2 配置目录（默认在 %LOCALAPPDATA%\\SciArk\\campus-webview，"
+                    + "不可写时改用数据目录或临时目录下的回退副本），"
                     + "并清除本机的校园登录记录。学校账号本身不会被退出或修改。若校园检索窗口还开着，请先关闭它。",
                 PrimaryButtonText = "退出并清除",
                 CloseButtonText = "取消",

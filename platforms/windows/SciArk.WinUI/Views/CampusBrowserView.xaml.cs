@@ -45,7 +45,12 @@ public sealed partial class CampusBrowserView : UserControl
     private const string BridgeResourceName = "SciArk.WinUI.campus-page.js";
     private const string BridgeVersion = "sciark-campus-page@1";
 
-    private static readonly string UserDataFolder = CampusWebProfile.ProfileDirectory;
+    /// <summary>
+    /// The profile folder the current window actually opened. Null until a WebView2 environment is
+    /// created; when the primary <c>%LOCALAPPDATA%</c> folder is blocked, this switches to the data
+    /// directory or temp fallback (see <see cref="CampusWebProfile.ProfileCandidates"/>).
+    /// </summary>
+    private static string? _activeUserDataFolder;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -185,14 +190,53 @@ public sealed partial class CampusBrowserView : UserControl
                     + " 本窗口可能仍保留旧的登录状态；请关闭所有校园窗口后重试。");
             }
 
-            Directory.CreateDirectory(UserDataFolder);
-            _environment ??= await CoreWebView2Environment.CreateWithOptionsAsync(
-                browserExecutableFolder: null,
-                userDataFolder: UserDataFolder,
-                options: new CoreWebView2EnvironmentOptions());
+            if (_environment is null || _activeUserDataFolder is null)
+            {
+                // Some managed Windows hosts deny writes under %LOCALAPPDATA%, and WebView2 then returns
+                // no CoreWebView2 at all. Try the documented candidates in order and report every
+                // failure instead of dying on the first one.
+                var failures = new List<string>();
+                foreach (var folder in CampusWebProfile.ProfileCandidates())
+                {
+                    WebView2? candidate = null;
+                    try
+                    {
+                        Directory.CreateDirectory(folder);
+                        var environment = await CoreWebView2Environment.CreateWithOptionsAsync(
+                            browserExecutableFolder: null,
+                            userDataFolder: folder,
+                            options: new CoreWebView2EnvironmentOptions())!;
+                        candidate = CreateWebView();
+                        await candidate.EnsureCoreWebView2Async(environment);
+                        if (candidate.CoreWebView2 is null)
+                        {
+                            throw new InvalidOperationException("WebView2 返回了空的 CoreWebView2 实例。");
+                        }
 
-            _webView ??= CreateWebView();
-            await _webView.EnsureCoreWebView2Async(_environment);
+                        _environment = environment;
+                        _webView = candidate;
+                        _activeUserDataFolder = folder;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add(folder + "：" + ex.Message);
+                        DiscardWebView(candidate);
+                    }
+                }
+
+                if (_activeUserDataFolder is null || _webView is null)
+                {
+                    throw new InvalidOperationException(
+                        "已尝试 " + failures.Count + " 个配置目录，均无法启动 WebView2（"
+                        + string.Join("；", failures) + "）。");
+                }
+            }
+            else
+            {
+                _webView ??= CreateWebView();
+                await _webView.EnsureCoreWebView2Async(_environment);
+            }
 
             if (Core is not { } core)
             {
@@ -206,8 +250,16 @@ public sealed partial class CampusBrowserView : UserControl
             core.HistoryChanged += OnHistoryChanged;
 
             _webViewReady = true;
-            BrowserStatusText.Text = "校园窗口已就绪。顶层跳转只允许白名单内的 http/https 来源（"
+            BrowserStatusText.Text = "校园窗口已就绪（配置目录 " + _activeUserDataFolder
+                + "）。顶层跳转只允许白名单内的 http/https 来源（"
                 + _allowlist.Describe() + "）。";
+            if (_activeUserDataFolder is { } active
+                && !active.Equals(CampusWebProfile.ProfileDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                ShowSessionNote("默认配置目录不可写，本窗口改用了 " + active
+                    + "；登录状态仍只保存在本机，退出时会一并清除。");
+            }
+
             UpdateHistoryButtons();
         }
         catch (Exception ex)
@@ -227,6 +279,38 @@ public sealed partial class CampusBrowserView : UserControl
         view.CoreWebView2Initialized += OnCoreWebView2Initialized;
         CampusWebViewHost.Children.Add(view);
         return view;
+    }
+
+    /// <summary>
+    /// Throws away a WebView2 control whose environment/profile could not be used, so the fallback
+    /// loop can create a fresh control for the next folder. WebView2 binds a control to the first
+    /// environment it is initialized with, so reusing it would silently keep the failed profile.
+    /// The failed candidate must be passed explicitly: <see cref="_webView"/> still points at the
+    /// previous (working) control until the loop commits a new one.
+    /// </summary>
+    private void DiscardWebView(WebView2? view)
+    {
+        if (view is not null)
+        {
+            view.CoreWebView2Initialized -= OnCoreWebView2Initialized;
+            try
+            {
+                view.Close();
+            }
+            catch (Exception)
+            {
+                // A control that never initialized has nothing to close.
+            }
+
+            CampusWebViewHost.Children.Remove(view);
+        }
+
+        if (ReferenceEquals(_webView, view))
+        {
+            _webView = null;
+        }
+
+        _environment = null;
     }
 
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
@@ -929,7 +1013,8 @@ public sealed partial class CampusBrowserView : UserControl
             {
                 XamlRoot = XamlRoot,
                 Title = "退出并清除本地校园登录？",
-                Content = "这会删除 %LOCALAPPDATA%\\SciArk\\campus-webview 中的 WebView2 配置目录，"
+                Content = "这会删除本机的校园 WebView2 配置目录（默认在 %LOCALAPPDATA%\\SciArk\\campus-webview，"
+                    + "不可写时改用数据目录或临时目录下的回退副本）"
                     + "并清除本机的校园登录记录。学校账号本身不会被退出或修改。",
                 PrimaryButtonText = "退出并清除",
                 CloseButtonText = "取消",
@@ -1031,6 +1116,7 @@ public sealed partial class CampusBrowserView : UserControl
 
         _webViewReady = false;
         _environment = null;
+        _activeUserDataFolder = null;
         await Task.CompletedTask;
     }
 
