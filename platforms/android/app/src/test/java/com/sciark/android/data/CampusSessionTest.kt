@@ -328,6 +328,71 @@ class CampusSessionTest {
     }
 
     @Test
+    fun reconcileForDisplayWaitsUntilTheAllowlistIsReady() {
+        // 冷启动时校园源目录常先于学校读取完成；此时白名单里还没有学校派生的 WebVPN 主机，
+        // 不能把记录降级，否则正常会话会在下一次启动时被误写成「已过期」。
+        val partial = CampusOriginAllowlist.of(listOf("https://wvpn.qust.edu.cn/"))
+
+        val waiting = CampusSessionRules.reconcileForDisplay(
+            record = authenticated(),
+            allowlist = partial,
+            allowlistReady = false,
+        )
+        assertEquals(authenticated(), waiting)
+
+        val ready = CampusSessionRules.reconcileForDisplay(
+            record = authenticated(),
+            allowlist = partial,
+            allowlistReady = true,
+        )
+        assertEquals(CampusSessionState.EXPIRED, ready.state)
+        assertEquals("https://kns.cnki.net", ready.origin)
+
+        val allowed = CampusSessionRules.reconcileForDisplay(
+            record = authenticated(),
+            allowlist = CampusOriginAllowlist.of(listOf("https://kns.cnki.net/")),
+            allowlistReady = true,
+        )
+        assertEquals(authenticated(), allowed)
+    }
+
+    @Test
+    fun expireIfStaleUsesTheEightHourWindow() {
+        val fresh = CampusSessionRecord(
+            state = CampusSessionState.AUTHENTICATED,
+            origin = "https://wvpn.qust.edu.cn",
+            sourceId = "campus-login",
+            lastCheckedAt = "2026-11-24T00:00:00Z",
+        )
+
+        // 7 小时内仍算已登录；超过 8 小时只降级展示，不动来源与时间。
+        assertEquals(fresh, CampusSessionRules.expireIfStale(fresh, "2026-11-24T07:00:00Z"))
+        val expired = CampusSessionRules.expireIfStale(fresh, "2026-11-24T09:00:00Z")
+        assertEquals(CampusSessionState.EXPIRED, expired.state)
+        assertEquals("https://wvpn.qust.edu.cn", expired.origin)
+        assertEquals("2026-11-24T00:00:00Z", expired.lastCheckedAt)
+
+        // 坏时间戳不能长期冒充「已登录」；非已登录状态保持原样。
+        assertEquals(
+            CampusSessionState.EXPIRED,
+            CampusSessionRules.expireIfStale(fresh.copy(lastCheckedAt = "not-a-time"), "2026-11-24T07:00:00Z").state,
+        )
+        assertEquals(
+            CampusSessionRecord(),
+            CampusSessionRules.expireIfStale(CampusSessionRecord(), "2026-11-24T07:00:00Z"),
+        )
+    }
+
+    @Test
+    fun staleMessageExplainsTheWindowAndTime() {
+        val message = CampusSessionRules.staleMessage("https://wvpn.qust.edu.cn", "2026-11-23T21:02:19.589737Z")
+        assertTrue(message.contains("8 小时"))
+        assertTrue(message.contains("2026-11-23 21:02:19"))
+        assertTrue(message.contains("https://wvpn.qust.edu.cn"))
+        assertTrue(message.contains("重新登录"))
+    }
+
+    @Test
     fun logoutClearsRecordAndExpiredMessageDoesNotLeakSecrets() {
         assertEquals(CampusSessionRecord(), CampusSessionRules.logout())
         val message = CampusSessionRules.expiredMessage("https://kns.cnki.net")

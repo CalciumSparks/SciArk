@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Web of Science 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：webofscience  |  命中：app-record 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · DOI 带 "DOI:" 前缀且大写（适配器从 .meta-data 里扫）
+        · 链接是相对地址
+      注意：这里刻意不放 .search-results-item，避免同时命中
+      "#searchResults .search-results-item" 造成重复行。
+    -->
+    <div id="searchResults">
+      <app-record>
+        <a class="title" href="/wos/1">Single-cell  Atlas  of the Human Lung</a>
+        <div class="authors">A. Smith;B. Jones</div>
+        <div class="source-title">Nature Communications</div>
+        <div class="published-year">2024</div>
+        <div class="meta-data">DOI: 10.1038/S41467-024-1234567</div>
+      </app-record>
+      <app-record>
+        <a class="title" href="/wos/2">Quantum Error Correction with Surface Codes</a>
+        <div class="authors">E. Brown;F. White</div>
+        <div class="source-title">Physical Review Letters</div>
+        <div class="published-year">2022</div>
+        <div class="meta-data">DOI: 10.1103/PHYSREVLETT.128.010501</div>
+      </app-record>
+    </div>
+  </body>
+</html>

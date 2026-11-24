@@ -76,13 +76,28 @@ class AppViewModel(
     private val campusSessionStore: CampusSessionStore? = null,
 ) : ViewModel() {
 
+    /**
+     * 冷启动时的会话展示：先按 8 小时窗口判过期，再交给界面。
+     *
+     * 记录本身不改写：打开应用只是「看到」过期，重新登录仍由用户显式触发。
+     */
+    private fun initialCampusSession(): CampusSessionUiState {
+        val stored = campusSessionStore?.load() ?: CampusSessionRecord()
+        val effective = CampusSessionRules.expireIfStale(stored, CampusPageBridge.nowIso())
+        return CampusSessionUiState(
+            record = effective,
+            loaded = true,
+            message = if (effective.state == CampusSessionState.EXPIRED && effective.lastCheckedAt.isNotBlank()) {
+                CampusSessionRules.staleMessage(effective.origin, stored.lastCheckedAt)
+            } else {
+                null
+            },
+        )
+    }
     private val _state = MutableStateFlow(
         AppUiState(
             coreLabel = repository.coreLabel,
-            campusSession = CampusSessionUiState(
-                record = campusSessionStore?.load() ?: CampusSessionRecord(),
-                loaded = true,
-            ),
+            campusSession = initialCampusSession(),
         ),
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -381,28 +396,30 @@ class AppViewModel(
     ): CampusOriginAllowlist = CampusSessionRules.allowlist(sources, school)
 
     /**
-     * 目录/学校变化后核对本机记录：来源仍在校内则保留；学校或入口被移除则降级为「已过期」。
-     * 白名单为空（目录尚未读取）时不判断，避免把正常会话误判为过期。
+     * 目录/学校变化后核对本机记录：来源仍在校内则保留；学校或入口被移除时只在界面上降级为「已过期」。
+     *
+     * 白名单依赖「校园源目录 + 已保存的学校」两份输入：冷启动时目录常先返回，此时如果直接降级并写盘，
+     * 就会把与学校无关的 VPN 主机误判为失效，且记录被不可逆地改成已过期。因此这里只在
+     * `campus.selectedLoaded` 为真时判断，并且只更新界面、不写盘；重新登录由用户显式触发。
      */
     private fun reconcileCampusSession(
         sources: List<CampusSource> = _state.value.literature.campusSources,
         school: CampusSchoolSelection? = _state.value.campus.selected,
     ) {
         val session = _state.value.campusSession
-        val reconciled = CampusSessionRules.reconcile(session.record, campusAllowlist(sources, school))
+        val reconciled = CampusSessionRules.reconcileForDisplay(
+            record = session.record,
+            allowlist = campusAllowlist(sources, school),
+            allowlistReady = _state.value.campus.selectedLoaded,
+        )
         if (reconciled == session.record) return
-        val persisted = campusSessionStore?.save(reconciled) ?: reconciled
         _state.value = _state.value.copy(
             campusSession = session.copy(
-                record = persisted,
+                record = reconciled,
                 loaded = true,
                 blocked = false,
                 blockedMessage = null,
-                message = if (persisted.state == CampusSessionState.EXPIRED) {
-                    CampusSessionRules.expiredMessage(session.record.origin)
-                } else {
-                    session.message
-                },
+                message = CampusSessionRules.expiredMessage(session.record.origin),
             ),
         )
     }

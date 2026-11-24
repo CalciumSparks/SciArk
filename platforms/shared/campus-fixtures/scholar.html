@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Google Scholar 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：scholar  |  命中：.gs_r 适配器
+      刻意做脏的数据：
+        · gs_a 是 "作者列表 - 出处, 年份 - 出版信息" 的复合串
+          -> 出处去掉年份后不能残留结尾逗号
+        · 作者列表里 张三 重复出现 -> authors 必须去重
+        · 第 1 行标题含连续空格
+      Scholar 适配器不返回 DOI，所以这里没有 doi 字段断言。
+    -->
+    <div class="gs_r">
+      <h3 class="gs_rt"><a href="/scholar/1">面向 低资源  场景的  机器翻译方法综述</a></h3>
+      <div class="gs_a">张三, 李四, 张三 - 计算机学报, 2024 - 北京: 科学出版社</div>
+    </div>
+    <div class="gs_r">
+      <h3 class="gs_rt"><a href="/scholar/2">图神经网络在药物发现中的应用进展</a></h3>
+      <div class="gs_a">王五, 赵六 - 软件学报, 2022 - 北京: 科学出版社</div>
+    </div>
+  </body>
+</html>

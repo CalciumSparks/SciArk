@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ScienceDirect 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：sciencedirect  |  命中：li.ResultItem 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · DOI 以 "https://doi.org/" + 大写字母给出（适配器从行文本里扫）
+        · 链接是相对地址
+    -->
+    <ul class="search-results">
+      <li class="ResultItem">
+        <a class="result-item-title" href="/sd/1">Circular  Economy  Practices in Urban Waste Management</a>
+        <div class="publication-title">Journal of Cleaner Production</div>
+        <div class="publication-year">2024</div>
+        <div class="authors">A. Smith;B. Jones</div>
+        <span class="doi">https://doi.org/10.1016/J.JCLEPRO.2024.01.001</span>
+      </li>
+      <li class="ResultItem">
+        <a class="result-item-title" href="/sd/2">Thermal Storage Materials for District Heating</a>
+        <div class="publication-title">Applied Energy</div>
+        <div class="publication-year">2023</div>
+        <div class="authors">C. Lee;D. Park</div>
+        <span class="doi">https://doi.org/10.1016/J.APENERGY.2023.02.002</span>
+      </li>
+    </ul>
+  </body>
+</html>

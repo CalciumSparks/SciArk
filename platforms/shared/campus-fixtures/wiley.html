@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Wiley Online Library 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：wiley  |  命中：.issue-item 适配器
+      刻意做脏的数据：
+        · meta 是 "期刊, Volume …, Issue …, Pages …, 年份" 一整串
+          -> venue 必须只留期刊名，年份要单独抽成整数
+        · 作者列表里 Wei Zhang 重复出现 -> authors 必须去重
+        · 第 1 行标题含连续空格
+        · DOI 带 https://doi.org/ 前缀与大写字母
+    -->
+    <ul class="issue-items">
+      <li class="issue-item">
+        <a class="issue-item__title" href="/wiley/1">Fungal  Diversity  in Urban Soils</a>
+        <div class="issue-item__meta">Journal of Food Science, Volume 12, Issue 3, Pages 100-110, 2024</div>
+        <div class="issue-item__authors">Wei Zhang; Na Li; Wei Zhang</div>
+        <span class="doi">https://doi.org/10.1111/JFS.12345</span>
+      </li>
+      <li class="issue-item">
+        <a class="issue-item__title" href="/wiley/2">Pollinator Networks under Climate Change</a>
+        <div class="issue-item__meta">Journal of Applied Ecology, Volume 59, Issue 1, Pages 1-12, 2022</div>
+        <div class="issue-item__authors">Anna Brown;Peter Green</div>
+        <span class="doi">https://doi.org/10.1111/JAE.67890</span>
+      </li>
+    </ul>
+  </body>
+</html>

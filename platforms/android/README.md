@@ -696,7 +696,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   与状态反馈。文献雷达「校园认证」卡片新增「应用内登录」小节，`CampusCallbacks` 增加
   `onOpenLogin/onLogout/onDismissSessionFeedback`。
 - JVM 测试：`gradlew.bat --no-daemon testDebugUnitTest` → `BUILD SUCCESSFUL`，
-  **152 个测试全部通过**（129 个基线 + `CampusSessionTest` 22 个 + 真实 ticket 回跳 1 个），
+  **155 个测试全部通过**（129 个基线 + `CampusSessionTest` 24 个 + 真实 ticket 回跳 1 个 + 过期窗口 1 个），
   12 个测试套件、0 failures / 0 errors。新增覆盖：白名单精确主机/子域/相似域名/带凭据 URL、来源去重与
   端口忽略、`fromCampus` 汇集学校与目录来源、中文拦截提示不泄露查询串、会话 JSON 严格四键
   与篡改拒绝、来源规范化去掉路径/查询/凭据、确认矩阵（无 probe、站外页、站外真实地址、
@@ -705,7 +705,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   `campus-db-10`、目录回退）、状态中文标签。
 - 构建：`gradlew.bat --no-daemon assembleDebug` → `BUILD SUCCESSFUL`；产物
   `app/build/outputs/apk/debug/app-debug.apk` **43,123,030 字节**，SHA-256
-  `A76DCEE354C52AE8BC434F453307EB991557F88BC5E8EFC37954A38609690E82`（真实账号实测后的
+  `C7817D2EB591047BB97E5D05D94095B9359DB08AA35C4B5D7C47BF8043947DE8`（过期窗口与桥归一化之后
   桥与解析修复版本）；仅有一条 `WebSettings.databaseEnabled` 弃用警告。
 - 模拟器验收（API 35 x86_64，`SciArk_API35`；本次启动的序列号为 `emulator-5554`，任务
   说明里的 `emulator-5556` 未在运行；设备真实网络可用，WebView 可加载真实站点）：
@@ -767,12 +767,33 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   主机名兜底**；IEEE 出处按 `Journal:/Book:/Conference:` 分段解析，不再把
   `Year: … | Volume: …` 带进题录；通用兜底跳过 `nav/header/footer/aside`、短标题与导航词。
 
+### M2.3.0 过期窗口与桥归一化（2026-11-24）
+
+- 问题：冷启动时校园源目录先返回、学校后返回，`reconcileCampusSession()` 用不完整白名单
+  把一条已确认记录降级为 `expired` **并写盘**，界面上就出现「来源已不在当前白名单」这种
+  与事实不符的原因，且记录不可逆地失效。
+- 修复：`CampusSessionRules.reconcileForDisplay(record, allowlist, allowlistReady)` 在
+  学校未就绪时原样返回；`AppViewModel` 以 `campus.selectedLoaded` 为就绪条件，并且**只更新
+  界面、不再写盘**。Android 同时补上与 Windows 一致的 8 小时窗口：
+  `expireIfStale()` + `staleMessage()`（坏时间戳按过期处理，不会永久显示「已登录」）。
+- 设备证据：种子 `authenticated` + 当前时间 → 冷启动后仍显示「已登录」
+  （`m2_3-session-cold-start-kept.png`）；种子 9 小时前的记录 → 「已过期」并显示
+  「上次确认是 2026-11-23 21:08:20 UTC…已超过 8 小时窗口；请重新登录确认。」
+  （`m2_3-session-expired-window.png`），`shared_prefs/campus_session.xml` 仍保留原始
+  `authenticated` 负载，证明降级只影响展示。
+- 桥归一化：`platforms/shared/campus-page.js` 的所有适配器统一走 `normalizeRecord()`，
+  输出固定 7 字段（`title/authors/year/venue/doi/abstract/url`），作者去重上限 50、年份
+  只接受 1000–2999（`2024年` → 2024）、DOI 去前缀/小写/去尾标点、URL 只留绝对 http(s)；
+  新增 Wiley 与 CQVIP 适配器。`assets/campus-page.js` 与 shared 副本逐字节一致
+  （SHA-256 前 16 位 `6C860C5EAD928DFE`）。`pnpm campus:check` 用 8 份脏夹具在隐藏
+  BrowserWindow 里跑通 **8/8 PASS**；WinUI 嵌入同一文件，改桥后需 `-t:Rebuild`。
+
 - 诚实边界：
-  - WinUI 走同一套契约与桥，但本轮未用真实账号复跑；GTK 无 GTK4 WebKit 绑定，仍是
+  - WinUI 已用同一真实账号复跑并入库 21 条（2026-11-24）；GTK 无 GTK4 WebKit 绑定，仍是
     系统浏览器 + RIS 交接。
   - CNKI 滑块验证码、万方/维普 `about:blank` 未绕过，属于站点侧限制；提取只在用户已
     打开的真实结果页上工作。
-  - 「已过期」仍由 JVM 测试覆盖，未在设备上通过真实换校复现。
+  - 「已过期」已补设备证据（2026-11-24：种子 9 小时前记录 → 「已过期」+ 8 小时窗口说明，prefs 仍保留原记录、不写坏），见下文「过期窗口」小节。
   - 站外拦截只覆盖顶层导航（新窗口与重定向），不拦截页面内子资源。
   - 未覆盖 ARM64 真机；`WebSettings.databaseEnabled` 弃用警告保留。
 

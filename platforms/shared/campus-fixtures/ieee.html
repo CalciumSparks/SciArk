@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>IEEE Xplore 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：ieee  |  命中：xpl-results-item 适配器
+      刻意做脏的数据：
+        · description 里混着 "Journal: …|Year: …|Volume: …|Pages: …"
+          -> venue 只能保留期刊/会议名，不能把 Year/Volume/Pages 带进题录
+        · 第 1 行标题含连续空格
+        · DOI 带 https://doi.org/ 前缀与大写字母
+        · 链接是相对地址
+    -->
+    <div class="results">
+      <xpl-results-item>
+        <h3><a href="/ieee/1">A   Unified  Framework for Medical Image Segmentation</a></h3>
+        <p class="description">Journal: IEEE Transactions on Medical Imaging|Year: 2024|Volume: 43|Pages: 100-110</p>
+        <div class="author">Wei Zhang;Na Li</div>
+        <span class="doi">https://doi.org/10.1109/TMI.2024.1234567</span>
+      </xpl-results-item>
+      <xpl-results-item>
+        <h3><a href="/ieee/2">Robust Speech Recognition under Noisy Conditions</a></h3>
+        <p class="description">Conference: IEEE International Conference on Acoustics|Year: 2023|Pages: 1-5</p>
+        <div class="author">Ming Chen;Lan Wu</div>
+        <span class="doi">https://doi.org/10.1109/ICASSP.2023.7654321</span>
+      </xpl-results-item>
+    </div>
+  </body>
+</html>

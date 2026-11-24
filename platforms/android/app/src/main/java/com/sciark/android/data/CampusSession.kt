@@ -29,6 +29,9 @@ object CampusSessionState {
 
     val all: List<String> = listOf(UNAUTHENTICATED, AUTHENTICATED, EXPIRED, BLOCKED)
 
+    /** 确认后多久仍可显示为「已登录」：与 Windows 端同一个 8 小时保守窗口。 */
+    const val SESSION_LIFETIME_HOURS: Long = 8
+
     fun isKnown(state: String): Boolean = state in all
 
     fun label(state: String): String = when (state) {
@@ -391,6 +394,55 @@ object CampusSessionRules {
         }
         return safe
     }
+
+    /**
+     * 供界面使用的核对：白名单尚未就绪（学校/目录还没读完）时保持原记录。
+     *
+     * 冷启动时校园源目录可能先于学校选择返回，此时白名单里还没有学校派生的 WebVPN 主机；
+     * 用不完整的白名单降级会把正常会话误判为「已过期」，所以只有全部输入就绪后才判断。
+     * 结果只影响展示，调用方不应写盘。
+     */
+    fun reconcileForDisplay(
+        record: CampusSessionRecord,
+        allowlist: CampusOriginAllowlist,
+        allowlistReady: Boolean,
+    ): CampusSessionRecord {
+        if (!allowlistReady) return CampusSessionCodec.sanitize(record)
+        return reconcile(record, allowlist)
+    }
+
+    /**
+     * 确认时间超过客户端 8 小时窗口后，记录只用于展示「已过期」，不能继续当作已登录。
+     *
+     * 与 Windows 端共用同一启发式：客户端无法知道学校门户真正何时失效，8 小时只是保守窗口；
+     * 时间戳无法解析时同样按过期处理，避免一条坏记录长期显示「已登录」。
+     */
+    fun expireIfStale(
+        record: CampusSessionRecord,
+        nowIso: String,
+        lifetimeHours: Long = CampusSessionState.SESSION_LIFETIME_HOURS,
+    ): CampusSessionRecord {
+        val safe = CampusSessionCodec.sanitize(record)
+        if (safe.state != CampusSessionState.AUTHENTICATED) return safe
+        if (!isStale(safe.lastCheckedAt, nowIso, lifetimeHours)) return safe
+        return safe.copy(state = CampusSessionState.EXPIRED)
+    }
+
+    fun isStale(lastCheckedAt: String, nowIso: String, lifetimeHours: Long = CampusSessionState.SESSION_LIFETIME_HOURS): Boolean {
+        val checked = parseInstant(lastCheckedAt) ?: return true
+        val now = parseInstant(nowIso) ?: return false
+        return now.isAfter(checked.plusSeconds(lifetimeHours * 3_600L))
+    }
+
+    /** 过期原因：说明时间窗口，避免把「时间到期」误读成「学校变更」。 */
+    fun staleMessage(origin: String, lastCheckedAt: String): String {
+        val label = lastCheckedAt.trim().take(19).replace('T', ' ').ifEmpty { "—" }
+        return "上次确认是 ${label} UTC（${origin.ifBlank { "—" }}），已超过 ${CampusSessionState.SESSION_LIFETIME_HOURS} 小时窗口；" +
+            "请重新登录确认。"
+    }
+
+    private fun parseInstant(value: String): java.time.Instant? =
+        runCatching { java.time.Instant.parse(value.trim()) }.getOrNull()
 
     fun expiredMessage(origin: String): String =
         "记录的校园登录来源 ${origin.ifBlank { "—" }} 已不在当前白名单（学校或校园源已变更）：" +

@@ -19,7 +19,8 @@
     "package:zip": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-green-zip.ps1",
     "build:web": "electron-vite build",
     "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=cjs --target=node20 --outfile=out/server/index.cjs --external:electron --external:@earendil-works/pi-coding-agent",
-    "web": "node out/server/index.cjs"
+    "web": "node out/server/index.cjs",
+    "campus:check": "electron scripts/check-campus-page.mjs"
   },
   "devDependencies": {
     "@phosphor-icons/react": "^2.1.10",

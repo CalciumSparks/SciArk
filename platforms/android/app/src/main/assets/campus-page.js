@@ -14,6 +14,15 @@
  *     -> { url, title, extraction: 'dom' | 'none', records[], warning? }
  *   window.sciarkCampus.fill(selector, value) -> boolean
  *   window.sciarkCampus.submit(selector)      -> boolean
+ *   window.sciarkCampus.normalizeRecord(record) -> CampusRecord
+ *
+ * M2.3.1: 所有适配器与通用兜底的输出都经过 `normalizeRecord`，因此八个校园来源
+ * 返回同一种题录形状 `{ title, authors[], year, venue, doi, abstract, url }`：
+ * 空白压缩、年份为整数（未知为 0）、DOI 统一小写并去掉尾部标点、URL 为 http(s)
+ * 绝对地址、作者去空去重。
+ *
+ * 逐来源夹具在 `platforms/shared/campus-fixtures/`，可重复检查命令：
+ * `pnpm campus:check`（scripts/check-campus-page.mjs，Electron 隐藏窗口）。
  *
  * Rules: only read structure; never submit forms, never read cookies, never
  * touch password values. Inputs of type `password` are reported as type only.
@@ -245,6 +254,85 @@
     return match ? parseInt(match[0], 10) : 0
   }
 
+  // ---- 题录归一化（M2.3.1）-------------------------------------------------
+  // 各来源的 DOM 千差万别：标题里可能有连续空白、作者列表可能重复或带空项、
+  // 年份可能是 "2024年" 或缺失、DOI 可能是大写且带句号、链接可能是相对地址。
+  // 所有适配器与 genericExtract 都走 normalizeRecord，保证原生客户端拿到同一种
+  // 题录形状，不需要各自再清洗。
+
+  function normalizeAuthors(value) {
+    var list = []
+    if (Array.isArray(value)) list = value
+    else if (typeof value === 'string') list = value.split(/[;；]/)
+    var out = []
+    var seen = {}
+    for (var i = 0; i < list.length; i += 1) {
+      var name = clean(list[i], 120)
+      if (!name) continue
+      var key = name.toLowerCase()
+      if (seen[key]) continue
+      seen[key] = true
+      out.push(name)
+    }
+    return out.slice(0, 50)
+  }
+
+  function normalizeYear(value) {
+    if (typeof value === 'number') {
+      if (!isFinite(value)) return 0
+      var numeric = Math.floor(value)
+      return numeric >= 1000 && numeric <= 2999 ? numeric : 0
+    }
+    var raw = clean(value, 60)
+    if (!raw) return 0
+    var parsed = parseInt(raw, 10)
+    if (!isNaN(parsed) && parsed >= 1000 && parsed <= 2999) return parsed
+    // "2024年" / "第3期 2024" / "Published 2024" 之类的文本再兜底找一次四位年份。
+    return yearFrom(raw) || 0
+  }
+
+  function normalizeDoi(value) {
+    var text = String(value == null ? '' : value)
+    var doi = text
+      .replace(/\s+/g, '')
+      .replace(/^doi\s*[:：]\s*/i, '')
+      .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+      .replace(/[.,;:，。；：、)\]}>'"”’]+$/, '')
+      .toLowerCase()
+    if (!/^10\.\d{4,9}\//.test(doi)) {
+      // 适配器偶尔会把整段摘要/引用当 DOI 候选，这里再按标准前缀捞一次。
+      var found = /10\.\d{4,9}\/[-._;()/:a-z0-9]+/i.exec(text)
+      doi = found ? found[0].replace(/[.,;:，。；：、]+$/, '').toLowerCase() : ''
+    }
+    return /^10\.\d{4,9}\/\S+$/.test(doi) ? doi.slice(0, 200) : ''
+  }
+
+  function normalizeUrl(value) {
+    var raw = String(value == null ? '' : value)
+    if (!raw.trim()) return ''
+    var absolute = absoluteUrl(raw)
+    // 题录链接只保留可直接打开的 http(s) 地址；javascript:/about:blank 一律丢弃。
+    return /^https?:\/\//i.test(absolute) ? absolute.slice(0, 1000) : ''
+  }
+
+  /**
+   * 统一题录字段。未知字段给安全空值，绝不抛错。
+   * @param {object} record 适配器或通用兜底产出的原始记录
+   * @returns {{title:string,authors:string[],year:number,venue:string,doi:string,abstract:string,url:string}}
+   */
+  function normalizeRecord(record) {
+    var source = record && typeof record === 'object' ? record : {}
+    return {
+      title: clean(source.title, 400),
+      authors: normalizeAuthors(source.authors),
+      year: normalizeYear(source.year),
+      venue: clean(source.venue, 200),
+      doi: normalizeDoi(source.doi),
+      abstract: clean(source.abstract, 1200),
+      url: normalizeUrl(source.url)
+    }
+  }
+
   var ADAPTERS = [
     {
       id: 'cnki',
@@ -359,6 +447,45 @@
       }
     },
     {
+      id: 'wiley',
+      probe: '.issue-item, [class*="issue-item__title"]',
+      test: function (host) {
+        return host.indexOf('wiley') >= 0 || host.indexOf('onlinelibrary') >= 0
+      },
+      rows: '.issue-item, li.issue-item',
+      map: function (row) {
+        var link = first(row, [
+          'a.issue-item__title',
+          'h2.issue-item__title a',
+          'h3.issue-item__title a',
+          '.issue-item__title a',
+          'h3 a',
+          '.title a'
+        ])
+        // Wiley 的 meta 形如
+        // "Journal of Food Science, Volume 12, Issue 3, Pages 100-110, 2024"，
+        // 整串当出处会把卷期页码带进题录，所以按逗号切分后跳过卷/期/页/年份段。
+        var meta = textOf(first(row, ['.issue-item__meta', '.meta__details', '.comma__meta']))
+        var venueParts = []
+        var parts = meta ? meta.split(/[,;]/) : []
+        for (var i = 0; i < parts.length; i += 1) {
+          var part = clean(parts[i], 160)
+          if (!part) continue
+          if (/^(?:vol|volume|iss|issue|no|number|page|pages|pp|doi|http|www)\b/i.test(part)) continue
+          if (/^[\d\s.:-]+$/.test(part)) continue
+          venueParts.push(part)
+        }
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.issue-item__authors', '.comma__author', '.authors', '.author']),
+          venue: clean(venueParts.join(', '), 160),
+          year: yearFrom(meta) || yearFrom(textOf(row)),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
       id: 'wanfang',
       probe: '.ResultList .Item, .normal-list .item',
       test: function (host) {
@@ -373,6 +500,25 @@
           authors: textList(row, ['.author', '.authors']),
           venue: textOf(first(row, ['.source', '.periodical'])),
           year: yearFrom(textOf(first(row, ['.date', '.year']))),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
+      id: 'cqvip',
+      probe: '.search-result-list .result-item, .cqvip-result-list .result-item',
+      test: function (host) {
+        return host.indexOf('cqvip') >= 0
+      },
+      rows: '.search-result-list .result-item, .cqvip-result-list .result-item',
+      map: function (row) {
+        var link = first(row, ['.title a', 'h3 a', 'a.title'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.periodical', '.journal'])),
+          year: yearFrom(textOf(first(row, ['.date', '.year', '.time']))),
           doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
         }
       }
@@ -400,7 +546,14 @@
           title: textOf(first(row, ['.gs_rt a', 'h3 a'])),
           url: absoluteUrl(link && link.getAttribute('href')),
           authors: authors,
-          venue: clean((meta.split('-')[1] || '').replace(/\d{4}/g, ''), 160),
+          // gs_a 形如 "张三, 李四 - 计算机学报, 2024 - 北京: 科学出版社"：去掉年份后
+          // 还要清掉残留的首尾逗号，否则出处末尾会挂一个 "计算机学报,"。
+          venue: clean(
+            (meta.split('-')[1] || '')
+              .replace(/\d{4}/g, '')
+              .replace(/^[\s,，;；]+|[\s,，;；]+$/g, ''),
+            160
+          ),
           year: yearFrom(meta),
           doi: ''
         }
@@ -430,19 +583,20 @@
         var link = first(row, ['a[href]'])
         if (!link) continue
         if (row.closest && row.closest('nav, header, footer, aside')) continue
-        var title = textOf(link)
-        if (title.length < 12) continue
-        if (/^(search|home|login|sign in|search history|browse|help|about|contact|menu|all)$/i.test(title)) continue
         var text = textOf(row)
-        records.push({
-          title: title,
+        // 通用兜底同样走 normalizeRecord，保证与适配器输出字段一致。
+        var record = normalizeRecord({
+          title: textOf(link),
           url: absoluteUrl(link.getAttribute('href')),
           authors: textList(row, ['.author', '.authors', '[class*="author" i]']),
           venue: textOf(first(row, ['.source', '.journal', '[class*="source" i]'])),
           year: yearFrom(text),
-          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(text) || [''])[0], 100),
+          doi: (/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(text) || [''])[0],
           abstract: ''
         })
+        if (record.title.length < 12) continue
+        if (/^(search|home|login|sign in|search history|browse|help|about|contact|menu|all)$/i.test(record.title)) continue
+        records.push(record)
       }
     }
     return records
@@ -510,8 +664,9 @@
       }
       for (var j = 0; j < nodes.length && records.length < max; j += 1) {
         try {
-          var mapped = adapter.map(nodes[j])
-          if (mapped && mapped.title && mapped.title.length > 3) records.push(mapped)
+          // 统一入口：适配器 map() 之后立刻归一化，客户端无需再各自清洗字段。
+          var mapped = normalizeRecord(adapter.map(nodes[j]))
+          if (mapped.title && mapped.title.length > 3) records.push(mapped)
         } catch (error) {
           /* skip malformed row */
         }
@@ -570,6 +725,7 @@
     probe: probe,
     extract: extract,
     fill: fill,
-    submit: submit
+    submit: submit,
+    normalizeRecord: normalizeRecord
   }
 })()

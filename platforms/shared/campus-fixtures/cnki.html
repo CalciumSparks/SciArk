@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>CNKI 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：cnki  |  命中：table.result-table-list 适配器
+      刻意做脏的数据，用来验证 normalizeRecord 是否真的兜住了：
+        · 第 1 行标题含连续空格                -> 空白必须被压缩
+        · 第 1 行作者列表重复（张三 出现两次）  -> authors 必须去重
+        · 出处两端带空格                        -> venue 必须 trim
+        · 日期带“年”字                          -> year 必须是整数 2024
+        · DOI 大写且带结尾句号                  -> doi 必须小写并去尾标点
+        · 链接是相对地址                        -> url 必须是绝对 http(s)
+    -->
+    <table class="result-table-list">
+      <tbody>
+        <tr>
+          <td class="name"><a href="/paper/cnki-1">深度  学习在  医学影像中的应用</a></td>
+          <td class="author">张三;李四;张三</td>
+          <td class="source"> 计算机学报 </td>
+          <td class="date">2024年</td>
+          <td class="doi">DOI: 10.1145/ABC.123.</td>
+        </tr>
+        <tr>
+          <td class="name"><a href="/paper/cnki-2">基于知识图谱的智能问答系统研究</a></td>
+          <td class="author">王五;赵六</td>
+          <td class="source">软件学报</td>
+          <td class="date">2022</td>
+          <td class="doi">10.1000/XYZ.456.</td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>
