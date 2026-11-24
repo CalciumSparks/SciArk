@@ -473,22 +473,27 @@ public sealed partial class CampusView : UserControl
 
             var cleared = CampusSessionStore.TryClear(out var sessionError);
             var deleted = CampusWebProfile.TryDeleteProfileDirectory(out var profileError);
+            var retryScheduled = false;
             if (deleted)
             {
                 CampusWebProfile.ClearResetMarker();
             }
             else
             {
-                CampusWebProfile.RequestReset();
+                retryScheduled = CampusWebProfile.RequestReset();
             }
+
+            var retryNote = retryScheduled
+                ? "已安排下次启动重试。"
+                : "本机无法写入重试标记，请在关闭本窗口后手动删除残留目录。";
 
             CampusSessionNoteText.Text = (cleared, deleted) switch
             {
                 (true, true) => "已退出并清除：本机登录记录与 WebView2 配置目录都已删除。",
-                (true, false) => "本机登录记录已清除，但 WebView2 配置目录仍被占用（可能还有校园窗口没关）；"
-                    + "已安排下次打开时重试。在清理完成前，请勿把本机登录视为已完全清除。",
+                (true, false) => "本机登录记录已清除。" + (profileError ?? "WebView2 配置目录未能删除。") +
+                    retryNote + "在清理完成前，请勿把本机登录视为已完全清除。",
                 (false, true) => "WebView2 配置目录已删除，但本机登录记录清除失败：" + sessionError,
-                (false, false) => "清除未完成：" + sessionError + " " + profileError,
+                (false, false) => "清除未完成：" + sessionError + " " + profileError + retryNote,
             };
             CampusSessionNoteText.Visibility = Visibility.Visible;
             RefreshSession();

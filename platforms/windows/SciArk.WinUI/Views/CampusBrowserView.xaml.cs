@@ -275,7 +275,13 @@ public sealed partial class CampusBrowserView : UserControl
 
     private WebView2 CreateWebView()
     {
-        var view = new WebView2();
+        // WebView2 由代码创建时默认按内容测量；显式 Stretch 并交给宿主 Grid 决定尺寸，
+        // 覆盖层从 Collapsed 变为 Visible 后会重新布局，不会停在 0×0。
+        var view = new WebView2
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
         view.CoreWebView2Initialized += OnCoreWebView2Initialized;
         CampusWebViewHost.Children.Add(view);
         return view;
@@ -1122,6 +1128,9 @@ public sealed partial class CampusBrowserView : UserControl
 
     private void ShowBlockedBanner(string? url, string? reason)
     {
+        // 拦截提示与加载失败面板互斥，避免同时显示两条互相矛盾的原因。
+        BrowserErrorBorder.Visibility = Visibility.Collapsed;
+        BrowserErrorText.Text = string.Empty;
         BlockedUrlText.Text = string.IsNullOrWhiteSpace(url) ? "（未知地址）" : url;
         BlockedReasonText.Text = (string.IsNullOrWhiteSpace(reason)
                 ? "该地址不在校园白名单内。"
@@ -1129,6 +1138,8 @@ public sealed partial class CampusBrowserView : UserControl
             + " 白名单只包含 literature.campusSources 的来源域名和所选学校的入口域名；"
             + "如学校登录需要其他域名，请改用「系统浏览器」。";
         BlockedBanner.Visibility = Visibility.Visible;
+        // 拦截提示必须真正可见：WebView2 用独立合成层，会盖住同级面板。
+        SetWebViewVisible(false);
     }
 
     private void HideBlockedBanner()
@@ -1136,6 +1147,7 @@ public sealed partial class CampusBrowserView : UserControl
         BlockedBanner.Visibility = Visibility.Collapsed;
         BlockedUrlText.Text = string.Empty;
         BlockedReasonText.Text = string.Empty;
+        SetWebViewVisible(true);
     }
 
     private void ShowSessionNote(string message)
@@ -1150,14 +1162,29 @@ public sealed partial class CampusBrowserView : UserControl
 
     private void ShowBrowserError(string message)
     {
+        BlockedBanner.Visibility = Visibility.Collapsed;
+        BlockedUrlText.Text = string.Empty;
+        BlockedReasonText.Text = string.Empty;
         BrowserErrorText.Text = message;
         BrowserErrorBorder.Visibility = Visibility.Visible;
+        BrowserStatusText.Text = message;
+        // WebView2 的页面由独立合成层绘制，会盖住同级的错误面板；出错时先收起它。
+        SetWebViewVisible(false);
+    }
+
+    private void SetWebViewVisible(bool visible)
+    {
+        if (_webView is { } view)
+        {
+            view.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void HideBrowserError()
     {
         BrowserErrorText.Text = string.Empty;
         BrowserErrorBorder.Visibility = Visibility.Collapsed;
+        SetWebViewVisible(true);
     }
 
     private void ShowExtractNote(string message)

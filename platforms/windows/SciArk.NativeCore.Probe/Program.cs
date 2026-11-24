@@ -1732,6 +1732,56 @@ try
     Check("profile delete refuses a path outside campus-webview",
         !CampusWebProfile.TryDeleteDirectory(Path.GetTempPath(), out var refusal)
         && !string.IsNullOrWhiteSpace(refusal));
+
+    // 一个候选目录被占用时，其余候选仍必须被删：否则登出会把真正持有 Cookie 的回退配置留下。
+    var deletable = Path.Combine(probeScratchRoot, "sciark-probe-campus-webview-" + Guid.NewGuid().ToString("N"));
+    var locked = Path.Combine(probeScratchRoot, "sciark-probe-campus-webview-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(Path.Combine(deletable, "Default"));
+    File.WriteAllText(Path.Combine(deletable, "Default", "Preferences"), "{}");
+    Directory.CreateDirectory(Path.Combine(locked, "Default"));
+    var lockedFile = Path.Combine(locked, "Default", "Preferences");
+    File.WriteAllText(lockedFile, "{}");
+    try
+    {
+        using (new FileStream(lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var deletedAll = CampusWebProfile.TryDeleteDirectories(
+                new[] { locked, deletable }, out var multiError);
+            Check("profile delete keeps going after one candidate is locked",
+                !deletedAll
+                && !Directory.Exists(deletable)
+                && Directory.Exists(locked)
+                && (multiError ?? string.Empty).Contains("未能删除", StringComparison.Ordinal),
+                multiError);
+        }
+
+        const string resetMarker = "campus-webview.reset";
+        var markerCandidates = CampusWebProfile.ResetMarkerCandidates();
+        Check("reset marker falls back past the default root",
+            markerCandidates.Count >= 2
+            && markerCandidates.All(path => path.EndsWith(resetMarker, StringComparison.Ordinal))
+            && markerCandidates[0].StartsWith(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                StringComparison.OrdinalIgnoreCase),
+            string.Join(" | ", markerCandidates));
+    }
+    finally
+    {
+        foreach (var leftover in new[] { deletable, locked })
+        {
+            try
+            {
+                if (Directory.Exists(leftover))
+                {
+                    Directory.Delete(leftover, recursive: true);
+                }
+            }
+            catch (Exception)
+            {
+                // Best effort cleanup only.
+            }
+        }
+    }
 }
 finally
 {

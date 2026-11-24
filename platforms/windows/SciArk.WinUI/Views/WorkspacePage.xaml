@@ -780,6 +780,7 @@
 
         <!-- ==================================================== campus browser (M2.5) -->
         <views:CampusBrowserView x:Name="CampusBrowserOverlay"
+                                 Grid.RowSpan="4"
                                  Grid.ColumnSpan="2"
                                  Visibility="Collapsed"
                                  CloseRequested="OnCampusBrowserCloseRequested"

@@ -264,10 +264,15 @@ DLL；0.8.0 上学校检索 / 选择 / 33 个源仍可用，页面结构面板�
 - **我已登录**：点击后先注入共享桥执行 `sciarkCampus.probe()` 读取当前页 URL / 登录墙 / 验证码，
   再经 `CampusLoginGate` 判定：不在白名单 → 拒绝并提示；登录墙 / 验证码 → 记录为「被拦截」；
   其余才记录「已登录（用户确认，时间）」。绝不因为一次跳转就报告已登录
-- **退出并清除**：确认后释放 WebView2、调用 `CoreWebView2Profile.Delete()` 并尽力删除
-  `%LOCALAPPDATA%\SciArk\campus-webview`，同时清除本地记录；目录被占用删不掉时写入
-  `campus-webview.reset` 标记，下次打开浮层前重试。结果按「已删除 / 关闭窗口后删除 / 删除失败」
-  如实显示，不谎报
+- **退出并清除**：确认后释放 WebView2、调用 `CoreWebView2Profile.Delete()` 并删除**每一个**候选配置目录
+  （`%LOCALAPPDATA%\SciArk\campus-webview` → 数据目录 → `%TEMP%`），同时清除本地记录；某个目录被策略拒绝
+  或仍被占用时，其余目录照样删除，提示里列出仍然存在的路径与原因，并在可写位置写入
+  `campus-webview.reset` 标记供下次打开时重试（标记本身也按同一顺序回退，写不进去就不承诺重试）
+- **错误路径（M2.3.3）**：地址栏只接受 http(s)，其他协议直接提示「地址无效」；站外地址显示
+  「已拦截这次跳转」+ 完整 URL + 原因；这两种面板与加载失败面板互斥，显示时会收起 WebView2 页面层
+  （否则面板会被页面合成层盖住）；会话文件损坏时提示「记录格式无效，已按未登录处理」并保持未登录。
+  证据：`docs/screenshots/m2_3_3-logout-partial.png`、`m2_3_3-blocked-origin.png`、
+  `m2_3_3-scheme-rejected.png`、`m2_3_3-corrupt-session.png`、`m2_3_3-overlay-maximized.png`
 - **不做的事**：不要求用户在 SciArk 里输入密码、不读密码框、不导出 Cookie、不自动提交登录表单、
   不在后台刷新会话、不把未登录页面上的条目当成校园检索结果；CARSI / 学校 SSO 的跳转目标若不在
   白名单会被拦截，界面提示改用「系统浏览器」或 RIS 导入

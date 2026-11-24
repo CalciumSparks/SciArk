@@ -656,6 +656,7 @@ private fun CampusLoginSection(
     session: CampusSessionUiState,
     callbacks: CampusCallbacks,
 ) {
+    var logoutConfirmOpen by remember { mutableStateOf(false) }
     val (pillContainer, pillContent) = when (session.state) {
         CampusSessionState.AUTHENTICATED -> Signal to Ink
         CampusSessionState.EXPIRED, CampusSessionState.BLOCKED -> RustSoft to Rust
@@ -696,11 +697,34 @@ private fun CampusLoginSection(
         )
         Spacer(Modifier.width(8.dp))
         TextButton(
-            onClick = callbacks.onLogout,
+            onClick = { logoutConfirmOpen = true },
             enabled = session.record.state != CampusSessionState.UNAUTHENTICATED || session.blocked,
         ) {
             Text("退出并清除")
         }
+    }
+    if (logoutConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { logoutConfirmOpen = false },
+            title = { Text("退出并清除本地校园登录？") },
+            text = {
+                Text(
+                    "会删除本机的登录记录，并清空校园窗口的 Cookie 与 WebStorage；" +
+                        "不会影响学校账号，也不会改动已收入的文献。下次使用需要重新登录。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        logoutConfirmOpen = false
+                        callbacks.onLogout()
+                    },
+                ) { Text("退出并清除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { logoutConfirmOpen = false }) { Text("取消") }
+            },
+        )
     }
     session.message?.let { message ->
         Spacer(Modifier.height(4.dp))

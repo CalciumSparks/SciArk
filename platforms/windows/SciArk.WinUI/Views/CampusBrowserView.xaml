@@ -102,7 +102,7 @@
                 <Grid Grid.Row="2" ColumnSpacing="12" MinHeight="420">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="380" />
+                        <ColumnDefinition Width="0.36*" MinWidth="300" MaxWidth="400" />
                     </Grid.ColumnDefinitions>
 
                     <Border

@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -449,6 +450,7 @@ private fun CampusSessionBar(
     onLogout: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var logoutConfirmOpen by remember { mutableStateOf(false) }
     val pillContainer = when (session.state) {
         CampusSessionState.AUTHENTICATED -> PineSoft
         CampusSessionState.EXPIRED, CampusSessionState.BLOCKED -> RustSoft
@@ -494,7 +496,7 @@ private fun CampusSessionBar(
                 modifier = Modifier.width(130.dp),
             )
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onLogout, enabled = !confirming) {
+            TextButton(onClick = { logoutConfirmOpen = true }, enabled = !confirming) {
                 Text("退出并清除", style = MaterialTheme.typography.labelLarge, color = Rust)
             }
             Spacer(Modifier.weight(1f))
@@ -504,6 +506,29 @@ private fun CampusSessionBar(
                 }
             }
         }
+    }
+    if (logoutConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { logoutConfirmOpen = false },
+            title = { Text("退出并清除本地校园登录？") },
+            text = {
+                Text(
+                    "会删除本机的登录记录，并清空校园窗口的 Cookie 与 WebStorage；" +
+                        "不会影响学校账号，也不会改动已收入的文献。下次使用需要重新登录。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        logoutConfirmOpen = false
+                        onLogout()
+                    },
+                ) { Text("退出并清除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { logoutConfirmOpen = false }) { Text("取消") }
+            },
+        )
     }
 }
 

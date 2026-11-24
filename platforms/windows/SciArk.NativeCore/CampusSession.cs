@@ -221,6 +221,12 @@ public static class CampusSessionStore
             record = parsed;
             return true;
         }
+        catch (JsonException ex)
+        {
+            // 用户可见的是一句中文原因；原始解析细节保留在括号里便于排查，不把记录内容回显。
+            error = "读取本地登录记录失败：记录格式无效，已按未登录处理（" + ex.Message + "）。";
+            return false;
+        }
         catch (Exception ex)
         {
             error = "读取本地登录记录失败：" + ex.Message;
@@ -911,33 +917,103 @@ public static class CampusWebProfile
 
     public static string ResetMarkerPath => Path.Combine(RootDirectory, ResetMarkerName);
 
-    public static bool HasPendingReset() => File.Exists(ResetMarkerPath);
-
-    public static void RequestReset()
+    /// <summary>
+    /// Marker locations in preference order: the default root, the data directory and the temp
+    /// directory. Managed hosts that deny <c>%LOCALAPPDATA%\SciArk</c> still get a retry marker.
+    /// </summary>
+    public static IReadOnlyList<string> ResetMarkerCandidates()
     {
+        var candidates = new List<string>();
+
+        void Add(string? directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return;
+            }
+
+            string path;
+            try
+            {
+                path = Path.Combine(directory, ResetMarkerName);
+            }
+            catch (ArgumentException)
+            {
+                return;
+            }
+
+            foreach (var existing in candidates)
+            {
+                if (string.Equals(existing, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+
+            candidates.Add(path);
+        }
+
+        Add(RootDirectory);
+
         try
         {
-            Directory.CreateDirectory(RootDirectory);
-            File.WriteAllText(ResetMarkerPath, "pending", new UTF8Encoding(false));
+            Add(DataDirectoryPreference.DescribeCurrentTarget().DataDir);
         }
-        catch (Exception)
+        catch
         {
-            // The caller still deleted the session record; a later explicit 退出并清除 can retry.
+            // A missing preference file is not an error; the default root is still tried first.
         }
+
+        Add(Path.Combine(Path.GetTempPath(), "SciArk"));
+        return candidates;
+    }
+
+    public static bool HasPendingReset() => ResetMarkerCandidates().Any(File.Exists);
+
+    /// <summary>
+    /// Writes the retry marker. Returns false when no location was writable so the caller can avoid
+    /// promising a retry that will never happen.
+    /// </summary>
+    public static bool RequestReset()
+    {
+        var written = false;
+        foreach (var path in ResetMarkerCandidates())
+        {
+            try
+            {
+                var directory = Path.GetDirectoryName(path);
+                if (!string.IsNullOrWhiteSpace(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                File.WriteAllText(path, "pending", new UTF8Encoding(false));
+                written = true;
+            }
+            catch (Exception)
+            {
+                // Keep trying the remaining locations.
+            }
+        }
+
+        return written;
     }
 
     public static void ClearResetMarker()
     {
-        try
+        foreach (var path in ResetMarkerCandidates())
         {
-            if (File.Exists(ResetMarkerPath))
+            try
             {
-                File.Delete(ResetMarkerPath);
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
             }
-        }
-        catch (Exception)
-        {
-            // Best effort: leaving the marker only forces one more delete attempt later.
+            catch (Exception)
+            {
+                // Best effort: leaving the marker only forces one more delete attempt later.
+            }
         }
     }
 
@@ -991,19 +1067,51 @@ public static class CampusWebProfile
         return unique;
     }
 
-    public static bool TryDeleteProfileDirectory(out string? error)
+    /// <summary>
+    /// Deletes every candidate profile folder, even when one of them cannot be removed.
+    /// </summary>
+    /// <remarks>
+    /// Managed hosts can deny deletion of <c>%LOCALAPPDATA%\SciArk\campus-webview</c> while the window
+    /// actually ran on a fallback profile. Returning on the first failure would leave the profile that
+    /// holds the cookies behind, so each candidate is attempted independently and the error carries
+    /// the paths that still exist. The caller keeps the reset marker and retries on the next launch.
+    /// </remarks>
+    public static bool TryDeleteProfileDirectory(out string? error) =>
+        TryDeleteDirectories(ProfileCandidates(), out error);
+
+    /// <summary>
+    /// Deletes each directory independently. A failure leaves the rest of the work done and reports
+    /// every path that still exists, so a locked fallback cannot hide behind an unremovable primary.
+    /// </summary>
+    public static bool TryDeleteDirectories(IEnumerable<string> directories, out string? error)
     {
         error = null;
-        foreach (var candidate in ProfileCandidates())
+        var failures = new List<string>();
+        foreach (var candidate in directories)
         {
-            if (!TryDeleteDirectory(candidate, out var candidateError))
+            if (string.IsNullOrWhiteSpace(candidate))
             {
-                error = candidateError;
-                return false;
+                continue;
+            }
+
+            if (!Directory.Exists(candidate))
+            {
+                continue;
+            }
+
+            if (!TryDeleteDirectory(candidate, out var candidateError) && Directory.Exists(candidate))
+            {
+                failures.Add(candidate + "（" + (candidateError ?? "未知原因") + "）");
             }
         }
 
-        return true;
+        if (failures.Count == 0)
+        {
+            return true;
+        }
+
+        error = "以下校园配置目录未能删除：" + string.Join("；", failures) + "。其余目录已清除。";
+        return false;
     }
 
     public static bool TryApplyPendingReset(out string? error)

@@ -695,6 +695,12 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   显示状态 Pill（未登录/已登录/已过期/被拦截）、一行诚实说明、「我已登录」「退出并清除」
   与状态反馈。文献雷达「校园认证」卡片新增「应用内登录」小节，`CampusCallbacks` 增加
   `onOpenLogin/onLogout/onDismissSessionFeedback`。
+- 「退出并清除」（M2.3.3）：文献雷达卡片与校园窗口内的两个入口都会先弹出确认框
+  「退出并清除本地校园登录？」，说明会删除本机记录、清空 Cookie 与 WebStorage，但不会影响
+  学校账号或已收入文献；「取消」保持原记录不变，「退出并清除」才真正清理（`campus_session.xml`
+  变为空 `<map />`，`app_webview/Default/Cookies` 查询为 0 行）。此前是一点即清，属于破坏性
+  操作缺少确认的真实缺陷。证据：`docs/screenshots/m2_3_3-logout-confirm.png`、
+  `m2_3_3-logout-cleared.png`。
 - JVM 测试：`gradlew.bat --no-daemon testDebugUnitTest` → `BUILD SUCCESSFUL`，
   **155 个测试全部通过**（129 个基线 + `CampusSessionTest` 24 个 + 真实 ticket 回跳 1 个 + 过期窗口 1 个），
   12 个测试套件、0 failures / 0 errors。新增覆盖：白名单精确主机/子域/相似域名/带凭据 URL、来源去重与
@@ -705,7 +711,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   `campus-db-10`、目录回退）、状态中文标签。
 - 构建：`gradlew.bat --no-daemon assembleDebug` → `BUILD SUCCESSFUL`；产物
   `app/build/outputs/apk/debug/app-debug.apk` **43,123,030 字节**，SHA-256
-  `C7817D2EB591047BB97E5D05D94095B9359DB08AA35C4B5D7C47BF8043947DE8`（过期窗口与桥归一化之后
+  `C0DCB6A5F946D2C67C6980AA8C0E137DC24EA8B836C55833DEE16D5E0A1A31B5`（过期窗口与桥归一化之后
   桥与解析修复版本）；仅有一条 `WebSettings.databaseEnabled` 弃用警告。
 - 模拟器验收（API 35 x86_64，`SciArk_API35`；本次启动的序列号为 `emulator-5554`，任务
   说明里的 `emulator-5556` 未在运行；设备真实网络可用，WebView 可加载真实站点）：
