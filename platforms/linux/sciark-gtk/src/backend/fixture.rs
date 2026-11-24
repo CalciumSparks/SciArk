@@ -167,6 +167,15 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有写作草稿库：版本历史与快照需要 native core（去掉 --fixture 启动）。",
             ),
+            // M3.3 结构化引用也落在 SQLite 的 draft_citations 表：样例后端返回空
+            // 列表会让界面看起来「引用已建好」，所以这里明确不可用，不伪造节点。
+            "drafts.citations" | "drafts.saveCitation" | "drafts.deleteCitation" => {
+                envelope::response_error(
+                    &id,
+                    "unavailable",
+                    "样例后端没有写作草稿库：结构化引用需要 native core（去掉 --fixture 启动）。",
+                )
+            }
             // 模板目录是 core 内置的静态数据，不依赖数据库：照抄 M3.2 参考 payload。
             "drafts.templates" => envelope::response_ok(&id, templates()),
             // BibTeX 由已入库文献生成，样例后端没有文献库。
@@ -662,6 +671,35 @@ mod tests {
             "{}",
             error.user_message()
         );
+    }
+
+    #[test]
+    fn m33_citation_methods_stay_unavailable_in_fixture_mode() {
+        let fixture = sample();
+        for method in [
+            "drafts.citations",
+            "drafts.saveCitation",
+            "drafts.deleteCitation",
+        ] {
+            let request = envelope::request(
+                "c18",
+                method,
+                json!({
+                    "projectId": "p1",
+                    "draftId": "d1",
+                    "id": "cite-1",
+                    "citation": { "paperId": "paper-1", "locator": "p. 12" }
+                }),
+            );
+            let error = envelope::parse_response(&fixture.handle(&request), "c18")
+                .expect_err("样例后端不应伪造结构化引用");
+            assert_eq!(error.code(), Some("unavailable"), "{method}");
+            assert!(
+                error.user_message().contains("结构化引用"),
+                "{method} 的错误文案必须说明不提供结构化引用：{}",
+                error.user_message()
+            );
+        }
     }
 
     #[test]

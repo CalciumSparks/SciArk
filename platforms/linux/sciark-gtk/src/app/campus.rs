@@ -1,10 +1,10 @@
 //! M2.4 / M2.5 campus UI.
 //!
-//! GTK 4 has no usable WebKitGTK 6.0 Rust binding, so this client deliberately
-//! has no embedded campus browser and cannot probe a page DOM itself. The M2.4
-//! school picker and the derived `campus-db-N` entry list live here, and the
-//! M2.5 page-schema manager accepts probe fixtures captured by the Electron
-//! client (or by hand).
+//! The embedded campus browser lives in [`super::campus_browser`] (WebKitGTK
+//! 6.0 / GTK 4). This module keeps the M2.4 school picker, the derived
+//! `campus-db-N` entry list, and the M2.5 page-schema manager (import JSON,
+//! probe-generated rules, saved rules). Entry rows can either open the in-app
+//! browser or fall back to the system browser.
 //!
 //! All state-changing work goes through `CoreClient` -> core. In particular we
 //! never clear the selected school by writing `campus.school: null`: core 0.9.0
@@ -21,7 +21,7 @@ use serde_json::Value;
 use super::AppState;
 use crate::backend::{
     parse_campus_page_schema, CampusPageSchema, CampusSchoolSelection, CampusSchoolSummary,
-    CampusSource, CoreError, CAMPUS_PAGE_FIELDS,
+    CampusSource, CoreError, ProjectSummary, CAMPUS_PAGE_FIELDS,
 };
 
 const SEARCH_LIMIT: u32 = 30;
@@ -76,8 +76,15 @@ const SAMPLE_PROBE: &str = r#"{
 }"#;
 
 /// M2.4: campus sources, with a current-school card and core-derived WebVPN URLs.
-pub fn open_campus_sources(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
-    let window = dialog_window(anchor, "校园认证源 · M2.4", 720, 780);
+///
+/// Entry rows open the in-app WebKitGTK browser ([`super::campus_browser`]) or,
+/// as a fallback, the system browser.
+pub fn open_campus_sources(
+    state: &Rc<AppState>,
+    project: Option<&ProjectSummary>,
+    anchor: &impl IsA<gtk::Widget>,
+) {
+    let window = dialog_window(anchor, "校园认证源 · M2.4", 760, 800);
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 10);
     outer.set_margin_top(14);
     outer.set_margin_bottom(14);
@@ -90,9 +97,9 @@ pub fn open_campus_sources(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>)
     outer.append(&title);
 
     let note = gtk::Label::new(Some(
-        "GTK 4 没有可用的 WebKitGTK 6.0 Rust 绑定，因此本轮没有内嵌校园浏览器。\
-         入口一律交给系统浏览器打开；检索结果请用 Electron 端导出 RIS 后回到「已收入文献」导入。\
-         SciArk 不保存校园账号、Cookie 或 WebVPN 会话。",
+        "入口可在应用内「校园登录」窗口打开（GTK 内嵌 WebKitGTK 6.0）：完成学校登录、检索后直接提取文献并收入当前课题。\
+         也可以用系统浏览器打开，再用 Electron 端导出的 RIS 回到「已收入文献」导入。\
+         SciArk 不保存校园账号、Cookie 或 WebVPN 会话；本机只记录登录状态与时间。",
     ));
     note.set_xalign(0.0);
     note.set_wrap(true);
@@ -152,6 +159,7 @@ pub fn open_campus_sources(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>)
 
     let reload: Rc<dyn Fn()> = {
         let state = state.clone();
+        let project = project.cloned();
         let card_label = card_label.clone();
         let hint = hint.clone();
         let list = list.clone();
@@ -215,6 +223,8 @@ pub fn open_campus_sources(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>)
                     &source,
                     url.as_deref(),
                     derived_url.is_some(),
+                    &state,
+                    project.as_ref(),
                     &window,
                 ));
             }
@@ -258,6 +268,8 @@ fn campus_source_row(
     source: &CampusSource,
     url: Option<&str>,
     derived: bool,
+    state: &Rc<AppState>,
+    project: Option<&ProjectSummary>,
     window: &gtk::Window,
 ) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -288,13 +300,34 @@ fn campus_source_row(
     match url {
         Some(url) if !url.trim().is_empty() => {
             let url = url.to_string();
-            let open = gtk::Button::with_label("打开");
-            open.set_tooltip_text(Some(&url));
-            open.connect_clicked({
+            let in_app = gtk::Button::with_label("在应用内打开");
+            in_app.set_tooltip_text(Some(
+                "在本应用的 WebKitGTK 窗口中打开：可登录学校、检索并直接提取文献",
+            ));
+            in_app.connect_clicked({
+                let state = state.clone();
+                let project = project.cloned();
+                let window = window.clone();
+                let source_id = source.id.clone();
+                let url = url.clone();
+                move |_| {
+                    super::campus_browser::open(
+                        &state,
+                        project.as_ref(),
+                        Some(&source_id),
+                        Some(&url),
+                        &window,
+                    );
+                }
+            });
+            let external = gtk::Button::with_label("系统浏览器");
+            external.set_tooltip_text(Some(&url));
+            external.connect_clicked({
                 let window = window.clone();
                 move |_| open_external(&window, &url)
             });
-            row.append(&open);
+            row.append(&in_app);
+            row.append(&external);
         }
         _ => {
             let manual = gtk::Label::new(Some("需手动进入"));
@@ -325,7 +358,7 @@ pub fn open_school_picker(
 
     let note = gtk::Label::new(Some(
         "检索走 core 的校园注册表，应用后 core 会把选校结果写入 settings.json 的 campus.school。\
-         本轮 GTK 没有内嵌浏览器，派生 WebVPN 入口仍在系统浏览器打开。",
+         派生 WebVPN 入口默认在应用内「校园登录」窗口打开，也可以改用系统浏览器。",
     ));
     note.set_xalign(0.0);
     note.set_wrap(true);
@@ -1155,7 +1188,7 @@ fn short_id(id: &str) -> String {
 fn school_card_text(selection: Option<&CampusSchoolSelection>) -> String {
     let Some(selection) = selection else {
         return "当前学校：未选择\n\
-                选校后 core 会派生 campus-db-1…30 的 WebVPN 入口。本客户端没有内嵌浏览器，入口仍在系统浏览器打开。\n\
+                选校后 core 会派生 campus-db-1…30 的 WebVPN 入口。入口可以在应用内「校园登录」窗口（WebKitGTK 6.0）打开，也可以用系统浏览器打开。\n\
                 core 没有清除学校的方法，所以这里不提供「清除」；直接改选另一所学校即可覆盖。"
             .to_string();
     };
@@ -1199,9 +1232,10 @@ fn or_unknown(value: &str) -> &str {
     }
 }
 
-/// M2.3 URLs carry a `{q}` placeholder; the GTK client has no in-app query box,
-/// so drop the placeholder and its query segment before opening the system browser.
-fn campus_entry_url(raw: &str) -> String {
+/// M2.3 URLs carry a `{q}` placeholder; the campus sources dialog has no query
+/// box, so drop the placeholder and its query segment before handing the entry
+/// to the in-app browser or the system browser.
+pub(super) fn campus_entry_url(raw: &str) -> String {
     let url = raw.trim();
     match url.find("{q}") {
         Some(index) => {

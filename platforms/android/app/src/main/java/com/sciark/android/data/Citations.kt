@@ -15,6 +15,19 @@ data class CitationUiState(
     val inserting: Boolean = false,
     val insertError: String? = null,
     val lastInsertedKeys: List<String> = emptyList(),
+    // M3.3 结构化引用节点（drafts.citations）：与上面的 \cite 面板共存。
+    val structuredOpen: Boolean = false,
+    val nodes: List<CitationNode> = emptyList(),
+    val nodesLoading: Boolean = false,
+    val nodesLoaded: Boolean = false,
+    val nodesError: String? = null,
+    val nodeSaving: Boolean = false,
+    val nodeError: String? = null,
+    val nodePaperId: String = "",
+    val nodeLocator: String = "",
+    val nodePrefix: String = "",
+    val nodeSuffix: String = "",
+    val lastInsertedMarker: String = "",
 )
 
 /** 插入引用后的文本与新的光标位置。 */
@@ -35,7 +48,8 @@ data class CitationInsertion(
 object CitationText {
     private const val BIB_BEGIN = "\\begin{thebibliography}"
     private const val BIB_END = "\\end{thebibliography}"
-    private val BIBITEM = Regex("""\\bibitem(?:\[[^\]]*])?\{([^}]*)}""")
+    // Android 的 ICU 正则不接受 `[^\]]` 写法，改用首字符为 `]` 的字符类，保持跨 JVM/ICU 一致。
+    private val BIBITEM = Regex("""\\bibitem(?:\[[^]]*\])?\{([^}]*)\}""")
 
     fun sanitizeKeys(keys: List<String>): List<String> = keys
         .map { it.trim() }

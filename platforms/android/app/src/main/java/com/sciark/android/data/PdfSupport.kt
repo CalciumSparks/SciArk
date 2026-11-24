@@ -118,6 +118,8 @@ data class PdfPreviewUiState(
     val size: Long = 0,
     val pageCount: Int = 0,
     val pageIndex: Int = 0,
+    /** M3.3 标注状态与预览一起流转，关闭对话框时整体重置。 */
+    val annotations: PdfAnnotationUiState = PdfAnnotationUiState(),
 ) {
     val hasFile: Boolean
         get() = path.isNotBlank() && !loading && error == null

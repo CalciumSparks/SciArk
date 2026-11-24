@@ -13,10 +13,13 @@ core/
 │   │                     index (Electron recent-projects fallback), papers,
 │   │                     drafts, versions, templates, bibtex, latex
 │   │                     (optional Tectonic), literature (Crossref/OpenAlex),
+│   │                     annotations, citations, annotated_pdf (lopdf),
 │   │                     storage errors
 │   ├── tests/            contract, C ABI, M2/M3 integration tests + fixtures;
 │   │                     M3.1 latex tests use a stub Tectonic executable;
 │   │                     M3.2 tests cover templates, versions and BibTeX;
+│   │                     M3.3 tests cover annotations, flattened PDFs and
+│   │                     citation nodes;
 │   │                     M2.2 tests cover PDF import, read and legacy schemas
 ├── scripts/              smoke-abi.ps1, smoke-m2.ps1, smoke-m2_2.ps1, smoke-m3.ps1,
 │                         smoke-m3_2.ps1 (Windows C ABI round-trips)
@@ -275,6 +278,58 @@ payloads are in `platforms/shared/native-m3_2.sample.json`; tests are in
 `sciark-core/tests/m3_2.rs`. A cold Tectonic bundle download can exceed the 75-second
 compile budget; pre-warm `SCIARK_TECTONIC_CACHE` before the first in-app compile.
 
+## M3.3: annotations, flattened PDFs and citation nodes
+
+M3.3 shipped `core.version` `0.10.0` (contract still `1`). PDF flattening uses `lopdf`
+pinned to `0.36` with default features off — `0.36` is the newest release whose MSRV
+(1.74) still fits this workspace, and the default `chrono`/`jiff`/`rayon`/`time`
+features are not needed.
+
+- **`papers.annotations`** — `{projectId,paperId}` → `{annotations:PaperAnnotation[]}`.
+  Ordered by page, then creation time, then id. A missing database, a missing table or an
+  unknown paper is an empty list, never an error, so legacy profiles stay readable and
+  read-only calls remain side-effect free.
+- **`PaperAnnotation`** — `id`, `paperId`, `page` (1-based), `kind`
+  (`highlight|ink|note|rect`), `color` (`#rrggbb`, default `#f2c14e`), `opacity`
+  (default `0.35`, clamped to `0.05..1.0`), `rect {x,y,w,h}`, `quads [{x,y,w,h}]`,
+  `points [{x,y}]`, `strokeWidth` (default `0.003`, clamped to `0.0005..0.02`),
+  `note`, `quote`, `createdAt`, `updatedAt`. Geometry is normalized to the displayed page
+  box (`0..1`, origin top-left), so it survives zoom and HiDPI rendering; `rect` is
+  required for `highlight`/`rect`/`note` and stays `null` for `ink`, `quads` defaults to
+  `[rect]`, and `points` is required for `ink` with 2–4000 finite points. `note`/`quote`
+  are trimmed and capped at 2000 characters.
+- **`papers.saveAnnotation`** — `{projectId,paperId,annotation}` → `{annotation,
+  annotations}`. Upserts by `annotation.id` (an empty/absent id becomes a UUID v4) and
+  keeps `createdAt` on update. The project and the paper must exist (`not_found`);
+  malformed payloads are `invalid_params` and never write.
+- **`papers.deleteAnnotation`** — `{projectId,paperId,id}` → `{deleted,annotations}`.
+  Deleting an unknown id answers `deleted:false` idempotently and is never an error.
+- **`papers.annotatedPdf`** — `{projectId,paperId}` → `{path,pages,annotations}`. Writes
+  a copy to `<project dir>/exports/<paperId>-annotated.pdf` and never touches the stored
+  attachment; the path is absolute, `pages` is the document page count and `annotations`
+  counts the marks that were actually drawn (marks on pages the document does not have
+  are skipped). Highlights and rects become translucent fills, ink becomes a polyline,
+  notes get a small filled marker. Translation is rotation aware: it uses the inherited
+  `/Rotate`, `CropBox`/`MediaBox` and origin offset, appends one uncompressed content
+  stream per page, and adds the alpha only to that page's cloned `/Resources`
+  (`/ExtGState`), so other pages are untouched. With no marks to draw the export is a
+  byte-identical copy. A missing attachment is `not_found`; an unparsable or encrypted
+  PDF is `internal_error` with an English message for logs/telemetry.
+- **`drafts.citations`** — `{projectId,draftId}` → `{citations:CitationNode[]}`, oldest
+  first. **`CitationNode`** — `id`, `paperId`, `marker`, `key`, `prefix`, `suffix`,
+  `locator`, `createdAt`. **`drafts.saveCitation`** — `{projectId,draftId,citation}` →
+  `{citation,citations}`. Upserts by `citation.id`; the draft and the paper must exist
+  (`not_found`). When `marker` is omitted the core computes `[P<n>]`, where `n` is the
+  paper's 1-based position in `papers.list`, so the client never has to agree on an
+  ordering. `marker`/`key`/`prefix`/`suffix`/`locator` are trimmed and capped at 200
+  characters. **`drafts.deleteCitation`** — `{projectId,draftId,id}` →
+  `{deleted,citations}`, idempotent like annotations.
+
+Schema additions are additive and created on first write only: `paper_annotations` and
+`draft_citations` are separate tables, so no existing column is dropped or rewritten.
+Reference payloads are in `platforms/shared/native-m3_3.sample.json`; tests are in
+`sciark-core/tests/m3_3.rs` and build real PDFs with `lopdf` to reopen the export.
+
 ## M2.2: PDF import and read
 
 M2.2 extends the M2 paper surface with local PDF attachments. It ships in
@@ -309,7 +364,7 @@ invalid inputs and cleanup.
 ## M2.4: campus registry and WebVPN derivation
 
 M2.4 bundles the national campus registry and exposes it over the same JSON-RPC surface;
-`core.version` is `0.9.0` since M2.5 (contract still `1`). Both `resources/campus/university-wvpn.json`
+`core.version` is `0.10.0` since M3.3 (it moved to `0.9.0` at M2.5; contract still `1`). Both `resources/campus/university-wvpn.json`
 (3,278 schools, 30 platforms, 8,730 verified entries) and `database-map.json` are embedded
 with `include_str!` and parsed once behind a `OnceLock`; no network or credentials are used.
 
@@ -345,8 +400,8 @@ page-schema vocabulary.
 
 ## M2.5: campus page schemas
 
-M2.5 adds the persistence and deterministic half of Gate M4: `core.version` is `0.9.0`
-(contract still `1`, the M2.4 registry is unchanged). Electron still owns the DOM probe and
+M2.5 adds the persistence and deterministic half of Gate M4: `core.version` was `0.9.0`
+at M2.5 and is `0.10.0` since M3.3 (contract still `1`, the M2.4 registry is unchanged). Electron still owns the DOM probe and
 the optional AI refinement; the native core turns a probe into a heuristic schema and
 stores the result in `settings.json`.
 
@@ -546,12 +601,12 @@ the JSON envelope stays identical so payload handling is shared with the other c
 
 ## Verification
 
-Last verified on 2026-11-22 (M2.5) on Windows against the Fedora 43 WSL cross build
-(Rust 1.96):
+Last verified on 2026-11-24 (M3.3) for the Rust test suite and clippy, and on 2026-11-22
+(M2.5) for the cross builds, on Windows against the Fedora 43 WSL cross build (Rust 1.96):
 
 | command | outcome |
 | --- | --- |
-| `cargo test --offline` | 177 passed, 0 failed (60 unit, 14 contract, 7 C ABI, 9 `papers.list`, 9 `m2_2_pdf`, 8 `m2_3`, 10 `m2_4`, 9 `m2_5`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`) |
+| `cargo test --offline` | 211 passed, 0 failed (75 unit, 14 contract, 7 C ABI, 9 `papers.list`, 9 `m2_2_pdf`, 8 `m2_3`, 10 `m2_4`, 9 `m2_5`, 7 literature, 5 papers, 8 storage, 13 `drafts`, 5 `m3_1_latex`, 13 `m3_2`, 19 `m3_3`) |
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --offline --all-targets -- -D warnings` | clean |
 | `cargo build --release --target x86_64-pc-windows-gnu` | `sciark_core.dll` (15,270,129 B), `sciark-cli.exe` (15,341,925 B), `libsciark_core.dll.a` (2,944 B) under `target/x86_64-pc-windows-gnu/release/`; the staged `target/release/sciark_core.dll` is byte-identical, SHA-256 `92F56E5CE6FC2C902EDE61D7CF346D8AEE953426D07BB118D33F0B9D3C8D341C` |
@@ -568,6 +623,12 @@ Last verified on 2026-11-22 (M2.5) on Windows against the Fedora 43 WSL cross bu
 functions and only system-import DLLs (`kernel32`, `msvcrt`, `ntdll`, `WS2_32`,
 `USERENV`, `advapi32`, `bcrypt`, `bcryptprimitives`, `api-ms-win-core-synch-l1-2-0`),
 so no MSVC redistributable is required.
+
+The M3.3 iteration re-ran `cargo test --offline` (211 passed, see above) and
+`cargo clippy --offline --all-targets -- -D warnings` on 2026-11-24. The DLL/JNI rows
+still describe the M2.5 artifacts; the M3.3 `sciark_core.dll` and Android
+`libsciark_jni.so` are rebuilt and re-checked separately, and M3.3 adds no new C ABI
+export (annotations and citations travel through the same JSON `dispatch` entry point).
 
 ### Environment caveat
 

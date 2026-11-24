@@ -18,8 +18,11 @@ rusqlite.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
+lopdf.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
 # Used by the migration tests to build databases with older schemas.
 rusqlite.workspace = true
+# Used by the M3.3 tests to build and re-open the synthetic PDF fixtures.
+lopdf.workspace = true

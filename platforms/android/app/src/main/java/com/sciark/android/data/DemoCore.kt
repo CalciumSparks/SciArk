@@ -120,6 +120,23 @@ class DemoCore(
                             "排版预览请使用桌面端",
                     )
 
+                // M3.3 标注与标注副本由原生内核落盘；DemoCore 不伪造几何或 PDF 文件。
+                "papers.annotations", "papers.saveAnnotation",
+                "papers.deleteAnnotation", "papers.annotatedPdf" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供 PDF 标注与标注导出；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
+                    )
+
+                // M3.3 结构化引用节点同样由内核持久化；DemoCore 不编造 [P<n>] 编号。
+                "drafts.citations", "drafts.saveCitation", "drafts.deleteCitation" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供结构化引用节点；请安装包含 " +
+                            "libsciark_jni.so 的原生构建",
+                    )
+
                 else -> throw CoreException(
                     code = "unsupported_method",
                     message = "DemoCore 尚未实现方法 ${parsed.method}",

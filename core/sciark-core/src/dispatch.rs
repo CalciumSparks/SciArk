@@ -5,8 +5,19 @@
 
 use serde_json::{json, Map, Value};
 
+use std::path::PathBuf;
+
+use crate::annotated_pdf;
+use crate::annotations::{
+    self, AnnotationsParams, AnnotationsResult, DeleteAnnotationParams, DeleteAnnotationResult,
+    SaveAnnotationParams,
+};
 use crate::bibtex::{self, BibtexParams, BibtexResult};
 use crate::campus;
+use crate::citations::{
+    self, CitationsParams, CitationsResult, DeleteCitationParams, DeleteCitationResult,
+    SaveCitationParams,
+};
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
@@ -390,6 +401,142 @@ impl Core {
                     .map_err(|err| self.with_index_storage_data(err))?;
                 to_value(&result, "bibtex result")
             }
+            "papers.annotations" => {
+                let input: AnnotationsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid papers.annotations params: {err}"))
+                })?;
+                let (project_id, paper_id) = annotations::validate_annotations(input)?;
+                if !self.paths.db_path.exists() {
+                    // Pure read of a profile without an annotation layer: no migration.
+                    return to_value(&AnnotationsResult::default(), "paper annotations");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let list = annotations::list_annotations(&conn, &project_id, &paper_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(
+                    &AnnotationsResult { annotations: list },
+                    "paper annotations",
+                )
+            }
+            "papers.saveAnnotation" => {
+                let input: SaveAnnotationParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid papers.saveAnnotation params: {err}"
+                        ))
+                    })?;
+                let (project_id, paper_id, annotation) = annotations::validate_save(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {project_id}"
+                    )));
+                }
+                let saved =
+                    annotations::save_annotation(&conn, &project_id, &paper_id, annotation)?;
+                to_value(&saved, "saved paper annotation")
+            }
+            "papers.deleteAnnotation" => {
+                let input: DeleteAnnotationParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid papers.deleteAnnotation params: {err}"
+                        ))
+                    })?;
+                let (project_id, paper_id, id) = annotations::validate_delete(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(
+                        &DeleteAnnotationResult::default(),
+                        "deleted paper annotation",
+                    );
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let deleted = annotations::delete_annotation(&conn, &project_id, &paper_id, &id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&deleted, "deleted paper annotation")
+            }
+            "papers.annotatedPdf" => {
+                let input: AnnotationsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid papers.annotatedPdf params: {err}"))
+                })?;
+                let (project_id, paper_id) = annotations::validate_annotations(input)?;
+                if !self.paths.db_path.exists() {
+                    return Err(CoreError::not_found(format!(
+                        "paper not found in the native database: {paper_id}"
+                    )));
+                }
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &project_id)?;
+                let Some(project) = existing else {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {project_id}"
+                    )));
+                };
+                let pdf_path =
+                    papers::paper_pdf_path(&conn, &self.paths.data_dir, &project_id, &paper_id)?;
+                let list = annotations::list_annotations(&conn, &project_id, &paper_id)?;
+                let directory = self.project_directory(&project)?;
+                let exported =
+                    annotated_pdf::write_annotated_pdf(&pdf_path, &directory, &paper_id, &list)?;
+                to_value(&exported, "annotated PDF")
+            }
+            "drafts.citations" => {
+                let input: CitationsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.citations params: {err}"))
+                })?;
+                let (project_id, draft_id) = citations::validate_citations(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(&CitationsResult::default(), "draft citations");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let list = citations::list_citations(&conn, &project_id, &draft_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&CitationsResult { citations: list }, "draft citations")
+            }
+            "drafts.saveCitation" => {
+                let input: SaveCitationParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid drafts.saveCitation params: {err}"))
+                })?;
+                let (project_id, draft_id, citation) = citations::validate_save(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {project_id}"
+                    )));
+                }
+                let saved = citations::save_citation(&conn, &project_id, &draft_id, citation)?;
+                to_value(&saved, "saved citation")
+            }
+            "drafts.deleteCitation" => {
+                let input: DeleteCitationParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid drafts.deleteCitation params: {err}"
+                        ))
+                    })?;
+                let (project_id, draft_id, id) = citations::validate_delete(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(&DeleteCitationResult::default(), "deleted citation");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let deleted = citations::delete_citation(&conn, &project_id, &draft_id, &id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&deleted, "deleted citation")
+            }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"
             ))),
@@ -475,6 +622,35 @@ impl Core {
         let conn = self.store.connection()?;
         self.store.ensure_schema(&conn)?;
         Ok(conn)
+    }
+
+    /// The folder that owns one project's files (annotated exports live in
+    /// `<project>/exports`).
+    ///
+    /// Electron-created projects record the `.sciarkproj` file path, so the folder is its
+    /// parent; projects created by the native core have no path and fall back to
+    /// `<dataDir>/projects/<projectId>`.
+    fn project_directory(&self, project: &ProjectSummary) -> Result<PathBuf, CoreError> {
+        let recorded = project
+            .file_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        if let Some(recorded) = recorded {
+            let path = PathBuf::from(recorded);
+            if path.is_dir() {
+                return Ok(path);
+            }
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                return Ok(parent.to_path_buf());
+            }
+        }
+        Ok(papers::absolute_data_dir(&self.paths.data_dir)?
+            .join("projects")
+            .join(&project.id))
     }
 }
 

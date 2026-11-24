@@ -86,13 +86,18 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     campus.add_css_class("flat");
     campus.set_widget_name("papers-campus-sources");
     campus.set_tooltip_text(Some(
-        "列出 33 个校园认证源；用系统浏览器登录、检索并导出 RIS 后再导入。客户端不保存账号或 Cookie",
+        "列出 33 个校园认证源；可在应用内「校园登录」窗口（WebKitGTK 6.0）登录、检索并提取文献，也可用系统浏览器导出 RIS 后导入。客户端不保存账号或 Cookie",
     ));
     header.append(&campus);
     let state_for_campus = Rc::clone(state);
+    let project_for_campus = project.clone();
     let root_for_campus = panel.clone();
     campus.connect_clicked(move |_| {
-        crate::app::campus::open_campus_sources(&state_for_campus, &root_for_campus)
+        crate::app::campus::open_campus_sources(
+            &state_for_campus,
+            Some(&project_for_campus),
+            &root_for_campus,
+        )
     });
 
     // M2.4：选校后 core 会持久化选择并派生 WebVPN 入口。

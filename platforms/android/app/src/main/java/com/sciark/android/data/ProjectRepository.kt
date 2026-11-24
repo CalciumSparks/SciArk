@@ -256,6 +256,66 @@ class ProjectRepository(
         serializer = BibtexResult.serializer(),
     )
 
+    /** M3.3：某篇 PDF 的全部标注（几何已归一化到页面盒）。 */
+    fun paperAnnotations(projectId: String, paperId: String): PaperAnnotationsResult = call(
+        method = "papers.annotations",
+        params = CoreContract.paperAnnotationsParams(projectId, paperId),
+        serializer = PaperAnnotationsResult.serializer(),
+    )
+
+    /** M3.3：按 id upsert 一条标注；空 id 由内核生成 UUID，返回最新完整列表。 */
+    fun savePaperAnnotation(
+        projectId: String,
+        paperId: String,
+        annotation: PaperAnnotation,
+    ): SavePaperAnnotationResult = call(
+        method = "papers.saveAnnotation",
+        params = CoreContract.savePaperAnnotationParams(projectId, paperId, annotation),
+        serializer = SavePaperAnnotationResult.serializer(),
+    )
+
+    /** M3.3：删除标注；未知 id 幂等返回 deleted=false 与最新列表。 */
+    fun deletePaperAnnotation(
+        projectId: String,
+        paperId: String,
+        id: String,
+    ): DeletePaperAnnotationResult = call(
+        method = "papers.deleteAnnotation",
+        params = CoreContract.deletePaperAnnotationParams(projectId, paperId, id),
+        serializer = DeletePaperAnnotationResult.serializer(),
+    )
+
+    /** M3.3：让内核把标注压平进 PDF 副本，返回副本绝对路径与页数。 */
+    fun annotatedPdf(projectId: String, paperId: String): AnnotatedPdfResult = call(
+        method = "papers.annotatedPdf",
+        params = CoreContract.annotatedPdfParams(projectId, paperId),
+        serializer = AnnotatedPdfResult.serializer(),
+    )
+
+    /** M3.3：某草稿的结构化引用节点（[P<n>]）。 */
+    fun draftCitations(projectId: String, draftId: String): DraftCitationsResult = call(
+        method = "drafts.citations",
+        params = CoreContract.draftCitationsParams(projectId, draftId),
+        serializer = DraftCitationsResult.serializer(),
+    )
+
+    /** M3.3：保存引用节点；marker 为空时由内核按 papers.list 位置补齐。 */
+    fun saveCitation(
+        projectId: String,
+        draftId: String,
+        citation: CitationNode,
+    ): SaveCitationResult = call(
+        method = "drafts.saveCitation",
+        params = CoreContract.saveCitationParams(projectId, draftId, citation),
+        serializer = SaveCitationResult.serializer(),
+    )
+
+    fun deleteCitation(projectId: String, draftId: String, id: String): DeleteCitationResult = call(
+        method = "drafts.deleteCitation",
+        params = CoreContract.deleteCitationParams(projectId, draftId, id),
+        serializer = DeleteCitationResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

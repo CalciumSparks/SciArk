@@ -1,5 +1,6 @@
 package com.sciark.android.ui.workspace
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,12 +30,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CitationNode
+import com.sciark.android.data.CitationNodes
 import com.sciark.android.data.CitationText
 import com.sciark.android.data.CitationUiState
 import com.sciark.android.data.DraftEditorMode
@@ -54,6 +58,8 @@ import com.sciark.android.data.WritingHistory
 import com.sciark.android.data.WritingTemplates
 import com.sciark.android.data.WritingText
 import com.sciark.android.data.WritingUiState
+import com.sciark.android.typeset.NativeTypeset
+import com.sciark.android.typeset.NativeTypesetUiState
 import com.sciark.android.ui.components.DemoCoreNotice
 import com.sciark.android.ui.components.EyebrowLabel
 import com.sciark.android.ui.components.ErrorNotice
@@ -114,6 +120,18 @@ data class WritingCallbacks(
     val onCitationQueryChange: (String) -> Unit,
     val onToggleCitation: (String) -> Unit,
     val onInsertCitations: () -> Unit,
+    // M3.3 结构化引用节点（drafts.citations/saveCitation/deleteCitation）。
+    val onToggleStructured: () -> Unit = {},
+    val onStructuredPaperSelect: (String) -> Unit = {},
+    val onLocatorChange: (String) -> Unit = {},
+    val onPrefixChange: (String) -> Unit = {},
+    val onSuffixChange: (String) -> Unit = {},
+    val onInsertStructured: () -> Unit = {},
+    val onDeleteStructured: (String) -> Unit = {},
+    val onRetryStructured: () -> Unit = {},
+    // M3.3 原生 PDF（非 LaTeX）与 LaTeX 源码导出。
+    val onExportNativeTypeset: (Context) -> Unit = {},
+    val onExportLatex: (Context) -> Unit = {},
 )
 
 /**
@@ -184,6 +202,7 @@ fun WritingScreen(
             saveError = writing.saveError,
             lastSavedAt = writing.lastSavedAt,
             typeset = writing.typeset,
+            nativeTypeset = writing.nativeTypeset,
             autosave = writing.autosave,
             templates = writing.templates,
             versions = writing.versions,
@@ -349,6 +368,7 @@ private fun DraftEditorCard(
     saveError: String?,
     lastSavedAt: String,
     typeset: TypesetUiState,
+    nativeTypeset: NativeTypesetUiState,
     autosave: AutosaveUiState,
     templates: TemplatesUiState,
     versions: VersionsUiState,
@@ -443,6 +463,11 @@ private fun DraftEditorCard(
                 onClick = callbacks.onOpenCitations,
             )
             SelectChip(
+                selected = citations.structuredOpen,
+                label = "结构化引用 [P]",
+                onClick = callbacks.onToggleStructured,
+            )
+            SelectChip(
                 selected = templates.open,
                 label = "从模板新建",
                 onClick = callbacks.onOpenTemplates,
@@ -465,6 +490,13 @@ private fun DraftEditorCard(
             onRetry = callbacks.onRetryTypeset,
         )
 
+        Spacer(Modifier.height(12.dp))
+        NativeTypesetCard(
+            native = nativeTypeset,
+            title = editor.title,
+            callbacks = callbacks,
+        )
+
         if (citations.open) {
             Spacer(Modifier.height(16.dp))
             CitationPanel(
@@ -474,6 +506,15 @@ private fun DraftEditorCard(
                 onInsert = callbacks.onInsertCitations,
                 onClose = callbacks.onCloseCitations,
                 onRetry = callbacks.onRetryCitations,
+            )
+        }
+
+        if (citations.structuredOpen) {
+            Spacer(Modifier.height(16.dp))
+            CitationNodePanel(
+                citations = citations,
+                hasDraftId = editor.id != null,
+                callbacks = callbacks,
             )
         }
 
@@ -760,6 +801,301 @@ private fun CitationPanel(
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onClose) {
             Text("收起引用面板", style = MaterialTheme.typography.labelMedium, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun NativeTypesetCard(
+    native: NativeTypesetUiState,
+    title: String,
+    callbacks: WritingCallbacks,
+) {
+    val context = LocalContext.current
+    var shareError by remember { mutableStateOf<String?>(null) }
+    val (badgeContainer, badgeColor) = when {
+        native.exporting -> SignalSoft to SignalDark
+        native.error.isNotBlank() -> RustSoft to Rust
+        native.path.isNotBlank() -> PineSoft to PineDeep
+        else -> GoldSoft to InkSoft
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PaperRaised, MaterialTheme.shapes.medium)
+            .border(1.dp, LineSoft, MaterialTheme.shapes.medium)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel(NativeTypeset.TITLE)
+            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f))
+            Pill(NativeTypeset.badge(native.exporting, native.error.ifBlank { null }, native.path), badgeContainer, badgeColor)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = NativeTypeset.headline(native.path, native.pages),
+            style = MaterialTheme.typography.titleSmall,
+            color = Ink,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = NativeTypeset.NOTE,
+            style = MaterialTheme.typography.bodySmall,
+            color = InkFaint,
+        )
+        Spacer(Modifier.height(10.dp))
+        PrimaryActionButton(
+            text = when {
+                native.exporting -> "正在生成原生 PDF…"
+                else -> "生成原生 PDF（非 LaTeX）"
+            },
+            onClick = {
+                shareError = null
+                callbacks.onExportNativeTypeset(context)
+            },
+            enabled = !native.exporting,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SelectChip(
+                selected = false,
+                label = NativeTypeset.LATEX_ACTION,
+                onClick = { callbacks.onExportLatex(context) },
+            )
+        }
+        if (native.error.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            ErrorNotice(
+                message = native.error,
+                onRetry = { callbacks.onExportNativeTypeset(context) },
+                title = "原生 PDF 生成失败",
+            )
+        }
+        if (native.latexError.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            ErrorNotice(
+                message = native.latexError,
+                onRetry = { callbacks.onExportLatex(context) },
+                title = "LaTeX 源码导出失败",
+            )
+        }
+        if (native.path.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = NativeTypeset.summary(native.path, native.pages),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PineDeep,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "文件：${NativeTypeset.fileName(title)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Muted,
+                    )
+                }
+                TextButton(onClick = { shareError = PdfShare.share(context, native.path, title) }) {
+                    Text("分享", style = MaterialTheme.typography.labelMedium, color = PineDeep)
+                }
+            }
+        }
+        if (native.latexPath.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "LaTeX 源码：${native.latexPath}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "源码可在桌面端用 xelatex/pdflatex 编译；Android 端不运行 TeX 引擎。",
+                style = MaterialTheme.typography.labelSmall,
+                color = InkFaint,
+            )
+        }
+        shareError?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            ErrorNotice(message = message, title = "分享失败")
+        }
+    }
+}
+
+@Composable
+private fun CitationNodePanel(
+    citations: CitationUiState,
+    hasDraftId: Boolean,
+    callbacks: WritingCallbacks,
+) {
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel("结构化引用")
+            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f))
+            Pill("drafts.citations", PineSoft, PineDeep)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "选择文献并生成 [P<n>] 标记：节点与位置信息保存在内核，正文只保留标记。" +
+                " Markdown/LaTeX 正文都按纯文本处理。",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkFaint,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        when {
+            !hasDraftId -> TintedNote(
+                "当前草稿尚未保存。请先保存草稿，再插入结构化引用。",
+                GoldSoft,
+                InkSoft,
+            )
+
+            citations.nodesError != null -> ErrorNotice(
+                message = citations.nodesError,
+                onRetry = callbacks.onRetryStructured,
+                title = "结构化引用读取失败",
+            )
+
+            citations.nodesLoading -> LoadingLine("正在读取结构化引用…")
+
+            else -> {
+                if (citations.papers.isEmpty()) {
+                    Text(
+                        text = "课题文献库为空；请先在文献雷达导入文献。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkFaint,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        citations.papers.forEach { paper ->
+                            CitationRow(
+                                paper = paper,
+                                selected = citations.nodePaperId == paper.id,
+                                onClick = { callbacks.onStructuredPaperSelect(paper.id) },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val markerPreview = CitationNodes.defaultMarker(citations.papers, citations.nodePaperId)
+                Text(
+                    text = if (markerPreview.isBlank()) {
+                        "标记由 papers.list 中的位置生成（如 [P3]）；请先选择文献。"
+                    } else {
+                        "将插入标记：$markerPreview（由 papers.list 位置生成，可手动改正文）"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (markerPreview.isBlank()) InkFaint else PineDeep,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = citations.nodeLocator,
+                    onValueChange = callbacks.onLocatorChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("定位（可选，如 p.3 / §2.1）") },
+                    colors = writingFieldColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = citations.nodePrefix,
+                        onValueChange = callbacks.onPrefixChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("前缀") },
+                        colors = writingFieldColors(),
+                    )
+                    OutlinedTextField(
+                        value = citations.nodeSuffix,
+                        onValueChange = callbacks.onSuffixChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("后缀") },
+                        colors = writingFieldColors(),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                PrimaryActionButton(
+                    text = when {
+                        citations.nodeSaving -> "正在保存引用节点…"
+                        else -> "插入结构化引用"
+                    },
+                    onClick = callbacks.onInsertStructured,
+                    enabled = !citations.nodeSaving,
+                )
+                if (citations.nodeError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorNotice(
+                        message = citations.nodeError,
+                        onRetry = callbacks.onInsertStructured,
+                        title = "结构化引用失败",
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (citations.nodes.isEmpty()) {
+                        "尚未插入结构化引用节点。"
+                    } else {
+                        "已插入 ${citations.nodes.size} 条 · ${CitationNodes.summary(citations.nodes)}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Muted,
+                )
+                if (citations.lastInsertedMarker.isNotBlank()) {
+                    Text(
+                        text = "上次插入：${citations.lastInsertedMarker}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PineDeep,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                citations.nodes.forEach { node ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = CitationNodes.label(node),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val extras = listOf(node.prefix, node.suffix)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                        if (extras.isNotBlank()) {
+                            Text(
+                                text = extras,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkFaint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        TextButton(
+                            onClick = { callbacks.onDeleteStructured(node.id) },
+                            enabled = !citations.nodeSaving,
+                        ) {
+                            Text("删除", style = MaterialTheme.typography.labelMedium, color = Rust)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = callbacks.onToggleStructured) {
+            Text("收起结构化引用", style = MaterialTheme.typography.labelMedium, color = Muted)
         }
     }
 }

@@ -1,6 +1,7 @@
 //! 应用装配：命令行参数、后端选择、共享状态与窗口生命周期。
 
 mod campus;
+mod campus_browser;
 mod capture;
 mod create_dialog;
 mod launch;

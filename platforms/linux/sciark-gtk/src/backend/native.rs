@@ -60,8 +60,8 @@ mod tests {
     use serde_json::json;
 
     use crate::backend::{
-        CoreClient, CreateProjectInput, DraftSaveInput, DraftSection, LiteratureRecord,
-        CONTRACT_VERSION,
+        CitationNode, CoreClient, CreateProjectInput, DraftSaveInput, DraftSection,
+        LiteratureRecord, CONTRACT_VERSION,
     };
     /// 端到端校验：客户端序列化 → core 方法表 → SQLite → 读取。
     #[test]
@@ -314,6 +314,82 @@ mod tests {
 
         let bogus = client.restore_draft(&created.id, &updated.id, "no-such-version");
         assert_eq!(bogus.unwrap_err().code(), Some("not_found"));
+
+        // ---- M3.3：结构化引用（真实 SQLite 的 draft_citations 表）------------
+        let citations = client
+            .draft_citations(&created.id, &updated.id)
+            .expect("drafts.citations 空");
+        assert!(citations.is_empty(), "新草稿不应有结构化引用");
+
+        let mut first_citation = CitationNode::for_paper(&ids[0], "");
+        first_citation.locator = "  p. 12  ".into();
+        first_citation.prefix = "see ".into();
+        let saved_citation = client
+            .save_citation(&created.id, &updated.id, &first_citation)
+            .expect("drafts.saveCitation");
+        assert!(!saved_citation.citation.id.is_empty(), "core 应生成引用 id");
+        assert!(
+            !saved_citation.citation.created_at.is_empty(),
+            "core 应生成 createdAt"
+        );
+        // marker 缺省 = 文献在 papers.list 里的 1 基序号。
+        assert_eq!(saved_citation.citation.marker, "[P1]");
+        assert_eq!(saved_citation.citation.locator, "p. 12", "两端 trim");
+        assert_eq!(saved_citation.citation.paper_id, ids[0]);
+        assert_eq!(saved_citation.citations.len(), 1);
+
+        // 同一个 id 再保存是更新而不是追加。
+        let mut edited = saved_citation.citation.clone();
+        edited.locator = "p. 13".into();
+        let updated_citation = client
+            .save_citation(&created.id, &updated.id, &edited)
+            .expect("drafts.saveCitation 更新");
+        assert_eq!(updated_citation.citation.id, saved_citation.citation.id);
+        assert_eq!(updated_citation.citation.locator, "p. 13");
+        assert_eq!(
+            updated_citation.citation.created_at,
+            saved_citation.citation.created_at,
+            "更新保留 createdAt"
+        );
+        assert_eq!(updated_citation.citations.len(), 1);
+
+        // 200 字符裁剪发生在 core：250 个字符的定位符回来只剩 200。
+        let mut long = CitationNode::for_paper(&ids[1], "");
+        long.locator = "位".repeat(250);
+        let long_saved = client
+            .save_citation(&created.id, &updated.id, &long)
+            .expect("drafts.saveCitation 长文本");
+        assert_eq!(long_saved.citation.locator.chars().count(), 200);
+        assert_eq!(long_saved.citations.len(), 2);
+
+        let listed = client
+            .draft_citations(&created.id, &updated.id)
+            .expect("drafts.citations 两条");
+        assert_eq!(listed.len(), 2);
+
+        // 不存在的文献必须 not_found，而不是留一条悬空引用。
+        let orphan = CitationNode::for_paper("no-such-paper", "");
+        let orphan_error = client
+            .save_citation(&created.id, &updated.id, &orphan)
+            .unwrap_err();
+        assert_eq!(orphan_error.code(), Some("not_found"));
+
+        let deleted = client
+            .delete_citation(&created.id, &updated.id, &long_saved.citation.id)
+            .expect("drafts.deleteCitation");
+        assert!(deleted.deleted);
+        assert_eq!(deleted.citations.len(), 1);
+        let after_delete = client
+            .draft_citations(&created.id, &updated.id)
+            .expect("drafts.citations 删除后");
+        assert_eq!(after_delete.len(), 1);
+        assert_eq!(after_delete[0].id, saved_citation.citation.id);
+        // 再删一次是幂等：deleted=false，列表不变。
+        let again = client
+            .delete_citation(&created.id, &updated.id, &long_saved.citation.id)
+            .expect("drafts.deleteCitation 幂等");
+        assert!(!again.deleted);
+        assert_eq!(again.citations.len(), 1);
 
         // ---- M2.2：PDF 附件（真实 SQLite + 真实文件复制）-------------------
         // core 只是把源文件复制进数据目录，不做 PDF 语法校验，所以这里用一段

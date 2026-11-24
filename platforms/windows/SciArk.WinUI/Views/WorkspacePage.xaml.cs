@@ -40,6 +40,13 @@ public sealed partial class WorkspacePage : Page
     private bool _pdfImportBusy;
     private bool _pdfViewerVisible;
 
+    // M3.3 reader tabs: "标注阅读" renders pages through Windows.Data.Pdf so a XAML canvas can take
+    // pointer input; "原始 PDF" keeps the WebView2 viewer for fidelity. `_pdfReady` means the core
+    // resolved a real file, so tab switches never show a stale pane after an error.
+    private bool _pdfReady;
+    private bool _pdfTabAnnotate = true;
+    private string _pdfMetaBase = "本机附件副本";
+
     // M2.3a RIS handoff: campus exports are read locally, then handed to `papers.importRis` as text.
     private const string RisSource = "campus";
     private const long RisMaxBytes = 10L * 1024 * 1024;
@@ -55,11 +62,14 @@ public sealed partial class WorkspacePage : Page
         // WebView2 runtime failures surface here instead of silently leaving an empty black pane.
         PdfViewerWebView.CoreWebView2Initialized += (_, args) =>
         {
-            if (args.Exception is not null && _pdfViewerVisible)
+            if (args.Exception is not null && _pdfViewerVisible && !_pdfTabAnnotate)
             {
                 ShowPdfViewerError("WebView2 运行时不可用，无法显示 PDF：" + args.Exception.Message);
             }
         };
+
+        PdfAnnotator.AnnotationsChanged += (_, _) => RefreshPdfMeta();
+        PdfViewerOverlay.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(SizePdfSurface);
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -1245,15 +1255,22 @@ public sealed partial class WorkspacePage : Page
             }
 
             var size = pdf.Size > 0 ? pdf.Size : new FileInfo(pdf.Path).Length;
-            PdfViewerTitleText.Text = item?.Title ?? (string.IsNullOrWhiteSpace(pdf.FileName) ? "PDF 预览" : pdf.FileName);
-            PdfViewerMetaText.Text = $"{pdf.FileName} · {FormatPdfSize(size)} · 本机附件副本";
+            var title = item?.Title ?? (string.IsNullOrWhiteSpace(pdf.FileName) ? "PDF 预览" : pdf.FileName);
+            PdfViewerTitleText.Text = title;
+            _pdfMetaBase = $"{pdf.FileName} · {FormatPdfSize(size)} · 本机附件副本";
             PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
-            PdfViewerLoadingPanel.Visibility = Visibility.Collapsed;
-            PdfViewerWebView.Visibility = Visibility.Visible;
+            _pdfReady = true;
+            _pdfTabAnnotate = true;
+            ApplyPdfTab();
 
             // WebView2's built-in PDF viewer needs a file URI; the core already copied the PDF into
             // its attachments directory, so the client never fabricates or rewrites the file.
             PdfViewerWebView.Source = new Uri(pdf.Path);
+
+            // Normalized annotations need our own rasterized pages: WebView2 paints into its own
+            // window, so a XAML canvas stacked above it cannot receive pointer input or page geometry.
+            await PdfAnnotator.OpenAsync(projectId, paperId, title, pdf.Path);
+            RefreshPdfMeta();
         }
         catch (NativeCoreUnavailableException)
         {
@@ -1284,20 +1301,27 @@ public sealed partial class WorkspacePage : Page
     private void ShowPdfViewerLoading(string title)
     {
         _pdfViewerVisible = true;
+        _pdfReady = false;
+        _pdfTabAnnotate = true;
         PdfViewerOverlay.Visibility = Visibility.Visible;
         PdfViewerTitleText.Text = title;
         PdfViewerMetaText.Text = "正在读取本机附件…";
         PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
+        PdfAnnotator.Visibility = Visibility.Collapsed;
         PdfViewerWebView.Visibility = Visibility.Collapsed;
         PdfViewerLoadingPanel.Visibility = Visibility.Visible;
+        PdfAnnotateTabButton.Background = ResourceBrush("PineSoftBrush");
+        PdfOriginalTabButton.Background = ResourceBrush("TransparentBrush");
         PdfViewerStateText.Text = "正在向 NativeCore 读取 PDF 路径…";
         PdfViewerCloseButton.Focus(FocusState.Programmatic);
     }
 
     private void ShowPdfViewerError(string message)
     {
+        _pdfReady = false;
         PdfViewerLoadingPanel.Visibility = Visibility.Collapsed;
         PdfViewerWebView.Visibility = Visibility.Collapsed;
+        PdfAnnotator.Visibility = Visibility.Collapsed;
         PdfViewerErrorText.Text = message;
         PdfViewerErrorBorder.Visibility = Visibility.Visible;
         PdfViewerMetaText.Text = "没有可显示的 PDF";
@@ -1311,8 +1335,11 @@ public sealed partial class WorkspacePage : Page
     private void ClosePdfViewer()
     {
         _pdfViewerVisible = false;
+        _pdfReady = false;
         PdfViewerOverlay.Visibility = Visibility.Collapsed;
         PdfViewerWebView.Visibility = Visibility.Collapsed;
+        PdfAnnotator.Unload();
+        PdfAnnotator.Visibility = Visibility.Collapsed;
         PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
         PdfViewerLoadingPanel.Visibility = Visibility.Visible;
         try
@@ -1323,6 +1350,66 @@ public sealed partial class WorkspacePage : Page
         {
             // The runtime may already be torn down; hiding the viewer is still correct.
         }
+    }
+
+    private void OnPdfTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag })
+        {
+            return;
+        }
+
+        _pdfTabAnnotate = tag != "original";
+        ApplyPdfTab();
+    }
+
+    private void ApplyPdfTab()
+    {
+        var annotate = _pdfTabAnnotate;
+        PdfAnnotateTabButton.Background = ResourceBrush(annotate ? "PineSoftBrush" : "TransparentBrush");
+        PdfOriginalTabButton.Background = ResourceBrush(annotate ? "TransparentBrush" : "PineSoftBrush");
+
+        if (!_pdfReady)
+        {
+            PdfAnnotator.Visibility = Visibility.Collapsed;
+            PdfViewerWebView.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        PdfViewerErrorBorder.Visibility = Visibility.Collapsed;
+        PdfViewerLoadingPanel.Visibility = Visibility.Collapsed;
+        PdfAnnotator.Visibility = annotate ? Visibility.Visible : Visibility.Collapsed;
+        PdfViewerWebView.Visibility = annotate ? Visibility.Collapsed : Visibility.Visible;
+        DispatcherQueue.TryEnqueue(SizePdfSurface);
+    }
+
+    /// <summary>
+    /// 覆盖层里两个宿主（WebView2 与标注阅读器）都按像素渲染，靠 Collapsed → Visible
+    /// 的自动测量会沿用折叠时的期望尺寸，因此显式给它们覆盖层内的确定尺寸。
+    /// </summary>
+    private void SizePdfSurface()
+    {
+        if (!_pdfReady || PdfViewerOverlay.ActualWidth <= 0)
+        {
+            return;
+        }
+
+        var width = Math.Max(520, PdfViewerOverlay.ActualWidth - 84);
+        var height = Math.Max(180, PdfViewerOverlay.ActualHeight - 132);
+        PdfAnnotator.Width = width;
+        PdfAnnotator.Height = height;
+        PdfViewerWebView.Width = width;
+        PdfViewerWebView.Height = height;
+    }
+
+    private void RefreshPdfMeta()
+    {
+        if (!_pdfReady)
+        {
+            return;
+        }
+
+        PdfViewerMetaText.Text = $"{_pdfMetaBase} · {PdfAnnotator.AnnotationCount} 条标注";
     }
 
     private static string FormatPdfSize(long bytes) => bytes switch

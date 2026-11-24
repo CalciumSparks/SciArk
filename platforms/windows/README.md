@@ -1,4 +1,4 @@
-# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.3.0 校园登录 / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱）
+# SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.3.0 校园登录 / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱 / M3.3 标注与引用）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
 `sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
@@ -50,6 +50,11 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
   四套模板；停止输入 1.5 秒后自动保存并显示状态；`drafts.snapshot / versions / restore` 创建、
   浏览与恢复版本（恢复前自动再快照一次）；`papers.list` 选文献 + `papers.bibtex` 在光标处插入
   `\cite{…}` 与唯一的 `\section*{References}` / `thebibliography`，重复引用不会重复条目
+- **PDF 标注与结构化引用**（02 / 06，M3.3）：已收入文献的 PDF 在应用内标注阅读器里可做荧光笔 /
+  墨迹 / 备注 / 矩形框标注（`papers.saveAnnotation`），右栏按页列出、跳转、清空与删除
+  （`papers.deleteAnnotation`），「导出标注 PDF」走 `papers.annotatedPdf` 把标注压平进副本并交给
+  资源管理器定位，原附件不被修改；写作舱「插入 [P#]」把 `drafts.saveCitation` 的结构化引用节点
+  写进草稿，同时在光标处插入 `[P<n>]` marker，面板里可删除节点（`drafts.deleteCitation`）
 - 核心缺失 / M2 / M3.1 方法未部署 / 网络失败都有可操作的应用内提示，不崩溃、不伪造数据
 - 浅色纸感 / 松绿配色（对齐 Electron 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
 
@@ -351,6 +356,40 @@ DLL；0.8.0 上学校检索 / 选择 / 33 个源仍可用，页面结构面板�
 旧核心上这些工具会显示金色「当前核心还不支持 …」提示，草稿编辑、自动保存与编译预览不受影响。
 
 
+## PDF 标注与结构化引用（M3.3）
+
+`papers.*` 的标注契约与 `drafts.*` 的引用节点契约把「读 PDF」升级成「可批注、可引用」，几何全部是
+页面归一化坐标（0..1），不随缩放或 DPI 变化。
+
+- **标注阅读器**（02）：PDF 覆盖层有两个 tab——「标注阅读」（本机渲染页面 + 标注层）与「原始 PDF」
+  （WebView2 阅读原始附件）。页面由 `Windows.Data.Pdf` 逐页渲染并按阅读区宽度自适应（最小 280，
+  上限 900 px，最多渲染 60 页），每页叠一个透明 `Canvas`；`IsHitTestVisible` 只在下笔工具激活时打开，
+  阅读模式下滚动不受影响
+- **工具**：阅读 / 选择·删除 / 荧光笔 / 墨迹 / 备注，五色取色（金 #c8a24a、松绿 #3f6e5a、朱红
+  #b3452f、靛蓝 #3b5c8a、紫 #6b4c8a）。荧光笔与矩形框提交 `rect` + `quads`，墨迹提交 `points`，
+  备注先弹输入框再写固定小矩形；「撤销上一笔」只移除本次会话里新建的节点，「清空本页」逐个删除该页节点
+- **保存语义**：每次落笔立即 `papers.saveAnnotation`（客户端不做几何预校验——校验属于核心，客户端
+  「修正」会掩盖契约）。保存失败时把刚画上的图元从 Canvas 移除并重新从核心拉取列表，界面上不会
+  留下「看起来存进去了」的笔迹；核心没有 M3.3 契约时只提示（需要 core 0.10.0），页面照常可读
+- **标注列表与导出**：右栏按页分组显示条数与摘要，可跳转到页、清空该页、逐条删除；
+  「导出标注 PDF」调 `papers.annotatedPdf`，核心把标注压平进 `<project>/exports/<paperId>-annotated.pdf`
+  并返回绝对路径，客户端用 `explorer.exe /select` 定位该文件。原附件始终保持原样
+- **结构化引用**（06）：写作舱「插入引用」里选文献、可填定位 / 前缀 / 后缀，点「插入 [P#]」按文献
+  顺序生成 marker（核心返回 `[P<n>]`），在 LaTeX 光标处插入并在下方「结构化引用」面板列出节点；
+  删除节点只删 `drafts.citations` 记录，正文里的 marker 由作者自己删
+
+新增 RPC 与 DTO：`papers.annotations`、`papers.saveAnnotation`、`papers.deleteAnnotation`、
+`papers.annotatedPdf`、`drafts.citations`、`drafts.saveCitation`、`drafts.deleteCitation`，
+模型集中在 `SciArk.NativeCore/AnnotationContracts.cs`，客户端方法在 `NativeCoreClient.cs`。
+这些 RPC 需要 **core 0.10.0** 的 DLL；旧核心上标注层与引用面板都只显示中文降级提示，编辑与阅读不受影响。
+
+证据截图（由 `artifacts/capture-m33.ps1` 生成，200% 缩放下用 PrintWindow 截取完整窗口）：
+
+- `docs/screenshots/m33-annotate.png`：标注阅读器显示 3 页 PDF 第 1 页，荧光笔高亮带 + 页边备注点，
+  右栏「2 条」标注列表与「导出标注 PDF」
+- `docs/screenshots/m33-citations.png`：写作舱「结构化引用 1 条」面板（`[P2]` + 文献标题 + 删除）
+  与源码里的 `[P2]` marker
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -377,6 +416,7 @@ platforms/windows/
 │  ├─ DraftContracts.cs     #   drafts.list/get/save 的草稿、章节、保存请求模型
 │  ├─ LatexContracts.cs     #   latex.status / latex.compile 的状态、错误与编译结果模型
 │  ├─ DraftM32Contracts.cs  #   模板、版本快照、恢复与 BibTeX 结果模型
+│  ├─ AnnotationContracts.cs #  papers.annotations / annotatedPdf 与 drafts.citations 的 M3.3 模型
 │  ├─ CampusContracts.cs    #   campus.* 学校 / 选择 / 页面结构模型（M2.4 / M2.5）
 │  ├─ CampusSession.cs      #   来源白名单、登录闸门与客户端本地登录状态（M2.3.0，无 UI 依赖）
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
@@ -392,11 +432,13 @@ platforms/windows/
    ├─ Views/CampusView.*    # 02 校园认证：学校检索、当前学校卡片、在应用内登录与会话状态、33 个校园源
    ├─ Views/CampusBrowserView.* # 应用内 WebView2 校园浏览器：来源白名单 / 登录状态、提取文献 / 分析页面结构
    ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑、模板、自动保存、版本、引用、编译预览
+   ├─ Views/PdfAnnotatorView.* # 02 PDF 标注阅读器：本机渲染页面 + 标注层、按页列表、导出标注 PDF
    ├─ Models/UiText.cs      # 中文枚举标签、相对时间、导航参数
    ├─ Models/LiteratureItems.cs # 雷达结果 / 已收入文献 / 来源报告行模型
    ├─ Models/CampusItems.cs # 学校行 / 校园源行 / 页面结构与选择器行模型
    ├─ Models/DraftItems.cs  # 草稿列表行 / 章节行 / 本地字数估算
-   └─ Models/DraftM32Items.cs # 模板行 / 版本行模型
+   ├─ Models/DraftM32Items.cs # 模板行 / 版本行模型
+   └─ Models/AnnotationItems.cs # 标注分组行 / 引用节点行模型
 ```
 
 ## 验证
@@ -470,6 +512,15 @@ M2.3.0 的校园登录检查（全部无头、不联网、不落真实凭据）�
 目录上真实删除，并拒绝对 `campus-webview` 之外的路径动手。循环不写 `%TEMP%`（本机探针子进程写
 `%TEMP%` 会被拒绝），scratch 放在探针输出目录的 `probe-scratch/` 并在 `finally` 清理。
 
+M3.3 的标注与结构化引用检查：`PaperAnnotation` 的归一化几何解析与 `ToWire`（只发客户端拥有的字段，
+墨迹不带 `rect`、新建不带 `id`）、`papers.annotations` 空列表形状、`AnnotatedPdfResult` 的
+`path/pages/annotations`、`CitationNode` 的 marker / key / 前缀 / 定位解析、`CitationSaveRequest.ToWire`
+只发非空字段，以及 0.9.0 核心上两条 `unknown_method` 降级；设置 `SCIARK_PROBE_LIBRARY=1` 时再走
+`papers.saveAnnotation` → `papers.annotations` → `papers.annotatedPdf`（文件存在、页数、绘制数）→
+`papers.deleteAnnotation` 往返，并确认 `drafts.saveCitation` 对未知草稿报错。设置
+`SCIARK_PROBE_DEMO=1` 时演示课题里会种一条荧光笔与一条备注标注（`SCIARK_PROBE_DEMO_PDF` 可换成
+`artifacts/probe-paper.pdf` 这样的 3 页真实 PDF），供 `artifacts/capture-m33.ps1` 截图。
+
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
 - [启动页：核心就绪与最近课题（截图时核心 0.2.0）](docs/screenshots/launch.png)
@@ -489,10 +540,14 @@ M2.3.0 的校园登录检查（全部无头、不联网、不落真实凭据）�
 - [已收入文献库 PDF 徽标（M2.2）：导入 PDF 按钮、`PDF · 601 B` 与「打开 PDF」](docs/screenshots/m22-library.png)
 - [应用内 PDF 查看器（M2.2）：WebView2 阅读 `papers.pdf` 返回的本机附件副本](docs/screenshots/m22-viewer.png)
 - [FileOpenPicker 导入 PDF（M2.2）：导入成功提示、`PDF · 591 B` 徽标与新文献行](docs/screenshots/m22-import.png)
+- [PDF 标注阅读器（M3.3）：`papers.annotations` 的两条标注、按页列表与「导出标注 PDF」](docs/screenshots/m33-annotate.png)
+- [写作舱结构化引用（M3.3）：`drafts.citations` 节点、`[P2]` marker 与源码对照](docs/screenshots/m33-citations.png)
 
 实测记录（2026-11-22，.NET SDK 9.0.321，M2.2 使用 `sciark_core.dll` **0.6.0** / contract 1，
 `12,053,658` 字节，SHA256 `CB24BCD9F66E5C78F4ECBF48B265B721D99BB48E8E8ADCE58FE346ADEFA46938`；
 M2.4 / M2.5 的行使用 `sciark_core.dll` **0.9.0**（`15,270,129` 字节，2026-11-22 构建）；
+M3.3 使用 `sciark_core.dll` **0.10.0**（`17,375,076` 字节，SHA256
+`da9ff630bc90c705b02daa9e6cfb0bcc22099cd9239c0c7e753d3017d4bbcf11`）；
 M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 
 | 检查 | 命令 | 结果 |
@@ -504,6 +559,9 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | 探针（core 0.4.0 排版降级） | 0.4.0 DLL + `SCIARK_PROBE_LATEX='1'` | 39/39 通过；`latex.*` 为 JSON `unknown_method`，界面显示金色提示并禁用编译 |
 | 探针（core 0.5.0 + M3.2） | `SCIARK_CORE_DLL=<0.5.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **76/76 通过，退出码 0**；含 `drafts.templates` / `snapshot` / `versions` / `restore`、`papers.bibtex` 两篇键唯一与 `thebibliography`，以及演示课题两篇文献 |
 | 探针（core 0.6.0 + PDF） | `SCIARK_CORE_DLL=<0.6.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **88/88 通过，退出码 0**；含 `papers.importPdf` 新论文 + 附件、重复 DOI 复用同一 paper、`papers.list` 的 `hasPdf` / `pdfSize`、`papers.pdf` 的路径 / 大小 / 文件名、未知 paper 报错，以及演示课题的 PDF 挂载 |
+| 探针（core 0.10.0 + M3.3） | `SCIARK_CORE_DLL=<0.10.0 dll>`、`SCIARK_DATA_DIR=artifacts\data-m33`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`、`SCIARK_PROBE_DEMO_PDF=artifacts\probe-paper.pdf` | **171/171 通过，退出码 0**；含 `papers.saveAnnotation` → `annotations` → `annotatedPdf`（文件存在 / 页数 / 绘制数）→ `deleteAnnotation` 往返、非法 `kind` 被拒、删除未知 id 幂等、`drafts.saveCitation` 缺省 marker 与未知草稿报错，以及演示课题的荧光笔 + 备注两条标注与 3 页 PDF |
+| 标注阅读器 | 02 → 已收入文献 → 打开 PDF → 「标注阅读」 | 3 页 PDF 逐页渲染，荧光笔金带与页边备注点来自核心（`2 条标注`），右栏按页列表 + 跳转 / 清空 / 导出标注 PDF（截图 `m33-annotate.png`） |
+| 结构化引用 | 06 → 写作舱 → 插入引用 → 插入 [P#] | `drafts.saveCitation` 返回 `[P2]`，源码末尾插入 marker，面板显示「结构化引用 1 条」与删除按钮（截图 `m33-citations.png`） |
 | 探针（core 0.5.0 PDF 降级） | 0.5.0 DLL、`SCIARK_PROBE_LIBRARY=0` | **51/51 通过，退出码 0**；`papers.importPdf` / `papers.pdf` 为 JSON `unknown_method`，界面显示金色「需要 core 0.6.0」提示，导入按钮禁用 |
 | 文献库 PDF 徽标 | 02 → 已收入文献（演示课题，一篇带附件） | `PDF · 601 B` 绿色徽标、行内「打开 PDF」、「导入 PDF」按钮；`papers.list` 返回 `hasPdf:true` / `pdfSize:601`（截图 `m22-library.png`） |
 | 应用内 PDF 查看 | 02 → 已收入文献 → 打开 PDF | 调用 `papers.pdf` 后 WebView2 显示本机附件副本（`SciArk M2.2 PDF attachment`），标题显示存储文件名 / 大小 / 「本机附件副本」，关闭按钮可用（截图 `m22-viewer.png`） |

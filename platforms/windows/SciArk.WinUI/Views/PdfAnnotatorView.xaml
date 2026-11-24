@@ -1,0 +1,268 @@
+<UserControl
+    x:Class="SciArk.WinUI.Views.PdfAnnotatorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:SciArk.WinUI.Models">
+
+    <!--
+        M3.3 PDF reading surface: pages are rasterized by Windows.Data.Pdf and every page carries a
+        transparent Canvas on top. The Canvas is hit-testable only while a tool is armed, so reading
+        and scrolling keep working with the "阅读" tool selected; coordinates are normalized to the
+        page box (0..1) so stored annotations stay correct at any zoom or scroll offset.
+
+        The Canvas deliberately does not sit on the WebView2 PDF viewer: WebView2 renders into its own
+        window, a XAML layer above it cannot take pointer input, and page geometry inside its built-in
+        viewer is not observable. The original PDF stays available from the reader's "原始 PDF" tab.
+    -->
+    <Grid RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ============================================================ toolbar -->
+        <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12,10">
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="标注工具"
+                               Style="{StaticResource FormLabelTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,4,0" />
+                    <Button x:Name="ReadButton"
+                            Content="阅读"
+                            Tag="none"
+                            Click="OnToolClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+                    <Button x:Name="SelectButton"
+                            Content="选择 / 删除"
+                            Tag="select"
+                            Click="OnToolClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+                    <Button x:Name="HighlighterButton"
+                            Content="荧光笔"
+                            Tag="highlight"
+                            Click="OnToolClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+                    <Button x:Name="InkButton"
+                            Content="墨迹"
+                            Tag="ink"
+                            Click="OnToolClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+                    <Button x:Name="NoteButton"
+                            Content="备注"
+                            Tag="note"
+                            Click="OnToolClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+
+                    <Border Width="1"
+                            Height="20"
+                            Margin="4,0"
+                            Background="{StaticResource LineSoftBrush}" />
+
+                    <ComboBox x:Name="ColorBox"
+                              MinWidth="96"
+                              Style="{StaticResource FieldComboBoxStyle}"
+                              SelectionChanged="OnColorChanged"
+                              ToolTipService.ToolTip="新标注使用的颜色">
+                        <ComboBoxItem Content="金" Tag="#c8a24a" IsSelected="True" />
+                        <ComboBoxItem Content="松绿" Tag="#3f6e5a" />
+                        <ComboBoxItem Content="朱红" Tag="#b3452f" />
+                        <ComboBoxItem Content="靛蓝" Tag="#3b5c8a" />
+                        <ComboBoxItem Content="紫" Tag="#6b4c8a" />
+                    </ComboBox>
+
+                    <Button x:Name="UndoButton"
+                            Content="撤销上一笔"
+                            Click="OnUndoClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+                    <Button x:Name="ClearPageButton"
+                            Content="清空本页"
+                            Click="OnClearPageClick"
+                            Style="{StaticResource GhostButtonStyle}" />
+                </StackPanel>
+
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ToolStateText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
+                               Text="阅读模式：页面可以正常滚动；选择画笔后才能在页面上标注。" />
+                    <TextBlock x:Name="PageStateText"
+                               Grid.Column="1"
+                               Style="{StaticResource CaptionTextStyle}"
+                               VerticalAlignment="Center"
+                               Text="当前：第 1 页" />
+                </Grid>
+
+                <Border x:Name="NoticeBorder"
+                        Visibility="Collapsed"
+                        Background="{StaticResource RedSoftBrush}"
+                        BorderBrush="{StaticResource RedBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="10,7">
+                    <TextBlock x:Name="NoticeText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Foreground="{StaticResource RedBrush}"
+                               TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- ============================================================ pages + list -->
+        <Grid Grid.Row="1" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="296" />
+            </Grid.ColumnDefinitions>
+
+            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="0">
+                <Grid>
+                    <ScrollViewer x:Name="PageScroll"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  ViewChanged="OnPageScrollViewChanged">
+                        <StackPanel x:Name="PageHost"
+                                    Spacing="16"
+                                    Padding="16"
+                                    HorizontalAlignment="Center" />
+                    </ScrollViewer>
+
+                    <StackPanel x:Name="ReaderStatePanel"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="10">
+                        <ProgressRing IsActive="True"
+                                      Width="30"
+                                      Height="30"
+                                      HorizontalAlignment="Center" />
+                        <TextBlock x:Name="ReaderStateText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   HorizontalAlignment="Center"
+                                   Text="正在打开 PDF…" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="标注列表"
+                                   Style="{StaticResource FormLabelTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="AnnotationCountText"
+                                   Grid.Column="1"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   VerticalAlignment="Center"
+                                   Text="0 条" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="ExportButton"
+                                Content="导出标注 PDF"
+                                Click="OnExportClick"
+                                Style="{StaticResource SecondaryButtonStyle}" />
+                        <Button x:Name="RefreshButton"
+                                Content="刷新"
+                                Click="OnRefreshClick"
+                                Style="{StaticResource GhostButtonStyle}" />
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="GroupList" ItemsSource="{x:Bind Groups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:AnnotationGroup">
+                                    <StackPanel Spacing="4" Margin="0,0,0,12">
+                                        <Grid ColumnSpacing="4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind PageLabel}"
+                                                           Style="{StaticResource FormLabelTextStyle}" />
+                                                <TextBlock Text="{x:Bind CountLabel}"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1"
+                                                    Content="跳转"
+                                                    Tag="{x:Bind PageTag}"
+                                                    Click="OnJumpToPageClick"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    ToolTipService.ToolTip="{x:Bind JumpTooltip}" />
+                                            <Button Grid.Column="2"
+                                                    Content="清空"
+                                                    Tag="{x:Bind PageTag}"
+                                                    Click="OnClearGroupClick"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    ToolTipService.ToolTip="{x:Bind ClearTooltip}" />
+                                        </Grid>
+
+                                        <ItemsControl ItemsSource="{x:Bind Items}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="models:AnnotationListItem">
+                                                    <Grid ColumnSpacing="6" Margin="0,1">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="10"
+                                                                Height="10"
+                                                                Margin="0,5,0,0"
+                                                                CornerRadius="3"
+                                                                VerticalAlignment="Top"
+                                                                Background="{x:Bind Swatch}" />
+                                                        <StackPanel Grid.Column="1" Spacing="1">
+                                                            <TextBlock Text="{x:Bind KindLabel}"
+                                                                       Style="{StaticResource CaptionTextStyle}" />
+                                                            <TextBlock Text="{x:Bind Summary}"
+                                                                       Style="{StaticResource BodyTextStyle}"
+                                                                       FontSize="12"
+                                                                       TextWrapping="Wrap" />
+                                                            <TextBlock Text="{x:Bind TimeLabel}"
+                                                                       Style="{StaticResource CaptionTextStyle}"
+                                                                       TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="2"
+                                                                Content="删除"
+                                                                Tag="{x:Bind Id}"
+                                                                Click="OnDeleteAnnotationClick"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                ToolTipService.ToolTip="{x:Bind DeleteTooltip}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <TextBlock x:Name="ListStateText"
+                               Grid.Row="3"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
+                               Text="还没有标注。" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

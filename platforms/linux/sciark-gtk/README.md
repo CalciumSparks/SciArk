@@ -1,11 +1,13 @@
-# SciArk GTK 4 客户端（Linux，M2.3a + M2.4 + M2.5 + M3.2）
+# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2）
 
-智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22），
-没有 WebView、没有 Electron；界面是浅色纸感的 SciArk 视觉，而非默认 Adwaita 紫。
+智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22）+ WebKitGTK 6.0
+（只有应用内「校园登录」窗口使用 WebView），没有 Electron；界面是浅色纸感的 SciArk
+视觉，而非默认 Adwaita 紫。
 
 当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.2 PDF 附件（导入 /
-外部打开）+ M2.3a RIS 导入 + M2.4 校园认证源与学校选择 + M2.5 Gate M4 页面规则 +
-M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历史 / 引用**：
+外部打开）+ M2.3a RIS 导入 + M2.3.2 应用内校园登录（WebKitGTK 6.0）+ M2.4 校园认证源
+与学校选择 + M2.5 Gate M4 页面规则 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 /
+自动保存 / 版本历史 / 引用**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -34,15 +36,28 @@ M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历�
   `literature.campusSources`；选中学校后，`campus-db-N` 行优先使用
   `campus.selectedSchool` 返回的 `templates[id]`（`campus.deriveEntry` 的派生 WebVPN
   地址，界面标「WebVPN 派生」），没有派生地址时回退到目录里的原始 `searchUrl`；
-  打开动作仍交给系统浏览器 `gtk::show_uri`，SciArk 不接触校园账号、Cookie 或会话；
+  每行提供「在应用内打开」（进 M2.3.2 的 WebKitGTK 窗口）与「系统浏览器」
+  （`gtk::show_uri`）两个入口；SciArk 自身不读取或保存密码与 Cookie；
 - 页面规则（M2.5，Gate M4）：文献库顶部「页面规则」管理 `campus.pageSchemas`
   的结果页提取规则：已保存列表可删除；「导入 JSON」页签从文件或粘贴框读入规则，
   本地校验十项选择器、`generatedBy` 与 `confidence` 后经 `campus.savePageSchema`
   保存；「探测生成」页签粘贴 Electron/手工采集的 probe JSON，经
   `campus.proposePageSchema` 生成启发式规则、显示 confidence/notes 并可保存。
-  GTK 4 没有可用的 WebKitGTK 6.0 Rust 绑定（`webkit2gtk` 是 GTK3），因此本轮
-  **没有应用内校园浏览器，也没有内嵌 DOM 探测**；probe 必须来自 Electron 或手工
-  采集，界面与 README 都明确标注这一限制；
+  「探测生成」页签仍接受粘贴的 probe JSON；M2.3.2 起也可以在应用内校园窗口直接
+  「分析页面结构」，probe 来自同一个 `platforms/shared/campus-page.js` 桥；
+- 应用内校园登录（M2.3.2）：文献库「校园源」→ 行内「在应用内打开」进入
+  「校园登录 · M2.3.2」窗口（GTK 4 + WebKitGTK 6.0，`webkit6` crate）。窗口有
+  地址栏、后退/前进/刷新/停止，地址与每一次导航都先过**页面级白名单**：白名单由
+  `literature.campusSources` 的来源域名 + 已选学校的 `roots`/`vpnHost`/派生入口
+  组成，越界导航被拒绝并在提示条显示完整 URL 与中文原因（并建议改用系统浏览器）。
+  「我已登录」先经桥脚本 `probe()` 读页面结构（`loginWall`/`captcha`），再按
+  `CampusLoginGate` 的规则写入四键本地会话记录 `<数据目录>/campus-session.json`
+  （`state`/`origin`/`sourceId`/`lastCheckedAt`，8 小时窗口、5 分钟时钟偏移；
+  登录墙、验证码、越界地址一律记为 `blocked`，不算登录）。「提取文献」调用桥的
+  `extract(50)` 后经 `papers.import` 收入当前课题（来源 `campus`）；「分析页面结构」
+  生成规则并可直接保存/删除；「退出并清除」清除会话记录与 WebKit
+  `WebsiteDataManager` 的 cookies/本地存储/缓存，并删除校园 WebView 配置目录
+  （失败时如实分项报错）。会话只是本机记录，SciArk 不验证学校服务端会话；
 - 写作舱：课题没有草稿时自动经 `drafts.save` 建一份三节空白骨架草稿，左侧草稿列表
   与章节列表、右侧「LaTeX 源码（主）」与「章节内容」两个页签；保存时把标题、章节与
   LaTeX 原文整体提交给 core，并显示 core 返回的更新时间与章节字数合计。界面明确标注
@@ -102,6 +117,19 @@ M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 / 自动保存 / 版本历�
 
 ![打开 PDF](screenshots/library-pdf.png)
 
+应用内校园登录（M2.3.2，真实 WebKitGTK 6.0 渲染 + 真实 `literature.campusSources`
+白名单与会话记录）：下图在 WSLg 里加载 Google Scholar 首页，点「我已登录」后桥脚本
+`probe()` 判定不是登录墙/验证码、来源在白名单内，于是写入「已登录」会话记录；状态行
+与「本机会话」都显示本机记录的真实时间与来源：
+
+![应用内校园登录](screenshots/m2_3_2-campus-login.png)
+
+白名单拦截（同一窗口，地址栏输入 `https://example.com/`）：导航被拒绝，WebView
+不加载该页，提示条显示完整 URL、「已拦截：来源 … 不在校园白名单内。」以及
+「如学校登录需要其他域名，请改用「系统浏览器」」：
+
+![白名单拦截](screenshots/m2_3_2-campus-blocked.png)
+
 写作舱（native core，真实 `drafts.list/get/save`）：空白课题自动创建三节骨架草稿，
 填入标题、LaTeX 原文与「引言」正文后保存；状态与字数为 core 返回结果：
 
@@ -147,7 +175,7 @@ core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_
 在 Fedora 43/44（含 WSL 的 FedoraLinux-43）上：
 
 ```bash
-sudo dnf install gtk4-devel pkg-config gcc rust cargo
+sudo dnf install gtk4-devel webkitgtk6.0-devel pkg-config gcc rust cargo
 # 中文界面所需的 CJK 字体
 sudo dnf install google-noto-sans-cjk-fonts google-noto-serif-cjk-fonts
 ```
@@ -165,8 +193,9 @@ sudo dnf install google-noto-sans-cjk-fonts google-noto-serif-cjk-fonts
 检查环境：
 
 ```bash
-pkg-config --modversion gtk4      # 4.22.1
-cargo --version                   # 1.96.0
+pkg-config --modversion gtk4          # 4.22.1
+pkg-config --modversion webkitgtk-6.0 # 2.52.1
+cargo --version                       # 1.96.0
 ```
 
 ## 构建与运行
@@ -209,12 +238,14 @@ wsl -d FedoraLinux-43 -- bash -lc \
 
 ```bash
 CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
-# 93 passed：envelope / fixture（含 M3.2 模板目录、版本方法与 M2.2 PDF、M2.3a RIS
-# 方法的 unavailable，以及 M2.4/M2.5 campus 方法的 unavailable）/ native core 往返
+# 146 passed：envelope / fixture（含 M3.2 模板目录、版本方法、M3.3 引用方法与
+# M2.2 PDF、M2.3a RIS 方法的 unavailable，以及 M2.4/M2.5 campus 方法的
+# unavailable）/ native core 往返
 # （含 drafts.templates / papers.bibtex / snapshot / restore / papers.importPdf /
 # papers.pdf / papers.importRis / campus.searchSchools / campus.applySchool /
 # campus.selectedSchool / campus.proposePageSchema / campus.pageSchemas /
-# campus.savePageSchema / campus.deletePageSchema）/
+# campus.savePageSchema / campus.deletePageSchema / drafts.citations /
+# drafts.saveCitation / drafts.deleteCitation）/
 # M2 契约参数 / papers.list / M2.2 PDF 导入与打开的契约参数、徽标与大小文案、
 # 文件名→标题、pdf 错误文案、官方样例负载解析 /
 # M2.3a RIS 导入与去重契约参数、campus/Campus 固定来源标签、BOM/空文件/超限提示、
@@ -226,7 +257,17 @@ CARGO_TARGET_DIR=/home/$USER/.cache/sciark-gtk-target cargo test --offline
 # M3.1 latex.status·latex.compile 契约与错误文案 / M3.2 drafts.templates·
 # drafts.versions·drafts.snapshot·drafts.restore·papers.bibtex 契约参数 /
 # 模板章节键、\cite 收集、\bibitem 解析、参考文献块去重与重建、CJK 字符偏移 /
-# 截图样例 PDF 的结构（头、页面对象、xref 偏移、%%EOF）/ storage_error 解析
+# M3.3 结构化引用纯逻辑：默认 [P<n>] 按 papers.list 序号、同一篇复用同一标记、
+# 定位符/前缀 trim 与 200 字符裁剪、光标处插入与空白补位（CJK 字符偏移）、空标记
+# 拒绝、按标记序号排序（无号在后、同号按 createdAt）、标签拼接、正文缺标记与
+# 孤儿标记提示、删除后列表刷新、错误文案，以及共享 native-m3_3 样例 /
+# 截图样例 PDF 的结构（头、页面对象、xref 偏移、%%EOF）/ storage_error 解析 /
+# M2.3.2 校园窗口纯逻辑：session 四键往返与 fail-closed（坏 JSON/未知 state/坏 origin/
+# 坏时间戳）、8 小时窗口与 5 分钟时钟偏移、ISO-8601 解析与格式化、URL/origin 规范化、
+# 白名单构建与拒绝（file://、javascript:、空地址、非白名单域名、域名后缀伪装）、
+# 登录门禁六分支（未加载/协议/白名单/探测不可用/验证码/登录墙/允许）、probe 与
+# extract 解析（空 title 跳过、作者去重、year 0→None、50 条上限）、地址补全、
+# 退出并清除的结果矩阵、配置目录删除守卫
 ```
 
 其中 `backend::native::tests::native_core_round_trips_contract_methods` 会在临时目录
@@ -236,7 +277,8 @@ papers.bibtex（含 not_found）→ drafts.snapshot → drafts.versions →
 drafts.restore（含 not_found）→ papers.importPdf → papers.pdf（含 not_found）→
 papers.importRis → papers.list → campus.searchSchools → campus.applySchool →
 campus.selectedSchool → campus.pageSchemas → campus.proposePageSchema →
-campus.savePageSchema → campus.deletePageSchema → latex.status`，验证客户端序列化与
+campus.savePageSchema → campus.deletePageSchema → drafts.citations →
+drafts.saveCitation → drafts.deleteCitation → latex.status`，验证客户端序列化与
 core 方法表一致，并核对真实语义：模板 id 顺序为 article-en / ctexart-zh / report / ieee、
 `papers.bibtex` 保持请求顺序且每个条目都有 `\bibitem{key}`、快照标签留空时由 core
 命名为「未命名快照」、恢复不改 `createdAt` 也不会隐式新建快照、
@@ -248,7 +290,12 @@ core 方法表一致，并核对真实语义：模板 id 顺序为 article-en / 
 总数不变；M2.4 的学校检索返回 QUST 的 `roots` / `vpnHost` / `entryCount`，
 `campus.applySchool` 的 `templates` 含 `campus-db-1` 且 `campus.selectedSchool` 读回
 同一选择；M2.5 的 probe 生成规则 `generatedBy` 恒为 `heuristic`、confidence 在
-0.2–0.9，保存后列表包含该 id，删除后 `deleted:true` 且列表不再包含它
+0.2–0.9，保存后列表包含该 id，删除后 `deleted:true` 且列表不再包含它；
+M3.3 的引用节点在真实 `draft_citations` 表里往返：缺省 `marker` 由 core 按
+`papers.list` 的 1 基序号补成 `[P1]`、定位符两端空白被 trim、250 个字符的定位符
+回来只剩 200 个字符、同一 id 再保存是更新（条数不变且保留 `createdAt`）、不存在的
+`paperId` 是 `not_found`、删除返回 `deleted:true` 且列表少一条，再删一次是幂等的
+`deleted:false`
 （core 尚未实现某个方法时该分支按契约错误跳过，不产生假数据）。
 
 ### 命令行参数
@@ -256,7 +303,7 @@ core 方法表一致，并核对真实语义：模板 id 顺序为 article-en / 
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-compile.png` 后退出 |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-citations.png`、`writing-citations-source.png`、`writing-citations-deleted.png`、`writing-compile.png` 后退出；设置 `SCIARK_CAMPUS_CAPTURE=1` 时只截校园窗口（见下） |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
@@ -274,7 +321,12 @@ core 方法表一致，并核对真实语义：模板 id 顺序为 article-en / 
 写作页会先改一段 LaTeX 但**不点保存**，验证 1.5 秒防抖自动保存（日志里可看到
 `未保存 · 有未保存修改` → `已保存 · 已保存 · <core 时间>`），再真实建快照
 （`drafts.snapshot` → `drafts.versions`），随后打开模板与引用两个独立对话框分别
-截图（对话框是独立 toplevel，按标题截图后关闭，不改变草稿），最后真实调用
+截图（对话框是独立 toplevel，按标题截图后关闭，不改变草稿）；接着切到 M3.3 的
+「结构化引用」页，选中第一篇已入库文献、填好 `p. 12` / `see `，点「插入引用」真实
+调用 `drafts.saveCitation`（截 `writing-citations.png`，列表里是 core 返回的节点），
+再切回源码页截 `writing-citations-source.png`（正文末尾确实多了 `[P1]`），最后删掉
+该节点截 `writing-citations-deleted.png`（列表回到 0 条，页面同时提示「引用列表为空，
+但正文里还有 1 个没有节点的标记：[P1]」）；之后真实调用
 `latex.compile`，轮询到成功/失败终态后截 `writing-compile.png`（最多等 100 秒），
 因此需要网络、可写的 core 数据目录与本机 Tectonic：
 
@@ -296,6 +348,30 @@ SCIARK_TECTONIC=$HOME/.local/bin/tectonic \
 cargo run -- --fixture ../../shared/linux/bootstrap.fixture.json \
   --capture /tmp/sciark-capture
 ```
+
+### 校园窗口截图（M2.3.2）
+
+`SCIARK_CAMPUS_CAPTURE=1` 让 `--capture` 只做校园窗口：打开 `SCIARK_CAMPUS_URL`
+（缺省用 `campus-db-1` 的入口，即 Web of Science 检索页），等待
+`SCIARK_CAMPUS_WAIT_MS`（默认 18000）毫秒，保存整窗 `m2_3_2-campus-login.png` 与
+WebKit 页面本体 `m2_3_2-campus-login-page.png`。可选
+`SCIARK_CAMPUS_ACTION=campus-mark-signed-in|campus-analyze|campus-extract` 在截图前
+真实点击对应按钮（再等 2.6 秒），因此能截到会话记录、规则对话框或导入结果的真实状态：
+
+```bash
+SCIARK_CAMPUS_CAPTURE=1 \
+SCIARK_CAMPUS_URL=https://scholar.google.com/ \
+SCIARK_CAMPUS_ACTION=campus-mark-signed-in \
+SCIARK_DATA_DIR=/tmp/sciark-campus-data \
+SCIARK_CAMPUS_WAIT_MS=12000 \
+  cargo run -- --capture /tmp/sciark-campus-capture
+```
+
+WebKitGTK 需要真实的图形会话（WSLg 的 `DISPLAY`/`WAYLAND_DISPLAY`）；WSL 下
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` 是常见的兼容开关（客户端在检测到 WSL 且变量
+未设置时会自动设置它，也可手动设 `WEBKIT_DISABLE_COMPOSITING_MODE=1` 排查渲染问题）。
+本仓库的两张 M2.3.2 截图来自 native core + 临时数据目录 `/tmp/dataA`
+（会话记录 `/tmp/dataA/campus-session.json`），页面是真实网络请求。
 
 ### 数据位置
 
@@ -343,7 +419,8 @@ SCIARK_DATA_DIR=/tmp/sciark-data cargo run
 `papers.import`、`papers.list`、`papers.importPdf`、`papers.pdf`、`papers.importRis`、
 `papers.bibtex`、
 `drafts.list`、`drafts.get`、`drafts.save`、`drafts.templates`、`drafts.versions`、
-`drafts.snapshot`、`drafts.restore`、`latex.status`、`latex.compile`、
+`drafts.snapshot`、`drafts.restore`、`drafts.citations`、`drafts.saveCitation`、
+`drafts.deleteCitation`、`latex.status`、`latex.compile`、
 `literature.campusSources`、`campus.registry`、`campus.searchSchools`、`campus.school`、
 `campus.deriveEntry`、`campus.selectedSchool`、`campus.applySchool`、
 `campus.pageSchemaContract`、`campus.proposePageSchema`、`campus.pageSchemas`、
@@ -438,6 +515,25 @@ M3.2 引用使用 `papers.bibtex {projectId, ids}` → `{entries:[…], thebibli
 合并新条目、重建同一块，不会出现两份参考文献列表。样例后端对该方法返回
 `unavailable`。
 
+M3.3 结构化引用使用 `drafts.citations {projectId, draftId}` → `{citations:[…]}`、
+`drafts.saveCitation {projectId, draftId, citation}` → `{citation, citations}` 与
+`drafts.deleteCitation {projectId, draftId, id}` → `{deleted, citations}`。节点是
+`{id, paperId, marker, key, prefix, suffix, locator, createdAt}`（camelCase）：
+`id` 留空时由 core 生成 UUID，`marker` 留空时由 core 按该文献在 `papers.list` 里的
+1 基序号补成 `[P<n>]`，`marker` / `key` / `prefix` / `suffix` / `locator` 两端 trim
+并裁剪到 200 字符，同一 `id` 再保存是更新（保留 `createdAt`），`paperId` 不在当前
+课题里是 `not_found`，删除不存在的 id 是幂等 `deleted:false`；读取不会建表，表不存在
+时返回空数组。写作舱新增「结构化引用」页：单选的已入库文献列表（显示 `[P<n>]` 与
+作者/年份/来源）、可选定位符与前缀、`插入引用` 把 core 返回的 `marker` 写到 LaTeX
+源码的光标处（前一字符不是空白时补一个空格，光标落在标记之后，CJK 按字符而不是字节
+计算偏移），并立即用返回的 `citations` 刷新列表；每行显示文献标题、`[P1] · p. 12`、
+core 时间戳与「删除」按钮。删除只删 core 节点、**不改 LaTeX 源码**，因此页面会明确
+区分三种状态：标记齐全、正文里找不到 N 个标记（提示点「插入引用」补回）、以及
+正文里还有 N 个没有节点的标记（删节点后会出现，重新插入会补回记录）。引用保存失败
+时正文一个字符都不改，错误按 `method_not_found` / `unavailable` / `not_found` /
+`invalid_params` / `storage_error` 分别给出下一步。样例后端对三个方法返回
+`unavailable`，不伪造任何引用节点。
+
 M3.1 编译预览使用 `latex.status {}` 与 `latex.compile {source, documentId?}`。前者
 返回 `{available, engine, binary, cacheDir, reason}`：GTK 在进入写作舱和切到
 「编译预览」页时都会读取，`available:false` 时禁用编译按钮并显示 core 给出的原因和
@@ -474,7 +570,8 @@ src/
     literature.rs      M2 文献雷达：来源勾选、检索、结果与入库
     library.rs         M2.1 已收入文献 + M2.2 PDF 附件 + M2.3a RIS 导入：计数、分页列表、导入、徽标、外部打开
     campus.rs          M2.4/M2.5：学校选择与当前学校卡片、派生校园入口、页面规则导入/探测/保存/删除
-    writing.rs         M3/M3.1/M3.2 写作舱：草稿、章节、模板、自动保存、版本历史、引用、编译预览
+    campus_browser.rs  M2.3.2：WebKitGTK 6.0 校园窗口、白名单、登录门禁、本地会话、提取/分析/退出并清除
+    writing.rs         M3/M3.1/M3.2/M3.3 写作舱：草稿、章节、模板、自动保存、版本历史、BibTeX 引用、结构化引用节点、编译预览
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
@@ -493,6 +590,10 @@ src/
   `.bib` 文件、不调用 BibTeX/biblatex；已存在的 `\cite`/`\bibitem` 只做去重与合并，
   不重排编号、不改写用户手写的条目文本。恢复快照会整体覆盖标题、章节与 LaTeX 原文。
 - 写作舱不提供草稿删除与跨草稿复制；保存始终是整稿提交（标题 + 全部章节 + 源码）。
+- M3.3 的结构化引用只解决「正文标记 ↔ core 引用节点」的对照：`[P<n>]` 是纯文本，
+  删节点不会删源码、删源码也不会删节点（页面按缺标记/孤儿标记两种状态提示）；
+  引用页的文献列表最多读 200 篇（`papers.list` 单页上限），暂不支持搜索/翻页，
+  也不生成 `\cite{}`、`\bibitem` 或参考文献编号——那是 M3.2 的 BibTeX 路径。
 - M2 只开放 Crossref / OpenAlex 两个来源；Europe PMC、校园/知网等来源由 core
   标记为不可用，界面只显示原因，不伪造结果。
 - 文献检索不下载 PDF、不需要账号或密钥；结果只取元数据。
@@ -507,11 +608,20 @@ src/
 - M2.3a 的 RIS 导入只接受本机 UTF-8 文本文件（10 MiB / 500 条上限由 core 执行），
   不支持在线抓取 RIS 或 GBK/Big5 等其它编码；来源固定为 `campus`、标签固定为
   `Campus`，界面暂不提供修改来源/标签的表单，也不做导入预览或逐条勾选。
-- M2.4/M2.5 **没有应用内校园浏览器**：GTK 4 目前没有可用的 WebKitGTK 6.0 Rust
-  绑定（`webkitgtk` crate 不存在，`webkit2gtk` 只支持 GTK3），因此不嵌入 WebView、
-  不执行校园页面的 DOM 探测，校园入口只能交给系统浏览器（`gtk::show_uri`），
-  SciArk 不读取或保存校园账号、Cookie、WebVPN 会话。页面规则的 probe 需由 Electron
-  端或手工采集后粘贴/导入；GTK 端负责规则校验、存储与列表管理，不负责页面抓取。
+- M2.3.2 的校园窗口**只验证渲染与本地门禁，尚未在 WSL 上用真实学校账号走完整登录**：
+  已实测 WebKitGTK 6.0 能真实渲染校园页（Google Scholar 首页）并完成「我已登录」的
+  probe/门禁/会话写入，也实测了白名单拦截页；但学校统一身份认证的账号密码、验证码、
+  WebVPN 门户与 CARSI 跳转仍需在有真实账号的桌面会话里人工验证。会话记录是本机状态
+  （8 小时窗口），客户端不验证学校服务端会话，也不保存密码、Cookie 或令牌。
+- 白名单从 `literature.campusSources` 与已选学校派生：学校登录若跳到白名单之外的
+  域名（例如统一认证/邮箱/二次验证域名），导航会被拒绝，此时按提示改用「系统浏览器」
+  完成登录并导出 RIS。页面若设置严格 CSP，桥脚本可能注入失败，窗口会显示明确原因，
+  「提取文献」也会返回不可用而不是伪造结果。
+- WSLg 下 WebKitGTK 6.0 需要关闭 DMABUF 合成（客户端在 WSL 且变量未设置时自动设置
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`；仍异常时可加 `WEBKIT_DISABLE_COMPOSITING_MODE=1`）。
+  实测 WebKitGTK 2.52 同时给 WebView 设 `NetworkSession` 与 `UserContentManager` 会取消
+  首个导航（`Operation was cancelled`），因此桥脚本改为页面加载后由 `ensure_bridge()`
+  注入，「我已登录/提取/分析」在脚本前也重跑一次幂等注入。
 - core 0.9.0 没有「清除已选学校」RPC，界面只显示当前学校与重新选择，不提供清除按钮；
   页面规则列表由 core 持有（最多 100 条），GTK 不做本地缓存或离线编辑。
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
@@ -523,26 +633,78 @@ src/
 Library header → `校园源` lists the core `literature.campusSources` catalogue (33 entries).
 With a school applied, entries with a `templates[id]` from `campus.selectedSchool` open
 the derived WebVPN URL and are labelled `WebVPN 派生`; other entries keep the catalogue
-URL. `打开` always hands the URL to the system browser (`gtk::show_uri`); SciArk never
-sees campus passwords, cookies or WebVPN sessions. `选择学校` searches
-`campus.searchSchools` and applies via `campus.applySchool`; `页面规则` manages
-`campus.pageSchemas` (import/paste JSON with local selector validation, save, list,
-delete) and can propose a rule from a pasted probe fixture through
-`campus.proposePageSchema`.
+URL. Each row offers two entry points: `在应用内打开` (the WebKitGTK 6.0 campus window)
+and `系统浏览器` (`gtk::show_uri`). `选择学校` searches `campus.searchSchools` and applies
+via `campus.applySchool`; `页面规则` manages `campus.pageSchemas` (import/paste JSON with
+local selector validation, save, list, delete) and can propose a rule from a pasted probe
+fixture or from the in-app browser's `分析页面结构`.
 
-There is intentionally **no in-app campus browser and no embedded DOM probe** in this
-GTK client: GTK 4 has no usable WebKitGTK 6.0 Rust binding, so the probe fixture must be
-captured by the Electron client or by hand. This limitation is stated in the dialogs and
-in “已知限制” above. The GTK test/backend layer still exercises the real core 0.9.0
-campus methods through `NativeTransport`.
+The M2.3.2 campus window (`src/app/campus_browser.rs`, crate `webkit6` 0.6 /
+WebKitGTK 6.0) embeds `platforms/shared/campus-page.js` (the same bridge as WinUI and
+Android) and enforces a page-level allowlist built from `literature.campusSources` plus
+the selected school's `roots`/`vpnHost`/derived entries: every address-bar entry and
+every navigation is checked, and a rejected URL shows its full address and a Chinese
+reason instead of loading. `我已登录` probes the page (`loginWall`/`captcha`), applies
+the `CampusLoginGate` order, and writes a local four-key record
+`<data dir>/campus-session.json` (`state`/`origin`/`sourceId`/`lastCheckedAt`, 8-hour
+window, 5-minute clock skew); login walls, captchas and off-allowlist pages are stored
+as `blocked`, never as signed in. `提取文献` runs the bridge's `extract(50)` and imports
+via `papers.import` with source `campus`; `分析页面结构` proposes and saves rules through
+`campus.proposePageSchema` / `campus.savePageSchema` / `campus.deletePageSchema`;
+`退出并清除` clears the session record and all WebKit `WebsiteDataManager`
+cookies/storage/cache, then deletes the `campus-webview` profile directory and reports
+any partial failure honestly. The session is a local record only: SciArk does not verify
+the school's server-side session and never stores passwords, cookies or tokens.
+
+Verified on WSLg: the real WebKitGTK 6.0 view renders a live campus page and the
+login-gate/session flow works with real `literature.campusSources` data; a real school
+account login (SSO, captcha, WebVPN/CARSI redirects) has **not** been exercised on WSL.
 
 Build/test evidence (native core 0.9.0, offline):
 
 ```text
-cargo test --offline   # 93 passed; 0 failed; 0 ignored
+cargo test --offline   # 131 passed; 0 failed; 0 ignored
 cargo build --offline  # Finished `dev` profile, no warnings
 ```
 
-A WSLg capture run (`--capture`, `SCIARK_DATA_DIR` pointed at a scratch directory)
-produced the existing launcher/literature/library/writing screenshots; the capture
-script does not open the new campus dialogs, so no screenshot is claimed for them.
+A WSLg capture run (`SCIARK_CAMPUS_CAPTURE=1`, `--capture`, scratch `SCIARK_DATA_DIR`)
+produced `screenshots/m2_3_2-campus-login.png` (real Google Scholar page, session marked
+signed in) and `screenshots/m2_3_2-campus-blocked.png` (example.com rejected by the
+allowlist).
+
+## M3.3 structured citations (GTK)
+
+M3.3 adds a second, node-based citation path next to the M3.2 BibTeX one. The writing bay
+gets a fifth editor tab, `结构化引用`, backed by `drafts.citations` /
+`drafts.saveCitation` / `drafts.deleteCitation` (contract v1, core 0.10.0). The tab lists
+the project's ingested papers with their default markers, takes an optional locator and
+prefix, and `插入引用` writes the paper's `[P<n>]` marker into the LaTeX source at the
+cursor and stores the node through core. The list shows title, `[P1] · p. 12` label and the
+core timestamp, and every row can be deleted. Deleting removes only the core node, so the
+page keeps telling the truth about the source: it reports missing markers when the node
+exists but the body does not contain it, and orphan markers when the body still has a
+token whose node was deleted (`引用列表为空，但正文里还有 1 个没有节点的标记：[P1]`).
+The marker is inserted **after** the save succeeds, so a failed RPC never leaves a
+dangling token in the draft.
+
+Pure logic lives in `src/app/writing.rs` (`clamp_citation_text`,
+`citation_marker_number`, `default_citation_marker`, `citation_label`,
+`sort_citations`, `citation_markers_in_source`, `missing_citation_markers`,
+`orphan_citation_markers`, `citation_status_text`, `insert_citation_marker`,
+`citation_error_text`) and is covered by 11 unit tests; the real-core round trip
+(marker defaulting, 200-char clipping, update-in-place, `not_found`, idempotent delete)
+runs inside `backend::native::tests::native_core_round_trips_contract_methods`. Fixture
+mode returns `unavailable` for all three methods and never fabricates a node.
+
+Build/test evidence (native core 0.10.0, offline, WSL Fedora 43):
+
+```text
+cargo test --offline   # 146 passed; 0 failed; 0 ignored
+cargo build --offline  # Finished `dev` profile, no warnings
+```
+
+A WSLg capture run (`--capture`, fresh `SCIARK_DATA_DIR`, real `literature.search` +
+`papers.import`) produced `screenshots/writing-citations.png` (one node inserted, list and
+status come from core), `screenshots/writing-citations-source.png` (the `[P1]` token is in
+the LaTeX source at the cursor) and `screenshots/writing-citations-deleted.png` (node
+deleted, list back to 0, orphan-marker hint visible).

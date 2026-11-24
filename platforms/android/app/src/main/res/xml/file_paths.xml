@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- PdfShare 先复制到 cacheDir/exports 再分享。 -->
+    <cache-path
+        name="cache_exports"
+        path="exports/" />
+    <!-- 内核/排版导出落在 filesDir/exports，也允许只读分享。 -->
+    <files-path
+        name="files_exports"
+        path="exports/" />
+</paths>

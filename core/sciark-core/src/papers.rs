@@ -337,12 +337,7 @@ pub fn list_papers(
         (false, true) => "COALESCE(NULLIF(institutions, ''), '[]')",
         (false, false) => "'[]'",
     };
-    let time_expr = match (has("added_at"), has("created_at")) {
-        (true, true) => "COALESCE(NULLIF(added_at, ''), NULLIF(created_at, ''), '')",
-        (true, false) => "COALESCE(added_at, '')",
-        (false, true) => "COALESCE(created_at, '')",
-        (false, false) => "''",
-    };
+    let time_expr = papers_time_expr(&columns);
     let has_pdf = if has("pdf_path") {
         "CASE WHEN COALESCE(pdf_path, '') <> '' THEN 1 ELSE 0 END"
     } else {
@@ -1094,14 +1089,79 @@ pub fn import_pdf(
     }
 }
 
-/// Resolve one paper's PDF attachment. The file is checked on disk, so a database row
-/// whose attachment was deleted or moved reports `not_found` instead of a dead path.
-pub fn paper_pdf(
+/// The timestamp expression used to rank papers, derived from the available columns.
+///
+/// Shared by `papers.list` and the citation marker default so `[P<n>]` always refers to
+/// the same position the library shows.
+fn papers_time_expr(columns: &[String]) -> &'static str {
+    let has = |name: &str| columns.iter().any(|column| column == name);
+    match (has("added_at"), has("created_at")) {
+        (true, true) => "COALESCE(NULLIF(added_at, ''), NULLIF(created_at, ''), '')",
+        (true, false) => "COALESCE(added_at, '')",
+        (false, true) => "COALESCE(created_at, '')",
+        (false, false) => "''",
+    }
+}
+
+/// Whether one paper id belongs to the project. Schema-tolerant: no table means no paper.
+pub fn paper_exists(
+    conn: &Connection,
+    project_id: &str,
+    paper_id: &str,
+) -> Result<bool, CoreError> {
+    let columns = table_columns(conn, "papers")?;
+    if columns.is_empty() {
+        return Ok(false);
+    }
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM papers WHERE id = ?1 AND project_id = ?2",
+            rusqlite::params![paper_id, project_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| CoreError::storage(format!("cannot read paper: {err}")))?;
+    Ok(count > 0)
+}
+
+/// 1-based position of a paper in `papers.list` order, or `None` when it is not listed.
+pub fn paper_position(
+    conn: &Connection,
+    project_id: &str,
+    paper_id: &str,
+) -> Result<Option<usize>, CoreError> {
+    let columns = table_columns(conn, "papers")?;
+    if columns.is_empty() {
+        return Ok(None);
+    }
+    let time_expr = papers_time_expr(&columns);
+    let sql =
+        format!("SELECT id FROM papers WHERE project_id = ?1 ORDER BY {time_expr} DESC, id ASC");
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|err| CoreError::storage(format!("cannot query papers: {err}")))?;
+    let rows = stmt
+        .query_map([project_id], |row| row.get::<_, String>(0))
+        .map_err(|err| CoreError::storage(format!("cannot query papers: {err}")))?;
+    let mut position = 0usize;
+    for row in rows {
+        let id = row.map_err(|err| CoreError::storage(format!("cannot read paper row: {err}")))?;
+        position += 1;
+        if id == paper_id {
+            return Ok(Some(position));
+        }
+    }
+    Ok(None)
+}
+
+/// Resolve the absolute path of one paper's PDF attachment. The file is checked on disk,
+/// so a database row whose attachment was deleted or moved reports `not_found` instead of
+/// a dead path.
+pub fn paper_pdf_path(
     conn: &Connection,
     data_dir: &Path,
     project_id: &str,
     paper_id: &str,
-) -> Result<PaperPdf, CoreError> {
+) -> Result<PathBuf, CoreError> {
     let columns = table_columns(conn, "papers")?;
     if columns.is_empty() {
         return Err(paper_not_found(paper_id));
@@ -1146,6 +1206,18 @@ pub fn paper_pdf(
     if !metadata.is_file() {
         return Err(not_found_pdf(paper_id));
     }
+    Ok(path)
+}
+
+/// Resolve one paper's PDF attachment into its public path, size and file name.
+pub fn paper_pdf(
+    conn: &Connection,
+    data_dir: &Path,
+    project_id: &str,
+    paper_id: &str,
+) -> Result<PaperPdf, CoreError> {
+    let path = paper_pdf_path(conn, data_dir, project_id, paper_id)?;
+    let metadata = fs::metadata(&path).map_err(|_| not_found_pdf(paper_id))?;
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -1172,7 +1244,7 @@ fn not_found_pdf(paper_id: &str) -> CoreError {
     ))
 }
 
-fn absolute_data_dir(data_dir: &Path) -> Result<PathBuf, CoreError> {
+pub(crate) fn absolute_data_dir(data_dir: &Path) -> Result<PathBuf, CoreError> {
     if data_dir.is_absolute() {
         return Ok(data_dir.to_path_buf());
     }

@@ -9,10 +9,15 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{glib, graphene};
+use webkit6::prelude::*;
 
 use super::{create_dialog, library, storage, workspace, AppState};
 
 /// 依次截取启动器、新建表单与工作区，然后退出（`--keep-open` 时保留窗口）。
+///
+/// 设置 `SCIARK_CAMPUS_CAPTURE=1` 时只截 M2.3.2 校园登录窗口（需要 native core：
+/// fixture 后端不提供 `campus.*` 数据）。可用 `SCIARK_CAMPUS_URL` 指定入口，
+/// `SCIARK_CAMPUS_WAIT_MS` 调整等待页面加载的时间（默认 18000）。
 pub fn orchestrate(
     app: &gtk::Application,
     state: &Rc<AppState>,
@@ -24,6 +29,10 @@ pub fn orchestrate(
     if let Err(error) = std::fs::create_dir_all(&dir) {
         eprintln!("截图失败：无法创建目录 {}：{error}", dir.display());
         app.quit();
+        return;
+    }
+    if std::env::var_os("SCIARK_CAMPUS_CAPTURE").is_some() {
+        capture_campus(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
     eprintln!(
@@ -475,6 +484,117 @@ pub fn orchestrate(
     });
 }
 
+/// M2.3.2 校园登录截图：打开应用内 WebKitGTK 窗口，等待页面加载后再截图。
+///
+/// `WidgetPaintable` 只能画 GTK 自己的绘制树，WebKit 的合成层可能截不到，
+/// 因此额外用 `WebView::snapshot()` 截一张页面本体，两张都保存。
+fn capture_campus(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    let wait_ms: u64 = std::env::var("SCIARK_CAMPUS_WAIT_MS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(18_000);
+    let start_url = std::env::var("SCIARK_CAMPUS_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    // 可选动作：先点按钮再截图，用于演示「我已登录」「分析页面结构」「提取文献」的真实结果。
+    let action = std::env::var("SCIARK_CAMPUS_ACTION")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    eprintln!(
+        "校园截图模式：等待 {delay_ms} ms 首帧、{wait_ms} ms 页面加载；输出到 {}",
+        dir.display()
+    );
+
+    let dir = Rc::new(dir);
+    let browser = super::campus_browser::open(
+        state,
+        None,
+        Some("campus-db-1"),
+        start_url.as_deref(),
+        launch,
+    );
+
+    // 截图分两步：整窗（含工具栏/状态行）+ WebKit 页面本体。
+    let shoot: Rc<dyn Fn()> = {
+        let dir = dir.clone();
+        let browser = browser.clone();
+        let app = app.clone();
+        Rc::new(move || {
+            let window_path = dir.join("m2_3_2-campus-login.png");
+            report(
+                "校园登录窗口",
+                capture_window(&browser, &window_path).map(|()| window_path),
+            );
+
+            // WebKit 页面本体：snapshot 是异步的，回调里再收尾，另加保险定时器。
+            let page_path = dir.join("m2_3_2-campus-login-page.png");
+            let app_snapshot = app.clone();
+            let app_guard = app.clone();
+            glib::timeout_add_local_once(Duration::from_secs(8), move || {
+                maybe_quit(&app_guard, quit_after);
+            });
+            let view = find_widget(browser.upcast_ref(), "campus-webview")
+                .and_then(|widget| widget.downcast::<webkit6::WebView>().ok());
+            match view {
+                Some(view) => {
+                    let app_done = app_snapshot.clone();
+                    view.snapshot(
+                        webkit6::SnapshotRegion::Visible,
+                        webkit6::SnapshotOptions::NONE,
+                        None::<&gtk::gio::Cancellable>,
+                        move |result| {
+                            match result {
+                                Ok(texture) => report(
+                                    "校园登录页面",
+                                    texture
+                                        .save_to_png(&page_path)
+                                        .map(|()| page_path.clone())
+                                        .map_err(|error| format!("保存 PNG 失败：{error}")),
+                                ),
+                                Err(error) => report(
+                                    "校园登录页面",
+                                    Err(format!("WebKit snapshot 失败：{error}")),
+                                ),
+                            }
+                            maybe_quit(&app_done, quit_after);
+                        },
+                    );
+                }
+                None => {
+                    report(
+                        "校园登录页面",
+                        Err("窗口里找不到 campus-webview".to_string()),
+                    );
+                    maybe_quit(&app_snapshot, quit_after);
+                }
+            }
+        })
+    };
+
+    let shoot_after_action = shoot.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + wait_ms), move || {
+        match action.as_deref() {
+            None => shoot(),
+            Some(name) => {
+                eprintln!("校园截图模式：点击 {name}");
+                click_button(&browser, name);
+                glib::timeout_add_local_once(Duration::from_millis(2_600), move || {
+                    shoot_after_action();
+                });
+            }
+        }
+    });
+}
+
 /// 写作舱截图用的真实 LaTeX 草稿（含中文标题与三节正文）。
 const LATEX_SAMPLE: &str = r#"\documentclass{article}
 \usepackage{ctex}
@@ -544,6 +664,28 @@ fn click_button(window: &gtk::ApplicationWindow, name: &str) {
     }
 }
 
+/// 截图自动化：选中 ListBox 的第 index 行（会触发 row-selected）。
+fn select_list_row(window: &gtk::ApplicationWindow, name: &str, index: i32) {
+    if let Some(list) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+    {
+        if let Some(row) = list.row_at_index(index) {
+            list.select_row(Some(&row));
+        }
+    }
+}
+
+/// 截图自动化：把 TextView 光标放到文末，模拟用户在正文末尾点一下再插入引用。
+fn place_cursor_at_end(window: &gtk::ApplicationWindow, name: &str) {
+    if let Some(view) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::TextView>().ok())
+    {
+        let buffer = view.buffer();
+        let end = buffer.end_iter();
+        buffer.place_cursor(&end);
+    }
+}
+
 fn widget_text_view_text(window: &gtk::ApplicationWindow, name: &str) -> Option<String> {
     find_widget(window.upcast_ref(), name)
         .and_then(|widget| widget.downcast::<gtk::TextView>().ok())
@@ -597,7 +739,8 @@ fn capture_writing_m32(
     });
 }
 
-/// 版本历史（含真实快照）→ 模板对话框 → 引用对话框 → 交回 M3.1 的编译预览。
+/// 版本历史（含真实快照）→ 模板对话框 → BibTeX 引用对话框 → M3.3 结构化
+/// 引用页 → 交回 M3.1 的编译预览。
 fn capture_writing_history(
     window: gtk::ApplicationWindow,
     dir: PathBuf,
@@ -654,23 +797,140 @@ fn capture_writing_history(
                         );
                         close_titled_window("插入引用");
                         glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                            // M3.1：切到「编译预览」，调用 core 的 latex.compile，
-                            // 等终态后截第二张图；失败也照实截图。
-                            select_editor_tab(&window, 2);
-                            glib::timeout_add_local_once(Duration::from_millis(500), move || {
-                                eprintln!(
-                                    "写作舱排版引擎状态：{}",
-                                    widget_text(&window, "latex-status")
-                                        .unwrap_or_else(|| "（未找到）".into())
-                                );
-                                click_button(&window, "latex-compile");
-                                wait_for_compile(&window, &dir, &app, quit_after, 0);
-                            });
+                            capture_writing_citations(window, dir, app, quit_after);
                         });
                     });
                 });
             });
         });
+    });
+}
+
+/// M3.3 截图序列：结构化引用页 → 选一篇已入库文献 → 插入 [P1]（真的走
+/// drafts.saveCitation）→ 回源码页确认正文里多了 [P1] → 删除节点（证明列表按
+/// core 返回刷新，且正文标记失去节点时页面会给提示）→ 交回 M3.1 的编译预览。
+fn capture_writing_citations(
+    window: gtk::ApplicationWindow,
+    dir: PathBuf,
+    app: gtk::Application,
+    quit_after: bool,
+) {
+    select_editor_tab(&window, 4);
+    glib::timeout_add_local_once(Duration::from_millis(600), move || {
+        eprintln!(
+            "结构化引用页：计数={} · 文献条数={} · 状态={}",
+            widget_text(&window, "citation-count").unwrap_or_else(|| "（未找到）".into()),
+            widget_list_count(&window, "citation-paper-list")
+                .map(|count| count.to_string())
+                .unwrap_or_else(|| "（未找到）".into()),
+            widget_text(&window, "citation-status").unwrap_or_else(|| "（未找到）".into())
+        );
+        select_list_row(&window, "citation-paper-list", 0);
+        set_entry_text(&window, "citation-locator", "p. 12");
+        set_entry_text(&window, "citation-prefix", "see ");
+        glib::timeout_add_local_once(Duration::from_millis(400), move || {
+            capture_writing_citation_insert(window, dir, app, quit_after);
+        });
+    });
+}
+
+fn capture_writing_citation_insert(
+    window: gtk::ApplicationWindow,
+    dir: PathBuf,
+    app: gtk::Application,
+    quit_after: bool,
+) {
+    // 光标放到文末，模拟用户在正文末尾点一下再插入引用。
+    place_cursor_at_end(&window, "draft-latex");
+    click_button(&window, "citation-insert");
+    glib::timeout_add_local_once(Duration::from_millis(1200), move || {
+        eprintln!(
+            "结构化引用插入后：计数={} · 列表条数={} · 状态={}",
+            widget_text(&window, "citation-count").unwrap_or_else(|| "（未找到）".into()),
+            widget_list_count(&window, "citation-list")
+                .map(|count| count.to_string())
+                .unwrap_or_else(|| "（未找到）".into()),
+            widget_text(&window, "citation-status").unwrap_or_else(|| "（未找到）".into())
+        );
+        capture_window(&window, &dir.join("writing-citations.png")).map_or_else(
+            |error| eprintln!("写作舱结构化引用截图失败：{error}"),
+            |()| {
+                eprintln!(
+                    "写作舱结构化引用截图已保存：{}",
+                    dir.join("writing-citations.png").display()
+                )
+            },
+        );
+        // 切回源码页：截图里能看到光标处的 [P1]，证明标记真的写进了正文。
+        select_editor_tab(&window, 0);
+        glib::timeout_add_local_once(Duration::from_millis(400), move || {
+            eprintln!(
+                "结构化引用源码页末尾：{}",
+                widget_text_view_text(&window, "draft-latex")
+                    .map(|text| {
+                        let tail: String = {
+                            let chars: Vec<char> = text.chars().collect();
+                            let start = chars.len().saturating_sub(40);
+                            chars[start..].iter().collect()
+                        };
+                        tail
+                    })
+                    .unwrap_or_else(|| "（未找到）".into())
+            );
+            capture_window(&window, &dir.join("writing-citations-source.png")).map_or_else(
+                |error| eprintln!("写作舱结构化引用源码截图失败：{error}"),
+                |()| {
+                    eprintln!(
+                        "写作舱结构化引用源码截图已保存：{}",
+                        dir.join("writing-citations-source.png").display()
+                    )
+                },
+            );
+            select_editor_tab(&window, 4);
+            glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                // 删掉刚插入的节点：正文里的 [P1] 还在，页面必须明确提示
+                // 「引用列表为空，但正文里还有 1 个没有节点的标记」，而不是让列表静默少一行。
+                click_button(&window, "citation-delete-0");
+                glib::timeout_add_local_once(Duration::from_millis(1200), move || {
+                    capture_writing_citation_deleted(window, dir, app, quit_after);
+                });
+            });
+        });
+    });
+}
+
+fn capture_writing_citation_deleted(
+    window: gtk::ApplicationWindow,
+    dir: PathBuf,
+    app: gtk::Application,
+    quit_after: bool,
+) {
+    eprintln!(
+        "结构化引用删除后：计数={} · 列表条数={} · 状态={}",
+        widget_text(&window, "citation-count").unwrap_or_else(|| "（未找到）".into()),
+        widget_list_count(&window, "citation-list")
+            .map(|count| count.to_string())
+            .unwrap_or_else(|| "（未找到）".into()),
+        widget_text(&window, "citation-status").unwrap_or_else(|| "（未找到）".into())
+    );
+    capture_window(&window, &dir.join("writing-citations-deleted.png")).map_or_else(
+        |error| eprintln!("写作舱结构化引用删除后截图失败：{error}"),
+        |()| {
+            eprintln!(
+                "写作舱结构化引用删除后截图已保存：{}",
+                dir.join("writing-citations-deleted.png").display()
+            )
+        },
+    );
+    // M3.1：切到「编译预览」，调用 core 的 latex.compile，等终态后截第二张图；失败也照实截图。
+    select_editor_tab(&window, 2);
+    glib::timeout_add_local_once(Duration::from_millis(500), move || {
+        eprintln!(
+            "写作舱排版引擎状态：{}",
+            widget_text(&window, "latex-status").unwrap_or_else(|| "（未找到）".into())
+        );
+        click_button(&window, "latex-compile");
+        wait_for_compile(&window, &dir, &app, quit_after, 0);
     });
 }
 

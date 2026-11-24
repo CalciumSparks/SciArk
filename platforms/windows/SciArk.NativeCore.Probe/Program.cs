@@ -981,10 +981,24 @@ if (status.IsReady)
             }
 
             Directory.CreateDirectory(demoPdfDirectory);
-            var demoPdfPath = Path.Combine(demoPdfDirectory, $"demo-pdf-{Guid.NewGuid():N}.pdf");
+            // SCIARK_PROBE_DEMO_PDF lets the UI evidence run use a real multi-page PDF instead of the
+            // one-page fixture: Windows.Data.Pdf needs renderable pages for the annotation reader.
+            var demoPdfSource = Environment.GetEnvironmentVariable("SCIARK_PROBE_DEMO_PDF");
+            var demoPdfPath = Path.Combine(
+                demoPdfDirectory,
+                string.IsNullOrWhiteSpace(demoPdfSource)
+                    ? $"demo-pdf-{Guid.NewGuid():N}.pdf"
+                    : "river-microplastics-settling-fluxes.pdf");
             try
             {
-                File.WriteAllBytes(demoPdfPath, BuildMinimalPdf("SciArk M2.2 PDF attachment"));
+                if (!string.IsNullOrWhiteSpace(demoPdfSource) && File.Exists(demoPdfSource))
+                {
+                    File.Copy(demoPdfSource, demoPdfPath, overwrite: true);
+                }
+                else
+                {
+                    File.WriteAllBytes(demoPdfPath, BuildMinimalPdf("SciArk M2.2 PDF attachment"));
+                }
                 var demoPdf = client.ImportPdf(
                     demoProject.Id,
                     demoPdfPath,
@@ -997,6 +1011,31 @@ if (status.IsReady)
                     $"paperId={demoPdf.PaperId} size={demoPdf.PdfSize} duplicate={demoPdf.Duplicate}");
                 var withPdf = client.ListPapers(demoProject.Id).Papers.Count(paper => paper.HasPdf);
                 Check("demo project library reports exactly one PDF attachment", withPdf == 1, $"papersWithPdf={withPdf}");
+
+                // 带标注阅读器的界面证据：预置一条荧光笔与一条备注，截图里能看到真实标注。
+                var demoRect = new AnnotationRect { X = 0.11, Y = 0.115, W = 0.66, H = 0.026 };
+                var demoHighlight = client.SaveAnnotation(demoProject.Id, demoPdf.PaperId, new PaperAnnotation
+                {
+                    Page = 1,
+                    Kind = "highlight",
+                    Color = "#c8a24a",
+                    Opacity = 0.28,
+                    Rect = demoRect,
+                    Quads = [new AnnotationRect { X = demoRect.X, Y = demoRect.Y, W = demoRect.W, H = demoRect.H }],
+                    Quote = "River microplastics: settling fluxes in urban channels"
+                });
+                var demoNote = client.SaveAnnotation(demoProject.Id, demoPdf.PaperId, new PaperAnnotation
+                {
+                    Page = 1,
+                    Kind = "note",
+                    Color = "#b3452f",
+                    Opacity = 1.0,
+                    Rect = new AnnotationRect { X = 0.84, Y = 0.2, W = 0.024, H = 0.016 },
+                    Note = "通量随平均流速的四次方增长，正文与 Shields 型输运模型的结论一致。"
+                });
+                Check("demo project seeds a highlight and a note annotation",
+                    demoHighlight.Annotation?.Id is { Length: > 0 } && demoNote.Annotation?.Id is { Length: > 0 },
+                    $"highlight={demoHighlight.Annotation?.Id} note={demoNote.Annotation?.Id}");
             }
             catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
             {
@@ -1795,6 +1834,246 @@ finally
     catch (Exception)
     {
         // Best effort cleanup only.
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 12. M3.3 annotations and structured citations (`papers.annotations/saveAnnotation/
+//     deleteAnnotation/annotatedPdf`, `drafts.citations/saveCitation/deleteCitation`,
+//     core 0.10.0). A core without these methods is reported as a degraded contract, never as a
+//     failed check.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("M3.3 annotations and structured citations");
+
+var parsedAnnotation = JsonSerializer.Deserialize<PaperAnnotation>(
+    """{"id":"a1","paperId":"p1","page":2,"kind":"highlight","color":"#c8a24a","opacity":0.28,"rect":{"x":0.1,"y":0.2,"w":0.3,"h":0.05},"quads":[{"x":0.1,"y":0.2,"w":0.3,"h":0.05}],"strokeWidth":0.002,"quote":"river","createdAt":"2026-11-24T10:00:00Z","updatedAt":"2026-11-24T10:05:00Z"}""",
+    draftJsonOptions);
+Check("PaperAnnotation parses the normalized highlight geometry",
+    parsedAnnotation is { Page: 2, Kind: "highlight", Color: "#c8a24a", Opacity: 0.28 }
+    && parsedAnnotation.Rect is { X: 0.1, W: 0.3 }
+    && parsedAnnotation.Quads is { Count: 1 },
+    $"page={parsedAnnotation?.Page} kind={parsedAnnotation?.Kind} rectW={parsedAnnotation?.Rect?.W}");
+
+var inkWire = JsonSerializer.SerializeToElement(
+    new PaperAnnotation
+    {
+        PaperId = "p1",
+        Page = 1,
+        Kind = "ink",
+        Color = "#3f6e5a",
+        Opacity = 1,
+        StrokeWidth = 0.0022,
+        Points = [new AnnotationPoint { X = 0.1, Y = 0.1 }, new AnnotationPoint { X = 0.4, Y = 0.2 }]
+    }.ToWire());
+Check("PaperAnnotation.ToWire emits ink points and omits id/rect/createdAt",
+    inkWire.TryGetProperty("points", out var inkPoints)
+    && inkPoints.GetArrayLength() == 2
+    && !inkWire.TryGetProperty("id", out _)
+    && !inkWire.TryGetProperty("rect", out _)
+    && !inkWire.TryGetProperty("createdAt", out _)
+    && !inkWire.TryGetProperty("updatedAt", out _),
+    inkWire.GetRawText());
+
+var emptyAnnotations = JsonSerializer.Deserialize<PaperAnnotationListResult>(
+    """{"annotations":[]}""",
+    draftJsonOptions);
+Check("papers.annotations parses an empty list for a clean paper",
+    emptyAnnotations is { Annotations.Count: 0 });
+
+var parsedAnnotatedPdf = JsonSerializer.Deserialize<AnnotatedPdfResult>(
+    """{"path":"C:\\data\\projects\\p\\exports\\p1-annotated.pdf","pages":3,"annotations":7}""",
+    draftJsonOptions);
+Check("AnnotatedPdfResult parses path, page count and drawn annotations",
+    parsedAnnotatedPdf is { Pages: 3, Annotations: 7 }
+    && parsedAnnotatedPdf.Path.EndsWith("p1-annotated.pdf", StringComparison.Ordinal),
+    $"path={parsedAnnotatedPdf?.Path}");
+
+var parsedCitation = JsonSerializer.Deserialize<CitationNode>(
+    """{"id":"c1","paperId":"p1","marker":"[P2]","key":"smith2020","prefix":"e.g. ","suffix":"","locator":"p. 12","createdAt":"2026-11-24T10:00:00Z"}""",
+    draftJsonOptions);
+Check("CitationNode parses marker, key, prefix and locator",
+    parsedCitation is { Marker: "[P2]", Key: "smith2020", Locator: "p. 12" }
+    && parsedCitation.PaperId == "p1",
+    $"marker={parsedCitation?.Marker} key={parsedCitation?.Key}");
+
+var citationWire = JsonSerializer.SerializeToElement(
+    new CitationSaveRequest { PaperId = "p1", Locator = "p. 12" }.ToWire());
+Check("CitationSaveRequest.ToWire sends paperId plus only the filled fields",
+    citationWire.TryGetProperty("paperId", out var wirePaper)
+    && wirePaper.GetString() == "p1"
+    && citationWire.TryGetProperty("locator", out _)
+    && !citationWire.TryGetProperty("marker", out _)
+    && !citationWire.TryGetProperty("prefix", out _)
+    && !citationWire.TryGetProperty("suffix", out _),
+    citationWire.GetRawText());
+
+var annotationsSupported = false;
+if (status.IsReady)
+{
+    try
+    {
+        client.GetAnnotations("probe-project-that-does-not-exist", "probe-paper-that-does-not-exist");
+        annotationsSupported = true;
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+    {
+        Check("core without an M3.3 annotation contract degrades to a JSON error", true, $"code={ex.Code}");
+        Console.WriteLine("  NOTE  deploy core 0.10.0 to verify papers.annotations / papers.annotatedPdf end to end.");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "not_found" or "invalid_params")
+    {
+        annotationsSupported = true;
+    }
+    catch (Exception ex)
+    {
+        Check("papers.annotations answers a JSON contract error", false, ex.Message);
+    }
+}
+
+var citationsSupported = false;
+if (status.IsReady)
+{
+    try
+    {
+        client.GetCitations("probe-project-that-does-not-exist", "probe-draft-that-does-not-exist");
+        citationsSupported = true;
+    }
+    catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+    {
+        Check("core without an M3.3 citation contract degrades to a JSON error", true, $"code={ex.Code}");
+        Console.WriteLine("  NOTE  deploy core 0.10.0 to verify drafts.citations / drafts.saveCitation end to end.");
+    }
+    catch (NativeCoreException ex) when (ex.Code is "not_found" or "invalid_params")
+    {
+        citationsSupported = true;
+    }
+    catch (Exception ex)
+    {
+        Check("drafts.citations answers a JSON contract error", false, ex.Message);
+    }
+}
+
+if (citationsSupported)
+{
+    Console.WriteLine("  NOTE  drafts.citations is answered by this core; save/delete are verified in the WinUI cabin.");
+}
+
+if (annotationsSupported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+{
+    var annotationDirectory = Environment.GetEnvironmentVariable("SCIARK_DATA_DIR");
+    if (string.IsNullOrWhiteSpace(annotationDirectory))
+    {
+        annotationDirectory = AppContext.BaseDirectory;
+    }
+
+    Directory.CreateDirectory(annotationDirectory);
+    var annotationFixture = Path.Combine(annotationDirectory, $"probe-annotation-{Guid.NewGuid():N}.pdf");
+    try
+    {
+        File.WriteAllBytes(annotationFixture, BuildMinimalPdf("SciArk annotation probe"));
+        var annotationProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe annotations {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "M3.3 annotation round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+        var annotationPaper = client.ImportPdf(
+            annotationProject.Id,
+            annotationFixture,
+            title: "Probe annotation paper",
+            authors: ["SciArk Probe"],
+            year: 2026,
+            doi: $"10.5555/probe-annotation-{Guid.NewGuid():N}");
+
+        var storedAnnotation = client.SaveAnnotation(annotationProject.Id, annotationPaper.PaperId, new PaperAnnotation
+        {
+            Page = 1,
+            Kind = "highlight",
+            Color = "#c8a24a",
+            Opacity = 0.28,
+            Rect = new AnnotationRect { X = 0.1, Y = 0.2, W = 0.3, H = 0.02 },
+            Quads = [new AnnotationRect { X = 0.1, Y = 0.2, W = 0.3, H = 0.02 }],
+            StrokeWidth = 0.002,
+            Quote = "SciArk annotation probe"
+        });
+        Check("papers.saveAnnotation returns a stored node with an id",
+            storedAnnotation.Annotation is { Id.Length: > 0, Page: 1, Kind: "highlight" }
+            && storedAnnotation.Annotations.Count == 1,
+            $"id={storedAnnotation.Annotation?.Id} count={storedAnnotation.Annotations.Count}");
+
+        var reloaded = client.GetAnnotations(annotationProject.Id, annotationPaper.PaperId);
+        Check("papers.annotations returns the saved highlight",
+            reloaded.Annotations.Count == 1 && reloaded.Annotations[0].Rect is { W: 0.3 },
+            $"count={reloaded.Annotations.Count}");
+
+        var annotatedPdf = client.GetAnnotatedPdf(annotationProject.Id, annotationPaper.PaperId);
+        Check("papers.annotatedPdf writes a readable flattened copy",
+            annotatedPdf.Pages >= 1
+            && annotatedPdf.Annotations == 1
+            && File.Exists(annotatedPdf.Path),
+            $"path={annotatedPdf.Path} pages={annotatedPdf.Pages} annotations={annotatedPdf.Annotations}");
+
+        var deleted = client.DeleteAnnotation(annotationProject.Id, annotationPaper.PaperId, storedAnnotation.Annotation!.Id);
+        Check("papers.deleteAnnotation removes the node and reports it",
+            deleted.Deleted && deleted.Annotations.Count == 0,
+            $"deleted={deleted.Deleted} count={deleted.Annotations.Count}");
+
+        var unknownDraftCitation = Throws<NativeCoreException>(() => client.SaveCitation(
+            annotationProject.Id,
+            "probe-draft-that-does-not-exist",
+            new CitationSaveRequest { PaperId = "paper-that-does-not-exist" }));
+        Check("drafts.saveCitation rejects an unknown draft", unknownDraftCitation);
+
+        var invalidKind = false;
+        try
+        {
+            client.SaveAnnotation(annotationProject.Id, annotationPaper.PaperId, new PaperAnnotation
+            {
+                Page = 1,
+                Kind = "sparkle",
+                Color = "#c8a24a",
+                Opacity = 0.3,
+                Rect = new AnnotationRect { X = 0.1, Y = 0.1, W = 0.2, H = 0.02 }
+            });
+        }
+        catch (NativeCoreException ex) when (ex.Code is "invalid_params")
+        {
+            invalidKind = true;
+        }
+
+        Check("papers.saveAnnotation rejects an unknown kind", invalidKind);
+
+        var repeatDelete = client.DeleteAnnotation(annotationProject.Id, annotationPaper.PaperId, storedAnnotation.Annotation!.Id);
+        Check("papers.deleteAnnotation is idempotent for an unknown id",
+            !repeatDelete.Deleted && repeatDelete.Annotations.Count == 0,
+            $"deleted={repeatDelete.Deleted} count={repeatDelete.Annotations.Count}");
+
+        var citationDraft = client.SaveDraft(annotationProject.Id, new DraftSaveRequest
+        {
+            Title = "Probe citation draft",
+            LatexSource = "\\documentclass{article}\\begin{document}probe\\end{document}"
+        });
+        var structuredCitation = client.SaveCitation(annotationProject.Id, citationDraft.Id, new CitationSaveRequest
+        {
+            PaperId = annotationPaper.PaperId,
+            Locator = "p. 1"
+        });
+        Check("drafts.saveCitation fills a default marker",
+            structuredCitation.Citation is { Marker: { Length: > 2 } marker, Locator: "p. 1" } && marker[0] == '[',
+            $"marker={structuredCitation.Citation?.Marker} count={structuredCitation.Citations.Count}");
+    }
+    finally
+    {
+        try
+        {
+            File.Delete(annotationFixture);
+        }
+        catch
+        {
+            // The fixture lives in the data directory; a leftover file is harmless.
+        }
     }
 }
 

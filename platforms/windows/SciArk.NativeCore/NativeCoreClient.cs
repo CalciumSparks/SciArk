@@ -792,6 +792,221 @@ public sealed class NativeCoreClient
         });
     }
 
+    // ---------------------------------------------------------------------------------------
+    // M3.3: PDF annotations and structured citation nodes (core 0.10.0)
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Lists the annotations stored for one paper, in page order (<c>papers.annotations</c>, core
+    /// 0.10.0). A paper without annotations returns an empty list; callers should treat
+    /// <c>unknown_method</c> as "this core predates annotations" instead of a general failure.
+    /// </summary>
+    public PaperAnnotationListResult GetAnnotations(string projectId, string paperId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paperId);
+
+        var result = Invoke("papers.annotations", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["paperId"] = paperId
+        });
+
+        // Documented shape is {annotations:[…]}; a bare array is tolerated the same way drafts.list
+        // is, so an early 0.10 preview still renders instead of failing on the envelope.
+        if (result.ValueKind == JsonValueKind.Array)
+        {
+            return new PaperAnnotationListResult
+            {
+                Annotations = result.Deserialize<List<PaperAnnotation>>(JsonOptions) ?? []
+            };
+        }
+
+        try
+        {
+            return result.Deserialize<PaperAnnotationListResult>(JsonOptions) ?? new PaperAnnotationListResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 papers.annotations 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Upserts one annotation (<c>papers.saveAnnotation</c>, core 0.10.0). An empty
+    /// <see cref="PaperAnnotation.Id"/> lets the core generate a UUID; the stored record comes back
+    /// with <c>id</c> and timestamps filled in. The core validates geometry/kind itself and answers
+    /// <c>invalid_params</c> rather than silently storing a malformed annotation, so this adapter
+    /// deliberately does not pre-validate geometry — a client-side "fix" would hide the contract.
+    /// </summary>
+    public PaperAnnotationSaveResult SaveAnnotation(string projectId, string paperId, PaperAnnotation annotation)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paperId);
+        ArgumentNullException.ThrowIfNull(annotation);
+
+        var result = Invoke("papers.saveAnnotation", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["paperId"] = paperId,
+            ["annotation"] = annotation.ToWire()
+        });
+
+        try
+        {
+            return result.Deserialize<PaperAnnotationSaveResult>(JsonOptions) ?? new PaperAnnotationSaveResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 papers.saveAnnotation 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Deletes one annotation by id (<c>papers.deleteAnnotation</c>, core 0.10.0). Deleting an id
+    /// that is not there is idempotent: the core answers <c>deleted:false</c> with the unchanged
+    /// list instead of an error, so the caller can just refresh.
+    /// </summary>
+    public PaperAnnotationDeleteResult DeleteAnnotation(string projectId, string paperId, string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paperId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        var result = Invoke("papers.deleteAnnotation", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["paperId"] = paperId,
+            ["id"] = id.Trim()
+        });
+
+        try
+        {
+            return result.Deserialize<PaperAnnotationDeleteResult>(JsonOptions) ?? new PaperAnnotationDeleteResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 papers.deleteAnnotation 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Flattens the paper's annotations into a copy and returns its absolute path
+    /// (<c>papers.annotatedPdf</c>, core 0.10.0). The stored original is never modified; the copy
+    /// lives under <c>&lt;project&gt;/exports/&lt;paperId&gt;-annotated.pdf</c>.
+    /// </summary>
+    public AnnotatedPdfResult GetAnnotatedPdf(string projectId, string paperId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paperId);
+
+        var result = Invoke("papers.annotatedPdf", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["paperId"] = paperId
+        });
+
+        try
+        {
+            return result.Deserialize<AnnotatedPdfResult>(JsonOptions) ?? new AnnotatedPdfResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 papers.annotatedPdf 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Lists the structured citation nodes of one draft (<c>drafts.citations</c>, core 0.10.0).
+    /// These are siblings of the inline <c>[P#]</c> markers: the marker stays in the prose, the node
+    /// carries the paper, locator and surrounding wording.
+    /// </summary>
+    public CitationListResult GetCitations(string projectId, string draftId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+
+        var result = Invoke("drafts.citations", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId
+        });
+
+        if (result.ValueKind == JsonValueKind.Array)
+        {
+            return new CitationListResult
+            {
+                Citations = result.Deserialize<List<CitationNode>>(JsonOptions) ?? []
+            };
+        }
+
+        try
+        {
+            return result.Deserialize<CitationListResult>(JsonOptions) ?? new CitationListResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.citations 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Saves one structured citation node (<c>drafts.saveCitation</c>, core 0.10.0). The marker is
+    /// normally omitted: the core derives <c>[P&lt;n&gt;]</c> from the paper's 1-based position in
+    /// <c>papers.list</c> and returns it, so the client inserts exactly what was stored. An unknown
+    /// <paramref name="citation"/>.PaperId answers <c>not_found</c>.
+    /// </summary>
+    public CitationSaveResult SaveCitation(string projectId, string draftId, CitationSaveRequest citation)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+        ArgumentNullException.ThrowIfNull(citation);
+
+        var result = Invoke("drafts.saveCitation", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId,
+            ["citation"] = citation.ToWire()
+        });
+
+        try
+        {
+            return result.Deserialize<CitationSaveResult>(JsonOptions) ?? new CitationSaveResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.saveCitation 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Deletes one citation node by id (<c>drafts.deleteCitation</c>, core 0.10.0). Like annotation
+    /// deletion this is idempotent: an unknown id answers <c>deleted:false</c>. Removing a node does
+    /// not rewrite the prose; the inline marker stays where the author put it.
+    /// </summary>
+    public CitationDeleteResult DeleteCitation(string projectId, string draftId, string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        var result = Invoke("drafts.deleteCitation", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId,
+            ["id"] = id.Trim()
+        });
+
+        try
+        {
+            return result.Deserialize<CitationDeleteResult>(JsonOptions) ?? new CitationDeleteResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.deleteCitation 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>
     public static string? ReadNativeVersionString()
     {

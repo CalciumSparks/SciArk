@@ -2,6 +2,10 @@ package com.sciark.android.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.content.Context
+import com.sciark.android.data.AnnotationColors
+import com.sciark.android.data.AnnotationGeometry
+import com.sciark.android.data.AnnotationKind
 import com.sciark.android.data.BootstrapResult
 import com.sciark.android.data.AutosaveUiState
 import com.sciark.android.data.CampusConfirmOutcome
@@ -22,7 +26,10 @@ import com.sciark.android.data.CampusSessionStore
 import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.data.CampusSource
 import com.sciark.android.data.CampusWebSession
+import com.sciark.android.data.CitationNode
+import com.sciark.android.data.CitationNodes
 import com.sciark.android.data.CitationText
+import com.sciark.android.data.CoreAvailability
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
 import com.sciark.android.data.DraftDocument
@@ -32,6 +39,7 @@ import com.sciark.android.data.DraftTemplate
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.NewProjectDraft
+import com.sciark.android.data.PaperAnnotation
 import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
@@ -48,6 +56,9 @@ import com.sciark.android.data.WritingDrafts
 import com.sciark.android.data.WritingHistory
 import com.sciark.android.data.WritingTemplates
 import com.sciark.android.data.WritingUiState
+import com.sciark.android.typeset.NativeTypeset
+import com.sciark.android.typeset.PdfTypesetter
+import com.sciark.android.typeset.TypesetBuilder
 import com.sciark.android.ui.workspace.WorkModules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -114,6 +125,9 @@ class AppViewModel(
     /** `papers.pdf` 预览路径读取；关闭/切换后忽略过期响应。 */
     private var pdfLoadToken: Int = 0
 
+    /** M3.3 PDF 标注：与预览文本同源的响应令牌，避免关闭/换页后旧响应回写。 */
+    private var annotationLoadToken: Int = 0
+
     /** 2 秒防抖自动保存任务；每次编辑重置，恢复/手动保存/切换草稿时取消。 */
     private var autosaveJob: Job? = null
 
@@ -125,6 +139,8 @@ class AppViewModel(
     private var versionsLoadToken: Int = 0
 
     private var citationsLoadToken: Int = 0
+    // 结构化引用节点与 \cite 面板的文献列表各用独立令牌，避免互相取消加载。
+    private var citationNodesLoadToken: Int = 0
 
     /** M2.4 学校检索：输入防抖任务与响应令牌。 */
     private var campusSearchJob: Job? = null
@@ -1406,6 +1422,7 @@ class AppViewModel(
                 _state.value = _state.value.copy(
                     pdfPreview = PdfPreviewUiState.fromPdf(paperId, title, pdf),
                 )
+                loadPaperAnnotations(paperId)
             }.onFailure { failure ->
                 if (token != pdfLoadToken) return@onFailure
                 if (_state.value.workspace?.project?.id != workspace.project.id) return@onFailure
@@ -1422,6 +1439,7 @@ class AppViewModel(
 
     fun closePdfPreview() {
         pdfLoadToken++
+        annotationLoadToken++
         val preview = _state.value.pdfPreview
         if (preview.open) {
             _state.value = _state.value.copy(pdfPreview = PdfPreviewUiState())
@@ -1445,12 +1463,300 @@ class AppViewModel(
         _state.value = _state.value.copy(pdfPreview = preview.previousPage())
     }
 
+    /** 标注列表点页码时直接跳转（1-based），并夹在真实页数内。 */
+    fun jumpToPdfPage(page: Int) {
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.pageCount <= 0) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                pageIndex = (page - 1).coerceIn(0, preview.pageCount - 1),
+            ),
+        )
+    }
+
     /** 渲染失败时由预览层回报；保留路径仅用于错误说明，不显示假页。 */
     fun setPdfPreviewError(message: String) {
         val preview = _state.value.pdfPreview
         if (!preview.open || message.isBlank()) return
         _state.value = _state.value.copy(
             pdfPreview = preview.copy(error = message, loading = false),
+        )
+    }
+
+    // ---------------------------------------------------------------------
+    // M3.3 PDF 标注（papers.annotations / saveAnnotation / deleteAnnotation /
+    // annotatedPdf）。旧 JNI 缺这些方法时显示中文 unavailable，不伪造标注。
+    // ---------------------------------------------------------------------
+
+    fun loadPaperAnnotations(
+        paperId: String = _state.value.pdfPreview.paperId,
+        force: Boolean = false,
+    ) {
+        val workspace = _state.value.workspace ?: return
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.loading || paperId.isBlank()) return
+        if (preview.annotations.loading) return
+        if (!force && preview.annotations.loaded) return
+        val token = ++annotationLoadToken
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(loading = true, error = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.paperAnnotations(workspace.project.id, paperId)
+                }
+            }.onSuccess { result ->
+                if (token != annotationLoadToken) return@onSuccess
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != paperId) return@onSuccess
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            loading = false,
+                            loaded = true,
+                            error = null,
+                            items = result.annotations,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != annotationLoadToken) return@onFailure
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != paperId) return@onFailure
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            loading = false,
+                            loaded = true,
+                            error = CoreAvailability.describe("PDF 标注", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryPaperAnnotations() = loadPaperAnnotations(force = true)
+
+    fun setAnnotationTool(tool: String) {
+        val preview = _state.value.pdfPreview
+        if (!preview.open) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(
+                    tool = AnnotationKind.normalize(tool),
+                    saveError = null,
+                ),
+            ),
+        )
+    }
+
+    fun setAnnotationColor(color: String) {
+        val preview = _state.value.pdfPreview
+        if (!preview.open) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(
+                    color = AnnotationColors.normalize(color),
+                    saveError = null,
+                ),
+            ),
+        )
+    }
+
+    /** 新建标注统一在 ViewModel 侧夹紧几何与精度，提交前再经 DTO sanitize。 */
+    fun savePdfAnnotation(annotation: PaperAnnotation) {
+        val workspace = _state.value.workspace ?: return
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.paperId.isBlank()) return
+        if (preview.annotations.saving) return
+        val sanitized = AnnotationGeometry.sanitize(
+            annotation.copy(page = (preview.pageIndex + 1).coerceAtLeast(1)),
+            preview.paperId,
+        )
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(saving = true, saveError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.savePaperAnnotation(workspace.project.id, preview.paperId, sanitized)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onSuccess
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            saving = false,
+                            saveError = null,
+                            items = result.annotations,
+                            lastSavedId = result.annotation.id,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onFailure
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            saving = false,
+                            saveError = CoreAvailability.describe("PDF 标注保存", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun deletePdfAnnotation(id: String) {
+        val workspace = _state.value.workspace ?: return
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.paperId.isBlank() || id.isBlank()) return
+        if (preview.annotations.saving) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(saving = true, saveError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.deletePaperAnnotation(workspace.project.id, preview.paperId, id)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onSuccess
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            saving = false,
+                            saveError = null,
+                            items = result.annotations,
+                            lastSavedId = current.annotations.lastSavedId.takeIf { it != id }.orEmpty(),
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onFailure
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            saving = false,
+                            saveError = CoreAvailability.describe("PDF 标注删除", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 清空本页：逐个删除后重读，保证与服务端 upsert/幂等语义一致。 */
+    fun clearPageAnnotations(ids: List<String>) {
+        val workspace = _state.value.workspace ?: return
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.paperId.isBlank()) return
+        val targets = ids.filter { it.isNotBlank() }.distinct()
+        if (targets.isEmpty() || preview.annotations.saving) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(saving = true, saveError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    targets.forEach { id ->
+                        repository.deletePaperAnnotation(workspace.project.id, preview.paperId, id)
+                    }
+                    repository.paperAnnotations(workspace.project.id, preview.paperId)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onSuccess
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            saving = false,
+                            saveError = null,
+                            items = result.annotations,
+                            lastSavedId = "",
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onFailure
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            saving = false,
+                            saveError = CoreAvailability.describe("清空本页标注", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 导出带标注副本：内核写 `<project>/exports/<paperId>-annotated.pdf`，原文件不动。 */
+    fun exportAnnotatedPdf() {
+        val workspace = _state.value.workspace ?: return
+        val preview = _state.value.pdfPreview
+        if (!preview.open || preview.paperId.isBlank() || preview.annotations.exporting) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(exporting = true, exportError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.annotatedPdf(workspace.project.id, preview.paperId)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onSuccess
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            exporting = false,
+                            exportError = null,
+                            exportPath = result.path,
+                            exportPages = result.pages,
+                        ),
+                    ),
+                )
+                showNotice("已生成 ${result.pages} 页标注 PDF 副本（原文件未修改）")
+            }.onFailure { failure ->
+                val current = _state.value.pdfPreview
+                if (!current.open || current.paperId != preview.paperId) return@onFailure
+                _state.value = _state.value.copy(
+                    pdfPreview = current.copy(
+                        annotations = current.annotations.copy(
+                            exporting = false,
+                            exportError = CoreAvailability.describe("标注 PDF 导出", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun dismissAnnotationError() {
+        val preview = _state.value.pdfPreview
+        if (!preview.open) return
+        _state.value = _state.value.copy(
+            pdfPreview = preview.copy(
+                annotations = preview.annotations.copy(error = null, saveError = null, exportError = null),
+            ),
         )
     }
 
@@ -1613,6 +1919,18 @@ class AppViewModel(
                     open = false,
                     selectedIds = emptyList(),
                     insertError = null,
+                    structuredOpen = false,
+                    nodes = emptyList(),
+                    nodesLoading = false,
+                    nodesLoaded = false,
+                    nodesError = null,
+                    nodeSaving = false,
+                    nodeError = null,
+                    nodePaperId = "",
+                    nodeLocator = "",
+                    nodePrefix = "",
+                    nodeSuffix = "",
+                    lastInsertedMarker = "",
                 ),
                 versions = writing.versions.copy(
                     open = false,
@@ -1653,6 +1971,18 @@ class AppViewModel(
                     open = false,
                     selectedIds = emptyList(),
                     insertError = null,
+                    structuredOpen = false,
+                    nodes = emptyList(),
+                    nodesLoading = false,
+                    nodesLoaded = false,
+                    nodesError = null,
+                    nodeSaving = false,
+                    nodeError = null,
+                    nodePaperId = "",
+                    nodeLocator = "",
+                    nodePrefix = "",
+                    nodeSuffix = "",
+                    lastInsertedMarker = "",
                 ),
                 versions = writing.versions.copy(
                     open = false,
@@ -2392,6 +2722,396 @@ class AppViewModel(
         }
     }
 
+    // ---------------------------------------------------------------------
+    // M3.3 结构化引用（drafts.citations）与 Android 原生 PDF（非 LaTeX）。
+    // 旧 JNI 返回 unknown_method 时统一走 CoreAvailability 的中文 unavailable。
+    // ---------------------------------------------------------------------
+
+    fun toggleStructuredCitations() {
+        val writing = _state.value.writing
+        val open = !writing.citations.structuredOpen
+        _state.value = _state.value.copy(
+            writing = writing.copy(citations = writing.citations.copy(structuredOpen = open)),
+        )
+        if (!open) return
+        val citations = _state.value.writing.citations
+        if (!citations.loaded && !citations.loading && citations.error == null) loadCitations()
+        if (!citations.nodesLoaded && !citations.nodesLoading && citations.nodesError == null) {
+            loadCitationNodes()
+        }
+    }
+
+    fun loadCitationNodes(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        val citations = writing.citations
+        if (citations.nodesLoading) return
+        if (!force && citations.nodesLoaded) return
+        val draftId = editor.id?.trim().orEmpty()
+        if (draftId.isEmpty()) {
+            // 未落库草稿没有 draftId：不伪造节点，直接提示先保存。
+            _state.value = _state.value.copy(
+                writing = writing.copy(
+                    citations = citations.copy(
+                        nodesLoading = false,
+                        nodesLoaded = true,
+                        nodesError = null,
+                        nodes = emptyList(),
+                    ),
+                ),
+            )
+            return
+        }
+        val token = ++citationNodesLoadToken
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = citations.copy(nodesLoading = true, nodesError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.draftCitations(workspace.project.id, draftId)
+                }
+            }.onSuccess { result ->
+                if (token != citationNodesLoadToken) return@onSuccess
+                val current = _state.value.writing
+                if (current.editor?.id?.trim().orEmpty() != draftId) return@onSuccess
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            nodes = CitationNodes.sorted(result.citations),
+                            nodesLoading = false,
+                            nodesLoaded = true,
+                            nodesError = null,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != citationNodesLoadToken) return@onFailure
+                val current = _state.value.writing
+                if (current.editor?.id?.trim().orEmpty() != draftId) return@onFailure
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            nodesLoading = false,
+                            nodesLoaded = true,
+                            nodesError = CoreAvailability.describe("结构化引用", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun retryCitationNodes() = loadCitationNodes(force = true)
+
+    fun setCitationNodePaper(paperId: String) {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(nodePaperId = paperId, nodeError = null),
+            ),
+        )
+    }
+
+    fun setCitationLocator(locator: String) {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(
+                    nodeLocator = CitationNodes.clampText(locator),
+                    nodeError = null,
+                ),
+            ),
+        )
+    }
+
+    fun setCitationPrefix(prefix: String) {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(
+                    nodePrefix = CitationNodes.clampText(prefix),
+                    nodeError = null,
+                ),
+            ),
+        )
+    }
+
+    fun setCitationSuffix(suffix: String) {
+        val writing = _state.value.writing
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = writing.citations.copy(
+                    nodeSuffix = CitationNodes.clampText(suffix),
+                    nodeError = null,
+                ),
+            ),
+        )
+    }
+
+    /** 选文献 + 可选定位词 → `drafts.saveCitation` → 在 LaTeX 光标处插入 `[P<n>]`。 */
+    fun insertCitationNode() {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        val citations = writing.citations
+        if (citations.nodeSaving || writing.restoring) return
+        val draftId = editor.id?.trim().orEmpty()
+        if (draftId.isEmpty()) {
+            _state.value = _state.value.copy(
+                writing = writing.copy(
+                    citations = citations.copy(nodeError = "请先保存草稿，再插入结构化引用"),
+                ),
+            )
+            return
+        }
+        val paperId = citations.nodePaperId.ifBlank {
+            citations.selectedIds.lastOrNull().orEmpty()
+        }
+        if (paperId.isBlank()) {
+            _state.value = _state.value.copy(
+                writing = writing.copy(
+                    citations = citations.copy(nodeError = "请先选择一篇文献"),
+                ),
+            )
+            return
+        }
+        val marker = CitationNodes.defaultMarker(citations.papers, paperId)
+        val node = CitationNode(
+            paperId = paperId,
+            prefix = CitationNodes.clampText(citations.nodePrefix),
+            suffix = CitationNodes.clampText(citations.nodeSuffix),
+            locator = CitationNodes.clampText(citations.nodeLocator),
+        )
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = citations.copy(nodeSaving = true, nodeError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.saveCitation(workspace.project.id, draftId, node)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.writing
+                val latest = current.editor ?: return@onSuccess
+                val resolved = result.citation.marker.ifBlank { marker }
+                val insertion = CitationNodes.insertMarker(
+                    source = latest.latexSource,
+                    cursor = latest.latexSelectionStart,
+                    marker = resolved,
+                )
+                if (insertion == null) {
+                    _state.value = _state.value.copy(
+                        writing = current.copy(
+                            citations = current.citations.copy(
+                                nodes = CitationNodes.sorted(result.citations),
+                                nodesLoaded = true,
+                                nodeSaving = false,
+                                nodeError = "内核未返回可用的引用标记",
+                            ),
+                        ),
+                    )
+                    return@onSuccess
+                }
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        editor = latest.copy(
+                            latexSource = insertion.text,
+                            latexSelectionStart = insertion.cursor,
+                            latexSelectionEnd = insertion.cursor,
+                            mode = DraftEditorMode.LATEX,
+                            dirty = true,
+                        ),
+                        citations = current.citations.copy(
+                            nodes = CitationNodes.sorted(result.citations),
+                            nodesLoaded = true,
+                            nodeSaving = false,
+                            nodeError = null,
+                            lastInsertedMarker = resolved,
+                            nodeLocator = "",
+                            nodePrefix = "",
+                            nodeSuffix = "",
+                        ),
+                    ),
+                    notice = "已插入结构化引用 $resolved，并保存到 drafts.citations",
+                )
+                scheduleAutosave()
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            nodeSaving = false,
+                            nodeError = CoreAvailability.describe("结构化引用", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun deleteCitationNode(id: String) {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        val citations = writing.citations
+        if (id.isBlank() || citations.nodeSaving) return
+        val draftId = editor.id?.trim().orEmpty()
+        if (draftId.isEmpty()) return
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                citations = citations.copy(nodeSaving = true, nodeError = null),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.deleteCitation(workspace.project.id, draftId, id)
+                }
+            }.onSuccess { result ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            nodes = CitationNodes.sorted(result.citations),
+                            nodesLoaded = true,
+                            nodeSaving = false,
+                            nodeError = null,
+                        ),
+                    ),
+                )
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        citations = current.citations.copy(
+                            nodeSaving = false,
+                            nodeError = CoreAvailability.describe("结构化引用删除", failure),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Android 原生 PDF（非 LaTeX）：`PdfDocument` 在设备端排版并写到
+     * `context.filesDir/exports/`；不声称使用 TeX，LaTeX 源码另走桌面端。
+     */
+    fun exportNativeTypeset(context: Context) {
+        val workspace = _state.value.workspace ?: return
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        if (writing.nativeTypeset.exporting) return
+        val appContext = context.applicationContext
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                nativeTypeset = writing.nativeTypeset.copy(exporting = true, error = ""),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val draftId = editor.id?.trim().orEmpty()
+                    val nodes = if (writing.citations.nodes.isEmpty() && draftId.isNotEmpty()) {
+                        runCatching {
+                            repository.draftCitations(workspace.project.id, draftId).citations
+                        }.getOrDefault(emptyList())
+                    } else {
+                        writing.citations.nodes
+                    }
+                    val document = TypesetBuilder.build(editor, nodes, _state.value.library.papers)
+                    PdfTypesetter.export(appContext, document) to nodes
+                }
+            }.onSuccess { pair ->
+                val result = pair.first
+                val nodes = pair.second
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        nativeTypeset = current.nativeTypeset.copy(
+                            exporting = false,
+                            path = result.path,
+                            pages = result.pages,
+                            error = "",
+                        ),
+                        citations = if (nodes.isEmpty()) {
+                            current.citations
+                        } else {
+                            current.citations.copy(
+                                nodes = CitationNodes.sorted(nodes),
+                                nodesLoaded = true,
+                            )
+                        },
+                    ),
+                    notice = "已生成 ${result.pages} 页原生 PDF（非 LaTeX）",
+                )
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        nativeTypeset = current.nativeTypeset.copy(
+                            exporting = false,
+                            error = "原生 PDF 生成失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 导出 `.tex` 源码供桌面端编译；Android 侧不执行 TeX 引擎。 */
+    fun exportLatexSource(context: Context) {
+        val writing = _state.value.writing
+        val editor = writing.editor ?: return
+        if (writing.nativeTypeset.exporting) return
+        val appContext = context.applicationContext
+        _state.value = _state.value.copy(
+            writing = writing.copy(
+                nativeTypeset = writing.nativeTypeset.copy(exporting = true, latexError = ""),
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val document = TypesetBuilder.build(
+                        editor,
+                        writing.citations.nodes,
+                        _state.value.library.papers,
+                    )
+                    PdfTypesetter.exportLatexSource(appContext, document, editor.latexSource)
+                }
+            }.onSuccess { path ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        nativeTypeset = current.nativeTypeset.copy(
+                            exporting = false,
+                            latexPath = path,
+                            latexError = "",
+                        ),
+                    ),
+                    notice = "已导出 LaTeX 源码，请在桌面端编译",
+                )
+            }.onFailure { failure ->
+                val current = _state.value.writing
+                _state.value = _state.value.copy(
+                    writing = current.copy(
+                        nativeTypeset = current.nativeTypeset.copy(
+                            exporting = false,
+                            latexError = "LaTeX 源码导出失败：${describe(failure)}",
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
     private fun openDraft(projectId: String, draftId: String) {
         val token = ++writingLoadToken
         cancelAutosave()
@@ -2405,6 +3125,18 @@ class AppViewModel(
                     open = false,
                     selectedIds = emptyList(),
                     insertError = null,
+                    structuredOpen = false,
+                    nodes = emptyList(),
+                    nodesLoading = false,
+                    nodesLoaded = false,
+                    nodesError = null,
+                    nodeSaving = false,
+                    nodeError = null,
+                    nodePaperId = "",
+                    nodeLocator = "",
+                    nodePrefix = "",
+                    nodeSuffix = "",
+                    lastInsertedMarker = "",
                 ),
                 versions = _state.value.writing.versions.copy(
                     open = false,
@@ -2435,6 +3167,18 @@ class AppViewModel(
                         open = false,
                         selectedIds = emptyList(),
                         insertError = null,
+                        structuredOpen = false,
+                        nodes = emptyList(),
+                        nodesLoading = false,
+                        nodesLoaded = false,
+                        nodesError = null,
+                        nodeSaving = false,
+                        nodeError = null,
+                        nodePaperId = "",
+                        nodeLocator = "",
+                        nodePrefix = "",
+                        nodeSuffix = "",
+                        lastInsertedMarker = "",
                     ),
                     versions = current.versions.copy(
                         open = false,

@@ -110,6 +110,8 @@ data class PdfCallbacks(
     val onNextPage: () -> Unit,
     val onPreviousPage: () -> Unit,
     val onPreviewError: (String) -> Unit,
+    /** M3.3 PDF 标注；默认空实现，旧调用方无需改动。 */
+    val annotation: PdfAnnotationCallbacks = PdfAnnotationCallbacks(),
 )
 
 /**
@@ -256,6 +258,7 @@ fun LiteratureRadarScreen(
         onNextPage = pdfCallbacks.onNextPage,
         onPreviousPage = pdfCallbacks.onPreviousPage,
         onError = pdfCallbacks.onPreviewError,
+        annotationCallbacks = pdfCallbacks.annotation,
     )
 }
 

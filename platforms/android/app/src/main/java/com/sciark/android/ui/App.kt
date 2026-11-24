@@ -1,5 +1,6 @@
 package com.sciark.android.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -10,13 +11,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sciark.android.ui.components.PaperBackground
 import com.sciark.android.ui.launch.LaunchScreen
 import com.sciark.android.ui.launch.NewProjectScreen
 import com.sciark.android.ui.workspace.CampusBrowserScreen
 import com.sciark.android.ui.workspace.CampusCallbacks
+import com.sciark.android.ui.workspace.PdfAnnotationCallbacks
 import com.sciark.android.ui.workspace.PdfCallbacks
+import com.sciark.android.ui.workspace.PdfShare
 import com.sciark.android.ui.workspace.RisCallbacks
 import com.sciark.android.ui.workspace.WorkspaceScreen
 import com.sciark.android.ui.workspace.WritingCallbacks
@@ -29,6 +33,7 @@ import com.sciark.android.ui.workspace.WritingCallbacks
 fun SciArkApp(viewModel: AppViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
@@ -90,6 +95,23 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onNextPage = viewModel::nextPdfPage,
                     onPreviousPage = viewModel::previousPdfPage,
                     onPreviewError = viewModel::setPdfPreviewError,
+                    annotation = PdfAnnotationCallbacks(
+                        onLoad = { viewModel.loadPaperAnnotations() },
+                        onToolChange = viewModel::setAnnotationTool,
+                        onColorChange = viewModel::setAnnotationColor,
+                        onSave = viewModel::savePdfAnnotation,
+                        onDelete = viewModel::deletePdfAnnotation,
+                        onClearPage = viewModel::clearPageAnnotations,
+                        onJumpToPage = viewModel::jumpToPdfPage,
+                        onExport = viewModel::exportAnnotatedPdf,
+                        onShare = { path ->
+                            val error = PdfShare.share(context, path, "标注 PDF")
+                            if (error != null) {
+                                Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        onDismissError = viewModel::dismissAnnotationError,
+                    ),
                 ),
                 risCallbacks = RisCallbacks(
                     onImport = viewModel::importRis,
@@ -126,6 +148,16 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onCitationQueryChange = viewModel::setCitationQuery,
                     onToggleCitation = viewModel::toggleCitation,
                     onInsertCitations = viewModel::insertSelectedCitations,
+                    onToggleStructured = viewModel::toggleStructuredCitations,
+                    onStructuredPaperSelect = viewModel::setCitationNodePaper,
+                    onLocatorChange = viewModel::setCitationLocator,
+                    onPrefixChange = viewModel::setCitationPrefix,
+                    onSuffixChange = viewModel::setCitationSuffix,
+                    onInsertStructured = viewModel::insertCitationNode,
+                    onDeleteStructured = viewModel::deleteCitationNode,
+                    onRetryStructured = viewModel::retryCitationNodes,
+                    onExportNativeTypeset = viewModel::exportNativeTypeset,
+                    onExportLatex = viewModel::exportLatexSource,
                 ),
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,

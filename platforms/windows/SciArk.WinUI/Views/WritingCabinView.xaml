@@ -242,6 +242,42 @@
                                                         Content="插入 \cite{…}"
                                                         Click="OnInsertCitationClick" />
                                             </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="CitationLocatorBox"
+                                                         Grid.Column="0"
+                                                         Style="{StaticResource FieldTextBoxStyle}"
+                                                         PlaceholderText="定位（如 p. 12）" />
+                                                <TextBox x:Name="CitationPrefixBox"
+                                                         Grid.Column="1"
+                                                         Style="{StaticResource FieldTextBoxStyle}"
+                                                         PlaceholderText="前缀（可选）" />
+                                                <TextBox x:Name="CitationSuffixBox"
+                                                         Grid.Column="2"
+                                                         Style="{StaticResource FieldTextBoxStyle}"
+                                                         PlaceholderText="后缀（可选）" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="StructuredCitationStateText"
+                                                           Grid.Column="0"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="Wrap"
+                                                           VerticalAlignment="Center"
+                                                           Text="结构化引用写入 drafts.citations，并在光标处插入 [P#] marker。" />
+                                                <Button x:Name="InsertStructuredCitationButton"
+                                                        Grid.Column="1"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        Content="插入 [P#]"
+                                                        Click="OnInsertStructuredCitationClick" />
+                                            </Grid>
                                             <TextBlock Style="{StaticResource CaptionTextStyle}"
                                                        TextWrapping="Wrap"
                                                        Text="只插入引用键和参考文献条目；不会改动文献库，也不会重复插入已有的 \bibitem。" />
@@ -321,6 +357,64 @@
                     <TextBlock x:Name="ModeNoteText"
                                Style="{StaticResource CaptionTextStyle}"
                                Text="LaTeX 源码模式，排版预览 M3.1：编译由本机 Tectonic 完成，不会上传源码，也不会改动已保存的草稿。" />
+
+                    <!-- M3.3 structured citations: drafts.citations nodes behind the [P#] markers -->
+                    <Border x:Name="CitationNodesBorder"
+                            Style="{StaticResource SunkCardBorderStyle}"
+                            Padding="12,10">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="结构化引用"
+                                           Style="{StaticResource FormLabelTextStyle}" />
+                                <TextBlock Grid.Column="1"
+                                           x:Name="CitationNodeCountText"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           Text="0 条" />
+                            </Grid>
+                            <TextBlock x:Name="CitationNodeStateText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Text="插入的引用节点由 drafts.citations 保存；删除节点不会改动正文里的 marker。" />
+                            <ItemsControl x:Name="CitationNodeList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:CitationListItem">
+                                        <Grid ColumnSpacing="8" Padding="0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    Style="{StaticResource ChipBorderStyle}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind MarkerLabel}"
+                                                           Style="{StaticResource ChipTextStyle}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind PaperLabel}"
+                                                           FontSize="12"
+                                                           TextWrapping="Wrap"
+                                                           Foreground="{StaticResource InkBrush}" />
+                                                <TextBlock Text="{x:Bind DetailLine}"
+                                                           Style="{StaticResource CaptionTextStyle}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    Content="删除"
+                                                    Tag="{x:Bind Id}"
+                                                    ToolTipService.ToolTip="{x:Bind DeleteTooltip}"
+                                                    Click="OnDeleteCitationClick" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
 
                     <!-- primary tab: LaTeX source -->
                     <Grid x:Name="LatexEditorPanel">

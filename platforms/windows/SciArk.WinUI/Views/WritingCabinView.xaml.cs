@@ -94,6 +94,7 @@ public sealed partial class WritingCabinView : UserControl
     private string? _lastGoodPreviewAt;
     private bool _logVisible;
     private readonly List<string> _previewTempFiles = new();
+    private readonly ObservableCollection<CitationListItem> _citationNodes = new();
 
     public WritingCabinView()
     {
@@ -103,6 +104,7 @@ public sealed partial class WritingCabinView : UserControl
         SectionList.ItemsSource = _sections;
         VersionList.ItemsSource = _versions;
         CitationPaperList.ItemsSource = _citationPapers;
+        CitationNodeList.ItemsSource = _citationNodes;
         ApplyTab(CabinTab.Latex);
         ShowState(CabinState.Loading);
 
@@ -155,6 +157,10 @@ public sealed partial class WritingCabinView : UserControl
         _dirty = false;
         _versions.Clear();
         _citationPapers.Clear();
+        _citationNodes.Clear();
+        UpdateCitationNodeUi();
+        CitationNodeStateText.Text = "插入的引用节点由 drafts.citations 保存；删除节点不会改动正文里的 marker。";
+        StructuredCitationStateText.Text = "结构化引用写入 drafts.citations，并在光标处插入 [P#] marker。";
         VersionStateText.Text = "快照由当前草稿的标题、章节、LaTeX 源码和模板组成。";
         CitationStateText.Text = "从当前课题的文献库里选择文献，核心会生成 BibTeX 与参考文献块。";
         ToolStateText.Text = "停止输入 1.5 秒后自动保存；版本与参考文献都由 NativeCore 生成。";
@@ -244,6 +250,9 @@ public sealed partial class WritingCabinView : UserControl
 
             ApplyDocument(document);
             ShowState(CabinState.Editor);
+
+            // Citation nodes are a separate read; the editor is already usable while they load.
+            _ = LoadCitationsAsync(document.Id);
         }
         catch (Exception ex)
         {
@@ -284,6 +293,7 @@ public sealed partial class WritingCabinView : UserControl
 
             ApplyDocument(document);
             ShowState(CabinState.Editor);
+            await LoadCitationsAsync(document.Id);
         }
         catch (Exception ex)
         {
@@ -412,6 +422,242 @@ public sealed partial class WritingCabinView : UserControl
         _noticeCommand = NoticeCommand.None;
     }
 
+    /// <summary>
+    /// Loads the M3.3 citation nodes of the open draft. The marker itself lives in the LaTeX source,
+    /// so this list is the only place that can show which paper a [P#] points at.
+    /// </summary>
+    private async Task LoadCitationsAsync(string? draftId)
+    {
+        var projectId = _projectId;
+        if (projectId is null || string.IsNullOrWhiteSpace(draftId))
+        {
+            _citationNodes.Clear();
+            UpdateCitationNodeUi();
+            return;
+        }
+
+        try
+        {
+            var result = await Task.Run(() => App.Core.GetCitations(projectId, draftId));
+            if (_citationPapers.Count == 0 && !_citationLoading)
+            {
+                // Titles come from the paper library; without it the list can only show the paper id.
+                await LoadCitationPapersAsync();
+            }
+
+            _citationNodes.Clear();
+            foreach (var node in result.Citations)
+            {
+                _citationNodes.Add(new CitationListItem(node, TitleOfPaper(node.PaperId)));
+            }
+
+            UpdateCitationNodeUi();
+        }
+        catch (NativeCoreUnavailableException ex)
+        {
+            ClearCitationNodes("找不到 sciark_core.dll，无法读取结构化引用：" + Shorten(ex.Message, 160));
+        }
+        catch (NativeCoreException ex) when (IsUnavailableCode(ex.Code))
+        {
+            ClearCitationNodes($"当前核心还没有 M3.3 引用契约（{ex.Code}），需要 core 0.10.0；正文仍可正常编辑。");
+        }
+        catch (NativeCoreException ex)
+        {
+            ClearCitationNodes($"读取结构化引用失败（{ex.Code}）：{Shorten(ex.Message, 160)}");
+        }
+        catch (Exception ex)
+        {
+            ClearCitationNodes("读取结构化引用失败：" + Shorten(ex.Message, 160));
+        }
+    }
+
+    private void ClearCitationNodes(string state)
+    {
+        _citationNodes.Clear();
+        UpdateCitationNodeUi();
+        CitationNodeStateText.Text = state;
+    }
+
+    private void UpdateCitationNodeUi()
+    {
+        CitationNodeCountText.Text = $"{_citationNodes.Count} 条";
+        CitationNodeStateText.Text = _citationNodes.Count == 0
+            ? "还没有结构化引用节点：在「插入引用」里选文献，再点「插入 [P#]」。"
+            : "插入的 marker 与节点分开保存：改正文不会改节点，删节点也不会改正文。";
+    }
+
+    private string? TitleOfPaper(string? paperId)
+    {
+        if (string.IsNullOrWhiteSpace(paperId))
+        {
+            return null;
+        }
+
+        return _citationPapers
+            .FirstOrDefault(paper => string.Equals(paper.Id, paperId, StringComparison.Ordinal))
+            ?.Title;
+    }
+
+    private static bool IsUnavailableCode(string? code) =>
+        code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented";
+
+    private async void OnInsertStructuredCitationClick(object sender, RoutedEventArgs e)
+    {
+        var selected = CitationPaperList.SelectedItems
+            .OfType<StoredPaperItem>()
+            .Select(paper => paper.Paper.Id)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (selected.Count == 0)
+        {
+            StructuredCitationStateText.Text = "先在列表里选至少一篇文献（按住 Ctrl 或 Shift 多选）。";
+            return;
+        }
+
+        var projectId = _projectId;
+        var draftId = _document?.Id;
+        if (projectId is null || string.IsNullOrWhiteSpace(draftId))
+        {
+            StructuredCitationStateText.Text = "先打开一个草稿，再插入结构化引用。";
+            return;
+        }
+
+        var locator = (CitationLocatorBox.Text ?? string.Empty).Trim();
+        var prefix = (CitationPrefixBox.Text ?? string.Empty).Trim();
+        var suffix = (CitationSuffixBox.Text ?? string.Empty).Trim();
+        if (locator.Length > 200 || prefix.Length > 200 || suffix.Length > 200)
+        {
+            StructuredCitationStateText.Text = "定位与前后缀各最多 200 个字符。";
+            return;
+        }
+
+        StructuredCitationStateText.Text = "正在写入引用节点…";
+        var markers = new List<string>();
+        try
+        {
+            foreach (var paperId in selected)
+            {
+                var response = await Task.Run(() => App.Core.SaveCitation(
+                    projectId,
+                    draftId,
+                    new CitationSaveRequest
+                    {
+                        PaperId = paperId,
+                        Locator = locator,
+                        Prefix = prefix,
+                        Suffix = suffix
+                    }));
+                var marker = response.Citation?.Marker;
+                if (!string.IsNullOrWhiteSpace(marker))
+                {
+                    markers.Add(marker.Trim());
+                }
+            }
+        }
+        catch (NativeCoreException ex) when (IsUnavailableCode(ex.Code))
+        {
+            StructuredCitationStateText.Text =
+                $"当前核心还没有 drafts.saveCitation（{ex.Code}），需要 core 0.10.0；可以继续用 \\cite 引用。";
+            return;
+        }
+        catch (NativeCoreException ex) when (ex.Code is "invalid_params" or "not_found")
+        {
+            StructuredCitationStateText.Text = $"核心拒绝了这条引用节点（{ex.Code}）：{Shorten(ex.Message, 160)}";
+            return;
+        }
+        catch (Exception ex)
+        {
+            StructuredCitationStateText.Text = "写入结构化引用失败：" + Shorten(ex.Message, 160);
+            return;
+        }
+
+        if (markers.Count == 0)
+        {
+            StructuredCitationStateText.Text = "核心返回了引用节点但没有 marker；列表已刷新。";
+            await LoadCitationsAsync(draftId);
+            return;
+        }
+
+        InsertStructuredMarkers(markers);
+        await LoadCitationsAsync(draftId);
+        StructuredCitationStateText.Text = $"已写入 {markers.Count} 条节点：{string.Join(" ", markers)}";
+        CitationFlyout.Hide();
+    }
+
+    /// <summary>
+    /// Inserts the markers returned by the core at the caret. The core owns the [P#] numbering,
+    /// so the client never invents a marker of its own.
+    /// </summary>
+    private void InsertStructuredMarkers(IReadOnlyList<string> markers)
+    {
+        var source = LatexSourceBox.Text ?? string.Empty;
+        var caret = Math.Clamp(LatexSourceBox.SelectionStart, 0, source.Length);
+        if (caret == 0 && LatexSourceBox.SelectionLength == 0 && source.Length > 0)
+        {
+            var bodyEnd = source.LastIndexOf("\\end{document}", StringComparison.Ordinal);
+            caret = bodyEnd >= 0 ? bodyEnd : source.Length;
+        }
+
+        var needsLeadingSpace = caret > 0 && !char.IsWhiteSpace(source[caret - 1]);
+        var inserted = (needsLeadingSpace ? " " : string.Empty) + string.Join(" ", markers) + " ";
+        var updated = source.Insert(caret, inserted);
+
+        _suppressEditors = true;
+        try
+        {
+            LatexSourceBox.Text = updated;
+            LatexSourceBox.SelectionStart = caret + inserted.Length;
+            LatexSourceBox.SelectionLength = 0;
+        }
+        finally
+        {
+            _suppressEditors = false;
+        }
+
+        ApplyTab(CabinTab.Latex);
+        LatexSourceBox.Focus(FocusState.Programmatic);
+        MarkDirty();
+    }
+
+    private async void OnDeleteCitationClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string id }
+            || string.IsNullOrWhiteSpace(id)
+            || _projectId is null
+            || _document?.Id is not { Length: > 0 } draftId)
+        {
+            return;
+        }
+
+        var projectId = _projectId;
+        try
+        {
+            var result = await Task.Run(() => App.Core.DeleteCitation(projectId, draftId, id));
+            _citationNodes.Clear();
+            foreach (var node in result.Citations)
+            {
+                _citationNodes.Add(new CitationListItem(node, TitleOfPaper(node.PaperId)));
+            }
+
+            UpdateCitationNodeUi();
+            CitationNodeStateText.Text = result.Deleted
+                ? "已删除引用节点；正文里的 marker 需要自己删。"
+                : "这条节点已经不存在，列表已刷新。";
+        }
+        catch (NativeCoreException ex) when (IsUnavailableCode(ex.Code))
+        {
+            CitationNodeStateText.Text = $"当前核心还没有 drafts.deleteCitation（{ex.Code}），需要 core 0.10.0。";
+        }
+        catch (NativeCoreException ex)
+        {
+            CitationNodeStateText.Text = $"删除引用节点失败（{ex.Code}）：{Shorten(ex.Message, 160)}";
+        }
+        catch (Exception ex)
+        {
+            CitationNodeStateText.Text = "删除引用节点失败：" + Shorten(ex.Message, 160);
+        }
+    }
     private void HandleError(Exception exception, string fallbackTitle, bool keepEditor)
     {
         if (exception is NativeCoreUnavailableException unavailable)

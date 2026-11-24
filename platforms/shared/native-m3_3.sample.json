@@ -1,0 +1,327 @@
+{
+  "contract": 1,
+  "version": "0.10.0",
+  "note": "Reference payloads for M3.3 (`papers.annotations`, `papers.saveAnnotation`, `papers.deleteAnnotation`, `papers.annotatedPdf`, `drafts.citations`, `drafts.saveCitation`, `drafts.deleteCitation`). Paths are Windows examples; the core returns an absolute path for the current platform. Annotation geometry is normalized to the page box (0..1, origin top-left of the displayed page).",
+  "requests": [
+    {
+      "id": "papers-annotations-1",
+      "method": "papers.annotations",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b"
+      }
+    },
+    {
+      "id": "papers-save-annotation-1",
+      "method": "papers.saveAnnotation",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "annotation": {
+          "id": "3f8b2f5a-2a44-4d47-9f8c-0f4e6f0b2c11",
+          "page": 3,
+          "kind": "highlight",
+          "color": "#ffd400",
+          "opacity": 0.35,
+          "rect": {
+            "x": 0.12,
+            "y": 0.21,
+            "w": 0.54,
+            "h": 0.032
+          },
+          "quads": [
+            {
+              "x": 0.12,
+              "y": 0.21,
+              "w": 0.54,
+              "h": 0.032
+            }
+          ],
+          "note": "",
+          "quote": "Digital transformation reshapes the innovation ecosystem."
+        }
+      }
+    },
+    {
+      "id": "papers-save-annotation-ink-1",
+      "method": "papers.saveAnnotation",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "annotation": {
+          "page": 4,
+          "kind": "ink",
+          "color": "#d62728",
+          "strokeWidth": 0.004,
+          "points": [
+            {
+              "x": 0.14,
+              "y": 0.32
+            },
+            {
+              "x": 0.21,
+              "y": 0.36
+            },
+            {
+              "x": 0.33,
+              "y": 0.34
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "papers-delete-annotation-1",
+      "method": "papers.deleteAnnotation",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "id": "3f8b2f5a-2a44-4d47-9f8c-0f4e6f0b2c11"
+      }
+    },
+    {
+      "id": "papers-annotated-pdf-1",
+      "method": "papers.annotatedPdf",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b"
+      }
+    },
+    {
+      "id": "drafts-citations-1",
+      "method": "drafts.citations",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7"
+      }
+    },
+    {
+      "id": "drafts-save-citation-1",
+      "method": "drafts.saveCitation",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "citation": {
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "prefix": "see ",
+          "suffix": "",
+          "locator": "p. 12",
+          "key": "lovelace2024a"
+        }
+      }
+    },
+    {
+      "id": "drafts-delete-citation-1",
+      "method": "drafts.deleteCitation",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "id": "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c"
+      }
+    }
+  ],
+  "examples": {
+    "annotations": {
+      "annotations": [
+        {
+          "id": "3f8b2f5a-2a44-4d47-9f8c-0f4e6f0b2c11",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "page": 3,
+          "kind": "highlight",
+          "color": "#ffd400",
+          "opacity": 0.35,
+          "rect": {
+            "x": 0.12,
+            "y": 0.21,
+            "w": 0.54,
+            "h": 0.032
+          },
+          "quads": [
+            {
+              "x": 0.12,
+              "y": 0.21,
+              "w": 0.54,
+              "h": 0.032
+            }
+          ],
+          "points": [],
+          "strokeWidth": 0.003,
+          "note": "",
+          "quote": "Digital transformation reshapes the innovation ecosystem.",
+          "createdAt": "2026-11-24T09:12:31.402Z",
+          "updatedAt": "2026-11-24T09:12:31.402Z"
+        },
+        {
+          "id": "0c4d6e18-9b27-4a55-8f3e-7d2b1a9c0e64",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "page": 4,
+          "kind": "ink",
+          "color": "#d62728",
+          "opacity": 0.35,
+          "rect": null,
+          "quads": [],
+          "points": [
+            {
+              "x": 0.14,
+              "y": 0.32
+            },
+            {
+              "x": 0.21,
+              "y": 0.36
+            },
+            {
+              "x": 0.33,
+              "y": 0.34
+            }
+          ],
+          "strokeWidth": 0.004,
+          "note": "",
+          "quote": "",
+          "createdAt": "2026-11-24T09:14:02.870Z",
+          "updatedAt": "2026-11-24T09:14:02.870Z"
+        }
+      ]
+    },
+    "saveAnnotation": {
+      "annotation": {
+        "id": "3f8b2f5a-2a44-4d47-9f8c-0f4e6f0b2c11",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "page": 3,
+        "kind": "highlight",
+        "color": "#ffd400",
+        "opacity": 0.35,
+        "rect": {
+          "x": 0.12,
+          "y": 0.21,
+          "w": 0.54,
+          "h": 0.032
+        },
+        "quads": [
+          {
+            "x": 0.12,
+            "y": 0.21,
+            "w": 0.54,
+            "h": 0.032
+          }
+        ],
+        "points": [],
+        "strokeWidth": 0.003,
+        "note": "",
+        "quote": "Digital transformation reshapes the innovation ecosystem.",
+        "createdAt": "2026-11-24T09:12:31.402Z",
+        "updatedAt": "2026-11-24T09:12:31.402Z"
+      },
+      "annotations": [
+        {
+          "id": "3f8b2f5a-2a44-4d47-9f8c-0f4e6f0b2c11",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "page": 3,
+          "kind": "highlight",
+          "color": "#ffd400",
+          "opacity": 0.35,
+          "rect": {
+            "x": 0.12,
+            "y": 0.21,
+            "w": 0.54,
+            "h": 0.032
+          },
+          "quads": [
+            {
+              "x": 0.12,
+              "y": 0.21,
+              "w": 0.54,
+              "h": 0.032
+            }
+          ],
+          "points": [],
+          "strokeWidth": 0.003,
+          "note": "",
+          "quote": "Digital transformation reshapes the innovation ecosystem.",
+          "createdAt": "2026-11-24T09:12:31.402Z",
+          "updatedAt": "2026-11-24T09:12:31.402Z"
+        }
+      ]
+    },
+    "deleteAnnotation": {
+      "annotations": [],
+      "deleted": true
+    },
+    "annotatedPdf": {
+      "annotations": 2,
+      "pages": 12,
+      "path": "C:\\Users\\me\\Documents\\SciArk\\exports\\88e657ef-945b-4199-8e22-295f445cfb2b-annotated.pdf"
+    },
+    "citations": {
+      "citations": [
+        {
+          "id": "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "marker": "[P1]",
+          "key": "lovelace2024a",
+          "prefix": "see ",
+          "suffix": "",
+          "locator": "p. 12",
+          "createdAt": "2026-11-24T09:20:11.058Z"
+        }
+      ]
+    },
+    "saveCitation": {
+      "citation": {
+        "id": "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "marker": "[P1]",
+        "key": "lovelace2024a",
+        "prefix": "see ",
+        "suffix": "",
+        "locator": "p. 12",
+        "createdAt": "2026-11-24T09:20:11.058Z"
+      },
+      "citations": [
+        {
+          "id": "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "marker": "[P1]",
+          "key": "lovelace2024a",
+          "prefix": "see ",
+          "suffix": "",
+          "locator": "p. 12",
+          "createdAt": "2026-11-24T09:20:11.058Z"
+        }
+      ]
+    },
+    "deleteCitation": {
+      "citations": [],
+      "deleted": true
+    },
+    "empty": {
+      "annotations": [],
+      "citations": []
+    }
+  },
+  "errors": {
+    "invalid_annotation": {
+      "code": "invalid_params",
+      "message": "params.annotation.kind must be one of highlight, ink, note, rect"
+    },
+    "missing_page": {
+      "code": "invalid_params",
+      "message": "params.annotation.page is required and is 1-based"
+    },
+    "ink_points": {
+      "code": "invalid_params",
+      "message": "params.annotation.points must contain 2 to 4000 points"
+    },
+    "unknown_paper": {
+      "code": "not_found",
+      "message": "paper not found in the native database: 88e657ef-945b-4199-8e22-295f445cfb2b"
+    },
+    "unknown_paper_pdf": {
+      "code": "not_found",
+      "message": "paper does not have a readable PDF attachment: 88e657ef-945b-4199-8e22-295f445cfb2b"
+    },
+    "unknown_draft": {
+      "code": "not_found",
+      "message": "draft not found: c6e29f1e-2fd4-4784-b081-86f5728448f7"
+    }
+  }
+}

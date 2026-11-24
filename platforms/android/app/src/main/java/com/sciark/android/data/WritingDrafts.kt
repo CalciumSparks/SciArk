@@ -56,6 +56,9 @@ data class WritingUiState(
     val restoring: Boolean = false,
     /** M3.1 桌面端排版能力；来自 `latex.status`，绝不伪造可用状态。 */
     val typeset: TypesetUiState = TypesetUiState(),
+    /** M3.3 Android 原生 PDF（非 LaTeX）导出状态；与桌面端排版分开呈现。 */
+    val nativeTypeset: com.sciark.android.typeset.NativeTypesetUiState =
+        com.sciark.android.typeset.NativeTypesetUiState(),
 )
 
 /**

@@ -33,9 +33,9 @@ use gtk::pango;
 
 use super::AppState;
 use crate::backend::{
-    BibtexEntry, BibtexResult, CoreError, Draft, DraftSaveInput, DraftSection, DraftSummary,
-    DraftTemplate, DraftVersionSummary, LatexCompileError, LatexCompileResult, ProjectSummary,
-    StoredPaper,
+    BibtexEntry, BibtexResult, CitationNode, CoreError, Draft, DraftSaveInput, DraftSection,
+    DraftSummary, DraftTemplate, DraftVersionSummary, LatexCompileError, LatexCompileResult,
+    ProjectSummary, StoredPaper,
 };
 use crate::format;
 
@@ -59,6 +59,10 @@ const MAX_TEMPLATE_SECTIONS: usize = 200;
 const PRE_RESTORE_LABEL: &str = "恢复前自动快照";
 /// 光标占位符：重建 References 区块后用它把光标放回 `\cite{...}` 之后。
 const CURSOR_MARK: &str = "\u{1}SCIARK_CURSOR\u{1}";
+/// 契约规定 marker/key/prefix/suffix/locator 两端都裁剪到 200 个字符。
+const MAX_CITATION_TEXT: usize = 200;
+/// 结构化引用区一次读取的文献条数（与「插入引用」对话框一致）。
+const CITATION_PAPER_LIMIT: u32 = 200;
 
 
 struct Model {
@@ -67,6 +71,10 @@ struct Model {
     selected_section: Option<usize>,
     /// 当前草稿的版本历史（`drafts.versions`，最新在前）。
     versions: Vec<DraftVersionSummary>,
+    /// 课题已入库文献（`papers.list`），用于文献标题与 `[P<n>]` 默认标记。
+    papers: Vec<StoredPaper>,
+    /// 当前草稿的结构化引用（`drafts.citations`）。
+    citations: Vec<CitationNode>,
     dirty: bool,
     available: bool,
     busy: bool,
@@ -125,6 +133,17 @@ struct Page {
     version_empty: gtk::Label,
     version_status: gtk::Label,
     cite_status: gtk::Label,
+    /// 结构化引用页：条数 chip、刷新按钮、文献单选列表、locator/prefix 输入、插入按钮。
+    citation_count: gtk::Label,
+    citation_refresh: gtk::Button,
+    citation_paper_list: gtk::ListBox,
+    citation_locator: gtk::Entry,
+    citation_prefix: gtk::Entry,
+    citation_insert: gtk::Button,
+    citation_error: gtk::Label,
+    citation_status: gtk::Label,
+    citation_list: gtk::ListBox,
+    citation_empty: gtk::Label,
     /// 最近一次成功编译写出的临时 PDF；失败时保留，供「外部预览」继续打开。
     last_pdf: RefCell<Option<std::path::PathBuf>>,
     /// 是否检测到可用的 Tectonic；`false` 时编译按钮禁用，但源码编辑不受影响。
@@ -621,14 +640,136 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     version_empty.set_widget_name("draft-versions-empty");
     versions_page.append(&version_empty);
 
+    // 结构化引用（M3.3）：节点落在 core 的 draft_citations 表，正文里只写 [P<n>] 标记。
+    let citation_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    citation_page.set_margin_top(10);
+    citation_page.set_margin_bottom(10);
+    citation_page.set_margin_start(10);
+    citation_page.set_margin_end(10);
+
+    let citation_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let citation_caption = gtk::Label::new(Some("结构化引用"));
+    citation_caption.add_css_class("writing-editor-caption");
+    citation_caption.set_xalign(0.0);
+    citation_head.append(&citation_caption);
+    let citation_count = gtk::Label::new(Some("—"));
+    citation_count.add_css_class("chip");
+    citation_count.add_css_class("writing-count");
+    citation_count.set_widget_name("citation-count");
+    citation_head.append(&citation_count);
+    let citation_refresh = gtk::Button::with_label("刷新");
+    citation_refresh.add_css_class("quiet");
+    citation_refresh.set_widget_name("citation-refresh");
+    citation_refresh.set_tooltip_text(Some("重新读取 papers.list 与 drafts.citations。"));
+    citation_head.append(&citation_refresh);
+    citation_page.append(&citation_head);
+
+    let citation_note = gtk::Label::new(Some(
+        "选一篇已入库文献，可选填定位符（如 p. 12）与前缀（如 see ），点「插入引用」会把 \
+         契约生成的 [P<n>] 标记写到 LaTeX 源码光标处，并把节点写进 drafts.citations。\
+         删除只删节点，正文里的标记需要手工删。",
+    ));
+    citation_note.add_css_class("faint");
+    citation_note.set_xalign(0.0);
+    citation_note.set_wrap(true);
+    citation_page.append(&citation_note);
+
+    let citation_paper_list = gtk::ListBox::new();
+    citation_paper_list.add_css_class("writing-template-list");
+    citation_paper_list.set_selection_mode(gtk::SelectionMode::Single);
+    citation_paper_list.set_widget_name("citation-paper-list");
+    let citation_paper_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(140)
+        .vexpand(true)
+        .child(&citation_paper_list)
+        .build();
+    citation_paper_scroll.set_has_frame(false);
+    citation_paper_scroll.set_widget_name("citation-paper-scroll");
+    citation_page.append(&citation_paper_scroll);
+
+    let citation_form = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let locator_caption = gtk::Label::new(Some("定位符"));
+    locator_caption.add_css_class("faint");
+    citation_form.append(&locator_caption);
+    let citation_locator = gtk::Entry::new();
+    citation_locator.set_placeholder_text(Some("可选，如 p. 12"));
+    citation_locator.set_width_chars(12);
+    citation_locator.set_widget_name("citation-locator");
+    citation_locator.set_tooltip_text(Some(
+        "随节点保存，列表里显示在标记后面；超过 200 个字符会被 core 裁剪。",
+    ));
+    citation_form.append(&citation_locator);
+    let prefix_caption = gtk::Label::new(Some("前缀"));
+    prefix_caption.add_css_class("faint");
+    citation_form.append(&prefix_caption);
+    let citation_prefix = gtk::Entry::new();
+    citation_prefix.set_placeholder_text(Some("可选，如 see "));
+    citation_prefix.set_width_chars(10);
+    citation_prefix.set_widget_name("citation-prefix");
+    citation_prefix.set_tooltip_text(Some("引文前缀，例如 see ；同样按契约裁剪到 200 个字符。"));
+    citation_form.append(&citation_prefix);
+    let citation_insert = gtk::Button::with_label("插入引用");
+    citation_insert.add_css_class("primary");
+    citation_insert.set_widget_name("citation-insert");
+    citation_insert.set_tooltip_text(Some(
+        "先写 drafts.saveCitation（由 core 生成 [P<n>]），成功后再把标记插到源码光标处，\
+         因此保存失败不会在正文里留下半截标记。",
+    ));
+    citation_form.append(&citation_insert);
+    citation_page.append(&citation_form);
+
+    let citation_error = gtk::Label::new(None);
+    citation_error.add_css_class("writing-error");
+    citation_error.set_xalign(0.0);
+    citation_error.set_wrap(true);
+    citation_error.set_visible(false);
+    citation_error.set_widget_name("citation-error");
+    citation_page.append(&citation_error);
+
+    let citation_status = gtk::Label::new(Some("尚未读取结构化引用。"));
+    citation_status.add_css_class("faint");
+    citation_status.add_css_class("writing-version-status");
+    citation_status.set_xalign(0.0);
+    citation_status.set_wrap(true);
+    citation_status.set_widget_name("citation-status");
+    citation_page.append(&citation_status);
+
+    let citation_list = gtk::ListBox::new();
+    citation_list.add_css_class("writing-version-list");
+    citation_list.set_selection_mode(gtk::SelectionMode::None);
+    citation_list.set_widget_name("citation-list");
+    let citation_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(180)
+        .vexpand(true)
+        .child(&citation_list)
+        .build();
+    citation_scroll.set_has_frame(false);
+    citation_scroll.set_widget_name("citation-scroll");
+    citation_page.append(&citation_scroll);
+
+    let citation_empty = gtk::Label::new(Some("还没有结构化引用。"));
+    citation_empty.add_css_class("faint");
+    citation_empty.add_css_class("writing-version-empty");
+    citation_empty.set_xalign(0.0);
+    citation_empty.set_wrap(true);
+    citation_empty.set_visible(false);
+    citation_empty.set_widget_name("citation-empty");
+    citation_page.append(&citation_empty);
+
     let compile_tab: gtk::Widget = gtk::Label::new(Some("编译预览")).upcast();
     let latex_tab: gtk::Widget = gtk::Label::new(Some("LaTeX 源码（主）")).upcast();
     let section_tab: gtk::Widget = gtk::Label::new(Some("章节内容")).upcast();
     let versions_tab: gtk::Widget = gtk::Label::new(Some("版本历史")).upcast();
+    let citation_tab: gtk::Widget = gtk::Label::new(Some("结构化引用")).upcast();
     tabs.append_page(&latex_page, Some(&latex_tab));
     tabs.append_page(&section_page, Some(&section_tab));
     tabs.append_page(&compile_scroll, Some(&compile_tab));
     tabs.append_page(&versions_page, Some(&versions_tab));
+    tabs.append_page(&citation_page, Some(&citation_tab));
     let _ = tabs.set_current_page(Some(0));
     right.append(&tabs);
 
@@ -682,6 +823,16 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
         version_empty,
         version_status,
         cite_status,
+        citation_count,
+        citation_refresh,
+        citation_paper_list,
+        citation_locator,
+        citation_prefix,
+        citation_insert,
+        citation_error,
+        citation_status,
+        citation_list,
+        citation_empty,
         last_pdf: RefCell::new(None),
         engine_available: Cell::new(false),
         compile_busy: Cell::new(false),
@@ -690,6 +841,8 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
             draft: None,
             selected_section: None,
             versions: Vec::new(),
+            papers: Vec::new(),
+            citations: Vec::new(),
             dirty: false,
             available: false,
             busy: false,
@@ -700,7 +853,8 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     wire_signals(&page);
     load(&page);
     let page_for_status = page.clone();
-    gtk::glib::idle_add_local_once(move || refresh_engine_status(&page_for_status));}
+    gtk::glib::idle_add_local_once(move || refresh_engine_status(&page_for_status));
+}
 
 fn draft_editable(page: &Rc<Page>) -> bool {
     !page.syncing.get() && page.model.borrow().draft.is_some()
@@ -866,6 +1020,40 @@ fn wire_signals(page: &Rc<Page>) {
         open_pdf_button.connect_clicked(move |_| open_last_pdf(&page));
     }
 
+    let citation_refresh = page.citation_refresh.clone();
+    {
+        let page = page.clone();
+        citation_refresh.connect_clicked(move |_| refresh_citation_panel(&page));
+    }
+
+    let citation_insert = page.citation_insert.clone();
+    {
+        let page = page.clone();
+        citation_insert.connect_clicked(move |_| insert_citation(&page));
+    }
+
+    let citation_paper_list = page.citation_paper_list.clone();
+    {
+        let page = page.clone();
+        citation_paper_list.connect_row_selected(move |_, row| {
+            // 选中文献时把契约默认标记回显在状态行，用户点按钮前就知道会插入什么。
+            let Some(row) = row else {
+                return;
+            };
+            let Some(index) = citation_paper_index(row) else {
+                return;
+            };
+            let papers = page.model.borrow().papers.clone();
+            let Some(paper) = papers.get(index) else {
+                return;
+            };
+            let marker = default_citation_marker(&papers, &paper.id);
+            let marker = if marker.is_empty() { "[P?]".to_string() } else { marker };
+            page.citation_status
+                .set_text(&format!("将插入 {marker}：《{}》。", short_title(&paper.title)));
+        });
+    }
+
     let tabs = page.tabs.clone();
     {
         let page = page.clone();
@@ -873,6 +1061,8 @@ fn wire_signals(page: &Rc<Page>) {
             2 => refresh_engine_status(&page),
             // 版本历史只在切到该页时读一次，避免每次保存都多打一次 core。
             3 => refresh_versions(&page),
+            // 结构化引用同理：切到该页才读 papers.list / drafts.citations。
+            4 => refresh_citation_panel(&page),
             _ => {}
         });
     }
@@ -939,6 +1129,8 @@ fn load_draft(page: &Rc<Page>, draft: Draft) {
         let mut model = page.model.borrow_mut();
         model.draft = Some(draft.clone());
         model.selected_section = selected;
+        // 结构化引用跟着草稿走：换草稿必须清空，等切到引用页再读 core。
+        model.citations.clear();
         model.dirty = false;
         model.available = true;
     }
@@ -972,6 +1164,11 @@ fn load_draft(page: &Rc<Page>, draft: Draft) {
     update_wordcount(page);
     // 版本历史只依赖草稿 id，载入后顺手读一次；失败也不影响编辑。
     refresh_versions(page);
+    // 结构化引用列表同理：先渲染空列表并给一句「切到引用页读取」的提示，
+    // 避免旧草稿的引用残留在新草稿的界面上。
+    render_citations(page);
+    page.citation_status
+        .set_text("切到「结构化引用」页读取本稿的引用节点。");
 }
 
 fn save_current(page: &Rc<Page>) -> bool {
@@ -2102,6 +2299,544 @@ fn byte_to_char(text: &str, byte: usize) -> usize {
     text[..byte.min(text.len())].chars().count()
 }
 
+// ---- M3.3 结构化引用（drafts.citations / drafts.saveCitation / drafts.deleteCitation）----
+//
+// 分工与 Android 客户端一致：core 生成默认 `[P<n>]`、裁剪 200 字符、校验 paperId；
+// GTK 先把节点写进 core，成功后把 core 认可的 marker 插进正文，因此保存失败不会
+// 在源码里留下没有节点的半截标记。
+
+/// 契约：marker / key / prefix / suffix / locator 两端 trim 后按字符截断到 200。
+fn clamp_citation_text(value: &str) -> String {
+    value.trim().chars().take(MAX_CITATION_TEXT).collect()
+}
+
+/// 解析 `[P12]` 里的序号；其它形状（含空 marker、`[p1]`）都返回 `None`。
+fn citation_marker_number(marker: &str) -> Option<u32> {
+    let digits = marker.trim().strip_prefix("[P")?.strip_suffix(']')?;
+    if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// 契约的默认标记：文献在 `papers.list` 里的 1 基序号 → `[P<n>]`。
+///
+/// 文献不在列表里时返回空串而不是瞎编号：core 会用 `CORE_NOT_FOUND` 拒绝这种
+/// `paperId`，界面据此提示刷新文献库，不会把 `[P?]` 之类假标记写进正文。
+fn default_citation_marker(papers: &[StoredPaper], paper_id: &str) -> String {
+    papers
+        .iter()
+        .position(|paper| paper.id == paper_id)
+        .map(|index| format!("[P{}]", index + 1))
+        .unwrap_or_default()
+}
+
+/// 列表行文案：`[P1] · p. 12`；没有 marker 时显示 `[P?]` 而不是空白。
+fn citation_label(node: &CitationNode) -> String {
+    let marker = node.marker.trim();
+    let marker = if marker.is_empty() { "[P?]" } else { marker };
+    let locator = node.locator.trim();
+    if locator.is_empty() {
+        marker.to_string()
+    } else {
+        format!("{marker} · {locator}")
+    }
+}
+
+/// 按标记序号升序排列，没有序号的排最后；同序号按 `createdAt` 保持时间顺序。
+/// `slice::sort_by` 是稳定排序，等键时 core 返回的顺序不会被搅乱。
+fn sort_citations(nodes: &mut [CitationNode]) {
+    nodes.sort_by(|left, right| {
+        let left_number = citation_marker_number(&left.marker).unwrap_or(u32::MAX);
+        let right_number = citation_marker_number(&right.marker).unwrap_or(u32::MAX);
+        left_number
+            .cmp(&right_number)
+            .then_with(|| left.created_at.cmp(&right.created_at))
+    });
+}
+
+/// 去重后的标记（忽略空白 marker），保持列表顺序。
+fn distinct_citation_markers(nodes: &[CitationNode]) -> Vec<String> {
+    let mut markers: Vec<String> = Vec::new();
+    for node in nodes {
+        let marker = node.marker.trim();
+        if !marker.is_empty() && !markers.iter().any(|seen| seen == marker) {
+            markers.push(marker.to_string());
+        }
+    }
+    markers
+}
+
+/// 正文里找不到的标记：用于「标记被删了」的明确提示，而不是静默。
+fn missing_citation_markers(source: &str, nodes: &[CitationNode]) -> Vec<String> {
+    distinct_citation_markers(nodes)
+        .into_iter()
+        .filter(|marker| !source.contains(marker.as_str()))
+        .collect()
+}
+
+/// 正文里出现的 `[P<n>]` 标记，按出现顺序去重（不做正则，避免多一个依赖）。
+fn citation_markers_in_source(source: &str) -> Vec<String> {
+    let chars: Vec<char> = source.chars().collect();
+    let mut markers: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '[' && chars.get(index + 1) == Some(&'P') {
+            let mut end = index + 2;
+            while chars.get(end).is_some_and(|ch| ch.is_ascii_digit()) {
+                end += 1;
+            }
+            if end > index + 2 && chars.get(end) == Some(&']') {
+                let marker: String = chars[index..=end].iter().collect();
+                if !markers.contains(&marker) {
+                    markers.push(marker);
+                }
+                index = end + 1;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    markers
+}
+
+/// 正文里有、但 core 里没有对应节点的标记：删掉节点后最容易出现。
+fn orphan_citation_markers(source: &str, nodes: &[CitationNode]) -> Vec<String> {
+    let known = distinct_citation_markers(nodes);
+    citation_markers_in_source(source)
+        .into_iter()
+        .filter(|marker| !known.iter().any(|seen| seen == marker))
+        .collect()
+}
+
+/// 引用区的一句话状态：空列表 / 标记齐全 / 有标记缺失 / 有孤儿标记。
+fn citation_status_text(source: &str, nodes: &[CitationNode]) -> String {
+    let orphans = orphan_citation_markers(source, nodes);
+    if nodes.is_empty() {
+        if orphans.is_empty() {
+            return "尚未插入结构化引用：在上方选一篇已入库文献，点「插入引用」把 [P<n>] 写进源码。"
+                .to_string();
+        }
+        return format!(
+            "引用列表为空，但正文里还有 {} 个没有节点的标记：{}。删节点不会改源码，重新插入才会在 core 里补回记录。",
+            orphans.len(),
+            orphans.join("、")
+        );
+    }
+    let markers = distinct_citation_markers(nodes);
+    let missing = missing_citation_markers(source, nodes);
+    if missing.is_empty() {
+        let mut text = format!(
+            "已插入 {} 条结构化引用，正文里能找到全部 {} 个标记。",
+            nodes.len(),
+            markers.len()
+        );
+        if !orphans.is_empty() {
+            text.push_str(&format!(
+                "另有 {} 个标记不在引用列表里：{}。",
+                orphans.len(),
+                orphans.join("、")
+            ));
+        }
+        text
+    } else {
+        format!(
+            "已插入 {} 条结构化引用，但正文里找不到 {} 个标记：{}。点「插入引用」可补回，或手工把标记写进源码。",
+            nodes.len(),
+            missing.len(),
+            missing.join("、")
+        )
+    }
+}
+
+/// 一次标记插入的结果；纯数据，方便离线单测。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CitationInsertion {
+    text: String,
+    /// 插入后光标应落的字符偏移（TextBuffer 用字符计数，CJK 安全）。
+    cursor: usize,
+}
+
+/// 把标记插到正文光标处：前一字符不是空白时补一个空格，光标落在标记之后。
+///
+/// 空标记返回 `None`（不伪造标记），光标越界时夹到正文长度。
+fn insert_citation_marker(source: &str, cursor: usize, marker: &str) -> Option<CitationInsertion> {
+    let token = clamp_citation_text(marker);
+    if token.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = source.chars().collect();
+    let at = cursor.min(chars.len());
+    let mut text: String = chars[..at].iter().copied().collect();
+    if at > 0 && !chars[at - 1].is_whitespace() {
+        text.push(' ');
+    }
+    text.push_str(&token);
+    let cursor = text.chars().count();
+    text.extend(chars[at..].iter().copied());
+    Some(CitationInsertion { text, cursor })
+}
+
+/// 用 core 返回的列表替换本地列表并重新排序；返回条数是否变化。
+fn replace_citations(current: &mut Vec<CitationNode>, next: Vec<CitationNode>) -> bool {
+    let changed = current.len() != next.len();
+    *current = next;
+    sort_citations(current);
+    changed
+}
+
+/// 结构化引用的错误文案：不同 code 给出不同下一步，而不是统一的「失败」。
+fn citation_error_text(error: &CoreError) -> String {
+    match error.code() {
+        Some("method_not_found") => {
+            "当前 native core 还没有 drafts.citations（需要 sciark-core 0.10.0）：\
+             结构化引用暂不可用，草稿编辑与 LaTeX 编译不受影响。"
+                .to_string()
+        }
+        Some("unavailable") => format!(
+            "{} —— 样例后端不伪造引用，去掉 --fixture 用 native core。",
+            error.user_message()
+        ),
+        Some("not_found") => {
+            "草稿或文献不存在：文献可能已被删除，到「文献雷达」确认后再插入。".to_string()
+        }
+        Some("invalid_params") => format!("core 拒绝了引用请求：{}", error.user_message()),
+        _ if error.is_storage_error() => format!(
+            "读写结构化引用失败（存储不可用）：{} 请重新启动并在存储恢复窗口选择可写目录。",
+            error.user_message()
+        ),
+        _ => format!("读写结构化引用失败：{}", error.user_message()),
+    }
+}
+
+fn citation_draft_id(page: &Rc<Page>) -> Option<String> {
+    page.model
+        .borrow()
+        .draft
+        .as_ref()
+        .map(|draft| draft.id.clone())
+        .filter(|id| !id.trim().is_empty())
+}
+
+/// 文献行的索引来自 widget name `citation-paper-<i>`，不依赖 ListBox 的可见顺序。
+fn citation_paper_index(row: &gtk::ListBoxRow) -> Option<usize> {
+    row.widget_name()
+        .strip_prefix("citation-paper-")?
+        .parse()
+        .ok()
+}
+
+/// 切到结构化引用页：读文献库 + 读当前草稿的引用节点。
+fn refresh_citation_panel(page: &Rc<Page>) {
+    if !page.model.borrow().available {
+        return;
+    }
+    refresh_citation_papers(page);
+    refresh_citations(page);
+}
+
+fn refresh_citation_papers(page: &Rc<Page>) {
+    if !page.model.borrow().available {
+        return;
+    }
+    match page
+        .state
+        .client
+        .list_papers(&page.project_id, CITATION_PAPER_LIMIT, 0)
+    {
+        Ok(list) => {
+            page.model.borrow_mut().papers = list.papers;
+            render_citation_papers(page);
+        }
+        Err(error) => {
+            // 文献库读不到时清空选择列表，但保留已读到的引用列表继续展示。
+            page.model.borrow_mut().papers.clear();
+            render_citation_papers(page);
+            page.citation_status.set_text(&format!(
+                "读取文献库失败：{}",
+                error.user_message()
+            ));
+        }
+    }
+}
+
+fn render_citation_papers(page: &Rc<Page>) {
+    let papers = page.model.borrow().papers.clone();
+    clear_list(&page.citation_paper_list);
+    for (index, paper) in papers.iter().enumerate() {
+        let marker = format!("[P{}]", index + 1);
+        let row = gtk::ListBoxRow::new();
+        row.set_widget_name(&format!("citation-paper-{index}"));
+        row.set_activatable(true);
+        let layout = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        layout.set_margin_top(6);
+        layout.set_margin_bottom(6);
+        layout.set_margin_start(8);
+        layout.set_margin_end(8);
+        let marker_label = gtk::Label::new(Some(&marker));
+        marker_label.add_css_class("writing-version-label");
+        marker_label.set_width_chars(6);
+        layout.append(&marker_label);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.set_hexpand(true);
+        let title = gtk::Label::new(Some(&short_title(&paper.title)));
+        title.add_css_class("writing-version-label");
+        title.set_xalign(0.0);
+        title.set_ellipsize(pango::EllipsizeMode::End);
+        text.append(&title);
+        let meta = gtk::Label::new(Some(&paper_meta(paper)));
+        meta.add_css_class("faint");
+        meta.set_xalign(0.0);
+        meta.set_ellipsize(pango::EllipsizeMode::End);
+        text.append(&meta);
+        layout.append(&text);
+        row.set_child(Some(&layout));
+        page.citation_paper_list.append(&row);
+    }
+}
+
+fn refresh_citations(page: &Rc<Page>) {
+    if !page.model.borrow().available {
+        return;
+    }
+    let Some(draft_id) = citation_draft_id(page) else {
+        return;
+    };
+    match page.state.client.draft_citations(&page.project_id, &draft_id) {
+        Ok(mut nodes) => {
+            sort_citations(&mut nodes);
+            page.model.borrow_mut().citations = nodes;
+            render_citations(page);
+            update_citation_status(page);
+            page.citation_error.set_visible(false);
+        }
+        Err(error) => {
+            // 读不到就清空，避免把上一稿的引用继续挂在界面上。
+            page.model.borrow_mut().citations.clear();
+            render_citations(page);
+            let message = citation_error_text(&error);
+            page.citation_error.set_text(&message);
+            page.citation_error.set_visible(true);
+            page.citation_status
+                .set_text("结构化引用不可用；草稿编辑与编译不受影响。");
+        }
+    }
+}
+
+fn render_citations(page: &Rc<Page>) {
+    let nodes = page.model.borrow().citations.clone();
+    let papers_empty = page.model.borrow().papers.is_empty();
+    clear_list(&page.citation_list);
+    page.citation_count.set_text(&format!("{} 条", nodes.len()));
+    page.citation_empty.set_visible(nodes.is_empty());
+    page.citation_empty.set_text(if papers_empty {
+        "文献库为空：先到「文献雷达」检索并导入，再回到这里插入结构化引用。"
+    } else {
+        "还没有结构化引用。在上方选一篇文献，填好定位符后点「插入引用」。"
+    });
+    for (index, node) in nodes.iter().enumerate() {
+        page.citation_list.append(&citation_row(page, index, node));
+    }
+}
+
+fn citation_row(page: &Rc<Page>, index: usize, node: &CitationNode) -> gtk::ListBoxRow {
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(&format!("citation-row-{index}"));
+    row.set_activatable(false);
+    let layout = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    layout.set_margin_top(6);
+    layout.set_margin_bottom(6);
+    layout.set_margin_start(8);
+    layout.set_margin_end(8);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    let title = gtk::Label::new(Some(&citation_paper_title(page, &node.paper_id)));
+    title.add_css_class("writing-version-label");
+    title.set_xalign(0.0);
+    title.set_ellipsize(pango::EllipsizeMode::End);
+    text.append(&title);
+    let mut meta_parts = vec![citation_label(node)];
+    let key = node.key.trim();
+    if !key.is_empty() {
+        meta_parts.push(format!("key {key}"));
+    }
+    if !node.created_at.trim().is_empty() {
+        meta_parts.push(format::timestamp_label(&node.created_at));
+    }
+    let meta = gtk::Label::new(Some(&meta_parts.join(" · ")));
+    meta.add_css_class("faint");
+    meta.set_xalign(0.0);
+    meta.set_ellipsize(pango::EllipsizeMode::End);
+    text.append(&meta);
+    layout.append(&text);
+    let delete = gtk::Button::with_label("删除");
+    delete.add_css_class("quiet");
+    delete.set_widget_name(&format!("citation-delete-{index}"));
+    delete.set_tooltip_text(Some(
+        "只删 drafts.citations 里的节点；正文里的 [P<n>] 标记需要手工删。",
+    ));
+    let id = node.id.clone();
+    {
+        let page = page.clone();
+        delete.connect_clicked(move |_| delete_citation_node(&page, &id));
+    }
+    layout.append(&delete);
+    row.set_child(Some(&layout));
+    row
+}
+
+/// 列表里的文献标题：文献库还没加载到这篇时明确说「不在列表」，不猜标题。
+fn citation_paper_title(page: &Rc<Page>, paper_id: &str) -> String {
+    let papers = page.model.borrow().papers.clone();
+    if let Some(paper) = papers.iter().find(|paper| paper.id == paper_id) {
+        return short_title(&paper.title);
+    }
+    let short: String = paper_id.chars().take(8).collect();
+    if short.is_empty() {
+        "（未知文献）".to_string()
+    } else {
+        format!("（文献不在列表：{short}…）")
+    }
+}
+
+fn selected_citation_paper(page: &Rc<Page>) -> Option<StoredPaper> {
+    let row = page.citation_paper_list.selected_row()?;
+    let index = citation_paper_index(&row)?;
+    page.model.borrow().papers.get(index).cloned()
+}
+
+fn insert_citation(page: &Rc<Page>) {
+    page.citation_error.set_visible(false);
+    if !page.model.borrow().available {
+        return;
+    }
+    let Some(draft_id) = citation_draft_id(page) else {
+        page.citation_status.set_text("当前没有草稿：先新建或打开一篇草稿。");
+        return;
+    };
+    let Some(paper) = selected_citation_paper(page) else {
+        page.citation_status
+            .set_text("先在上面的文献列表里选一篇已入库文献。");
+        return;
+    };
+    let marker = default_citation_marker(&page.model.borrow().papers, &paper.id);
+    if marker.is_empty() {
+        page.citation_status.set_text(
+            "这篇文献不在当前 papers.list 里，core 会拒绝该 paperId；点「刷新」重读文献库。",
+        );
+        return;
+    }
+    // 先记下插入点：core 保存成功后才改正文，避免源码出现没有节点的标记。
+    let buffer = page.latex_view.buffer();
+    let source = buffer_text(&buffer);
+    let cursor = buffer.cursor_position().max(0) as usize;
+    if insert_citation_marker(&source, cursor, &marker).is_none() {
+        page.citation_status.set_text("标记为空，未插入。");
+        return;
+    }
+
+    let mut node = CitationNode::for_paper(&paper.id, &marker);
+    node.prefix = clamp_citation_text(&page.citation_prefix.text());
+    node.locator = clamp_citation_text(&page.citation_locator.text());
+
+    page.citation_insert.set_sensitive(false);
+    let result = page
+        .state
+        .client
+        .save_citation(&page.project_id, &draft_id, &node);
+    page.citation_insert.set_sensitive(true);
+
+    match result {
+        Ok(saved) => {
+            // core 可能改写 marker（默认值 / 裁剪），插入时以返回值再说一遍。
+            let returned = saved.citation.marker.trim();
+            let marker = if returned.is_empty() {
+                marker
+            } else {
+                returned.to_string()
+            };
+            if let Some(edit) = insert_citation_marker(&source, cursor, &marker) {
+                if edit.text != source {
+                    buffer.set_text(&edit.text);
+                }
+                let mut iter = buffer.iter_at_offset(edit.cursor.min(i32::MAX as usize) as i32);
+                buffer.place_cursor(&iter);
+                page.latex_view
+                    .scroll_to_iter(&mut iter, 0.0, false, 0.0, 0.0);
+                page.latex_view.grab_focus();
+            }
+            replace_citations(&mut page.model.borrow_mut().citations, saved.citations);
+            render_citations(page);
+            update_citation_status_with(page, Some(&format!("本次插入 {marker}。")));
+            page.citation_prefix.set_text("");
+            page.citation_locator.set_text("");
+            set_status(
+                page,
+                &format!(
+                    "已插入 {marker}：《{}》并写入 drafts.citations",
+                    short_title(&paper.title)
+                ),
+                Some("writing-status-dirty"),
+            );
+        }
+        Err(error) => {
+            let message = citation_error_text(&error);
+            page.citation_error.set_text(&message);
+            page.citation_error.set_visible(true);
+            page.citation_status.set_text("引用未写入 core，正文没有改动。");
+            set_status(page, "结构化引用保存失败", Some("writing-status-error"));
+        }
+    }
+}
+
+fn delete_citation_node(page: &Rc<Page>, id: &str) {
+    if !page.model.borrow().available || id.trim().is_empty() {
+        return;
+    }
+    let Some(draft_id) = citation_draft_id(page) else {
+        return;
+    };
+    page.citation_error.set_visible(false);
+    match page
+        .state
+        .client
+        .delete_citation(&page.project_id, &draft_id, id)
+    {
+        Ok(result) => {
+            let note = if result.deleted {
+                "本次删除已写入 core；正文里的标记需要手工删。"
+            } else {
+                "这条引用本来就不在 core 里，已按 core 返回的列表刷新。"
+            };
+            replace_citations(&mut page.model.borrow_mut().citations, result.citations);
+            render_citations(page);
+            update_citation_status_with(page, Some(note));
+            set_status(page, "已删除一条结构化引用", Some("writing-status-saved"));
+        }
+        Err(error) => {
+            let message = citation_error_text(&error);
+            page.citation_error.set_text(&message);
+            page.citation_error.set_visible(true);
+            page.citation_status.set_text("删除失败，列表保持不变。");
+        }
+    }
+}
+
+fn update_citation_status(page: &Rc<Page>) {
+    update_citation_status_with(page, None);
+}
+
+fn update_citation_status_with(page: &Rc<Page>, note: Option<&str>) {
+    let source = buffer_text(&page.latex_view.buffer());
+    let nodes = page.model.borrow().citations.clone();
+    let mut text = citation_status_text(&source, &nodes);
+    if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
+        text.push(' ');
+        text.push_str(note);
+    }
+    page.citation_status.set_text(&text);
+}
+
 fn refresh_summaries(page: &Rc<Page>) -> Result<(), CoreError> {
     let list = page.state.client.list_drafts(&page.project_id)?;
     page.model.borrow_mut().summaries = list.drafts;
@@ -2399,7 +3134,10 @@ fn show_unavailable(page: &Rc<Page>, error: &CoreError) {
         model.draft = None;
         model.summaries.clear();
         model.selected_section = None;
+        model.citations.clear();
     }
+    render_citations(page);
+    page.citation_status.set_text("写作舱暂不可用，结构化引用同样不可用。");
     set_enabled(page, false);
 }
 
@@ -2436,6 +3174,12 @@ fn set_enabled(page: &Rc<Page>, enabled: bool) {
     page.snapshot_button.set_sensitive(enabled);
     page.versions_refresh.set_sensitive(enabled);
     page.version_list.set_sensitive(enabled);
+    page.citation_refresh.set_sensitive(enabled);
+    page.citation_paper_list.set_sensitive(enabled);
+    page.citation_locator.set_sensitive(enabled);
+    page.citation_prefix.set_sensitive(enabled);
+    page.citation_insert.set_sensitive(enabled);
+    page.citation_list.set_sensitive(enabled);
 }
 
 const TECTONIC_HINT: &str = "安装 Tectonic 后设置 SCIARK_TECTONIC 指向可执行文件（或加入 PATH）再重启应用；LaTeX 源码编辑与草稿保存不受影响。";
@@ -3229,5 +3973,266 @@ mod tests {
         let block = edit.text.find("\\begin{thebibliography}").unwrap();
         let end = edit.text.find("\\end{document}").unwrap();
         assert!(block < end);
+    }
+
+    // ---- M3.3 结构化引用 ----
+
+    fn citation_papers() -> Vec<StoredPaper> {
+        vec![
+            StoredPaper {
+                id: "p1".into(),
+                title: "论文一".into(),
+                ..StoredPaper::default()
+            },
+            StoredPaper {
+                id: "p2".into(),
+                title: "论文二".into(),
+                ..StoredPaper::default()
+            },
+            StoredPaper {
+                id: "p3".into(),
+                title: "论文三".into(),
+                ..StoredPaper::default()
+            },
+        ]
+    }
+
+    fn citation_node(id: &str, marker: &str, created_at: &str) -> CitationNode {
+        CitationNode {
+            id: id.into(),
+            paper_id: "p1".into(),
+            marker: marker.into(),
+            created_at: created_at.into(),
+            ..CitationNode::default()
+        }
+    }
+
+    #[test]
+    fn citation_marker_follows_the_paper_position_in_papers_list() {
+        let papers = citation_papers();
+        assert_eq!(default_citation_marker(&papers, "p1"), "[P1]");
+        assert_eq!(default_citation_marker(&papers, "p2"), "[P2]");
+        assert_eq!(default_citation_marker(&papers, "p3"), "[P3]");
+        // 不在 papers.list 里就不编号：core 会拒绝这个 paperId。
+        assert_eq!(default_citation_marker(&papers, "missing"), "");
+        assert_eq!(default_citation_marker(&[], "p1"), "");
+
+        assert_eq!(citation_marker_number("[P12]"), Some(12));
+        assert_eq!(citation_marker_number(" [P1] "), Some(1));
+        assert_eq!(citation_marker_number("[p1]"), None);
+        assert_eq!(citation_marker_number("P1"), None);
+        assert_eq!(citation_marker_number("[P]"), None);
+        assert_eq!(citation_marker_number("[P1x]"), None);
+        assert_eq!(citation_marker_number(""), None);
+    }
+
+    #[test]
+    fn repeated_insertion_reuses_the_same_marker_for_the_same_paper() {
+        let papers = citation_papers();
+        let marker = default_citation_marker(&papers, "p2");
+        let first = insert_citation_marker("引言。\n", 0, &marker).unwrap();
+        let second = insert_citation_marker(&first.text, first.text.chars().count(), &marker).unwrap();
+        assert_eq!(marker, "[P2]");
+        assert_eq!(second.text.matches("[P2]").count(), 2, "{}", second.text);
+        // 同一篇文献重复引用仍用同一序号，不会因为插入次数变成 [P3]。
+        assert_eq!(default_citation_marker(&papers, "p2"), marker);
+    }
+
+    #[test]
+    fn citation_text_is_trimmed_and_clipped_to_the_contract_limit() {
+        assert_eq!(clamp_citation_text("  see  "), "see");
+        assert_eq!(clamp_citation_text(""), "");
+        let long = "标".repeat(250);
+        let clamped = clamp_citation_text(&long);
+        assert_eq!(clamped.chars().count(), MAX_CITATION_TEXT, "{clamped}");
+        assert_eq!(MAX_CITATION_TEXT, 200);
+        // 定位符同样按字符截断：CJK 不能按字节切。
+        let clipped = clamp_citation_text(&format!("  {}  ", "位".repeat(220)));
+        assert_eq!(clipped.chars().count(), 200);
+
+        // 超长 marker 落进正文时也只写 200 个字符。
+        let edit = insert_citation_marker("x ", 2, &long).unwrap();
+        assert_eq!(edit.text.chars().count(), 2 + 200);
+    }
+
+    #[test]
+    fn insert_citation_marker_places_the_token_at_the_cursor() {
+        let start = insert_citation_marker("\\section{Intro}", 0, "[P1]").unwrap();
+        assert_eq!(start.text, "[P1]\\section{Intro}");
+        assert_eq!(start.cursor, 4);
+
+        // 前一字符不是空白时补一个空格，避免粘在词上。
+        let mid_word = insert_citation_marker("abc", 3, "[P1]").unwrap();
+        assert_eq!(mid_word.text, "abc [P1]");
+        assert_eq!(mid_word.cursor, 8);
+
+        // 前面已经是空白就不重复补空格。
+        let after_space = insert_citation_marker("text ", 5, "[P1]").unwrap();
+        assert_eq!(after_space.text, "text [P1]");
+        assert_eq!(after_space.cursor, 9);
+
+        // CJK 用字符偏移，光标落在标记之后而不是插进标记中间。
+        let cjk = insert_citation_marker("中文正文", 2, "[P1]").unwrap();
+        assert_eq!(cjk.text, "中文 [P1]正文");
+        assert_eq!(cjk.cursor, 7);
+
+        // 越界光标夹到末尾；空正文也能插入。
+        let clamped = insert_citation_marker("abc", 9_999, "[P1]").unwrap();
+        assert_eq!(clamped.text, "abc [P1]");
+        let empty = insert_citation_marker("", 0, "[P1]").unwrap();
+        assert_eq!(empty.text, "[P1]");
+        assert_eq!(empty.cursor, 4);
+    }
+
+    #[test]
+    fn insert_citation_marker_refuses_blank_markers() {
+        assert!(insert_citation_marker("正文", 1, "").is_none());
+        assert!(insert_citation_marker("正文", 1, "   ").is_none());
+        assert!(insert_citation_marker("正文", 1, "\n\t").is_none());
+    }
+
+    #[test]
+    fn citations_sort_by_marker_number_with_unnumbered_last() {
+        let mut nodes = vec![
+            citation_node("c10", "[P10]", "2026-11-24T09:00:03.000Z"),
+            citation_node("cnone", "", "2026-11-24T09:00:04.000Z"),
+            citation_node("c2", "[P2]", "2026-11-24T09:00:02.000Z"),
+            citation_node("c1", "[P1]", "2026-11-24T09:00:01.000Z"),
+        ];
+        sort_citations(&mut nodes);
+        let markers: Vec<&str> = nodes.iter().map(|node| node.marker.as_str()).collect();
+        assert_eq!(markers, ["[P1]", "[P2]", "[P10]", ""]);
+
+        // 同一序号按 createdAt 排，稳定且可预测。
+        let mut tie = vec![
+            citation_node("late", "[P1]", "2026-11-24T09:30:00.000Z"),
+            citation_node("early", "[P1]", "2026-11-24T09:00:00.000Z"),
+        ];
+        sort_citations(&mut tie);
+        let ids: Vec<&str> = tie.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(ids, ["early", "late"]);
+    }
+
+    #[test]
+    fn citation_label_shows_marker_and_locator() {
+        let mut node = citation_node("c1", "[P1]", "2026-11-24T09:00:00.000Z");
+        assert_eq!(citation_label(&node), "[P1]");
+        node.locator = "  p. 12  ".into();
+        assert_eq!(citation_label(&node), "[P1] · p. 12");
+        node.marker = "   ".into();
+        node.locator.clear();
+        assert_eq!(citation_label(&node), "[P?]");
+    }
+
+    #[test]
+    fn citation_status_reports_missing_markers_instead_of_silence() {
+        let empty = citation_status_text("正文", &[]);
+        assert!(empty.contains("尚未插入结构化引用"), "{empty}");
+
+        let nodes = vec![
+            citation_node("c1", "[P1]", "2026-11-24T09:00:00.000Z"),
+            citation_node("c2", "[P2]", "2026-11-24T09:00:01.000Z"),
+            citation_node("c3", "[P3]", "2026-11-24T09:00:02.000Z"),
+        ];
+        let missing = citation_status_text("正文 [P1] 与 [P2]", &nodes);
+        assert!(missing.contains("找不到"), "{missing}");
+        assert!(missing.contains("[P3]"), "{missing}");
+        assert!(!missing.contains("[P1]"), "{missing}");
+
+        let complete = citation_status_text("正文 [P1] 与 [P2]、[P3]", &nodes);
+        assert!(complete.contains("3 条结构化引用"), "{complete}");
+        assert!(!complete.contains("找不到"), "{complete}");
+
+        // 同一篇文献被引用两次：条数与标记数分开说，缺失检测也只报一次。
+        let duplicate = vec![
+            citation_node("c1", "[P1]", "2026-11-24T09:00:00.000Z"),
+            citation_node("c2", "[P1]", "2026-11-24T09:00:01.000Z"),
+        ];
+        assert_eq!(missing_citation_markers("", &duplicate), ["[P1]"]);
+        let duplicated = citation_status_text("没有标记", &duplicate);
+        assert!(duplicated.contains("2 条"), "{duplicated}");
+        assert!(duplicated.contains("找不到 1 个标记"), "{duplicated}");
+    }
+
+    #[test]
+    fn deleting_a_node_leaves_a_visible_orphan_hint() {
+        // 删节点只动 core，不动源码：页面必须点出「标记还在、节点没了」。
+        let empty_list = citation_status_text("正文末尾 [P1]", &[]);
+        assert!(empty_list.contains("没有节点的标记"), "{empty_list}");
+        assert!(empty_list.contains("[P1]"), "{empty_list}");
+        assert!(!empty_list.contains("尚未插入"), "{empty_list}");
+
+        let nodes = vec![citation_node("c1", "[P1]", "2026-11-24T09:00:00.000Z")];
+        let with_extra = citation_status_text("正文 [P1] 和 [P9]", &nodes);
+        assert!(with_extra.contains("全部 1 个标记"), "{with_extra}");
+        assert!(with_extra.contains("不在引用列表里"), "{with_extra}");
+        assert!(with_extra.contains("[P9]"), "{with_extra}");
+
+        // 扫描器只认 [P<数字>]，不把 [P] / [P1x] / 普通正文当成标记。
+        let scanned = citation_markers_in_source("[P1] [P] [P2x] [ 3] [P12] [P1]");
+        assert_eq!(scanned, ["[P1]", "[P12]"]);
+    }
+
+    #[test]
+    fn delete_refreshes_the_list_and_drops_the_removed_node() {
+        let mut current = vec![
+            citation_node("c2", "[P2]", "2026-11-24T09:00:02.000Z"),
+            citation_node("c1", "[P1]", "2026-11-24T09:00:01.000Z"),
+        ];
+        // core 删除后返回的列表可能更短且顺序不同；本地替换后必须重新排序。
+        let changed = replace_citations(
+            &mut current,
+            vec![citation_node("c2", "[P2]", "2026-11-24T09:00:02.000Z")],
+        );
+        assert!(changed);
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0].id, "c2");
+
+        // 条数没变时返回 false（用于区分「列表被刷新」与「少了一条」）。
+        let unchanged = replace_citations(
+            &mut current,
+            vec![citation_node("c2", "[P2]", "2026-11-24T09:00:02.000Z")],
+        );
+        assert!(!unchanged);
+
+        let mut sorted = vec![
+            citation_node("c3", "[P3]", "2026-11-24T09:00:03.000Z"),
+            citation_node("c1", "[P1]", "2026-11-24T09:00:01.000Z"),
+        ];
+        let returned = sorted.clone();
+        replace_citations(&mut sorted, returned);
+        let markers: Vec<&str> = sorted.iter().map(|node| node.marker.as_str()).collect();
+        assert_eq!(markers, ["[P1]", "[P3]"]);
+    }
+
+    #[test]
+    fn citation_error_copy_is_honest_about_core_version() {
+        let not_found_method = CoreError::Rejected {
+            code: "method_not_found".into(),
+            message: "未知方法 drafts.citations".into(),
+            detail: serde_json::Value::Null,
+        };
+        let message = citation_error_text(&not_found_method);
+        assert!(message.contains("sciark-core 0.10.0"), "{message}");
+        assert!(message.contains("暂不可用"), "{message}");
+        assert!(!message.contains("已插入"), "{message}");
+
+        let unavailable = CoreError::Rejected {
+            code: "unavailable".into(),
+            message: "样例后端没有写作草稿库".into(),
+            detail: serde_json::Value::Null,
+        };
+        let message = citation_error_text(&unavailable);
+        assert!(message.contains("不伪造"), "{message}");
+        assert!(message.contains("--fixture"), "{message}");
+
+        let storage = CoreError::Rejected {
+            code: "storage_error".into(),
+            message: "数据库不可写".into(),
+            detail: serde_json::Value::Null,
+        };
+        let message = citation_error_text(&storage);
+        assert!(message.contains("存储不可用"), "{message}");
+        assert!(message.contains("存储恢复"), "{message}");
     }
 }

@@ -1102,3 +1102,99 @@ Schemas are stored in core `settings.json` under `campus.pageSchemas` using Elec
 `CampusPageSchema` shape, so the Electron and native builds share one rule list. Save is
 an upsert by `id` (a UUID is generated when empty), capped at 100 entries; selectors are
 trimmed to 400 characters and an empty `id` on delete is `CORE_INVALID_PARAMS`.
+
+## M3.3 additions (annotations, citation nodes, typeset story, contract still 1)
+
+This section freezes the contract for the M3.3 slice. Clients implement the UI; the core owns
+storage and the flattened-PDF export so all three clients read the same records.
+
+### `papers.annotations` / `papers.saveAnnotation` / `papers.deleteAnnotation`
+
+| method | params | result |
+| --- | --- | --- |
+| `papers.annotations` | `{ projectId, paperId }` | `{ annotations: PaperAnnotation[] }` |
+| `papers.saveAnnotation` | `{ projectId, paperId, annotation }` | `{ annotation, annotations }` |
+| `papers.deleteAnnotation` | `{ projectId, paperId, id }` | `{ deleted, annotations }` |
+
+`PaperAnnotation` (camelCase on the wire):
+
+```json
+{
+  "id": "uuid",
+  "paperId": "uuid",
+  "page": 1,
+  "kind": "highlight | ink | note | rect",
+  "color": "#f2c14e",
+  "opacity": 0.35,
+  "rect": { "x": 0.12, "y": 0.20, "w": 0.40, "h": 0.02 },
+  "quads": [{ "x": 0.12, "y": 0.20, "w": 0.40, "h": 0.02 }],
+  "points": [{ "x": 0.5, "y": 0.5 }],
+  "strokeWidth": 0.003,
+  "note": "why this matters",
+  "quote": "quoted text from the page",
+  "createdAt": "2026-11-24T00:00:00Z",
+  "updatedAt": "2026-11-24T00:00:00Z"
+}
+```
+
+Rules the core enforces (invalid input is `CORE_INVALID_PARAMS`, never a silent write):
+
+- `page` is 1-based; `kind` must be one of the four names; `color` must be `#rrggbb`.
+- Geometry is **normalized to the page box** (`0..1`), so every renderer can scale freely.
+  `rect` is required for `highlight`, `rect` and `note`; `points` (2..4000) is required for `ink`.
+- `quads` describes multi-line highlights; when omitted the core stores `[rect]`.
+- `opacity` is clamped to `0.05..1.0`, `strokeWidth` to `0.0005..0.02`.
+- `note` and `quote` are trimmed and capped at 2,000 characters.
+- Upsert is by `annotation.id`; an empty id produces a UUID. Delete of an unknown id is
+  idempotent (`deleted: false`).
+
+### `papers.annotatedPdf`
+
+| method | params | result |
+| --- | --- | --- |
+| `papers.annotatedPdf` | `{ projectId, paperId }` | `{ path, pages, annotations }` |
+
+Writes a **copy** of the stored PDF to `<project>/exports/<paperId>-annotated.pdf` with the
+annotations flattened into the page content, so the file opens correctly in any viewer. The
+stored original is never modified. Highlight/rect draw a translucent fill over the quad, ink draws
+a polyline in normalized→page coordinates, note draws a small marker. Returns the absolute path,
+the page count and how many annotations were drawn.
+
+### Citation nodes
+
+| method | params | result |
+| --- | --- | --- |
+| `drafts.citations` | `{ projectId, draftId }` | `{ citations: CitationNode[] }` |
+| `drafts.saveCitation` | `{ projectId, draftId, citation }` | `{ citation, citations }` |
+| `drafts.deleteCitation` | `{ projectId, draftId, id }` | `{ deleted, citations }` |
+
+```json
+{
+  "id": "uuid",
+  "paperId": "uuid",
+  "marker": "[P3]",
+  "key": "wang2024perovskite",
+  "prefix": "see",
+  "suffix": "",
+  "locator": "p. 12",
+  "createdAt": "2026-11-24T00:00:00Z"
+}
+```
+
+A citation node is the structured sibling of the inline `[P#]` marker: the marker keeps working
+in plain text, while the node carries the paper, the locator and any prose around it. `marker` is
+optional and defaults to `[P<n>]` where `<n>` is the paper's 1-based position in `papers.list`.
+Both ends trim to 200 characters; unknown `paperId` is `CORE_NOT_FOUND`.
+
+### Typeset story (client-owned)
+
+`typeset.capabilities` is **not** a core method. Each client reports what it can do:
+
+- WinUI and GTK: LaTeX via the bundled Tectonic (`latex.compile`, unchanged) plus the M3.3
+  `papers.annotatedPdf` export.
+- Android: a native paginated PDF export (Android `PdfDocument`, serif body, headings, reference
+  list, citation markers rendered inline). No TeX engine ships in the APK; the app says so
+  instead of pretending. LaTeX sources can still be exported as text for a desktop build.
+
+Clients must surface the engine actually used ("native PDF" vs "LaTeX") rather than a generic
+"export" label.

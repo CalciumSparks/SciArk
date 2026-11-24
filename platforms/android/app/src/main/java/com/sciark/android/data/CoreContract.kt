@@ -706,6 +706,91 @@ object CoreContract {
             ),
         ).jsonObject
 
+    /**
+     * M3.3 `papers.annotations` 参数；paperId 去空白，其余字段由内核按契约收敛。
+     */
+    fun paperAnnotationsParams(projectId: String, paperId: String): JsonObject =
+        json.encodeToJsonElement(
+            PaperAnnotationsParams.serializer(),
+            PaperAnnotationsParams(
+                projectId = projectId.trim(),
+                paperId = paperId.trim(),
+            ),
+        ).jsonObject
+
+    /**
+     * M3.3 `papers.saveAnnotation` 参数。提交前在客户端做一次几何收敛
+     * （0..1、opacity/strokeWidth 限幅、points 上限），减少无效请求。
+     */
+    fun savePaperAnnotationParams(
+        projectId: String,
+        paperId: String,
+        annotation: PaperAnnotation,
+    ): JsonObject = json.encodeToJsonElement(
+        SavePaperAnnotationParams.serializer(),
+        SavePaperAnnotationParams(
+            projectId = projectId.trim(),
+            paperId = paperId.trim(),
+            annotation = AnnotationGeometry.sanitize(annotation, paperId.trim()),
+        ),
+    ).jsonObject
+
+    fun deletePaperAnnotationParams(projectId: String, paperId: String, id: String): JsonObject =
+        json.encodeToJsonElement(
+            DeletePaperAnnotationParams.serializer(),
+            DeletePaperAnnotationParams(
+                projectId = projectId.trim(),
+                paperId = paperId.trim(),
+                id = id.trim(),
+            ),
+        ).jsonObject
+
+    fun annotatedPdfParams(projectId: String, paperId: String): JsonObject =
+        json.encodeToJsonElement(
+            AnnotatedPdfParams.serializer(),
+            AnnotatedPdfParams(
+                projectId = projectId.trim(),
+                paperId = paperId.trim(),
+            ),
+        ).jsonObject
+
+    /** M3.3 `drafts.citations` 参数。 */
+    fun draftCitationsParams(projectId: String, draftId: String): JsonObject =
+        json.encodeToJsonElement(
+            DraftCitationsParams.serializer(),
+            DraftCitationsParams(
+                projectId = projectId.trim(),
+                draftId = draftId.trim(),
+            ),
+        ).jsonObject
+
+    /**
+     * M3.3 `drafts.saveCitation` 参数：prefix/suffix/locator 截断到 200，
+     * marker 为空时保留空串，由内核按 `papers.list` 位置补齐。
+     */
+    fun saveCitationParams(
+        projectId: String,
+        draftId: String,
+        citation: CitationNode,
+    ): JsonObject = json.encodeToJsonElement(
+        SaveCitationParams.serializer(),
+        SaveCitationParams(
+            projectId = projectId.trim(),
+            draftId = draftId.trim(),
+            citation = CitationNodes.normalize(citation),
+        ),
+    ).jsonObject
+
+    fun deleteCitationParams(projectId: String, draftId: String, id: String): JsonObject =
+        json.encodeToJsonElement(
+            DeleteCitationParams.serializer(),
+            DeleteCitationParams(
+                projectId = projectId.trim(),
+                draftId = draftId.trim(),
+                id = id.trim(),
+            ),
+        ).jsonObject
+
     const val MAX_BIBTEX_IDS: Int = 200
 }
 

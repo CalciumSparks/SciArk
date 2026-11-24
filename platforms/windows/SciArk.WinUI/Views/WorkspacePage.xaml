@@ -701,10 +701,10 @@
               Grid.ColumnSpan="2"
               Visibility="Collapsed"
               Background="{StaticResource ScrimBrush}">
-            <Border HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Margin="50"
-                    MaxWidth="1080"
+            <Border HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    Margin="24,18"
+                    MaxWidth="1240"
                     Background="{StaticResource PaperRaisedBrush}"
                     BorderBrush="{StaticResource LineStrongBrush}"
                     BorderThickness="1"
@@ -714,13 +714,35 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" ColumnSpacing="12">
-                        <StackPanel Spacing="2">
+                    <Grid Grid.Row="0" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="PdfAnnotateTabButton"
+                                Content="标注阅读"
+                                Tag="annotate"
+                                Click="OnPdfTabClick"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource GhostButtonStyle}" />
+                        <Button x:Name="PdfOriginalTabButton"
+                                Grid.Column="1"
+                                Content="原始 PDF"
+                                Tag="original"
+                                Click="OnPdfTabClick"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource GhostButtonStyle}" />
+                        <StackPanel Grid.Column="2"
+                                    Margin="6,0"
+                                    VerticalAlignment="Center"
+                                    Spacing="1">
                             <TextBlock x:Name="PdfViewerTitleText"
                                        Style="{StaticResource SectionTitleTextStyle}"
+                                       FontSize="16"
                                        TextTrimming="CharacterEllipsis"
                                        Text="PDF 预览" />
                             <TextBlock x:Name="PdfViewerMetaText"
@@ -729,8 +751,8 @@
                                        Text="正在读取本机附件…" />
                         </StackPanel>
                         <Button x:Name="PdfViewerCloseButton"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Top"
+                                Grid.Column="3"
+                                VerticalAlignment="Center"
                                 Style="{StaticResource GhostButtonStyle}"
                                 Content="关闭"
                                 Click="OnPdfViewerCloseClick" />
@@ -751,9 +773,14 @@
                     </Border>
 
                     <Border Grid.Row="2" Style="{StaticResource SunkCardBorderStyle}" Padding="0">
-                        <Grid MinHeight="500">
+                        <Grid>
+                            <views:PdfAnnotatorView x:Name="PdfAnnotator"
+                                                    VerticalAlignment="Stretch"
+                                                    MinHeight="200"
+                                                    Visibility="Collapsed" />
                             <WebView2 x:Name="PdfViewerWebView"
-                                      Height="520"
+                                      VerticalAlignment="Stretch"
+                                      MinHeight="200"
                                       Visibility="Collapsed" />
                             <StackPanel x:Name="PdfViewerLoadingPanel"
                                         HorizontalAlignment="Center"
@@ -769,11 +796,6 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-
-                    <TextBlock Grid.Row="3"
-                               Style="{StaticResource CaptionTextStyle}"
-                               TextWrapping="Wrap"
-                               Text="PDF 来自 NativeCore 的本机附件副本；关闭预览会释放 WebView2 对该文件的占用，不会删除附件。" />
                 </Grid>
             </Border>
         </Grid>

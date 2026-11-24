@@ -865,6 +865,72 @@ pub struct BibtexResult {
     pub thebibliography: String,
 }
 
+/// `drafts.citations` / `drafts.saveCitation` 里的一条结构化引用（M3.3，契约 v1）。
+///
+/// `marker` 是正文里的引用标记（缺省由 core 生成 `[P<n>]`，n 是文献在
+/// `papers.list` 里的 1 基序号）；`key` 是 `papers.bibtex` 的稳定 key，可空。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationNode {
+    /// 空表示新建：`id` 与 `createdAt` 由 core 生成，请求里不出现这两个字段。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default)]
+    pub paper_id: String,
+    #[serde(default)]
+    pub marker: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub prefix: String,
+    #[serde(default)]
+    pub suffix: String,
+    #[serde(default)]
+    pub locator: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub created_at: String,
+}
+
+impl CitationNode {
+    /// 新建一条引用：`id`/`createdAt` 交给 core 生成，界面不伪造时间戳。
+    pub fn for_paper(paper_id: &str, marker: &str) -> Self {
+        Self {
+            id: String::new(),
+            paper_id: paper_id.to_string(),
+            marker: marker.to_string(),
+            ..Self::default()
+        }
+    }
+}
+
+/// `drafts.citations` 的返回体。空列表是合法状态（该草稿还没有结构化引用）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Citations {
+    #[serde(default)]
+    pub citations: Vec<CitationNode>,
+}
+
+/// `drafts.saveCitation` 的返回体：保存后的节点 + 该草稿的最新列表。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationSave {
+    #[serde(default)]
+    pub citation: CitationNode,
+    #[serde(default)]
+    pub citations: Vec<CitationNode>,
+}
+
+/// `drafts.deleteCitation` 的返回体：`deleted=false` 表示 id 本来就不存在（幂等）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationDelete {
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub citations: Vec<CitationNode>,
+}
+
 /// `latex.status` 的返回体（M3.1）。`available=false` 时 `reason` 说明原因。
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1483,6 +1549,49 @@ impl<T: Transport> CoreClient<T> {
         decode(self.call(
             "papers.bibtex",
             json!({ "projectId": project_id, "ids": paper_ids }),
+        )?)
+    }
+
+    /// M3.3：某个草稿的结构化引用。core 按插入顺序返回；空列表是合法状态，
+    /// 界面不伪造引用行（fixture 后端对这三个方法一律返回 `unavailable`）。
+    pub fn draft_citations(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+    ) -> Result<Vec<CitationNode>, CoreError> {
+        let list: Citations = decode(self.call(
+            "drafts.citations",
+            json!({ "projectId": project_id, "draftId": draft_id }),
+        )?)?;
+        Ok(list.citations)
+    }
+
+    /// M3.3：新增或更新一条结构化引用（带 `id` 即更新，保留原 `createdAt`）。
+    /// `marker` 留空时由 core 按文献在 `papers.list` 的位置生成 `[P<n>]`。
+    pub fn save_citation(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        citation: &CitationNode,
+    ) -> Result<CitationSave, CoreError> {
+        let citation = serde_json::to_value(citation)
+            .map_err(|err| CoreError::Decode(format!("无法序列化引用：{err}")))?;
+        decode(self.call(
+            "drafts.saveCitation",
+            json!({ "projectId": project_id, "draftId": draft_id, "citation": citation }),
+        )?)
+    }
+
+    /// M3.3：删除一条结构化引用。core 对不存在的 id 返回 `deleted=false` 而不是报错。
+    pub fn delete_citation(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        id: &str,
+    ) -> Result<CitationDelete, CoreError> {
+        decode(self.call(
+            "drafts.deleteCitation",
+            json!({ "projectId": project_id, "draftId": draft_id, "id": id }),
         )?)
     }
 
@@ -2153,6 +2262,102 @@ mod tests {
             sent["params"].get("paperIds").is_none(),
             "契约字段是 ids；客户端曾误发 paperIds"
         );
+    }
+
+    // ---- M3.3 ------------------------------------------------------------
+    //
+    // 同样使用跨平台共享的参考 payload：camelCase 字段名、`marker` 的 `[P<n>]`
+    // 形状以及 `drafts.deleteCitation` 的 `{deleted, citations}` 都由它固定下来。
+
+    /// M3.3 参考 payload（跨平台共享）。
+    const M33_SAMPLE: &str = include_str!("../../../../shared/native-m3_3.sample.json");
+
+    fn m33_example(name: &str) -> Value {
+        let sample: Value = serde_json::from_str(M33_SAMPLE).expect("M3.3 参考 payload 应是 JSON");
+        let value = &sample["examples"][name];
+        assert!(!value.is_null(), "M3.3 参考 payload 缺少 examples.{name}");
+        value.clone()
+    }
+
+    #[test]
+    fn draft_citations_parse_the_shared_m33_payload() {
+        let (client, request) = capturing_client(m33_example("citations"));
+        let nodes = client.draft_citations("p1", "d-1").expect("应解析引用列表");
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].marker, "[P1]");
+        assert_eq!(nodes[0].paper_id, "88e657ef-945b-4199-8e22-295f445cfb2b");
+        assert_eq!(nodes[0].key, "lovelace2024a");
+        assert_eq!(nodes[0].prefix, "see ");
+        assert_eq!(nodes[0].suffix, "");
+        assert_eq!(nodes[0].locator, "p. 12");
+        assert_eq!(nodes[0].created_at, "2026-11-24T09:20:11.058Z");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.citations");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["draftId"], "d-1");
+
+        // `{annotations: [], citations: []}` 也是合法返回：空列表不是错误，
+        // 界面显示「尚未插入结构化引用」，另外的字段被忽略。
+        let (client, _) = capturing_client(m33_example("empty"));
+        assert!(client
+            .draft_citations("p1", "d-1")
+            .expect("空列表应解析成功")
+            .is_empty());
+    }
+
+    #[test]
+    fn save_citation_posts_camel_case_node_and_returns_the_new_list() {
+        let (client, request) = capturing_client(m33_example("saveCitation"));
+        let mut node = CitationNode::for_paper("88e657ef-945b-4199-8e22-295f445cfb2b", "[P1]");
+        node.key = "lovelace2024a".into();
+        node.prefix = "see ".into();
+        node.locator = "p. 12".into();
+        let saved = client
+            .save_citation("p1", "d-1", &node)
+            .expect("应解析保存结果");
+        assert_eq!(saved.citation.id, "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c");
+        assert_eq!(saved.citation.marker, "[P1]");
+        assert_eq!(saved.citation.created_at, "2026-11-24T09:20:11.058Z");
+        assert_eq!(saved.citations.len(), 1, "core 回传该草稿的最新列表");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.saveCitation");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["draftId"], "d-1");
+        let citation = &sent["params"]["citation"];
+        assert_eq!(citation["paperId"], "88e657ef-945b-4199-8e22-295f445cfb2b");
+        assert_eq!(citation["marker"], "[P1]");
+        assert_eq!(citation["locator"], "p. 12");
+        assert_eq!(citation["prefix"], "see ");
+        assert!(
+            citation.get("id").is_none(),
+            "新建时不应把空 id 发给 core：{}",
+            citation
+        );
+        assert!(
+            citation.get("createdAt").is_none(),
+            "createdAt 由 core 生成，客户端不伪造"
+        );
+        assert!(
+            citation.get("paper_id").is_none(),
+            "契约字段是 camelCase 的 paperId"
+        );
+    }
+
+    #[test]
+    fn delete_citation_returns_deleted_flag_and_refreshed_list() {
+        let (client, request) = capturing_client(m33_example("deleteCitation"));
+        let result = client
+            .delete_citation("p1", "d-1", "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c")
+            .expect("应解析删除结果");
+        assert!(result.deleted);
+        assert!(result.citations.is_empty(), "删除后列表应刷新为空");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.deleteCitation");
+        assert_eq!(sent["params"]["draftId"], "d-1");
+        assert_eq!(sent["params"]["id"], "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c");
     }
 
     #[test]

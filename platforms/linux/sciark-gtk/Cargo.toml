@@ -3,7 +3,7 @@ name = "sciark-gtk"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.92"
-description = "SciArk native Linux client (GTK 4, no WebView)"
+description = "SciArk native Linux client (GTK 4, WebKitGTK 6.0 campus browser)"
 license = "MIT"
 publish = false
 
@@ -16,6 +16,10 @@ path = "src/main.rs"
 # version-pinned dependencies are needed. v4_22 matches the Fedora gtk4-devel
 # package (GTK 4.22.x) this crate is developed against.
 gtk = { package = "gtk4", version = "0.11", features = ["v4_22"] }
+# webkit6 = WebKitGTK 6.0 (the GTK 4 build of WebKit). v2_52 matches the Fedora
+# webkitgtk6.0-devel 2.52.x this client is developed against; the campus browser
+# needs the 2.40+ async `evaluate_javascript` and the website data manager.
+webkit6 = { version = "0.6", features = ["v2_52"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

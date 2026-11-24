@@ -324,6 +324,34 @@ M3.2 的模板、历史与引用纯模型分别在 `data/WritingTemplates.kt`、
   按 `\bibitem{key}` 去重、新条目追加，全篇只保留一个 `thebibliography` 块。
 - 排版状态卡片保持 M3.1 的桌面端专属禁用态；本版本不在 Android 上编译或渲染 PDF。
 
+## M3.3 PDF 标注、结构化引用与原生排版
+
+M3.3 在写作舱与阅读器之上补齐三件事（core `0.10.0`，JNI 双 ABI）：
+
+- **PDF 原位标注**：`PdfReaderScreen` 用 `PdfRenderer` 逐页渲染，叠一层 Compose `Canvas`
+  记录荧光笔笔画；坐标归一化到 0..1 页空间后经 `papers.saveAnnotation` 落库，重开页面由
+  `papers.annotations` 回填。支持四种标记（`highlight`/`ink`/`note`/`rect`）、五色、撤销、
+  「清空本页」、按页列表与删除（`papers.deleteAnnotation`）。原 PDF 始终只读。
+  设备实测：一条荧光笔笔画保存 → 强杀重开仍在 → 列表可见 → 删除后画布与列表同时清空。
+- **标注 PDF 导出**：`papers.annotatedPdf` 让内核用 `lopdf` 把标注扁平化进页面内容流，写到
+  `<课题>/exports/<paperId>-annotated.pdf`，再由系统分享面板发出。设备实测导出 7,217 B、1 页，
+  用 pypdf 核对到半透明黄色矩形，其距页顶约 0.156（与画布位置一致）；另提供「发送标注摘要」
+  文本分享。未标注的论文导出与原文件逐字节相同。
+- **结构化引用节点**：写作舱「引用节点」页签读取 `drafts.citations`，可在当前光标插入
+  `[P<n>]` 标记（`drafts.saveCitation`），并显示标记账本与「正文里有、账本里没有」的孤儿标记
+  提示；删除后正文中的标记会以提示形式保留，不静默改写用户文字。设备实测 `[P24]` 插入、
+  列表、删除与重装后持久化。
+- **原生排版**：新增 `typeset/PdfTypesetter.kt`，用 `android.graphics.pdf.PdfDocument` 生成
+  A4（595×842 pt）分页 PDF，NotoSerif 正文、标题分级、页脚固定写「SciArk · 原生 PDF（非 LaTeX）
+  · 第 N 页」，参考文献按引用节点顺序输出。设备实测 169,201 B。它**不是 LaTeX**，桌面端的
+  Tectonic 编译仍是唯一 TeX 路径；同一份草稿随时可导出 LaTeX 源码（实测 470 B）。
+
+验证：`gradlew testDebugUnitTest assembleDebug` → **188 项 JVM 测试**（新增 33），
+APK 44,817,572 B SHA256 `19EE46D04693C69956DBF0B53D7FBBB7382A665B31172ED337DDAAED26E1106B`；
+16 张 `docs/screenshots/m3_3-*.png`。诚实边界：荧光笔只在模拟器上用注入的指针事件验证，
+未做真机多点触控与压感；排版引擎是简化分页（无断词、无浮动体、无公式）；未做真实鼠标/手写笔
+倾斜与橡皮擦。
+
 ## M2.2 PDF 导入与预览
 
 文献雷达的「已收入文献」卡片提供 `＋ 导入 PDF`：
@@ -425,16 +453,18 @@ $bin = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973\toolchains\llvm\prebuilt
 APK 仅打包 `arm64-v8a` 与 `x86_64` 两个 ABI；其他 ABI 的设备会因缺少原生库回退到 DemoCore。
 如需 32 位支持，按同样方式交叉编译并放入 `armeabi-v7a` / `x86`。
 
-> **当前 `libsciark_jni.so` 已按共享内核 0.9.0 重新交叉编译**（M2.4/M2.5，在 WSL Fedora 43、
+> **当前 `libsciark_jni.so` 已按共享内核 0.10.0 重新交叉编译**（M3.3，在 WSL Fedora 43、
 > Linux NDK r27 下完成），并替换了 `app/src/main/jniLibs/<abi>/`。未 strip 产物为
-> arm64-v8a 11,820,968 字节、x86_64 11,647,048 字节；`nm -D` 可见
+> arm64-v8a 12,812,136 字节、x86_64 12,728,880 字节；`nm -D` 可见
 > `Java_com_sciark_core_NativeCore_invoke`，`strings` 可检到
 > `campus.searchSchools`、`campus.applySchool`、`campus.selectedSchool`、
 > `campus.proposePageSchema`、`campus.pageSchemas`、`campus.savePageSchema`、
-> `campus.deletePageSchema`，以及
+> `campus.deletePageSchema`，以及 M3.3 的 `papers.annotations`、`papers.saveAnnotation`、
+> `papers.deleteAnnotation`、`papers.annotatedPdf`、`drafts.citations`、
+> `drafts.saveCitation`、`drafts.deleteCitation`，还有
 > `invalid papers.importPdf params`、`invalid papers.importRis params`、
 > `invalid latex.compile params` 与 `typesetting is desktop-only in M3.1`。APK 中经 strip
-> 打包的两个 ABI 库为 9,447,704 / 9,996,264 字节，同样包含以上 M2.4/M2.5 方法字符串。
+> 打包的两个 ABI 库同样包含以上方法字符串。
 > Windows 本机没有 Rust Android target，构建此类 `.so` 需要 Linux/WSL 加 Android
 > 标准库与 NDK r27。若换回不含 M2.4/M2.5 方法的旧库，学校检索与 `campus.*` 会显示真实的
 > `unknown_method` 错误；页面结构分析、保存与删除规则同样会失败，客户端不会伪造学校或规则。
@@ -795,8 +825,9 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   BrowserWindow 里跑通 **8/8 PASS**；WinUI 嵌入同一文件，改桥后需 `-t:Rebuild`。
 
 - 诚实边界：
-  - WinUI 已用同一真实账号复跑并入库 21 条（2026-11-24）；GTK 无 GTK4 WebKit 绑定，仍是
-    系统浏览器 + RIS 交接。
+  - WinUI 已用同一真实账号复跑并入库 21 条（2026-11-24）；GTK 已用 `webkit6` 0.6.1 补上
+    内嵌校园窗口（M2.3.2，2026-11-24），但 WSLg 上没有真实学校账号，登录窗口与白名单/
+    会话/清除路径已在 WSL 里运行验证，机构 SSO 本身仍未在 GTK 上实测。
   - CNKI 滑块验证码、万方/维普 `about:blank` 未绕过，属于站点侧限制；提取只在用户已
     打开的真实结果页上工作。
   - 「已过期」已补设备证据（2026-11-24：种子 9 小时前记录 → 「已过期」+ 8 小时窗口说明，prefs 仍保留原记录、不写坏），见下文「过期窗口」小节。
@@ -811,3 +842,28 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
     M2.3-AUTH-BRIDGE 的「拦截意外顶层导航」边界一致。
   - Cookie 清理以「文件内无校园域名字符串」为准；设备无 `sqlite3`，未做行级计数。
   - 未覆盖 ARM64 真机；`WebSettings.databaseEnabled` 弃用警告保留。
+
+### M3.3 构建与设备证据（2026-11-24）
+
+- JNI：随包换成 core `0.10.0` 的双 ABI 产物（arm64 `12,812,136` B、x86_64 `12,728,880` B），
+  `cargo build --release -p sciark-jni --target {aarch64,x86_64}-linux-android` 由 WSL 内
+  `/home/blueice/android-ndk-r27` 的 clang 包装器构建（`AR` 必须显式指到 `llvm-ar`，
+  否则 cc-rs 找不到 `aarch64-linux-android-ar`）。
+- 测试：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug` → **188 个 JVM 测试**
+  （新增 33：标注几何/颜色/校验、引用节点默认标记与 200 字截断、幂等删除、排版分页与页脚、
+  `[P<n>]` 渲染），15 个套件、0 failures/0 errors。
+- 产物：`app-debug.apk` **44,817,572 字节**，SHA-256
+  `19EE46D04693C69956DBF0B53D7FBBB7382A665B31172ED337DDAAED26E1106B`。
+- 模拟器（`emulator-5554`，API 35 x86_64，1080×2400）：
+  1. 阅读器打开论文 → 画一笔荧光笔 → 保存 → 重开页面笔画仍在 → 按页列表显示 1 条
+     （`m3_3-annotate-saved.png`、`m3_3-annotate-list.png`）；
+  2. 「导出标注 PDF」→ 文件 7,217 B、1 页，pypdf 读到半透明黄色矩形、距页顶约 0.156，
+     与画布位置一致；系统分享面板出现（`m3_3-annotated-pdf.png`、`m3_3-share.png`）；
+  3. 写作舱插入引用 → 正文出现 `[P24]`、引用节点列表新增一条 → 删除后正文标记保留并提示
+     「账本里没有该标记」（`m3_3-citation-inserted.png`、`m3_3-citation-deleted.png`）；
+  4. 「导出排版 PDF」→ 169,201 B、A4 多页、页脚「SciArk · 原生 PDF（非 LaTeX） · 第 1 页」，
+     `m3_3-typeset-pdf.png`；「导出 LaTeX 源码」→ 470 B，`m3_3-latex-source.png`。
+- 修复：`citationsLoadToken` 冲突（切换草稿时旧响应覆盖新列表）、`\bibitem` 在 Android ICU
+  正则下崩溃（`\{[^}]+}` → `\{[^}]+\}`）。
+- 诚实边界：荧光笔由注入的指针事件驱动，未做真机多点触控/压感/手写笔倾角；排版是简化分页
+  （无断词、无浮动体、无公式）；未覆盖 ARM64 真机。
