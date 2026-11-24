@@ -285,10 +285,18 @@ class ProjectRepository(
         serializer = DeletePaperAnnotationResult.serializer(),
     )
 
-    /** M3.3：让内核把标注压平进 PDF 副本，返回副本绝对路径与页数。 */
-    fun annotatedPdf(projectId: String, paperId: String): AnnotatedPdfResult = call(
+    /**
+     * M3.4：让内核把标注压平进 PDF 副本。
+     * pages 为 1 起的页子集（null = 全部），includeNotes=false 只保留几何。
+     */
+    fun annotatedPdf(
+        projectId: String,
+        paperId: String,
+        pages: List<Int>? = null,
+        includeNotes: Boolean = true,
+    ): AnnotatedPdfResult = call(
         method = "papers.annotatedPdf",
-        params = CoreContract.annotatedPdfParams(projectId, paperId),
+        params = CoreContract.annotatedPdfParams(projectId, paperId, pages, includeNotes),
         serializer = AnnotatedPdfResult.serializer(),
     )
 
@@ -314,6 +322,24 @@ class ProjectRepository(
         method = "drafts.deleteCitation",
         params = CoreContract.deleteCitationParams(projectId, draftId, id),
         serializer = DeleteCitationResult.serializer(),
+    )
+
+    /** M3.4：按正文首次出现顺序生成参考文献（同一文献合并 aliases）。 */
+    fun bibliography(projectId: String, draftId: String): BibliographyResult = call(
+        method = "drafts.bibliography",
+        params = CoreContract.bibliographyParams(projectId, draftId),
+        serializer = BibliographyResult.serializer(),
+    )
+
+    /** M3.4：预览重新编号结果；只读，写回正文由调用方在用户确认后执行。 */
+    fun renumberCitations(
+        projectId: String,
+        draftId: String,
+        text: String,
+    ): RenumberCitationsResult = call(
+        method = "drafts.renumberCitations",
+        params = CoreContract.renumberCitationsParams(projectId, draftId, text),
+        serializer = RenumberCitationsResult.serializer(),
     )
 
     private fun <T> call(

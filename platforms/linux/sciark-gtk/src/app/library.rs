@@ -829,11 +829,41 @@ fn paper_row(
     layout.append(&badge);
 
     if paper.has_pdf {
+        // M3.4：应用内阅读与标注；渲染失败/缺 poppler 时中文提示，旁边始终保留
+        // 「打开 PDF」的外部查看器回退。
+        let read = gtk::Button::with_label("阅读标注");
+        read.add_css_class("flat");
+        read.set_widget_name(&format!("paper-read-{index}"));
+        read.set_valign(gtk::Align::Center);
+        read.set_tooltip_text(Some(
+            "应用内阅读 PDF 并做荧光笔 / 墨迹 / 矩形 / 备注标注（需要 poppler-utils）",
+        ));
+        read.connect_clicked({
+            let state = state.clone();
+            let project_id = project_id.to_string();
+            let paper = paper.clone();
+            let pdf_status = pdf_status.clone();
+            move |_| match super::pdf_reader::open_in_reader(&state, &project_id, &paper) {
+                Ok(()) => show_pdf_status(
+                    &pdf_status,
+                    "已在应用内阅读器里打开 PDF；标注保存到 core 的标注层，原 PDF 只读。",
+                    false,
+                ),
+                Err(message) => show_pdf_status(
+                    &pdf_status,
+                    &format!("应用内阅读器打不开：{message}"),
+                    true,
+                ),
+            }
+        });
+        layout.append(&read);
+
         let open = gtk::Button::with_label("打开 PDF");
         open.add_css_class("flat");
         open.set_widget_name(&format!("paper-pdf-{index}"));
         open.set_valign(gtk::Align::Center);
         open.set_tooltip_text(Some("用系统默认查看器打开（外部查看器）"));
+        open.add_css_class("pdf-external-fallback");
         open.connect_clicked({
             let state = state.clone();
             let project_id = project_id.to_string();

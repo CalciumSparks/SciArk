@@ -205,6 +205,13 @@ public sealed class AnnotatedPdfResult
 
     [JsonPropertyName("annotations")]
     public int Annotations { get; set; }
+
+    /// <summary>
+    /// M3.4: the 1-based page numbers that actually made it into the copy, in output order. Empty
+    /// when the core predates 0.11.0 or when the whole document was exported.
+    /// </summary>
+    [JsonPropertyName("includedPages")]
+    public List<int> IncludedPages { get; set; } = [];
 }
 
 /// <summary>

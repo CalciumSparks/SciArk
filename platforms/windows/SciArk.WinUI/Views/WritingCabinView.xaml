@@ -416,6 +416,79 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- M3.4 bibliography: drafts.bibliography owns ordering, escaping and the LaTeX block -->
+                    <Border x:Name="BibliographyBorder"
+                            Style="{StaticResource SunkCardBorderStyle}"
+                            Padding="12,10">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="参考文献"
+                                           Style="{StaticResource FormLabelTextStyle}" />
+                                <TextBlock Grid.Column="1"
+                                           x:Name="BibliographyCountText"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           Text="0 条" />
+                            </Grid>
+                            <TextBlock x:Name="BibliographyStateText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Text="drafts.bibliography 按 marker 首次出现的顺序列出文献，并生成可直接插入的 LaTeX 参考文献块。" />
+                            <ItemsControl x:Name="BibliographyList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:BibliographyEntryItem">
+                                        <Grid ColumnSpacing="8" Padding="0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    Style="{StaticResource ChipBorderStyle}"
+                                                    VerticalAlignment="Top">
+                                                <TextBlock Text="{x:Bind MarkerLabel}"
+                                                           Style="{StaticResource ChipTextStyle}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Spacing="1">
+                                                <TextBlock Text="{x:Bind TitleLine}"
+                                                           FontSize="12"
+                                                           TextWrapping="Wrap"
+                                                           Foreground="{StaticResource InkBrush}" />
+                                                <TextBlock Text="{x:Bind MetaLine}"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock Text="{x:Bind NoticeLine}"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="Wrap"
+                                                           Foreground="{StaticResource RedBrush}"
+                                                           Visibility="{x:Bind NoticeVisibility}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="RefreshBibliographyButton"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="刷新参考文献"
+                                        Click="OnRefreshBibliographyClick" />
+                                <Button x:Name="InsertBibliographyButton"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="插入参考文献"
+                                        ToolTipService.ToolTip="把核心生成的 LaTeX 参考文献块追加到源码；已有的 \bibitem 不会重复插入"
+                                        Click="OnInsertBibliographyClick" />
+                                <Button x:Name="RenumberCitationsButton"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="重新编号"
+                                        ToolTipService.ToolTip="按首次出现顺序把 [P#] 连续重编号，确认后才写回并保存"
+                                        Click="OnRenumberCitationsClick" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- primary tab: LaTeX source -->
                     <Grid x:Name="LatexEditorPanel">
                         <StackPanel Spacing="6">

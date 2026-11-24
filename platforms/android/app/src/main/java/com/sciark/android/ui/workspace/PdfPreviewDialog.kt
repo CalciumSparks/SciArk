@@ -8,8 +8,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,16 +57,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sciark.android.data.AnnotationColors
+import com.sciark.android.data.AnnotationExport
 import com.sciark.android.data.AnnotationGeometry
 import com.sciark.android.data.AnnotationKind
 import com.sciark.android.data.AnnotationPoint
 import com.sciark.android.data.AnnotationRect
+import com.sciark.android.data.AnnotationTools
 import com.sciark.android.data.PaperAnnotation
 import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfPreviewUiState
@@ -85,6 +93,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import kotlin.math.abs
 
 /** 标注交互回调；默认空实现，便于 LiteratureRadarScreen 现有构造继续编译。 */
 data class PdfAnnotationCallbacks(
@@ -98,6 +107,19 @@ data class PdfAnnotationCallbacks(
     val onExport: () -> Unit = {},
     val onShare: (String) -> Unit = {},
     val onDismissError: () -> Unit = {},
+    /** M3.4：点选已有标注（null = 取消选中）。 */
+    val onSelect: (String?) -> Unit = {},
+    /** M3.4：拖动已有标注，位移为归一化页面坐标。 */
+    val onMove: (String, Double, Double) -> Unit = { _, _, _ -> },
+    /** M3.4：备注弹窗保存（id, note, quote），同一 id 写回。 */
+    val onNoteEdit: (String, String, String) -> Unit = { _, _, _ -> },
+    /** M3.4：橡皮擦命中即删除。 */
+    val onErase: (String) -> Unit = {},
+    val onUndo: () -> Unit = {},
+    val onRedo: () -> Unit = {},
+    val onExportMode: (String) -> Unit = {},
+    val onExportRange: (String) -> Unit = {},
+    val onExportIncludeNotes: (Boolean) -> Unit = {},
 )
 
 /**
@@ -130,6 +152,11 @@ internal fun PdfPreviewDialog(
             var draftInk by remember { mutableStateOf<List<AnnotationPoint>>(emptyList()) }
             var noteClick by remember { mutableStateOf<AnnotationPoint?>(null) }
             var noteText by remember { mutableStateOf("") }
+            var quoteText by remember { mutableStateOf("") }
+            var editingNote by remember { mutableStateOf<PaperAnnotation?>(null) }
+            var dragId by remember { mutableStateOf<String?>(null) }
+            var dragDx by remember { mutableStateOf(0.0) }
+            var dragDy by remember { mutableStateOf(0.0) }
             var confirmClear by remember { mutableStateOf(false) }
 
             DisposableEffect(Unit) {
@@ -143,6 +170,11 @@ internal fun PdfPreviewDialog(
             LaunchedEffect(state.path, state.pageIndex) {
                 draftRect = null
                 draftInk = emptyList()
+                dragId = null
+                dragDx = 0.0
+                dragDy = 0.0
+                noteClick = null
+                editingNote = null
                 if (!state.hasFile || state.path.isBlank()) {
                     bitmap = null
                     renderError = null
@@ -287,8 +319,12 @@ internal fun PdfPreviewDialog(
                                                 )
                                             }
                                             if (annotations.saving) return@pointerInput
-                                            when (annotations.tool) {
-                                                AnnotationKind.INK -> detectDragGestures(
+                                            fun hitAt(point: AnnotationPoint): PaperAnnotation? =
+                                                annotations.forPage(currentPage).lastOrNull { item ->
+                                                    AnnotationGeometry.hit(item, point.x, point.y)
+                                                }
+                                            if (annotations.tool == AnnotationKind.INK) {
+                                                detectDragGestures(
                                                     onDragStart = { offset ->
                                                         draftInk = listOf(normalize(offset))
                                                     },
@@ -313,54 +349,102 @@ internal fun PdfPreviewDialog(
                                                     },
                                                     onDragCancel = { draftInk = emptyList() },
                                                 )
-                                                AnnotationKind.NOTE -> detectTapGestures { offset ->
-                                                    noteClick = normalize(offset)
-                                                    noteText = ""
+                                                return@pointerInput
+                                            }
+                                            // M3.4：先命中已有标注 → 选中并拖动；橡皮擦命中即删除；
+                                            // 未命中时按当前工具新建矩形/高亮/备注。
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val startPoint = normalize(down.position)
+                                                val hit = hitAt(startPoint)
+                                                if (annotations.erasing) {
+                                                    if (hit != null) {
+                                                        down.consume()
+                                                        annotationCallbacks.onErase(hit.id)
+                                                    }
+                                                    waitForUpOrCancellation()
+                                                    return@awaitEachGesture
                                                 }
-                                                else -> detectDragGestures(
-                                                    onDragStart = { offset ->
-                                                        val start = normalize(offset)
-                                                        draftRect = AnnotationRect(
-                                                            start.x, start.y, 0.0, 0.0,
-                                                        )
-                                                    },
-                                                    onDrag = { change, _ ->
+                                                if (hit != null) {
+                                                    down.consume()
+                                                    annotationCallbacks.onSelect(hit.id)
+                                                    var moved = Offset.Zero
+                                                    dragId = hit.id
+                                                    val dragged = drag(down.id) { change ->
+                                                        moved += change.positionChange()
                                                         change.consume()
-                                                        val start = draftRect
-                                                        if (start != null) {
-                                                            draftRect = AnnotationGeometry.normalizeRect(
-                                                                start.x, start.y,
-                                                                normalize(change.position).x,
-                                                                normalize(change.position).y,
-                                                            )
-                                                        }
-                                                    },
-                                                    onDragEnd = {
-                                                        val rect = draftRect
-                                                        draftRect = null
-                                                        if (rect != null &&
-                                                            AnnotationGeometry.area(rect) >= 0.0004
-                                                        ) {
-                                                            annotationCallbacks.onSave(
-                                                                PaperAnnotation(
-                                                                    page = currentPage,
-                                                                    kind = AnnotationKind.normalize(annotations.tool),
-                                                                    color = annotations.color,
-                                                                    rect = rect,
-                                                                    quads = listOf(rect),
-                                                                ),
-                                                            )
-                                                        }
-                                                    },
-                                                    onDragCancel = { draftRect = null },
-                                                )
+                                                        dragDx = (moved.x / size.width).toDouble()
+                                                        dragDy = (moved.y / size.height).toDouble()
+                                                    }
+                                                    dragId = null
+                                                    dragDx = 0.0
+                                                    dragDy = 0.0
+                                                    if (dragged && (abs(moved.x) > 2f || abs(moved.y) > 2f)) {
+                                                        annotationCallbacks.onMove(
+                                                            hit.id,
+                                                            (moved.x / size.width).toDouble(),
+                                                            (moved.y / size.height).toDouble(),
+                                                        )
+                                                    } else if (hit.kind == AnnotationKind.NOTE) {
+                                                        editingNote = hit
+                                                        noteText = hit.note
+                                                        quoteText = hit.quote
+                                                    }
+                                                    return@awaitEachGesture
+                                                }
+                                                if (annotations.tool == AnnotationKind.NOTE) {
+                                                    val up = waitForUpOrCancellation()
+                                                    if (up != null) {
+                                                        noteClick = startPoint
+                                                        noteText = ""
+                                                        quoteText = ""
+                                                    }
+                                                    return@awaitEachGesture
+                                                }
+                                                draftRect = AnnotationRect(startPoint.x, startPoint.y, 0.0, 0.0)
+                                                drag(down.id) { change ->
+                                                    change.consume()
+                                                    draftRect = AnnotationGeometry.normalizeRect(
+                                                        startPoint.x,
+                                                        startPoint.y,
+                                                        normalize(change.position).x,
+                                                        normalize(change.position).y,
+                                                    )
+                                                }
+                                                val rect = draftRect
+                                                draftRect = null
+                                                if (rect != null && AnnotationGeometry.area(rect) >= 0.0004) {
+                                                    annotationCallbacks.onSave(
+                                                        PaperAnnotation(
+                                                            page = currentPage,
+                                                            kind = AnnotationKind.normalize(annotations.tool),
+                                                            color = annotations.color,
+                                                            rect = rect,
+                                                            quads = listOf(rect),
+                                                        ),
+                                                    )
+                                                }
                                             }
                                         },
                                 ) {
                                     val w = size.width
                                     val h = size.height
                                     annotations.forPage(currentPage).forEach { annotation ->
-                                        drawAnnotation(annotation, w, h)
+                                        val shown = if (annotation.id == dragId) {
+                                            AnnotationGeometry.translate(annotation, dragDx, dragDy)
+                                        } else {
+                                            annotation
+                                        }
+                                        drawAnnotation(shown, w, h)
+                                        if (annotation.id == annotations.selectedId) {
+                                            val box = AnnotationGeometry.boundsOf(shown)
+                                            drawRect(
+                                                color = ComposeColor(0xFF2F4A3E),
+                                                topLeft = Offset((box.x * w).toFloat(), (box.y * h).toFloat()),
+                                                size = Size((box.w * w).toFloat(), (box.h * h).toFloat()),
+                                                style = Stroke(width = 1.5.dp.toPx()),
+                                            )
+                                        }
                                     }
                                     draftRect?.let { rect ->
                                         drawRect(
@@ -436,45 +520,78 @@ internal fun PdfPreviewDialog(
                 }
             }
 
-            noteClick?.let { click ->
+            val editingTarget = editingNote
+            if (noteClick != null || editingTarget != null) {
                 AlertDialog(
-                    onDismissRequest = { noteClick = null },
-                    title = { Text("添加文字备注") },
+                    onDismissRequest = {
+                        noteClick = null
+                        editingNote = null
+                    },
+                    title = { Text(if (editingTarget != null) "编辑备注" else "添加文字备注") },
                     text = {
-                        OutlinedTextField(
-                            value = noteText,
-                            onValueChange = { noteText = it.take(AnnotationGeometry.MAX_TEXT) },
-                            label = { Text("备注内容") },
-                            minLines = 3,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Column {
+                            OutlinedTextField(
+                                value = quoteText,
+                                onValueChange = { quoteText = it.take(AnnotationGeometry.MAX_TEXT) },
+                                label = { Text("引用原文（可选）") },
+                                minLines = 2,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = noteText,
+                                onValueChange = { noteText = it.take(AnnotationGeometry.MAX_TEXT) },
+                                label = { Text("备注内容") },
+                                minLines = 3,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     },
                     confirmButton = {
                         TextButton(
                             onClick = {
-                                val rect = AnnotationRect(
-                                    (click.x - 0.008).coerceIn(0.0, 0.984),
-                                    (click.y - 0.008).coerceIn(0.0, 0.984),
-                                    0.016,
-                                    0.016,
-                                )
-                                annotationCallbacks.onSave(
-                                    PaperAnnotation(
-                                        page = currentPage,
-                                        kind = AnnotationKind.NOTE,
-                                        color = annotations.color,
-                                        rect = rect,
-                                        quads = listOf(rect),
-                                        note = noteText.trim(),
-                                    ),
-                                )
+                                val target = editingTarget
+                                if (target != null) {
+                                    annotationCallbacks.onNoteEdit(
+                                        target.id,
+                                        noteText.trim(),
+                                        quoteText.trim(),
+                                    )
+                                } else {
+                                    val click = noteClick
+                                    if (click != null) {
+                                        val rect = AnnotationRect(
+                                            (click.x - 0.008).coerceIn(0.0, 0.984),
+                                            (click.y - 0.008).coerceIn(0.0, 0.984),
+                                            0.016,
+                                            0.016,
+                                        )
+                                        annotationCallbacks.onSave(
+                                            PaperAnnotation(
+                                                page = currentPage,
+                                                kind = AnnotationKind.NOTE,
+                                                color = annotations.color,
+                                                rect = rect,
+                                                quads = listOf(rect),
+                                                note = noteText.trim(),
+                                                quote = quoteText.trim(),
+                                            ),
+                                        )
+                                    }
+                                }
                                 noteClick = null
+                                editingNote = null
                             },
                             enabled = noteText.trim().isNotEmpty(),
                         ) { Text("保存") }
                     },
                     dismissButton = {
-                        TextButton(onClick = { noteClick = null }) { Text("取消") }
+                        TextButton(
+                            onClick = {
+                                noteClick = null
+                                editingNote = null
+                            },
+                        ) { Text("取消") }
                     },
                 )
             }
@@ -521,6 +638,11 @@ private fun AnnotationToolbar(
                 onClick = { onToolChange(kind) },
             )
         }
+        ToolChip(
+            label = AnnotationTools.label(AnnotationTools.ERASE),
+            selected = annotations.erasing,
+            onClick = { onToolChange(AnnotationTools.ERASE) },
+        )
         Spacer(Modifier.weight(1f))
         AnnotationColors.all.forEach { swatch ->
             val selected = annotations.color == swatch.hex
@@ -544,16 +666,19 @@ private fun AnnotationFooter(
 ) {
     val currentPage = state.pageIndex + 1
     val pageItems = annotations.forPage(currentPage)
-    val lastId = pageItems.lastOrNull()?.id.orEmpty()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TextButton(
-            onClick = { if (lastId.isNotBlank()) callbacks.onDelete(lastId) },
-            enabled = lastId.isNotBlank() && !annotations.saving,
+            onClick = callbacks.onUndo,
+            enabled = annotations.canUndo,
         ) { Text("撤销") }
+        TextButton(
+            onClick = callbacks.onRedo,
+            enabled = annotations.canRedo,
+        ) { Text("重做") }
         TextButton(
             onClick = onClearPage,
             enabled = pageItems.any { it.id.isNotBlank() } && !annotations.saving,
@@ -564,6 +689,11 @@ private fun AnnotationFooter(
             enabled = !annotations.exporting && !state.loading,
         ) { Text(if (annotations.exporting) "正在导出…" else "导出标注 PDF") }
     }
+    AnnotationExportOptions(
+        state = state,
+        annotations = annotations,
+        callbacks = callbacks,
+    )
     annotations.exportError?.let {
         ErrorNotice(message = it, title = "标注 PDF 导出失败")
     }
@@ -655,6 +785,63 @@ private fun AnnotationFooter(
         color = InkFaint,
     )
     Spacer(Modifier.height(10.dp))
+}
+
+@Composable
+private fun AnnotationExportOptions(
+    state: PdfPreviewUiState,
+    annotations: com.sciark.android.data.PdfAnnotationUiState,
+    callbacks: PdfAnnotationCallbacks,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("导出页", style = MaterialTheme.typography.labelMedium, color = InkSoft)
+        AnnotationExport.modes.forEach { mode ->
+            ToolChip(
+                label = AnnotationExport.label(mode),
+                selected = annotations.exportPagesMode == mode,
+                onClick = { callbacks.onExportMode(mode) },
+            )
+        }
+    }
+    if (annotations.exportPagesMode == AnnotationExport.MODE_CUSTOM) {
+        OutlinedTextField(
+            value = annotations.exportRangeText,
+            onValueChange = callbacks.onExportRange,
+            label = { Text("页码范围，例如 1-3,5") },
+            isError = annotations.exportError != null,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("包含备注", style = MaterialTheme.typography.labelMedium, color = InkSoft)
+        Spacer(Modifier.width(6.dp))
+        Switch(
+            checked = annotations.exportIncludeNotes,
+            onCheckedChange = callbacks.onExportIncludeNotes,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = AnnotationExport.summary(
+                mode = annotations.exportPagesMode,
+                rangeText = annotations.exportRangeText,
+                pageCount = state.pageCount,
+                currentPage = state.pageIndex + 1,
+                includeNotes = annotations.exportIncludeNotes,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

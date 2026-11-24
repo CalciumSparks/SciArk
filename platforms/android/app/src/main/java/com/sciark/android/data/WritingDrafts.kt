@@ -59,6 +59,8 @@ data class WritingUiState(
     /** M3.3 Android 原生 PDF（非 LaTeX）导出状态；与桌面端排版分开呈现。 */
     val nativeTypeset: com.sciark.android.typeset.NativeTypesetUiState =
         com.sciark.android.typeset.NativeTypesetUiState(),
+    /** M3.4 `drafts.bibliography` + `drafts.renumberCitations` 的参考文献面板。 */
+    val bibliography: BibliographyUiState = BibliographyUiState(),
 )
 
 /**

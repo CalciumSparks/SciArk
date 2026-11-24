@@ -1198,3 +1198,55 @@ Both ends trim to 200 characters; unknown `paperId` is `CORE_NOT_FOUND`.
 
 Clients must surface the engine actually used ("native PDF" vs "LaTeX") rather than a generic
 "export" label.
+
+## M3.4 additions (annotation editing, bibliography, contract still 1)
+
+M3.4 deepens M3.3 without changing the wire shape of existing calls. Core `0.11.0`.
+
+### Bibliography rendering
+
+`drafts.bibliography {projectId, draftId}` → `{entries, latex, plainText, missingPapers}`
+
+- `entries[]`: `{marker, paperId, key, authors, title, venue, year, doi, url, text, aliases}` —
+  ordered by the **first appearance of the marker in the draft text** (`drafts.get`), falling back
+  to insertion order for markers the text does not contain. Two nodes pointing at the same paper
+  collapse into the first entry and the later markers land in `aliases`.
+- `text`: `Authors. Title. Venue, Year.` Authors are the stored string; more than six authors are
+  truncated to the first six plus `, et al.` Missing title → the paper id is used verbatim and the
+  entry is listed in `missingPapers`; unknown papers are skipped from `entries`.
+- `latex`: a complete `\begin{thebibliography}{99} … \end{thebibliography}` block using `\bibitem{key}`,
+  key falling back to `p<paperId>` when the node has none; `\&`, `%`, `_`, `#` and `{}` are escaped.
+- `plainText`: one numbered line per entry (`[1] …`) for DOCX / Markdown exports.
+- Caps: 500 entries, 2 000 characters per rendered entry (truncated with `…`).
+
+### Renumbering
+
+`drafts.renumberCitations {projectId, draftId, text}` → `{text, changed, mapping, orphans}`
+
+- Rewrites `[P<n>]` tokens so the numbers are contiguous from 1 in first-appearance order. Only
+  ASCII `[P<digits>]` is matched; `[…](#…)`-style links, `\cite{}`, and text inside fenced code
+  blocks are left untouched. `mapping[]` is `{id, from, to}`; `orphans[]` lists markers present in
+  text but absent from the ledger (clients show them, never delete text silently).
+- The client owns applying `text`: it calls `drafts.save` only after the user confirms.
+
+### Annotation export options
+
+`papers.annotatedPdf {projectId, paperId, pages?, includeNotes?}`
+
+- `pages`: optional 1-based page subset (annotations on excluded pages are ignored, the copy keeps
+  only those pages in order). `includeNotes`: default `true`; `false` renders geometry only.
+- Response adds `includedPages: []`.
+
+### Annotation editing
+
+No new method: `papers.saveAnnotation` already upserts by `id`. Editing means re-sending the same
+`id` with changed `kind`/`rect`/`color`/`opacity`/`note`/`points`; `updatedAt` is server time and
+`createdAt` is preserved. Clients keep `createdAt` immutable and must send the annotation they
+received, not a hand-built object.
+
+### Typeset options (client-owned)
+
+Android exposes `typeset.options { fontSizePt: 10..13, lineSpacing: 1.0..2.0, marginPt: 36..90,
+includeToc: bool, pageNumbers: bool }` in its export sheet; the defaults stay 11 pt / 1.45 / 56 pt /
+false / true. The PDF footer keeps the 「非 LaTeX」 label and the page count, and the UI still
+offers LaTeX source export.

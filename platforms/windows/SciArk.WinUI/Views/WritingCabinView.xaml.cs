@@ -96,6 +96,13 @@ public sealed partial class WritingCabinView : UserControl
     private readonly List<string> _previewTempFiles = new();
     private readonly ObservableCollection<CitationListItem> _citationNodes = new();
 
+    // M3.4 bibliography. The last core answer is kept only so "插入参考文献" inserts the exact block
+    // the panel is showing; it is discarded on every draft switch and never written back implicitly.
+    private readonly ObservableCollection<BibliographyEntryItem> _bibliography = new();
+    private BibliographyResult? _bibliographyResult;
+    private bool _bibliographyLoading;
+    private bool _bibliographyUnavailable;
+
     public WritingCabinView()
     {
         InitializeComponent();
@@ -105,8 +112,10 @@ public sealed partial class WritingCabinView : UserControl
         VersionList.ItemsSource = _versions;
         CitationPaperList.ItemsSource = _citationPapers;
         CitationNodeList.ItemsSource = _citationNodes;
+        BibliographyList.ItemsSource = _bibliography;
         ApplyTab(CabinTab.Latex);
         ShowState(CabinState.Loading);
+        UpdateBibliographyUi();
 
         _autosaveTimer = DispatcherQueue.CreateTimer();
         _autosaveTimer.Interval = TimeSpan.FromMilliseconds(1500);
@@ -159,6 +168,11 @@ public sealed partial class WritingCabinView : UserControl
         _citationPapers.Clear();
         _citationNodes.Clear();
         UpdateCitationNodeUi();
+        _bibliography.Clear();
+        _bibliographyResult = null;
+        _bibliographyUnavailable = false;
+        BibliographyStateText.Text = "drafts.bibliography 按 marker 首次出现的顺序列出文献，并生成可直接插入的 LaTeX 参考文献块。";
+        UpdateBibliographyUi();
         CitationNodeStateText.Text = "插入的引用节点由 drafts.citations 保存；删除节点不会改动正文里的 marker。";
         StructuredCitationStateText.Text = "结构化引用写入 drafts.citations，并在光标处插入 [P#] marker。";
         VersionStateText.Text = "快照由当前草稿的标题、章节、LaTeX 源码和模板组成。";
@@ -294,6 +308,7 @@ public sealed partial class WritingCabinView : UserControl
             ApplyDocument(document);
             ShowState(CabinState.Editor);
             await LoadCitationsAsync(document.Id);
+            await LoadBibliographyAsync();
         }
         catch (Exception ex)
         {
@@ -485,6 +500,326 @@ public sealed partial class WritingCabinView : UserControl
             ? "还没有结构化引用节点：在「插入引用」里选文献，再点「插入 [P#]」。"
             : "插入的 marker 与节点分开保存：改正文不会改节点，删节点也不会改正文。";
     }
+
+    // ---------------------------------------------------------------------------------------
+    // M3.4 bibliography (drafts.bibliography / drafts.renumberCitations)
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Reads drafts.bibliography for the open draft. The core owns ordering (first marker
+    /// appearance), author truncation, LaTeX escaping and the placeholder for missing titles; this
+    /// view only renders the result and keeps it for the "insert" button.
+    /// </summary>
+    private async Task LoadBibliographyAsync()
+    {
+        var projectId = _projectId;
+        var draftId = _document?.Id;
+
+        _bibliography.Clear();
+        _bibliographyResult = null;
+        UpdateBibliographyUi();
+
+        if (projectId is null || string.IsNullOrWhiteSpace(draftId) || _bibliographyLoading)
+        {
+            BibliographyStateText.Text = "先打开一个草稿，再读取参考文献。";
+            return;
+        }
+
+        _bibliographyLoading = true;
+        UpdateBibliographyUi();
+        BibliographyStateText.Text = "正在调用 drafts.bibliography…";
+        try
+        {
+            var result = await Task.Run(() => App.Core.GetBibliography(projectId, draftId));
+            _bibliographyResult = result;
+            _bibliographyUnavailable = false;
+            foreach (var entry in result.Entries)
+            {
+                var missing = result.MissingPapers.Contains(entry.PaperId, StringComparer.Ordinal);
+                _bibliography.Add(new BibliographyEntryItem(entry, missing));
+            }
+
+            BibliographyStateText.Text = result.Entries.Count == 0
+                ? "这份草稿没有可列出的文献：先在「插入引用」里插入 [P#] marker，或添加结构化引用节点。"
+                : $"已按 marker 首次出现排序；{result.Entries.Count} 条文献"
+                  + (result.MissingPapers.Count == 0
+                      ? "，元数据完整。"
+                      : $"，其中 {result.MissingPapers.Count} 条缺少标题，插入时会用文献 id 占位。");
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            _bibliographyUnavailable = true;
+            BibliographyStateText.Text = "找不到 sciark_core.dll，无法生成参考文献；正文仍可正常编辑。";
+        }
+        catch (NativeCoreException ex) when (IsUnavailableCode(ex.Code))
+        {
+            _bibliographyUnavailable = true;
+            BibliographyStateText.Text =
+                $"内核版本较旧，需 0.11.0（{ex.Code}）：参考文献面板暂不可用，正文与引用编辑不受影响。";
+        }
+        catch (NativeCoreException ex)
+        {
+            _bibliographyUnavailable = true;
+            BibliographyStateText.Text = $"读取参考文献失败（{ex.Code}）：{Shorten(ex.Message, 160)}";
+        }
+        catch (Exception ex)
+        {
+            _bibliographyUnavailable = true;
+            BibliographyStateText.Text = "读取参考文献失败：" + Shorten(ex.Message, 160);
+        }
+        finally
+        {
+            _bibliographyLoading = false;
+            UpdateBibliographyUi();
+        }
+    }
+
+    private void UpdateBibliographyUi()
+    {
+        BibliographyCountText.Text = $"{_bibliography.Count} 条";
+        var hasDraft = _document is not null;
+        RefreshBibliographyButton.IsEnabled = !_busy && !_bibliographyLoading && hasDraft;
+        InsertBibliographyButton.IsEnabled =
+            !_busy && !_unsupported && hasDraft && !_bibliographyLoading && _bibliography.Count > 0;
+        RenumberCitationsButton.IsEnabled = !_busy && !_unsupported && hasDraft && !_bibliographyLoading;
+    }
+
+    private async void OnRefreshBibliographyClick(object sender, RoutedEventArgs e) => await LoadBibliographyAsync();
+
+    /// <summary>
+    /// Appends the core-rendered bibliography to the LaTeX source. Existing \bibitem keys are never
+    /// repeated: a source that already carries the block only receives the entries it is missing.
+    /// </summary>
+    private void OnInsertBibliographyClick(object sender, RoutedEventArgs e)
+    {
+        if (_projectId is null || _document is null || _busy)
+        {
+            return;
+        }
+
+        if (_bibliographyUnavailable || _bibliographyResult is null)
+        {
+            BibliographyStateText.Text = "参考文献还没有读取成功，先点「刷新参考文献」。";
+            return;
+        }
+
+        var result = _bibliographyResult;
+        var entries = result.Entries;
+        if (entries.Count == 0)
+        {
+            BibliographyStateText.Text = "没有可插入的文献条目：这份草稿里还没有 [P#] marker 或引用节点。";
+            return;
+        }
+
+        var source = LatexSourceBox.Text ?? string.Empty;
+        var existingKeys = new HashSet<string>(
+            BibitemPattern.Matches(source).Select(match => match.Groups[1].Value),
+            StringComparer.Ordinal);
+        var missing = entries.Where(entry => !existingKeys.Contains(KeyOfBibliographyEntry(entry))).ToList();
+        if (missing.Count == 0)
+        {
+            BibliographyStateText.Text =
+                $"参考文献块已经包含全部 {entries.Count} 条 \\bibitem，没有重复插入，源码未改动。";
+            return;
+        }
+
+        var hasBlock = source.Contains("\\begin{thebibliography}", StringComparison.Ordinal);
+        string updated;
+        int caret;
+        if (hasBlock)
+        {
+            var blocks = ParseBibitemBlocks(result.Latex);
+            var additions = new List<string>();
+            foreach (var entry in missing)
+            {
+                var key = KeyOfBibliographyEntry(entry);
+                var existingBlock = blocks
+                    .Where(block => string.Equals(block.Key, key, StringComparison.Ordinal))
+                    .Select(block => block.Text)
+                    .FirstOrDefault();
+                additions.Add(string.IsNullOrWhiteSpace(existingBlock)
+                    ? $"\\bibitem{{{key}}}\n{entry.Text}"
+                    : existingBlock!);
+            }
+
+            var addition = string.Join("\n", additions);
+            var end = source.LastIndexOf("\\end{thebibliography}", StringComparison.Ordinal);
+            if (end < 0)
+            {
+                updated = source.TrimEnd() + "\n" + addition + "\n";
+                caret = updated.Length;
+            }
+            else
+            {
+                updated = source.Insert(end, addition + "\n");
+                caret = end + addition.Length + 1;
+            }
+        }
+        else
+        {
+            var block = result.Latex?.Trim() ?? string.Empty;
+            if (!block.Contains("\\begin{thebibliography}", StringComparison.Ordinal))
+            {
+                block = "\\begin{thebibliography}{99}\n"
+                        + string.Join("\n", entries.Select(entry =>
+                            $"\\bibitem{{{KeyOfBibliographyEntry(entry)}}}\n{entry.Text}"))
+                        + "\n\\end{thebibliography}";
+            }
+
+            var addition = "\\section*{参考文献}\n" + block + "\n\n";
+            var documentEnd = source.LastIndexOf("\\end{document}", StringComparison.Ordinal);
+            if (documentEnd >= 0)
+            {
+                updated = source.Insert(documentEnd, addition);
+                caret = documentEnd + addition.Length;
+            }
+            else
+            {
+                updated = source.TrimEnd() + "\n\n" + addition;
+                caret = updated.Length;
+            }
+        }
+
+        _suppressEditors = true;
+        try
+        {
+            LatexSourceBox.Text = updated;
+            LatexSourceBox.SelectionStart = Math.Clamp(caret, 0, updated.Length);
+            LatexSourceBox.SelectionLength = 0;
+        }
+        finally
+        {
+            _suppressEditors = false;
+        }
+
+        ApplyTab(CabinTab.Latex);
+        LatexSourceBox.Focus(FocusState.Programmatic);
+        MarkDirty();
+
+        var missingNote = result.MissingPapers.Count == 0
+            ? string.Empty
+            : $"其中 {result.MissingPapers.Count} 条缺少标题，已用文献 id 占位。";
+        BibliographyStateText.Text = hasBlock
+            ? $"已补充 {missing.Count} 条 \\bibitem（共 {entries.Count} 条），已有的条目没有重复插入。{missingNote}"
+            : $"已插入参考文献块（{entries.Count} 条文献），并补上 \\section*{{参考文献}} 标题。{missingNote}";
+        ToolStateText.Text = "参考文献已写入 LaTeX 源码；继续编辑 1.5 秒后自动保存，也可以立即保存。";
+    }
+
+    /// <summary>
+    /// Rewrites the [P#] markers through drafts.renumberCitations and saves only after the user
+    /// confirmed. Orphan markers are reported as a notice; no text is ever deleted for them.
+    /// </summary>
+    private async void OnRenumberCitationsClick(object sender, RoutedEventArgs e)
+    {
+        var projectId = _projectId;
+        var document = _document;
+        if (projectId is null || document is null || _busy)
+        {
+            return;
+        }
+
+        var confirm = new ContentDialog
+        {
+            Title = "重新编号引用",
+            Content = new TextBlock
+            {
+                Text = "按 marker 在 LaTeX 源码里首次出现的顺序，把 [P#] 连续重编号（从 1 开始），再写回源码并保存草稿。\n\n"
+                       + "\\cite、链接和代码块里的内容不会被改动；孤立的 marker 只提示，不删除任何文字。",
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = "重新编号",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            BibliographyStateText.Text = "已取消重新编号，源码没有改动。";
+            return;
+        }
+
+        _busy = true;
+        SetBusyUi();
+        RenumberResult result;
+        try
+        {
+            var source = LatexSourceBox.Text ?? string.Empty;
+            result = await Task.Run(() => App.Core.RenumberCitations(projectId, document.Id, source));
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            BibliographyStateText.Text = "找不到 sciark_core.dll，无法重新编号；源码没有改动。";
+            return;
+        }
+        catch (NativeCoreException ex) when (IsUnavailableCode(ex.Code))
+        {
+            BibliographyStateText.Text =
+                $"内核版本较旧，需 0.11.0（{ex.Code}）：引用重编号暂不可用，源码没有改动。";
+            return;
+        }
+        catch (NativeCoreException ex)
+        {
+            BibliographyStateText.Text =
+                $"重新编号失败（{ex.Code}）：{Shorten(ex.Message, 160)}；源码没有改动。";
+            return;
+        }
+        catch (Exception ex)
+        {
+            BibliographyStateText.Text = "重新编号失败：" + Shorten(ex.Message, 160) + "；源码没有改动。";
+            return;
+        }
+        finally
+        {
+            _busy = false;
+            SetBusyUi();
+        }
+
+        if (result.Changed)
+        {
+            _suppressEditors = true;
+            try
+            {
+                LatexSourceBox.Text = result.Text;
+            }
+            finally
+            {
+                _suppressEditors = false;
+            }
+
+            ApplyTab(CabinTab.Latex);
+            MarkDirty();
+            await SaveDraftAsync();
+
+            var sample = string.Join("、", result.Mapping.Take(6).Select(map => $"P{map.From}→P{map.To}"));
+            var more = result.Mapping.Count > 6 ? " 等" : string.Empty;
+            BibliographyStateText.Text = result.Mapping.Count == 0
+                ? "核心返回了改写后的文本（mapping 为空），源码已按返回结果更新并保存。"
+                : $"已重编号 {result.Mapping.Count} 条引用（{sample}{more}），源码已写回并保存。";
+            ToolStateText.Text = "重新编号只改 [P#] 的数字；\\cite、链接和代码块里的内容保持原样。";
+        }
+        else
+        {
+            BibliographyStateText.Text = "编号已经连续，核心没有返回需要改写的文本，源码未改动。";
+        }
+
+        if (result.Orphans.Count > 0)
+        {
+            var listed = string.Join("、", result.Orphans.Take(8));
+            var tail = result.Orphans.Count > 8 ? $" 等 {result.Orphans.Count} 个" : string.Empty;
+            ShowNotice(
+                "GoldSoftBrush",
+                "GoldBrush",
+                "有孤立引用标记",
+                $"{listed}{tail} 出现在正文里，但草稿的引用节点中没有对应文献。文字没有被删除，请手工确认后再保存。",
+                "知道了",
+                NoticeCommand.None);
+            ToolStateText.Text = "孤立的 [P#] 只做提示，没有删除任何文字；请确认后再手工处理。";
+        }
+    }
+
+    /// <summary>The \bibitem key the core would use: the node key, or p&lt;paperId&gt; as fallback.</summary>
+    private static string KeyOfBibliographyEntry(BibliographyEntry entry) =>
+        string.IsNullOrWhiteSpace(entry.Key) ? "p" + entry.PaperId : entry.Key!;
 
     private string? TitleOfPaper(string? paperId)
     {
@@ -1323,6 +1658,7 @@ public sealed partial class WritingCabinView : UserControl
         DetectEngineButton.IsEnabled = !_busy && !_previewCompiling;
         CompileProgress.IsActive = _previewCompiling;
         CompileProgress.Visibility = _previewCompiling ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBibliographyUi();
     }
 
     // ---------------------------------------------------------------------------------------

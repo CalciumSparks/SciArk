@@ -35,6 +35,10 @@ pub fn orchestrate(
         capture_campus(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_M34_CAPTURE").is_some() {
+        capture_m34(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -595,6 +599,387 @@ fn capture_campus(
     });
 }
 
+/// M3.4 截图：应用内 PDF 阅读器（含预置标注）、导出对话框、参考文献页签。
+///
+/// 需要 native core：阅读器要真实 `papers.annotations` / `papers.saveAnnotation`，
+/// 参考文献页要真实 `drafts.bibliography`。core 0.10.0 还没有 M3.4 的两个方法时，
+/// 页签会照实显示「需要 sciark-core 0.11.0」的中文提示，同样截图并如实记录。
+fn capture_m34(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M3.4 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+
+    let Some(project) = m34_project(state, launch) else {
+        eprintln!("M3.4 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    // 1) 真实走 papers.importPdf：生成两页样例 PDF 并入库。
+    let sample_pdf = dir.join("m3_4-标注样例.pdf");
+    if let Err(error) = write_sample_pdf_pages(&sample_pdf, 2) {
+        eprintln!("M3.4 截图：无法写出样例 PDF：{error}");
+        maybe_quit(app, quit_after);
+        return;
+    }
+    match library::import_pdf_path(state, &project.id, &sample_pdf) {
+        Ok(imported) => eprintln!(
+            "M3.4 截图：PDF 入库（papers.importPdf）标题={} · {} 字节 · duplicate={}",
+            imported.title, imported.pdf_size, imported.duplicate
+        ),
+        Err(error) => eprintln!("M3.4 截图：PDF 入库失败：{error}"),
+    }
+
+    // 2) 真实走 papers.saveAnnotation：先落四条标注，阅读器打开时读回来。
+    let paper_id = state
+        .client
+        .list_papers(&project.id, 50, 0)
+        .ok()
+        .and_then(|list| list.papers.into_iter().find(|paper| paper.has_pdf))
+        .map(|paper| paper.id);
+    let Some(paper_id) = paper_id else {
+        eprintln!("M3.4 截图：课题里没有带 PDF 的文献，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+    m34_seed_annotations(state, &project.id, &paper_id);
+
+    // 2b) 端到端验证 papers.annotatedPdf：先只导第 1 页（带备注），再导全文。
+    //     这一步不点对话框，直接读 core 的返回，日志里留下 path / includedPages。
+    for (label, pages) in [("全文", Vec::new()), ("第 1 页", vec![1_u32])] {
+        match state
+            .client
+            .paper_annotated_pdf(&project.id, &paper_id, &pages, true)
+        {
+            Ok(export) => eprintln!(
+                "M3.4 截图：annotatedPdf（{label}）→ {} · pages={} · annotations={} · includedPages={:?}",
+                export.path, export.pages, export.annotations, export.included_pages
+            ),
+            Err(error) => eprintln!(
+                "M3.4 截图：annotatedPdf（{label}）失败：{}",
+                error.user_message()
+            ),
+        }
+    }
+
+    // 3) 打开课题页 → 文献雷达 → 「阅读标注」。
+    let window = workspace::open(app, state, &project);
+    select_module(&window, "02");
+    let window_for_shot = window.clone();
+    let dir_for_reader = dir.clone();
+    let app_for_reader = app.clone();
+    let state_for_reader = state.clone();
+    let project_for_reader = project.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 1_200), move || {
+        click_button(&window_for_shot, "paper-read-0");
+        // 渲染线程要跑 pdfinfo + pdftoppm，两页 110 dpi 通常 1 秒内完成。
+        glib::timeout_add_local_once(Duration::from_millis(2_400), move || {
+            let Some(reader) = find_toplevel_prefix("PDF · ") else {
+                eprintln!("M3.4 截图：没有找到 PDF 阅读器窗口（poppler 缺失或渲染失败？）");
+                maybe_quit(&app_for_reader, quit_after);
+                return;
+            };
+            let reader_path = dir_for_reader.join("m3_4-pdf-reader.png");
+            report(
+                "PDF 阅读器（含标注）",
+                capture_window(&reader, &reader_path).map(|()| reader_path),
+            );
+
+            // 3b) 往下滚约四分之一，让第 1 页中下部的矩形与备注标记进画面
+            //     （四类标注各自被截到一次）；滚到底会越过第 1 页，看不到它们。
+            if let Some(scroll) = find_widget(reader.upcast_ref(), "pdf-scroll")
+                .and_then(|widget| widget.downcast::<gtk::ScrolledWindow>().ok())
+            {
+                let adjustment = scroll.vadjustment();
+                adjustment.set_value(
+                    (adjustment.upper() - adjustment.page_size()).max(0.0) * 0.25,
+                );
+            }
+            let dir_for_scrolled = dir_for_reader.clone();
+            let app_for_scrolled = app_for_reader.clone();
+            let state_for_scrolled = state_for_reader.clone();
+            let project_for_scrolled = project_for_reader.clone();
+            let reader_for_scrolled = reader.clone();
+            glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                let scrolled_path = dir_for_scrolled.join("m3_4-pdf-reader-annotations.png");
+                report(
+                    "PDF 标注细节（矩形 / 备注）",
+                    capture_window(&reader_for_scrolled, &scrolled_path)
+                        .map(|()| scrolled_path),
+                );
+
+                // 4) 导出对话框：页码范围 + 是否包含备注。
+                if let Some(export) =
+                    find_widget(reader_for_scrolled.upcast_ref(), "pdf-export")
+                        .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+                {
+                    export.emit_clicked();
+                }
+                let dir_for_export = dir_for_scrolled.clone();
+                let app_for_export = app_for_scrolled.clone();
+                let state_for_export = state_for_scrolled.clone();
+                let project_for_export = project_for_scrolled.clone();
+                let reader_for_export = reader_for_scrolled.clone();
+                glib::timeout_add_local_once(Duration::from_millis(900), move || {
+                    capture_titled_window(
+                        &dir_for_export,
+                        "导出带标注的 PDF",
+                        "M3.4 导出对话框",
+                        "m3_4-pdf-export.png",
+                    );
+                    // 填一个真实页码范围再截一次，证明解析器在界面里生效。
+                    if let Some(entry) = find_toplevel("导出带标注的 PDF")
+                        .and_then(|window| find_widget(window.upcast_ref(), "pdf-export-pages"))
+                        .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+                    {
+                        entry.set_text("1");
+                    }
+                    let dir_for_pages = dir_for_export.clone();
+                    let app_for_pages = app_for_export.clone();
+                    let state_for_pages = state_for_export.clone();
+                    let project_for_pages = project_for_export.clone();
+                    let reader_for_pages = reader_for_export.clone();
+                    glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                        capture_titled_window(
+                            &dir_for_pages,
+                            "导出带标注的 PDF",
+                            "M3.4 导出页码范围",
+                            "m3_4-pdf-export-pages.png",
+                        );
+                        close_titled_window("导出带标注的 PDF");
+                        reader_for_pages.close();
+
+                        // 5) 写作舱 → 结构化引用页 → 生成参考文献 / 重新编号。
+                        capture_m34_writing(
+                            app_for_pages.clone(),
+                            state_for_pages.clone(),
+                            project_for_pages.clone(),
+                            dir_for_pages.clone(),
+                            quit_after,
+                        );
+                    });
+                });
+            });
+        });
+    });
+}
+
+/// M3.4 截图第二段：写作舱的参考文献页签与重新编号确认框。
+fn capture_m34_writing(
+    app: gtk::Application,
+    state: Rc<AppState>,
+    project: crate::backend::ProjectSummary,
+    dir: Rc<PathBuf>,
+    quit_after: bool,
+) {
+    let window = workspace::open(&app, &state, &project);
+    select_module(&window, "06");
+    // 写作舱打开后会先跑 drafts.list → 无草稿则建一份空草稿 → 载入，等它落定。
+    glib::timeout_add_local_once(Duration::from_millis(2_500), move || {
+        // 正文里放 [P1]、[P3]（故意缺 [P2]），重新编号才有真实 mapping；
+        // 两个 marker 指向同一篇文献，参考文献页应把它们合并成一条并进别名。
+        let source = "\\documentclass{article}\n\\begin{document}\n\
+                      数字转型重塑创新生态 [P1]，而吸收能力决定边界 [P3]。\n\
+                      \\end{document}\n";
+        let title = "数字转型与创新生态";
+        set_entry_text(&window, "draft-title", title);
+        set_text_view_text(&window, "draft-latex", source);
+        click_button(&window, "draft-save");
+
+        let window_for_cite = window.clone();
+        let state_for_cite = state.clone();
+        let project_for_cite = project.clone();
+        let dir_for_cite = dir.clone();
+        let app_for_cite = app.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1_100), move || {
+            eprintln!(
+                "M3.4 截图：保存后正文 {} 字符 · 状态 {}",
+                widget_text_view_text(&window_for_cite, "draft-latex")
+                    .map(|text| text.chars().count().to_string())
+                    .unwrap_or_else(|| "（未找到）".into()),
+                widget_text(&window_for_cite, "draft-save-status")
+                    .unwrap_or_else(|| "（未找到）".into())
+            );
+            // 正文必须先存进 core：drafts.bibliography 读的是库里的草稿，不是编辑器缓冲。
+            m34_seed_citations(&state_for_cite, &project_for_cite.id);
+            click_button(&window_for_cite, "citation-refresh");
+            select_editor_tab(&window_for_cite, 4);
+            let window_for_shot = window_for_cite.clone();
+            let dir_for_bib = dir_for_cite.clone();
+            let app_for_bib = app_for_cite.clone();
+            glib::timeout_add_local_once(Duration::from_millis(900), move || {
+                click_button(&window_for_shot, "bibliography-build");
+                let window_for_bib_shot = window_for_shot.clone();
+                let dir_for_bib_shot = dir_for_bib.clone();
+                glib::timeout_add_local_once(Duration::from_millis(1_400), move || {
+                    eprintln!(
+                        "M3.4 截图：参考文献状态 {}",
+                        widget_text(&window_for_bib_shot, "bibliography-status")
+                            .unwrap_or_else(|| "（未找到）".into())
+                    );
+                    // 引用页的上半部分是引用节点，参考文献在下面：先滚到底再截图。
+                    scroll_widget_to_bottom(&window_for_bib_shot, "citation-page-scroll");
+                    let window_for_bib_image = window_for_bib_shot.clone();
+                    let dir_for_bib_image = dir_for_bib_shot.clone();
+                    glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                        let path = dir_for_bib_image.join("m3_4-bibliography.png");
+                        report(
+                            "参考文献页签",
+                            capture_window(&window_for_bib_image, &path).map(|()| path),
+                        );
+
+                        click_button(&window_for_bib_image, "citation-renumber");
+                        let dir_for_dialog = dir_for_bib_image.clone();
+                        glib::timeout_add_local_once(Duration::from_millis(900), move || {
+                            capture_modal_window(
+                                &dir_for_dialog,
+                                "M3.4 重新编号确认框",
+                                "m3_4-renumber.png",
+                            );
+                            maybe_quit(&app_for_bib, quit_after);
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+/// 给 M3.4 截图准备引用账本：[P1] 与 [P3] 指向同一篇已入库文献，
+/// 参考文献随后应把两个标记合并为一条（[P3] 进别名），重新编号把 [P3] 收到 [P2]。
+fn m34_seed_citations(state: &Rc<AppState>, project_id: &str) {
+    use crate::backend::CitationNode;
+
+    let papers = match state.client.list_papers(project_id, 20, 0) {
+        Ok(list) => list.papers,
+        Err(error) => {
+            eprintln!("M3.4 截图：读取文献失败：{}", error.user_message());
+            return;
+        }
+    };
+    let Some(paper) = papers.iter().find(|paper| paper.has_pdf) else {
+        eprintln!("M3.4 截图：没有带 PDF 的文献，跳过引用账本准备");
+        return;
+    };
+    let drafts = match state.client.list_drafts(project_id) {
+        Ok(list) => list.drafts,
+        Err(error) => {
+            eprintln!("M3.4 截图：读取草稿失败：{}", error.user_message());
+            return;
+        }
+    };
+    let Some(draft) = drafts.first() else {
+        eprintln!("M3.4 截图：还没有草稿，跳过引用账本准备");
+        return;
+    };
+    for marker in ["[P1]", "[P3]"] {
+        match state
+            .client
+            .save_citation(project_id, &draft.id, &CitationNode::for_paper(&paper.id, marker))
+        {
+            Ok(saved) => eprintln!(
+                "M3.4 截图：引用 {marker} 入库，当前共 {} 条",
+                saved.citations.len()
+            ),
+            Err(error) => eprintln!(
+                "M3.4 截图：引用 {marker} 入库失败：{}",
+                error.user_message()
+            ),
+        }
+    }
+}
+
+/// M3.4 截图用的课题：优先复用启动器已载入的课题，其次创建一个。
+fn m34_project(
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+) -> Option<crate::backend::ProjectSummary> {
+    if let Some(project) = state.projects.borrow().first().cloned() {
+        return Some(project);
+    }
+    let input = crate::backend::CreateProjectInput {
+        title: "M3.4 标注与参考文献".to_string(),
+        field: "研究基础设施".to_string(),
+        question: "应用内标注与参考文献如何衔接 core 的标注层与引用账本？".to_string(),
+        summary: "M3.4 GTK 截图用课题".to_string(),
+        research_type: "empirical".to_string(),
+        stage: "writing".to_string(),
+    };
+    match state.client.create_project(&input) {
+        Ok(project) => {
+            let _ = state.reload_projects();
+            eprintln!("M3.4 截图：新建课题 {}（{}）", project.title, project.id);
+            Some(project)
+        }
+        Err(error) => {
+            eprintln!("M3.4 截图：新建课题失败：{}", error.user_message());
+            let _ = launch;
+            None
+        }
+    }
+}
+
+/// 预置四条标注（荧光笔 / 墨迹 / 矩形 / 备注），全部走真实的 papers.saveAnnotation。
+fn m34_seed_annotations(state: &Rc<AppState>, project_id: &str, paper_id: &str) {
+    use crate::backend::{NormPoint, NormRect, PaperAnnotation};
+
+    let mut highlight = PaperAnnotation::draft(paper_id, 1, "highlight");
+    highlight.rect = Some(NormRect::new(0.14, 0.16, 0.62, 0.045));
+    highlight.quads = vec![
+        NormRect::new(0.14, 0.161, 0.30, 0.044),
+        NormRect::new(0.46, 0.161, 0.30, 0.044),
+    ];
+    highlight.quote = "数字转型并不只是技术采纳".to_string();
+    highlight.note = String::new();
+
+    let mut ink = PaperAnnotation::draft(paper_id, 1, "ink");
+    ink.color = "#3f7fbf".to_string();
+    ink.stroke_width = 0.004;
+    ink.points = vec![
+        NormPoint::new(0.20, 0.46),
+        NormPoint::new(0.32, 0.50),
+        NormPoint::new(0.44, 0.44),
+        NormPoint::new(0.56, 0.49),
+    ];
+
+    let mut rect = PaperAnnotation::draft(paper_id, 1, "rect");
+    rect.color = "#e8743b".to_string();
+    rect.opacity = 0.28;
+    rect.rect = Some(NormRect::new(0.55, 0.62, 0.30, 0.10));
+
+    let mut note = PaperAnnotation::draft(paper_id, 1, "note");
+    note.color = "#8c5bb5".to_string();
+    note.rect = Some(NormRect::new(0.16, 0.72, 0.02, 0.02));
+    note.note = "这里需要补一个对照实验：生态协同的识别策略还没说清。".to_string();
+
+    for annotation in [highlight, ink, rect, note] {
+        match state
+            .client
+            .save_paper_annotation(project_id, paper_id, &annotation)
+        {
+            Ok(saved) => eprintln!(
+                "M3.4 截图：标注 {} 入库，当前共 {} 条",
+                annotation.kind,
+                saved.annotations.len()
+            ),
+            Err(error) => eprintln!(
+                "M3.4 截图：标注 {} 入库失败：{}",
+                annotation.kind,
+                error.user_message()
+            ),
+        }
+    }
+}
+
 /// 写作舱截图用的真实 LaTeX 草稿（含中文标题与三节正文）。
 const LATEX_SAMPLE: &str = r#"\documentclass{article}
 \usepackage{ctex}
@@ -951,6 +1336,46 @@ fn capture_titled_window(dir: &PathBuf, title: &str, name: &str, file: &str) {
     report(name, capture_window(&window, &path).map(|()| path));
 }
 
+/// 把命名的 `ScrolledWindow` 滚到底部（截图前让下半页内容进入可视区）。
+fn scroll_widget_to_bottom(window: &gtk::ApplicationWindow, name: &str) {
+    let Some(scroll) = find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::ScrolledWindow>().ok())
+    else {
+        eprintln!("滚动失败：没有名为「{name}」的 ScrolledWindow");
+        return;
+    };
+    let adjustment = scroll.vadjustment();
+    adjustment.set_value(adjustment.upper() - adjustment.page_size());
+}
+
+/// 按标题前缀找窗口：阅读器的标题是 `PDF · <文献标题> — 智研方舟 SciArk`。
+fn find_toplevel_prefix(prefix: &str) -> Option<gtk::Window> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .find(|window| {
+            window
+                .title()
+                .as_deref()
+                .is_some_and(|title| title.starts_with(prefix))
+        })
+}
+
+/// 截取当前可见的模态窗口（`gtk::AlertDialog` 自己没有标题）。
+fn capture_modal_window(dir: &Path, name: &str, file: &str) {
+    let window = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .find(|window| window.is_visible() && window.is_modal());
+    match window {
+        Some(window) => {
+            let path = dir.join(file);
+            report(name, capture_window(&window, &path).map(|()| path));
+        }
+        None => eprintln!("{name}截图失败：没有可见的模态窗口"),
+    }
+}
+
 fn close_titled_window(title: &str) -> bool {
     match find_toplevel(title) {
         Some(window) => {
@@ -1193,6 +1618,62 @@ fn write_sample_pdf(path: &Path) -> std::io::Result<()> {
         ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
     ];
+
+    let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, object).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            objects.len() + 1,
+            xref
+        )
+        .as_bytes(),
+    );
+    std::fs::write(path, out)
+}
+
+/// 给 M3.4 截图用：生成 `pages` 页的合法样例 PDF（每页一行可读文本）。
+fn write_sample_pdf_pages(path: &Path, pages: usize) -> std::io::Result<()> {
+    let pages = pages.clamp(1, 8);
+    let font_object = 3 + pages * 2;
+    let kids: Vec<String> = (0..pages)
+        .map(|index| format!("{} 0 R", 3 + index * 2))
+        .collect();
+    let mut objects: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+            kids.join(" ")
+        ),
+    ];
+    for index in 0..pages {
+        let content = format!(
+            "BT /F1 20 Tf 72 760 Td (SciArk M3.4 annotation sample - page {}) Tj ET\n",
+            index + 1
+        );
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+             /Resources << /Font << /F1 {font_object} 0 R >> >> /Contents {} 0 R >>",
+            4 + index * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{}endstream",
+            content.len(),
+            content
+        ));
+    }
+    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string());
 
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::with_capacity(objects.len());

@@ -892,19 +892,43 @@ public sealed class NativeCoreClient
 
     /// <summary>
     /// Flattens the paper's annotations into a copy and returns its absolute path
-    /// (<c>papers.annotatedPdf</c>, core 0.10.0). The stored original is never modified; the copy
-    /// lives under <c>&lt;project&gt;/exports/&lt;paperId&gt;-annotated.pdf</c>.
+    /// (<c>papers.annotatedPdf</c>, core 0.10.0; <paramref name="pages"/> and
+    /// <paramref name="includeNotes"/> arrived with 0.11.0). The stored original is never modified;
+    /// the copy lives under <c>&lt;project&gt;/exports/&lt;paperId&gt;-annotated.pdf</c>.
     /// </summary>
-    public AnnotatedPdfResult GetAnnotatedPdf(string projectId, string paperId)
+    /// <param name="pages">
+    /// Optional 1-based page subset, in output order. Annotations on excluded pages are ignored and
+    /// the copy keeps only those pages. <c>null</c> or empty means the whole document.
+    /// </param>
+    /// <param name="includeNotes">
+    /// <c>true</c> (core default) draws the note markers; <c>false</c> renders geometry only.
+    /// </param>
+    public AnnotatedPdfResult GetAnnotatedPdf(
+        string projectId,
+        string paperId,
+        IReadOnlyList<int>? pages = null,
+        bool? includeNotes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
         ArgumentException.ThrowIfNullOrWhiteSpace(paperId);
 
-        var result = Invoke("papers.annotatedPdf", new Dictionary<string, object?>
+        var parameters = new Dictionary<string, object?>
         {
             ["projectId"] = projectId,
             ["paperId"] = paperId
-        });
+        };
+
+        if (pages is { Count: > 0 })
+        {
+            parameters["pages"] = pages.ToArray();
+        }
+
+        if (includeNotes is { } notes)
+        {
+            parameters["includeNotes"] = notes;
+        }
+
+        var result = Invoke("papers.annotatedPdf", parameters);
 
         try
         {
@@ -1005,6 +1029,74 @@ public sealed class NativeCoreClient
         {
             throw new NativeCoreInvocationException(0, $"无法解析 drafts.deleteCitation 的返回结果：{ex.Message}", result.GetRawText(), ex);
         }
+    }
+
+    /// <summary>
+    /// Renders the draft's citation ledger as a bibliography (<c>drafts.bibliography</c>, core
+    /// 0.11.0). Returns the per-entry data plus the complete LaTeX <c>thebibliography</c> block and a
+    /// numbered plain-text variant. A core that predates 0.11.0 answers <c>unknown_method</c>;
+    /// <see cref="IsOlderCore"/> tells callers how to phrase that.
+    /// </summary>
+    public BibliographyResult GetBibliography(string projectId, string draftId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+
+        var result = Invoke("drafts.bibliography", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId
+        });
+
+        try
+        {
+            return result.Deserialize<BibliographyResult>(JsonOptions) ?? new BibliographyResult();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.bibliography 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Rewrites the <c>[P&lt;n&gt;]</c> markers of <paramref name="text"/> into contiguous numbers
+    /// (<c>drafts.renumberCitations</c>, core 0.11.0). The core renders, it does not save: applying
+    /// <see cref="RenumberResult.Text"/> through <c>drafts.save</c> is the caller's decision after
+    /// the user confirms. Markers with no ledger node come back in
+    /// <see cref="RenumberResult.Orphans"/> and are left untouched in the text.
+    /// </summary>
+    public RenumberResult RenumberCitations(string projectId, string draftId, string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftId);
+        ArgumentNullException.ThrowIfNull(text);
+
+        var result = Invoke("drafts.renumberCitations", new Dictionary<string, object?>
+        {
+            ["projectId"] = projectId,
+            ["draftId"] = draftId,
+            ["text"] = text
+        });
+
+        try
+        {
+            return result.Deserialize<RenumberResult>(JsonOptions) ?? new RenumberResult { Text = text };
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 drafts.renumberCitations 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// True when the loaded core predates the contract a call needed: it answered
+    /// <c>unknown_method</c> (or one of its historical spellings) instead of a real result. Clients
+    /// turn this into a "内核版本较旧" hint rather than an error dialog.
+    /// </summary>
+    public static bool IsOlderCore(NativeCoreException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented";
     }
 
     /// <summary>Raw <c>sciark_core_version()</c> string, bypassing the JSON envelope.</summary>

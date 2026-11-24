@@ -1,4 +1,4 @@
-# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2）
+# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2 + M3.3 + M3.4）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22）+ WebKitGTK 6.0
 （只有应用内「校园登录」窗口使用 WebView），没有 Electron；界面是浅色纸感的 SciArk
@@ -7,7 +7,8 @@
 当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.2 PDF 附件（导入 /
 外部打开）+ M2.3a RIS 导入 + M2.3.2 应用内校园登录（WebKitGTK 6.0）+ M2.4 校园认证源
 与学校选择 + M2.5 Gate M4 页面规则 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 /
-自动保存 / 版本历史 / 引用**：
+自动保存 / 版本历史 / 引用 + M3.3 结构化引用与标注层 + M3.4 应用内 PDF 标注与
+参考文献页签**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -19,10 +20,11 @@
   空库与读取失败是两种独立状态；
 - PDF 附件（M2.2）：卡片右上角「导入 PDF」用 GTK 文件选择器（只列 PDF）把本地 PDF 交给
   `papers.importPdf`，core 复制到数据目录并返回 `{paperId, title, hasPdf, pdfSize, duplicate}`；
-  每行显示 PDF 徽标与大小（`PDF · 609 B` / `无 PDF`），有附件时可点「打开 PDF」经
-  `papers.pdf` 取回真实路径并交给系统查看器，界面明确标注「外部查看器」——应用内不渲染
-  PDF。重复导入（DOI 或标题相同）会挂到已有记录并显示「已挂到现有记录」，源文件不存在、
-  超过 50 MiB、记录没有附件都显示 core 的真实错误；
+  每行显示 PDF 徽标与大小（`PDF · 609 B` / `无 PDF`），有附件时可点「阅读标注」在
+  应用内打开（M3.4，见下），也可点「打开 PDF」经 `papers.pdf` 取回真实路径并交给系统
+  查看器（外部查看器，`pdftoppm` 缺失或渲染失败时这是回退入口）。重复导入（DOI 或
+  标题相同）会挂到已有记录并显示「已挂到现有记录」，源文件不存在、超过 50 MiB、
+  记录没有附件都显示 core 的真实错误；
 - RIS 导入（M2.3a）：卡片右上角「导入 RIS」用 GTK 文件选择器（只列 `.ris`）读取本地
   UTF-8 文本（上限 10 MiB）交给 core 的 `papers.importRis`，固定带 `source: "campus"`
   与 `tags: ["Campus"]`；成功后显示 core 返回的「已导入 N 篇」/「M 条已存在」/「部分导入」
@@ -81,6 +83,32 @@
   Tectonic 原始日志，LaTeX 报错按 core 返回的行号/消息列出。应用内不做 PDF 渲染，
   PDF 交给系统默认查看器（明确标注「外部预览」）；引擎不可用、编译失败、超时都显示
   真实原因，不会伪造成功或预览结果，也不会因编译修改草稿；
+- 应用内 PDF 阅读器（M3.4）：文献库每行的「阅读标注」打开独立窗口，先用 `pdfinfo`
+  读页数，再用 `pdftoppm -r 110 -png -f N -l N -singlefile` 把每一页渲染成 PNG
+  （放在 `$XDG_RUNTIME_DIR/sciark-pdf-*` 或 `std::env::temp_dir()` 下的临时目录，
+  关窗时整个目录删除）。页面用 `gtk::Picture` 显示，原 PDF 只读；缺 `pdfinfo` /
+  `pdftoppm`（poppler-utils 未装）或渲染失败时，窗口显示中文原因与
+  `sudo dnf install poppler-utils` 提示，并保留「外部打开」按钮交给系统查看器；
+- 标注层（M3.4）：每页叠一层透明 `GtkDrawingArea`，坐标全部归一化到 0..1
+  （换 DPI / 缩放不漂移）。四类标注——荧光笔（横/纵拖动一次算一条，多行时按拖动
+  轨迹拆成多个 `quads`）、墨迹（自由笔画，最多 4000 点）、矩形、备注（弹出文本框，
+  上限 2000 字）；五色（与 core 的样例色一致）、撤销当前页、清空当前页（先确认）、
+  点选删除（命中框含 `rect`/`quads`/点集包围盒，细笔画有容差）。保存走
+  `papers.saveAnnotation`（同 `id` 即更新，新建时 `id` 与时间戳由 core 生成），
+  删除走 `papers.deleteAnnotation`；每次保存都用 core 回传的最新列表重绘，界面只
+  回传收到的 annotation 对象，不手工拼 `createdAt`/`updatedAt`；
+- 标注导出（M3.4）：工具条「导出带标注的 PDF…」弹简单对话框，可填 1 基页码范围
+  （`1-3,5`，中英文逗号、`～`/`–` 都认）与「包含备注文字」，调 `papers.annotatedPdf`
+  后提示真实输出路径，并提供「打开所在文件夹」。core 0.10.0 忽略 `pages` 且不返回
+  `includedPages`，此时界面明确写出「页码范围没有被采纳，实际导出的是全文副本」，
+  不假装按页导出；
+- 参考文献页签（M3.4）：「结构化引用」页下半部分调 `drafts.bibliography`，按正文
+  marker 首次出现顺序列条目（同篇论文的多个标记合并成别名），显示条目数、缺题名
+  提示与正文里没有账本节点的孤立标记；「追加到 LaTeX 源码」把 core 返回的完整
+  `thebibliography` 块插到 `\end{document}` 之前（旧的 `\section*{References}` 区块
+  先整块替换，然后仍需保存）；「重新编号」先弹确认框，确认后调
+  `drafts.renumberCitations`，只把 core 返回的 `text` 写回编辑器并在 `changed=true`
+  时保存，界面同时列出 `[P7]→[P1]` 这样的映射与 `orphans` 里被跳过的标记；
 - 存储恢复：core 返回 `storage_error` 时显示真实数据目录 / 数据库路径 / 失败类型，
   并允许另选一个可写数据目录，而不是静默空列表；
 - 数据默认来自共享 Rust core（`core/sciark-core`，SQLite），请求/响应使用
@@ -159,12 +187,58 @@ ctex 需联网取字体与宏包，可能超过 core 的 75 秒上限而返回 `
 
 ![编译预览](screenshots/writing-compile.png)
 
+应用内 PDF 标注（M3.4，真实 `pdfinfo` + `pdftoppm` 渲染，真实
+`papers.annotations` / `saveAnnotation`）：两页样例 PDF 由 `papers.importPdf` 入库，
+四条标注（荧光笔 / 墨迹 / 矩形 / 备注）先经 core 保存再打开阅读器，所以页面上的
+高亮、笔画与备注标记全部来自 core 回传的标注数据；原 PDF 只读，状态行写明
+「已渲染 2 页 · 4 条标注」：
+
+![PDF 标注](screenshots/m3_4-pdf-reader.png)
+
+同一次会话往下滚一点，四类标注就都在画面里：蓝色墨迹、橙色矩形框、紫色备注标记
+（备注文本存在 core 的 `note` 字段，点标记后可在「删除选中 / 撤销本页」菜单里管理）：
+
+![PDF 标注细节](screenshots/m3_4-pdf-reader-annotations.png)
+
+导出对话框（`papers.annotatedPdf`）：页码范围与「包含备注文字」都是界面真实参数，
+下图分别为默认全文与填入 `1` 之后的状态（截图链另外直接调用一次 core 验证语义：
+全文 `pages=2 · includedPages=[]`，只导第 1 页 `pages=1 · includedPages=[1]`，
+落盘文件用 `pdfinfo` 复核为 `Pages: 1`）：
+
+| 导出对话框 | 填了页码范围 |
+| --- | --- |
+| ![导出对话框](screenshots/m3_4-pdf-export.png) | ![页码范围](screenshots/m3_4-pdf-export-pages.png) |
+
+参考文献页签（M3.4，真实 `drafts.bibliography`）：正文里放 `[P1]` 与 `[P3]` 两个标记
+且都指向同一篇文献，core 把它们合并成一条、后来的标记进 `aliases`；条目来自 core 的
+`thebibliography`；「追加到 LaTeX 源码」只在 core 返回完整环境时可用，「重新编号」
+先弹确认框（下图第二张），确认后才调 `drafts.renumberCitations` 并写回保存：
+
+| 参考文献 | 重新编号确认 |
+| --- | --- |
+| ![参考文献](screenshots/m3_4-bibliography.png) | ![重新编号确认](screenshots/m3_4-renumber.png) |
+
+M3.4 的截图链由 `SCIARK_M34_CAPTURE=1` 驱动：新建课题 → 生成两页样例 PDF 并
+`papers.importPdf` 入库 → 经 `papers.saveAnnotation` 写入四条标注 → 用
+`papers.annotatedPdf` 分别导全文与第 1 页做端到端核对 → 打开阅读器截图 → 点「导出带标注
+的 PDF…」→ 切写作舱的「结构化引用」页保存含标记的正文、写入 `[P1]`/`[P3]` 引用节点、
+生成参考文献并点「重新编号」。需要 poppler-utils 与真实图形会话（WSLg）：
+
+```bash
+SCIARK_M34_CAPTURE=1 \
+SCIARK_DATA_DIR=/tmp/sciark-m34-data \
+DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 \
+WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+  cargo run -- --capture /tmp/sciark-m34-shots
+```
+
 core 返回 `storage_error` 时的恢复窗口（真实损坏数据库：schema_missing）：
 
 ![存储恢复](screenshots/storage-error.png)
 
 > 以上截图来自 native core + 临时数据目录（`SCIARK_DATA_DIR=/tmp/sciark-m3-data`，
-> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`；`library.png` / `library-pdf.png` 为
+> M3.2 的五张为 `/tmp/sciark-gtk-m32/data4`；M3.4 的六张为 `/tmp/sciark-m34-final`，
+> 用 `SCIARK_M34_CAPTURE=1` 在 WSLg 下重新生成；`library.png` / `library-pdf.png` 为
 > M2.3a 的 `/tmp/sciark-gtk-m23a-capture6`，同一张图也保留了 M2.2 的 PDF 附件状态；
 > 更早的 M2.2 数据目录为 `/tmp/sciark-gtk-m22` 与 `/tmp/sciark-gtk-m22b`），
 > 不是样例数据；`sciark.db` 由 core 创建，
@@ -189,6 +263,17 @@ sudo dnf install google-noto-sans-cjk-fonts google-noto-serif-cjk-fonts
   的静态二进制，确保 `tectonic` 在 `PATH` 中；也可用 `SCIARK_TECTONIC` 指向
   可执行文件，用 `SCIARK_TECTONIC_CACHE` 指定缓存目录。首次编译会下载 TeX 资源，
   需要网络；GTK 不会因未安装 Tectonic 而阻止草稿编辑与保存，只会禁用编译并显示原因。
+- 应用内 PDF 阅读器（M3.4）是**运行期**依赖 poppler-utils，不是构建依赖：
+
+  ```bash
+  sudo dnf install poppler-utils   # 提供 pdfinfo 与 pdftoppm
+  ```
+
+  Debian/Ubuntu 同名包也是 `poppler-utils`。GTK 不链接 libpoppler，而是调用这两个
+  命令行工具：`pdfinfo` 只用来读 `Pages:`，`pdftoppm` 负责把单页渲染成 PNG。
+  没有它们时程序照常构建、测试与运行，只是阅读器窗口会显示「找不到 pdfinfo」/
+  「找不到 pdftoppm」的中文提示与安装命令，并把「外部打开」按钮留在工具条上，
+  用系统默认查看器兜底（不得伪造页面或静默失败）。
 
 检查环境：
 
@@ -303,7 +388,7 @@ M3.3 的引用节点在真实 `draft_citations` 表里往返：缺省 `marker` �
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-citations.png`、`writing-citations-source.png`、`writing-citations-deleted.png`、`writing-compile.png` 后退出；设置 `SCIARK_CAMPUS_CAPTURE=1` 时只截校园窗口（见下） |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-citations.png`、`writing-citations-source.png`、`writing-citations-deleted.png`、`writing-compile.png` 后退出；设置 `SCIARK_CAMPUS_CAPTURE=1` 时只截校园窗口，设置 `SCIARK_M34_CAPTURE=1` 时只截 M3.4 的阅读器 / 导出 / 参考文献流程（见下） |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |

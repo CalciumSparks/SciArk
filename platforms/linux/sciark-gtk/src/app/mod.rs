@@ -7,6 +7,7 @@ mod create_dialog;
 mod launch;
 mod library;
 mod literature;
+mod pdf_reader;
 mod storage;
 mod workspace;
 mod writing;

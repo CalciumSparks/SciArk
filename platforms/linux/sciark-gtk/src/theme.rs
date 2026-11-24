@@ -925,6 +925,91 @@ paned > separator:hover {
   font-size: 12px;
   padding: 14px 12px;
 }
+
+/* M3.4：应用内 PDF 阅读器与标注层。纸面由 gtk::Picture 绘制，标注层是透明
+   DrawingArea；页码/工具条沿用写作舱的浅色卡片风格。 */
+.pdf-toolbar {
+  background-color: #fbf8f1;
+  border: 1px solid #e2dccd;
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+.pdf-toolbar button.primary {
+  background-color: #244d40;
+  color: #f7f4ea;
+}
+.pdf-color-button {
+  min-width: 22px;
+  min-height: 22px;
+  border-radius: 999px;
+  border: 2px solid #fbf8f1;
+  box-shadow: 0 0 0 1px #d6cfbf;
+  padding: 0;
+}
+.pdf-color-button:checked {
+  border-color: #17201c;
+  box-shadow: 0 0 0 2px #d9ed72;
+}
+/* 五色标注盘：和 backend::ANNOTATION_COLORS / core 的样例色一致。 */
+.pdf-color-0 {
+  background-color: #f2c14e;
+}
+.pdf-color-1 {
+  background-color: #e8743b;
+}
+.pdf-color-2 {
+  background-color: #4f9d6b;
+}
+.pdf-color-3 {
+  background-color: #3f7fbf;
+}
+.pdf-color-4 {
+  background-color: #8c5bb5;
+}
+.pdf-scroll {
+  background-color: #e9e4d6;
+}
+.pdf-pages {
+  background-color: #e9e4d6;
+  padding: 14px;
+}
+.pdf-page-card {
+  background-color: #fbf8f1;
+  border: 1px solid #e2dccd;
+  border-radius: 8px;
+  padding: 8px;
+}
+.pdf-page-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5f6e63;
+}
+.pdf-page-frame {
+  background-color: #ffffff;
+  border: 1px solid #d6cfbf;
+}
+.pdf-page-picture {
+  background-color: #ffffff;
+}
+/* 标注层透明：只画荧光笔 / 墨迹 / 矩形，不遮住下面的页面图像。 */
+.pdf-page-canvas {
+  background-color: transparent;
+}
+.pdf-hint {
+  font-size: 11px;
+  color: #5f6e63;
+}
+.pdf-status-error {
+  background-color: #f7e3dc;
+  color: #8f2f1d;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+/* 文献行里「打开 PDF」是外部查看器回退，弱化成描边按钮，避免和「阅读标注」抢注意力。 */
+.pdf-external-fallback {
+  border: 1px solid #d6cfbf;
+  color: #5f6e63;
+}
 "#;
 
 /// 载入主题。返回 false 表示没有可用的 display（无图形环境）。

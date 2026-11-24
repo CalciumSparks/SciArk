@@ -745,14 +745,24 @@ object CoreContract {
             ),
         ).jsonObject
 
-    fun annotatedPdfParams(projectId: String, paperId: String): JsonObject =
-        json.encodeToJsonElement(
-            AnnotatedPdfParams.serializer(),
-            AnnotatedPdfParams(
-                projectId = projectId.trim(),
-                paperId = paperId.trim(),
-            ),
-        ).jsonObject
+    /**
+     * M3.4 `papers.annotatedPdf` 参数：pages 为 1 起的子集（null 表示全部），
+     * includeNotes=false 只导出几何图形。
+     */
+    fun annotatedPdfParams(
+        projectId: String,
+        paperId: String,
+        pages: List<Int>? = null,
+        includeNotes: Boolean = true,
+    ): JsonObject = json.encodeToJsonElement(
+        AnnotatedPdfParams.serializer(),
+        AnnotatedPdfParams(
+            projectId = projectId.trim(),
+            paperId = paperId.trim(),
+            pages = pages?.map { it }?.distinct()?.sorted()?.takeIf { it.isNotEmpty() },
+            includeNotes = includeNotes,
+        ),
+    ).jsonObject
 
     /** M3.3 `drafts.citations` 参数。 */
     fun draftCitationsParams(projectId: String, draftId: String): JsonObject =
@@ -788,6 +798,27 @@ object CoreContract {
                 projectId = projectId.trim(),
                 draftId = draftId.trim(),
                 id = id.trim(),
+            ),
+        ).jsonObject
+
+    /** M3.4 `drafts.bibliography` 参数。 */
+    fun bibliographyParams(projectId: String, draftId: String): JsonObject =
+        json.encodeToJsonElement(
+            BibliographyParams.serializer(),
+            BibliographyParams(
+                projectId = projectId.trim(),
+                draftId = draftId.trim(),
+            ),
+        ).jsonObject
+
+    /** M3.4 `drafts.renumberCitations` 参数；正文原样提交，不做本地改写。 */
+    fun renumberCitationsParams(projectId: String, draftId: String, text: String): JsonObject =
+        json.encodeToJsonElement(
+            RenumberCitationsParams.serializer(),
+            RenumberCitationsParams(
+                projectId = projectId.trim(),
+                draftId = draftId.trim(),
+                text = text,
             ),
         ).jsonObject
 

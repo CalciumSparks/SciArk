@@ -25,6 +25,9 @@ class DemoCore(
     private val projects = mutableListOf<ProjectSummary>()
     private val settings = Settings()
 
+    /** 演示引用账本：正文里 [P1]/[P2]/[P3] 都算已知，其它标记会进 orphans。 */
+    private val demoCitationMarkers = setOf(1, 2, 3)
+
     init {
         if (seedDemoProjects) {
             projects += seedProjects()
@@ -137,6 +140,27 @@ class DemoCore(
                             "libsciark_jni.so 的原生构建",
                     )
 
+                // M3.4 参考文献与重编号：DemoCore 用固定的演示文献返回可预览的结果。
+                // 不读写真实草稿；真实编号仍以共享内核的引用账本为准。
+                "drafts.bibliography" -> encode(
+                    BibliographyResult.serializer(),
+                    demoBibliography(),
+                )
+
+                "drafts.renumberCitations" -> {
+                    val text = (parsed.params["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val result = CitationRenumber.renumber(text, demoCitationMarkers)
+                    encode(
+                        RenumberCitationsResult.serializer(),
+                        RenumberCitationsResult(
+                            text = result.text,
+                            changed = result.changed,
+                            mapping = result.mapping,
+                            orphans = result.orphans,
+                        ),
+                    )
+                }
+
                 else -> throw CoreException(
                     code = "unsupported_method",
                     message = "DemoCore 尚未实现方法 ${parsed.method}",
@@ -200,6 +224,42 @@ class DemoCore(
         )
         projects += project
         return project
+    }
+
+    /**
+     * 演示用参考文献：两条固定文献、一条带别名标记，按正文首次出现顺序排列。
+     * 只用于在没有 JNI 的预览环境里展示面板与导出行为，不代表任何真实数据。
+     */
+    private fun demoBibliography(): BibliographyResult {
+        val entries = listOf(
+            BibliographyEntry(
+                marker = "[P1]",
+                paperId = "demo-paper-heat",
+                key = "zhang2020heat",
+                authors = "张伟; 李娜",
+                title = "城市热岛与绿地覆盖的耦合分析",
+                venue = "地理学报",
+                year = 2020L,
+                text = "张伟, 李娜. 城市热岛与绿地覆盖的耦合分析. 地理学报, 2020.",
+            ),
+            BibliographyEntry(
+                marker = "[P2]",
+                paperId = "demo-paper-acid",
+                key = "chen2019acid",
+                authors = "陈明; 王芳; 刘洋",
+                title = "古籍纸张酸化程度的无损检测",
+                venue = "文物保护与考古科学",
+                year = 2019L,
+                text = "陈明, 王芳, 刘洋. 古籍纸张酸化程度的无损检测. 文物保护与考古科学, 2019.",
+                aliases = listOf("[P3]"),
+            ),
+        )
+        return BibliographyResult(
+            entries = entries,
+            latex = Bibliography.latex(entries),
+            plainText = Bibliography.plainText(entries),
+            missingPapers = emptyList(),
+        )
     }
 
     private fun errorResponse(id: String, code: String, message: String): String =

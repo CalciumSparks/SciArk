@@ -30,13 +30,16 @@ pub mod literature;
 pub mod model;
 pub mod papers;
 pub mod paths;
+pub mod references;
 pub mod settings;
 pub mod storage;
 pub mod store;
 pub mod templates;
 pub mod versions;
 
-pub use annotated_pdf::{write_annotated_pdf, AnnotatedPdfResult, PageGeometry};
+pub use annotated_pdf::{
+    write_annotated_pdf, AnnotatedPdfOptions, AnnotatedPdfParams, AnnotatedPdfResult, PageGeometry,
+};
 pub use annotations::{
     AnnotationsParams, AnnotationsResult, DeleteAnnotationParams, DeleteAnnotationResult,
     NormPoint, NormRect, PaperAnnotation, SaveAnnotationParams, SaveAnnotationResult,
@@ -70,6 +73,10 @@ pub use papers::{
     PaperRecord, PaperSummary, ValidatedPdfImport, ValidatedRisImport,
 };
 pub use paths::CorePaths;
+pub use references::{
+    BibliographyEntry, BibliographyParams, BibliographyResult, RenumberMapping, RenumberParams,
+    RenumberResult,
+};
 pub use settings::load_settings;
 pub use storage::{probe_writable, StorageKind};
 pub use store::Store;

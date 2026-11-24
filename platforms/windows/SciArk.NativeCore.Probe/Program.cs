@@ -77,6 +77,49 @@ static byte[] BuildMinimalPdf(string text)
     return Encoding.ASCII.GetBytes(builder.ToString());
 }
 
+// Minimal multi-page PDF used by the M3.4 page-subset export checks, where the copy has to keep a
+// chosen subset (and reorder it) instead of the whole document.
+static byte[] BuildMultiPagePdf(int pageCount, string text)
+{
+    var objects = new List<string> { "<< /Type /Catalog /Pages 2 0 R >>" };
+    var kids = new StringBuilder();
+    for (var page = 1; page <= pageCount; page++)
+    {
+        kids.Append(3 + (page - 1) * 2).Append(" 0 R ");
+    }
+
+    objects.Add($"<< /Type /Pages /Kids [{kids.ToString().TrimEnd()}] /Count {pageCount} >>");
+    var stream = $"BT /F1 14 Tf 20 120 Td ({text} page) Tj ET";
+    var fontObject = 3 + pageCount * 2;
+    for (var page = 1; page <= pageCount; page++)
+    {
+        var contentObject = 4 + (page - 1) * 2;
+        objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 {fontObject} 0 R >> >> /Contents {contentObject} 0 R >>");
+        objects.Add($"<< /Length {stream.Length} >>\nstream\n{stream}\nendstream");
+    }
+
+    objects.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+
+    var builder = new StringBuilder("%PDF-1.4\n");
+    var offsets = new List<int>();
+    for (var i = 0; i < objects.Count; i++)
+    {
+        offsets.Add(builder.Length);
+        builder.Append(i + 1).Append(" 0 obj\n").Append(objects[i]).Append("\nendobj\n");
+    }
+
+    var xref = builder.Length;
+    builder.Append("xref\n0 ").Append(objects.Count + 1).Append("\n0000000000 65535 f \n");
+    foreach (var offset in offsets)
+    {
+        builder.Append(offset.ToString("D10")).Append(" 00000 n \n");
+    }
+
+    builder.Append("trailer\n<< /Size ").Append(objects.Count + 1).Append(" /Root 1 0 R >>\nstartxref\n")
+        .Append(xref).Append("\n%%EOF\n");
+    return Encoding.ASCII.GetBytes(builder.ToString());
+}
+
 Console.WriteLine("SciArk NativeCore probe");
 Console.WriteLine("=======================");
 Console.WriteLine();
@@ -1036,6 +1079,22 @@ if (status.IsReady)
                 Check("demo project seeds a highlight and a note annotation",
                     demoHighlight.Annotation?.Id is { Length: > 0 } && demoNote.Annotation?.Id is { Length: > 0 },
                     $"highlight={demoHighlight.Annotation?.Id} note={demoNote.Annotation?.Id}");
+
+                // M3.4 evidence: a draft that already cites a paper, so the writing cabin's
+                // bibliography panel has a marker to render once core 0.11.0 is deployed.
+                var demoDraft = client.SaveDraft(demoProject.Id, new DraftSaveRequest
+                {
+                    Title = "演示草稿：沉降通量初稿",
+                    LatexSource = "\\documentclass{article}\n\\begin{document}\n城市河流微塑料的沉降通量与平均流速的四次方成正比 [P1]，与 Shields 型输运模型的结论一致。\n\\end{document}\n"
+                });
+                client.SaveCitation(demoProject.Id, demoDraft.Id, new CitationSaveRequest
+                {
+                    PaperId = demoPdf.PaperId,
+                    Locator = "p. 4"
+                });
+                Check("demo project seeds a draft with one structured citation",
+                    demoDraft.Id is { Length: > 0 },
+                    $"draft={demoDraft.Id}");
             }
             catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
             {
@@ -2073,6 +2132,344 @@ if (annotationsSupported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIB
         catch
         {
             // The fixture lives in the data directory; a leftover file is harmless.
+        }
+    }
+}
+
+// ---- M3.4 bibliography, citation renumbering and annotation export options -------------------
+// The wrapper contract is checked against fixtures so it runs with any core (or without one).
+// The live round-trip is gated twice: the core must answer drafts.bibliography (0.11.0) and
+// SCIARK_PROBE_LIBRARY must be set. With the 0.10.0 DLL the new methods answer unknown_method and
+// the live checks are SKIPped rather than failed.
+
+Console.WriteLine();
+Console.WriteLine("M3.4 bibliography, renumbering and annotation export options");
+
+var bibliographyFixture = JsonSerializer.Deserialize<BibliographyResult>("""
+{
+  "entries": [
+    {
+      "marker": "[P1]",
+      "paperId": "paper-1",
+      "key": "ning2024",
+      "authors": "Ning et al.",
+      "title": "Riverine microplastics",
+      "venue": "Water Research",
+      "year": 2024,
+      "doi": "10.5555/probe",
+      "url": "https://example.org/probe",
+      "text": "Ning et al.. Riverine microplastics. Water Research, 2024.",
+      "aliases": ["[P7]"]
+    },
+    {
+      "marker": "[P2]",
+      "paperId": "paper-2",
+      "authors": "Li",
+      "title": "Settling flux",
+      "venue": "Env. Sci.",
+      "year": null,
+      "text": "Li. Settling flux. Env. Sci.."
+    }
+  ],
+  "latex": "\\begin{thebibliography}{99}\n\\bibitem{ning2024} Ning et al.. Riverine microplastics. Water Research, 2024.\n\\end{thebibliography}",
+  "plainText": "[1] Ning et al.. Riverine microplastics. Water Research, 2024.",
+  "missingPapers": ["paper-9"]
+}
+""", draftJsonOptions);
+
+Check("drafts.bibliography fixture keeps markers, aliases and missing papers",
+    bibliographyFixture is { Entries.Count: 2, MissingPapers: ["paper-9"] }
+        && bibliographyFixture.Entries[0] is { Marker: "[P1]", PaperId: "paper-1", Aliases: ["[P7]"], Year: 2024 }
+        && bibliographyFixture.Entries[1].Year is null,
+    bibliographyFixture is null ? "null" : $"count={bibliographyFixture.Entries.Count} missing={bibliographyFixture.MissingPapers.Count}");
+
+Check("drafts.bibliography fixture carries the rendered LaTeX and plain-text blocks",
+    bibliographyFixture?.Latex.Contains("\\begin{thebibliography}", StringComparison.Ordinal) == true
+        && bibliographyFixture.Latex.Contains("\\bibitem{ning2024}", StringComparison.Ordinal)
+        && bibliographyFixture.PlainText.Contains("[1]", StringComparison.Ordinal),
+    $"latex={bibliographyFixture?.Latex.Length} plain={bibliographyFixture?.PlainText.Length}");
+
+var sparseBibliography = JsonSerializer.Deserialize<BibliographyResult>(
+    """{"entries":[{"marker":"[P3]","paperId":"paper-3","text":"Probe."}],"latex":"","plainText":"","missingPapers":[]}""",
+    draftJsonOptions);
+Check("drafts.bibliography tolerates entries without optional fields",
+    sparseBibliography is { Entries: [{ Title: null, Authors: null, Year: null, Aliases.Count: 0 }] },
+    sparseBibliography is null ? "null" : $"title={sparseBibliography.Entries[0].Title ?? "null"}");
+
+var renumberFixture = JsonSerializer.Deserialize<RenumberResult>("""
+{"text":"见 [P1] 与 [P2]。","changed":true,"mapping":[{"id":"c1","from":3,"to":1},{"id":"c2","from":7,"to":2}],"orphans":["[P9]"]}
+""", draftJsonOptions);
+Check("drafts.renumberCitations fixture maps old numbers to new ones",
+    renumberFixture is { Changed: true, Orphans: ["[P9]"] }
+        && renumberFixture.Mapping.Count == 2
+        && renumberFixture.Mapping[0] is { Id: "c1", From: 3, To: 1 },
+    renumberFixture is null ? "null" : $"mapping={renumberFixture.Mapping.Count}");
+
+var unchangedRenumber = JsonSerializer.Deserialize<RenumberResult>(
+    """{"text":"无引用。","changed":false}""", draftJsonOptions);
+Check("drafts.renumberCitations without changes defaults the lists and keeps the text",
+    unchangedRenumber is { Text: "无引用。", Changed: false, Mapping.Count: 0, Orphans.Count: 0 },
+    unchangedRenumber is null ? "null" : $"text={unchangedRenumber.Text}");
+
+var annotatedWithPages = JsonSerializer.Deserialize<AnnotatedPdfResult>(
+    """{"path":"C:/tmp/probe.pdf","pages":2,"annotations":3,"includedPages":[2]}""", draftJsonOptions);
+Check("papers.annotatedPdf fixture reports the pages that were kept",
+    annotatedWithPages is { Pages: 2, IncludedPages: [2] } && annotatedWithPages.IncludedPages.SequenceEqual([2]),
+    annotatedWithPages is null ? "null" : $"included={annotatedWithPages.IncludedPages.Count}");
+
+var annotatedLegacy = JsonSerializer.Deserialize<AnnotatedPdfResult>(
+    """{"path":"C:/tmp/probe.pdf","pages":2,"annotations":3}""", draftJsonOptions);
+Check("papers.annotatedPdf tolerates a 0.10.0 result without includedPages",
+    annotatedLegacy is { IncludedPages.Count: 0 },
+    annotatedLegacy is null ? "null" : $"included={annotatedLegacy.IncludedPages.Count}");
+
+var bibliographyWire = JsonSerializer.Serialize(new BibliographyResult
+{
+    Entries = [new BibliographyEntry { Marker = "[P1]", PaperId = "p1", Text = "Probe." }],
+    Latex = "x",
+    PlainText = "y"
+});
+var renumberWire = JsonSerializer.Serialize(new RenumberResult { Text = "t", Changed = true });
+var annotatedWire = JsonSerializer.Serialize(new AnnotatedPdfResult { Path = "p", Pages = 1, Annotations = 1, IncludedPages = [2] });
+Check("M3.4 contracts serialize camelCase names the core expects",
+    bibliographyWire.Contains("\"missingPapers\":[]", StringComparison.Ordinal)
+        && bibliographyWire.Contains("\"paperId\":\"p1\"", StringComparison.Ordinal)
+        && bibliographyWire.Contains("\"aliases\":[]", StringComparison.Ordinal)
+        && renumberWire.Contains("\"changed\":true", StringComparison.Ordinal)
+        && renumberWire.Contains("\"orphans\":[]", StringComparison.Ordinal)
+        && annotatedWire.Contains("\"includedPages\":[2]", StringComparison.Ordinal),
+    bibliographyWire);
+
+Check("M3.4 older-core detector recognises the unknown_method family",
+    NativeCoreClient.IsOlderCore(new NativeCoreException("unknown_method", "unknown method"))
+        && NativeCoreClient.IsOlderCore(new NativeCoreException("not_implemented", "not implemented"))
+        && !NativeCoreClient.IsOlderCore(new NativeCoreException("not_found", "missing"))
+        && !NativeCoreClient.IsOlderCore(new NativeCoreException("invalid_params", "bad")),
+    "unknown_method/not_implemented vs not_found/invalid_params");
+
+var m34Supported = false;
+if (status.IsReady)
+{
+    try
+    {
+        client.GetBibliography("probe-project-that-does-not-exist", "probe-draft-that-does-not-exist");
+        m34Supported = true;
+    }
+    catch (NativeCoreException ex) when (ex.Code is "not_found" or "invalid_params")
+    {
+        m34Supported = true;
+    }
+    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+    {
+        Check("drafts.bibliography is available in core 0.11.0", false,
+            $"drafts.bibliography answered {ex.Code}; deploy the 0.11.0 core with copy-core.ps1 and rerun the probe.");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("drafts.bibliography answers a JSON contract error", false, $"code={ex.Code} message={ex.Message}");
+    }
+    catch (Exception ex)
+    {
+        Check("drafts.bibliography answers a JSON contract error", false, ex.Message);
+    }
+}
+
+if (m34Supported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+{
+    var m34Directory = Environment.GetEnvironmentVariable("SCIARK_DATA_DIR");
+    if (string.IsNullOrWhiteSpace(m34Directory)) m34Directory = AppContext.BaseDirectory;
+    Directory.CreateDirectory(m34Directory);
+    var m34Fixture = Path.Combine(m34Directory, $"probe-m34-{Guid.NewGuid():N}.pdf");
+    var m34MultiFixture = Path.Combine(m34Directory, $"probe-m34-multi-{Guid.NewGuid():N}.pdf");
+    const string m34Placeholder = "\\documentclass{article}\n\\begin{document}\n占位段落。\n\\end{document}\n";
+    try
+    {
+        File.WriteAllBytes(m34Fixture, BuildMinimalPdf("SciArk M3.4 bibliography probe"));
+        File.WriteAllBytes(m34MultiFixture, BuildMultiPagePdf(2, "SciArk M3.4 export probe"));
+        var m34Project = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe M3.4 {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "M3.4 bibliography round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+        var m34Paper = client.ImportPdf(
+            m34Project.Id,
+            m34Fixture,
+            title: "Probe bibliography paper",
+            authors: ["SciArk Probe"],
+            year: 2026,
+            doi: $"10.5555/probe-m34-{Guid.NewGuid():N}");
+        var m34SecondPaper = client.ImportPdf(
+            m34Project.Id,
+            m34Fixture,
+            title: "Probe second bibliography paper",
+            authors: ["SciArk Probe", "Second Author"],
+            year: 2025,
+            doi: $"10.5555/probe-m34-second-{Guid.NewGuid():N}");
+        var m34MultiPaper = client.ImportPdf(
+            m34Project.Id,
+            m34MultiFixture,
+            title: "Probe export options paper",
+            authors: ["SciArk Probe"],
+            year: 2026,
+            doi: $"10.5555/probe-m34-export-{Guid.NewGuid():N}");
+        var m34Draft = client.SaveDraft(m34Project.Id, new DraftSaveRequest
+        {
+            Title = "Probe M3.4 draft",
+            LatexSource = m34Placeholder
+        });
+
+        client.SaveAnnotation(m34Project.Id, m34MultiPaper.PaperId, new PaperAnnotation
+        {
+            Page = 2,
+            Kind = "highlight",
+            Color = "#c8a24a",
+            Opacity = 0.28,
+            Rect = new AnnotationRect { X = 0.1, Y = 0.1, W = 0.4, H = 0.05 }
+        });
+        client.SaveAnnotation(m34Project.Id, m34MultiPaper.PaperId, new PaperAnnotation
+        {
+            Page = 1,
+            Kind = "highlight",
+            Color = "#3f6e5a",
+            Opacity = 0.28,
+            Rect = new AnnotationRect { X = 0.1, Y = 0.6, W = 0.5, H = 0.06 }
+        });
+        client.SaveAnnotation(m34Project.Id, m34MultiPaper.PaperId, new PaperAnnotation
+        {
+            Page = 1,
+            Kind = "note",
+            Color = "#c8a24a",
+            Opacity = 1,
+            Rect = new AnnotationRect { X = 0.2, Y = 0.2, W = 0.024, H = 0.016 },
+            Note = "探针备注"
+        });
+
+        // Editing re-sends the node the client received with a new geometry/colour/note and the same
+        // id, so the core keeps createdAt and the annotation stays a single node.
+        var m34Editable = client.GetAnnotations(m34Project.Id, m34MultiPaper.PaperId).Annotations
+            .FirstOrDefault(annotation => annotation.Kind == "highlight" && annotation.Page == 1);
+        var m34Edited = m34Editable is null
+            ? null
+            : client.SaveAnnotation(m34Project.Id, m34MultiPaper.PaperId, new PaperAnnotation
+            {
+                Id = m34Editable.Id,
+                Page = 1,
+                Kind = "highlight",
+                Color = "#b3452f",
+                Opacity = 0.28,
+                Rect = new AnnotationRect { X = 0.15, Y = 0.55, W = 0.45, H = 0.07 },
+                Note = "编辑后的备注"
+            });
+        Check("papers.saveAnnotation edits the same node and keeps createdAt",
+            m34Editable is not null
+                && m34Edited?.Annotation is { } editedHighlight
+                && editedHighlight.Id == m34Editable.Id
+                && editedHighlight.CreatedAt == m34Editable.CreatedAt
+                && editedHighlight.Color == "#b3452f"
+                && editedHighlight.Note == "编辑后的备注"
+                && m34Edited.Annotations.Count == 3,
+            $"id={m34Editable?.Id} created={m34Editable?.CreatedAt} edited={m34Edited?.Annotation?.CreatedAt} count={m34Edited?.Annotations.Count}");
+
+        var firstCitation = client.SaveCitation(m34Project.Id, m34Draft.Id, new CitationSaveRequest { PaperId = m34Paper.PaperId });
+        var secondCitation = client.SaveCitation(m34Project.Id, m34Draft.Id, new CitationSaveRequest { PaperId = m34SecondPaper.PaperId });
+        var duplicateCitation = client.SaveCitation(m34Project.Id, m34Draft.Id, new CitationSaveRequest { PaperId = m34Paper.PaperId, Marker = "[P7]" });
+        Check("drafts.saveCitation assigns distinct markers per node",
+            firstCitation.Citation is { Marker: { Length: > 2 } } firstMarker
+                && secondCitation.Citation is { Marker: { Length: > 2 } } secondMarker
+                && duplicateCitation.Citation is { Marker: "[P7]" }
+                && !string.Equals(firstMarker.Marker, secondMarker.Marker, StringComparison.Ordinal),
+            $"first={firstCitation.Citation?.Marker} second={secondCitation.Citation?.Marker} duplicate={duplicateCitation.Citation?.Marker}");
+
+        // Text order deliberately differs from ledger order, and [P9] has no node at all.
+        var m34Source = $"\\documentclass{{article}}\n\\begin{{document}}\n先引 {secondCitation.Citation!.Marker}，再引 {firstCitation.Citation!.Marker}，散落 {duplicateCitation.Citation!.Marker}，孤立 [P9]。\n\\end{{document}}\n";
+        var m34SavedDraft = client.SaveDraft(m34Project.Id, new DraftSaveRequest
+        {
+            Id = m34Draft.Id,
+            Title = "Probe M3.4 draft",
+            LatexSource = m34Source
+        });
+
+        var bibliography = client.GetBibliography(m34Project.Id, m34SavedDraft.Id);
+        var mergedEntry = bibliography.Entries.Count > 1 ? bibliography.Entries[1] : null;
+        Check("drafts.bibliography orders entries by the first marker appearance",
+            bibliography.Entries.Count == 2
+                && bibliography.Entries[0].PaperId == m34SecondPaper.PaperId
+                && bibliography.Entries[1].PaperId == m34Paper.PaperId,
+            $"entries={bibliography.Entries.Count} first={bibliography.Entries.FirstOrDefault()?.PaperId}");
+        Check("drafts.bibliography merges duplicate nodes into aliases",
+            mergedEntry is not null
+                && mergedEntry.Aliases.Contains(duplicateCitation.Citation!.Marker, StringComparer.Ordinal),
+            $"aliases={(mergedEntry is null ? "-" : string.Join(",", mergedEntry.Aliases))}");
+        Check("drafts.bibliography renders entry text from the paper metadata",
+            mergedEntry is not null
+                && mergedEntry.Text.Contains("SciArk Probe", StringComparison.Ordinal)
+                && mergedEntry.Text.Contains("Probe bibliography paper", StringComparison.Ordinal),
+            $"text={mergedEntry?.Text}");
+        Check("drafts.bibliography emits a complete thebibliography block",
+            bibliography.Latex.Contains("\\begin{thebibliography}", StringComparison.Ordinal)
+                && bibliography.Latex.Contains("\\end{thebibliography}", StringComparison.Ordinal)
+                && bibliography.Latex.Contains("\\bibitem", StringComparison.Ordinal),
+            $"latex={bibliography.Latex.Length} chars");
+        Check("drafts.bibliography numbers the plain-text block",
+            bibliography.PlainText.Contains("[1]", StringComparison.Ordinal)
+                && bibliography.PlainText.Contains("[2]", StringComparison.Ordinal),
+            $"plain={bibliography.PlainText.Length} chars");
+
+        var renumber = client.RenumberCitations(m34Project.Id, m34SavedDraft.Id, m34Source);
+        var renumberedMarkers = System.Text.RegularExpressions.Regex
+            .Matches(renumber.Text, @"\[P(\d+)\]")
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
+        Check("drafts.renumberCitations renumbers by first appearance",
+            renumber.Changed && renumberedMarkers.SequenceEqual(["1", "2", "3", "9"]),
+            $"changed={renumber.Changed} markers={string.Join(",", renumberedMarkers)}");
+        Check("drafts.renumberCitations reports the mapping for swapped markers",
+            renumber.Mapping.Any(pair => pair.From == 2 && pair.To == 1),
+            $"mapping={string.Join(",", renumber.Mapping.Select(pair => $"{pair.From}->{pair.To}"))}");
+        Check("drafts.renumberCitations keeps orphan markers in the text",
+            renumber.Orphans.Contains("[P9]", StringComparer.Ordinal)
+                && renumber.Text.Contains("[P9]", StringComparison.Ordinal),
+            $"orphans={string.Join(",", renumber.Orphans)}");
+
+        var missingDraftRenumber = client.RenumberCitations(m34Project.Id, "probe-draft-that-does-not-exist", "正文 [P1] 与 [P2]。");
+        Check("drafts.renumberCitations treats an unknown draft's markers as orphans",
+            missingDraftRenumber.Orphans.Count >= 2,
+            $"orphans={string.Join(",", missingDraftRenumber.Orphans)}");
+
+        var fullExport = client.GetAnnotatedPdf(m34Project.Id, m34MultiPaper.PaperId);
+        Check("papers.annotatedPdf exports the whole document with an empty includedPages",
+            File.Exists(fullExport.Path) && fullExport.Pages == 2 && fullExport.IncludedPages.Count == 0,
+            $"path={fullExport.Path} pages={fullExport.Pages} included={fullExport.IncludedPages.Count}");
+        var subsetExport = client.GetAnnotatedPdf(m34Project.Id, m34MultiPaper.PaperId, [2, 1]);
+        Check("papers.annotatedPdf keeps a page subset in the requested order",
+            File.Exists(subsetExport.Path)
+                && subsetExport.Pages == 2
+                && subsetExport.IncludedPages.SequenceEqual([2, 1]),
+            $"included={string.Join(",", subsetExport.IncludedPages)} pages={subsetExport.Pages}");
+        var withNotes = client.GetAnnotatedPdf(m34Project.Id, m34MultiPaper.PaperId, [1]);
+        Check("papers.annotatedPdf draws note marks when notes are included",
+            File.Exists(withNotes.Path) && withNotes.Pages == 1 && withNotes.Annotations == 2,
+            $"included={string.Join(",", withNotes.IncludedPages)} annotations={withNotes.Annotations}");
+        var geometryOnly = client.GetAnnotatedPdf(m34Project.Id, m34MultiPaper.PaperId, [1], includeNotes: false);
+        Check("papers.annotatedPdf renders geometry only when notes are excluded",
+            File.Exists(geometryOnly.Path)
+                && geometryOnly.Pages == 1
+                && geometryOnly.IncludedPages.SequenceEqual([1])
+                && geometryOnly.Annotations == 1,
+            $"included={string.Join(",", geometryOnly.IncludedPages)} annotations={geometryOnly.Annotations}");
+    }
+    finally
+    {
+        try
+        {
+            File.Delete(m34Fixture);
+            File.Delete(m34MultiFixture);
+        }
+        catch
+        {
+            // The fixtures live in the data directory; leftover files are harmless.
         }
     }
 }

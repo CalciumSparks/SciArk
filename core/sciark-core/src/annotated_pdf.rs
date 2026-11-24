@@ -11,7 +11,7 @@
 //! `Rotate` and `Resources` are inheritable page-tree attributes and are resolved through
 //! the `/Parent` chain.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -42,6 +42,43 @@ const EXPORT_SUFFIX: &str = "-annotated.pdf";
 /// Maximum number of characters of the paper id kept in the file name.
 const MAX_FILE_STEM_CHARS: usize = 80;
 
+/// `papers.annotatedPdf` params.
+///
+/// M3.4 adds the optional 1-based page subset and the note-marker toggle without
+/// changing the meaning of the M3.3 fields.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotatedPdfParams {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub paper_id: String,
+    /// Optional 1-based page subset; the copy keeps exactly these pages, in this order.
+    #[serde(default)]
+    pub pages: Option<Vec<u32>>,
+    /// Draw note markers too; `true` when omitted.
+    #[serde(default)]
+    pub include_notes: Option<bool>,
+}
+
+/// Flattening options for [`write_annotated_pdf`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnnotatedPdfOptions {
+    /// 1-based subset of the source pages to keep, in output order.
+    pub pages: Option<Vec<u32>>,
+    /// Flatten note markers; `false` renders geometry only.
+    pub include_notes: bool,
+}
+
+impl Default for AnnotatedPdfOptions {
+    fn default() -> Self {
+        Self {
+            pages: None,
+            include_notes: true,
+        }
+    }
+}
+
 /// Result of `papers.annotatedPdf`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +89,11 @@ pub struct AnnotatedPdfResult {
     pub pages: usize,
     /// Number of annotations that were flattened into the copy.
     pub annotations: usize,
+    /// 1-based source page numbers that made it into the copy, in output order.
+    ///
+    /// Empty when the whole document was exported (the contract's back-compat rule),
+    /// so a client can tell a full export from a page subset.
+    pub included_pages: Vec<u32>,
 }
 
 /// The page box and rotation needed to map normalized display coordinates into PDF user
@@ -164,12 +206,14 @@ impl PageGeometry {
 /// Flatten every annotation into a copy of `pdf_path` inside `project_dir`.
 ///
 /// Annotations on pages that the document does not have are ignored; annotations of an
-/// empty layer still produce a byte-identical copy. The source file is only ever read.
+/// empty layer still produce a byte-identical copy. With a page subset the copy keeps only
+/// those pages, in the requested order. The source file is only ever read.
 pub fn write_annotated_pdf(
     pdf_path: &Path,
     project_dir: &Path,
     paper_id: &str,
     annotations: &[PaperAnnotation],
+    options: &AnnotatedPdfOptions,
 ) -> Result<AnnotatedPdfResult, CoreError> {
     if !pdf_path.is_file() {
         return Err(CoreError::not_found(format!(
@@ -193,6 +237,13 @@ pub fn write_annotated_pdf(
         )));
     }
 
+    // M3.4: optional 1-based subset, validated and de-duplicated in request order.
+    let kept = select_pages(&page_ids, options.pages.as_deref())?;
+    let full_document = match kept.as_ref() {
+        None => true,
+        Some(pages) => *pages == (1..=page_count as u32).collect::<Vec<u32>>(),
+    };
+
     let mut layers: BTreeMap<u32, PageLayer> = BTreeMap::new();
     for annotation in annotations {
         let page = annotation.page;
@@ -200,6 +251,11 @@ pub fn write_annotated_pdf(
             continue;
         }
         let page_number = page as u32;
+        if let Some(pages) = kept.as_ref() {
+            if !pages.contains(&page_number) {
+                continue;
+            }
+        }
         let Some(&page_id) = page_ids.get(&page_number) else {
             continue;
         };
@@ -207,7 +263,7 @@ pub fn write_annotated_pdf(
         layers
             .entry(page_number)
             .or_default()
-            .push(&geometry, annotation);
+            .push(&geometry, annotation, options.include_notes);
     }
 
     let drawn = layers.values().map(|layer| layer.drawn).sum::<usize>();
@@ -218,7 +274,7 @@ pub fn write_annotated_pdf(
     }
     let temporary = temporary_path(&destination);
 
-    if drawn == 0 {
+    if drawn == 0 && full_document {
         // Nothing to flatten: a plain copy keeps the bytes (and the structure) intact.
         fs::copy(pdf_path, &temporary)
             .map_err(|err| CoreError::storage(format!("cannot copy the paper PDF: {err}")))?;
@@ -227,14 +283,44 @@ pub fn write_annotated_pdf(
             path: display_path(&destination),
             pages: page_count,
             annotations: 0,
+            included_pages: Vec::new(),
         });
     }
 
-    for (page_number, layer) in layers.iter().filter(|(_, layer)| layer.drawn > 0) {
-        let Some(&page_id) = page_ids.get(page_number) else {
+    let mut included_pages: Vec<u32> = Vec::new();
+    if let Some(pages) = kept.as_ref() {
+        let removed: Vec<u32> = page_ids
+            .keys()
+            .copied()
+            .filter(|number| !pages.contains(number))
+            .collect();
+        if !removed.is_empty() {
+            document.delete_pages(&removed);
+            document.prune_objects();
+        }
+        let ordered: Vec<ObjectId> = pages
+            .iter()
+            .filter_map(|number| page_ids.get(number).copied())
+            .collect();
+        reorder_pages(&mut document, &ordered);
+    }
+
+    // Page numbers restart at 1 in the copy, so layers are matched by their source id.
+    let copy_pages = document.get_pages();
+    let source_numbers: BTreeMap<ObjectId, u32> =
+        page_ids.iter().map(|(number, id)| (*id, *number)).collect();
+    for (&copy_number, page_id) in copy_pages.iter() {
+        let source = source_numbers.get(page_id).copied().unwrap_or(copy_number);
+        if !full_document {
+            included_pages.push(source);
+        }
+        let Some(layer) = layers.get(&source) else {
             continue;
         };
-        if let Err(err) = append_layer(&mut document, page_id, layer) {
+        if layer.drawn == 0 {
+            continue;
+        }
+        if let Err(err) = append_layer(&mut document, *page_id, layer) {
             let _ = fs::remove_file(&temporary);
             return Err(err);
         }
@@ -250,9 +336,90 @@ pub fn write_annotated_pdf(
 
     Ok(AnnotatedPdfResult {
         path: display_path(&destination),
-        pages: page_count,
+        pages: copy_pages.len(),
         annotations: drawn,
+        included_pages,
     })
+}
+
+/// Validate a requested 1-based page subset against the document's pages.
+///
+/// Out-of-range numbers are ignored, duplicates collapse and `None` means "the whole
+/// document". An explicit but entirely unusable list is a parameter error rather than a
+/// silent full export.
+fn select_pages(
+    page_ids: &BTreeMap<u32, ObjectId>,
+    requested: Option<&[u32]>,
+) -> Result<Option<Vec<u32>>, CoreError> {
+    let Some(requested) = requested else {
+        return Ok(None);
+    };
+    let mut kept: Vec<u32> = Vec::with_capacity(requested.len());
+    for page in requested {
+        if *page >= 1 && page_ids.contains_key(page) && !kept.contains(page) {
+            kept.push(*page);
+        }
+    }
+    if kept.is_empty() {
+        return Err(CoreError::invalid_params(
+            "params.pages must list at least one page number that the PDF has",
+        ));
+    }
+    Ok(Some(kept))
+}
+
+/// Best-effort reorder of the page tree so the copy follows the requested order.
+///
+/// Returns `false` (leaving document order in place) when the kept pages do not share a
+/// single direct `/Pages` parent, which is legal for nested page trees.
+fn reorder_pages(document: &mut Document, ordered: &[ObjectId]) -> bool {
+    let Some(&first) = ordered.first() else {
+        return false;
+    };
+    let Some(parent) = page_parent(document, first) else {
+        return false;
+    };
+    for page_id in ordered.iter().skip(1) {
+        if page_parent(document, *page_id) != Some(parent) {
+            return false;
+        }
+    }
+    let Ok(tree) = document.get_dictionary(parent) else {
+        return false;
+    };
+    let Ok(Object::Array(kids)) = tree.get(b"Kids") else {
+        return false;
+    };
+    if kids.len() != ordered.len() {
+        return false;
+    }
+    let mut seen: HashSet<ObjectId> = HashSet::new();
+    for kid in kids {
+        let Ok(id) = kid.as_reference() else {
+            return false;
+        };
+        if !seen.insert(id) || !ordered.contains(&id) {
+            return false;
+        }
+    }
+    let reordered: Vec<Object> = ordered.iter().map(|id| Object::Reference(*id)).collect();
+    let Ok(tree) = document.get_dictionary_mut(parent) else {
+        return false;
+    };
+    tree.set("Kids", Object::Array(reordered));
+    tree.set("Count", ordered.len() as i64);
+    true
+}
+
+/// Direct `/Parent` of a page, when it is a plain page-tree reference.
+fn page_parent(document: &Document, page_id: ObjectId) -> Option<ObjectId> {
+    document
+        .get_dictionary(page_id)
+        .ok()?
+        .get(b"Parent")
+        .ok()?
+        .as_reference()
+        .ok()
 }
 
 /// One page's pending annotation layer.
@@ -265,10 +432,14 @@ struct PageLayer {
 
 impl PageLayer {
     /// Append one annotation; annotations without usable geometry are skipped.
-    fn push(&mut self, geometry: &PageGeometry, annotation: &PaperAnnotation) {
+    fn push(&mut self, geometry: &PageGeometry, annotation: &PaperAnnotation, include_notes: bool) {
         let Some(kind) = AnnotationKind::from_wire(&annotation.kind) else {
             return;
         };
+        if kind == AnnotationKind::Note && !include_notes {
+            // `includeNotes: false` renders geometry only.
+            return;
+        }
         let surface = if annotation.rect.is_some() {
             annotation.quads.clone()
         } else {

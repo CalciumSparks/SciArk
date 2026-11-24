@@ -24,14 +24,21 @@ object PdfTypesetter {
         val bytes: Long,
     )
 
-    fun export(context: Context, document: TypesetDocument): TypesetResult {
+    fun export(
+        context: Context,
+        document: TypesetDocument,
+        options: TypesetOptions = TypesetOptions(),
+    ): TypesetResult {
+        val sanitized = options.sanitize()
+        val metrics = sanitized.metrics()
         val layout = TypesetLayout.layout(
             document = document,
-            metrics = TypesetMetrics(),
+            metrics = metrics,
+            includeToc = sanitized.includeToc,
+            pageNumbers = sanitized.pageNumbers,
             measure = PaintMeasure(),
         )
         require(!layout.empty) { NativeTypeset.EMPTY_NOTE }
-        val metrics = layout.metrics
         val width = metrics.pageWidth.roundToInt()
         val height = metrics.pageHeight.roundToInt()
 
@@ -79,19 +86,67 @@ object PdfTypesetter {
             paint.typeface = typeface(line.bold)
             paint.textSize = line.size
             paint.isFakeBoldText = false
-            canvas.drawText(textSafe(line.text), line.x, line.baselineY, paint)
+            paint.textAlign = Paint.Align.LEFT
+            val text = textSafe(line.text)
+            if (line.justify && text.isNotEmpty()) {
+                drawJustified(canvas, paint, text, line.x, line.baselineY, metrics.usableWidth)
+            } else {
+                canvas.drawText(text, line.x, line.baselineY, paint)
+            }
         }
-        paint.typeface = typeface(false)
-        paint.textSize = metrics.footerSize
-        paint.color = Color.rgb(120, 116, 108)
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(
-            textSafe(page.footer),
-            metrics.pageWidth / 2f,
-            metrics.pageHeight - metrics.margin * 0.5f,
-            paint,
-        )
-        paint.textAlign = Paint.Align.LEFT
+        if (page.footer.isNotBlank()) {
+            paint.typeface = typeface(false)
+            paint.textSize = metrics.footerSize
+            paint.color = Color.rgb(120, 116, 108)
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText(
+                textSafe(page.footer),
+                metrics.pageWidth / 2f,
+                metrics.pageHeight - metrics.margin * 0.5f,
+                paint,
+            )
+            paint.textAlign = Paint.Align.LEFT
+        }
+    }
+
+    /**
+     * 两端对齐：西文优先拉开词距，纯 CJK 等无空格文本按可用宽度横向拉伸。
+     * 只在段落非末行使用，末行保持自然宽度。
+     */
+    private fun drawJustified(
+        canvas: Canvas,
+        paint: Paint,
+        text: String,
+        x: Float,
+        baseline: Float,
+        width: Float,
+    ) {
+        val words = text.split(' ')
+        if (words.size <= 1) {
+            val natural = paint.measureText(text)
+            if (natural <= 0f || natural >= width) {
+                canvas.drawText(text, x, baseline, paint)
+                return
+            }
+            val scaleX = width / natural
+            canvas.save()
+            canvas.scale(scaleX, 1f, 0f, 0f)
+            canvas.drawText(text, x / scaleX, baseline, paint)
+            canvas.restore()
+            return
+        }
+        val spaceWidth = paint.measureText(" ")
+        var natural = 0f
+        words.forEach { word -> natural += paint.measureText(word) }
+        natural += spaceWidth * (words.size - 1)
+        val extra = (width - natural).coerceAtLeast(0f)
+        val gap = spaceWidth + extra / (words.size - 1)
+        var cursor = x
+        words.forEachIndexed { index, word ->
+            canvas.drawText(word, cursor, baseline, paint)
+            cursor += paint.measureText(word)
+            if (index < words.size - 1) cursor += gap
+        }
     }
 
     private fun typeface(bold: Boolean): Typeface =

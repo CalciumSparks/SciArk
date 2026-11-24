@@ -26,6 +26,7 @@ use crate::literature::{self, parse_search_params};
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
+use crate::references;
 use crate::settings::{load_campus_school, load_settings, save_campus_selection};
 use crate::storage::attach_storage_data;
 use crate::store::Store;
@@ -463,10 +464,18 @@ impl Core {
                 to_value(&deleted, "deleted paper annotation")
             }
             "papers.annotatedPdf" => {
-                let input: AnnotationsParams = serde_json::from_value(params).map_err(|err| {
-                    CoreError::invalid_params(format!("invalid papers.annotatedPdf params: {err}"))
-                })?;
-                let (project_id, paper_id) = annotations::validate_annotations(input)?;
+                let input: annotated_pdf::AnnotatedPdfParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid papers.annotatedPdf params: {err}"
+                        ))
+                    })?;
+                let (project_id, paper_id) =
+                    annotations::validate_paper_params(&input.project_id, &input.paper_id)?;
+                let options = annotated_pdf::AnnotatedPdfOptions {
+                    pages: input.pages,
+                    include_notes: input.include_notes.unwrap_or(true),
+                };
                 if !self.paths.db_path.exists() {
                     return Err(CoreError::not_found(format!(
                         "paper not found in the native database: {paper_id}"
@@ -483,8 +492,9 @@ impl Core {
                     papers::paper_pdf_path(&conn, &self.paths.data_dir, &project_id, &paper_id)?;
                 let list = annotations::list_annotations(&conn, &project_id, &paper_id)?;
                 let directory = self.project_directory(&project)?;
-                let exported =
-                    annotated_pdf::write_annotated_pdf(&pdf_path, &directory, &paper_id, &list)?;
+                let exported = annotated_pdf::write_annotated_pdf(
+                    &pdf_path, &directory, &paper_id, &list, &options,
+                )?;
                 to_value(&exported, "annotated PDF")
             }
             "drafts.citations" => {
@@ -502,6 +512,51 @@ impl Core {
                 let list = citations::list_citations(&conn, &project_id, &draft_id)
                     .map_err(|err| self.with_index_storage_data(err))?;
                 to_value(&CitationsResult { citations: list }, "draft citations")
+            }
+            "drafts.bibliography" => {
+                let input: references::BibliographyParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid drafts.bibliography params: {err}"
+                        ))
+                    })?;
+                let (project_id, draft_id) =
+                    citations::validate_draft_params(&input.project_id, &input.draft_id)?;
+                if !self.paths.db_path.exists() {
+                    return Err(draft_not_found(&project_id, Some(&draft_id)));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = references::bibliography(&conn, &project_id, &draft_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "bibliography")
+            }
+            "drafts.renumberCitations" => {
+                let input: references::RenumberParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid drafts.renumberCitations params: {err}"
+                        ))
+                    })?;
+                let (_project_id, _draft_id) =
+                    citations::validate_draft_params(&input.project_id, &input.draft_id)?;
+                if !self.paths.db_path.exists() {
+                    // Without a ledger every marker is an orphan and the text is unchanged.
+                    return to_value(
+                        &references::renumber(&[], &input.text),
+                        "renumbered draft text",
+                    );
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let nodes = citations::list_citations(&conn, &_project_id, &_draft_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = references::renumber(&nodes, &input.text);
+                to_value(&result, "renumbered draft text")
             }
             "drafts.saveCitation" => {
                 let input: SaveCitationParams = serde_json::from_value(params).map_err(|err| {

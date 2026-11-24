@@ -390,6 +390,29 @@ DLL；0.8.0 上学校检索 / 选择 / 33 个源仍可用，页面结构面板�
 - `docs/screenshots/m33-citations.png`：写作舱「结构化引用 1 条」面板（`[P2]` + 文献标题 + 删除）
   与源码里的 `[P2]` marker
 
+## 标注编辑、导出选项与参考文献（M3.4）
+
+M3.3 只做「新增与删除」，M3.4 把标注补成可反复调整的对象，并把引用从「插入 marker」推进到
+「生成参考文献 / 自动重编号」。这些 RPC 需要 **core 0.11.0**；旧核心上面板给出中文降级提示，
+正文编辑不受影响。
+
+- **原位编辑**：在「选择」工具下点中标注后出现虚线包围盒与四角手柄；拖动移动、拖角缩放矩形与
+  高亮（拖动过程只在 Canvas 上画克隆预览，松手才 `papers.saveAnnotation` 一次）、色板一点即改色、
+  「编辑备注」可改 note/quote（清空即删除该字段）、橡皮擦点击删除。「撤销/重做」是打开窗口期间的
+  全局内存栈（跨页、只存快照，不持久化；`OpenAsync`/卸载即清空），清空本页也进栈。更新一律回传
+  收到的同一 `id`，核心保持 `createdAt` 不变——用 Probe 的 `annotatedPdf` + 列表往返断言验证
+- **导出对话框**：「导出标注 PDF…」可选全部页 / 当前页 / 自定义页码范围（如 `1,3-5`），
+  「包含备注标记」对应 `includeNotes`；核心返回 `includedPages` 后状态栏会说明「导出 N 页」
+- **参考文献面板**（06 写作舱）：「参考文献」按钮调 `drafts.bibliography`，列表按正文首次引用排序，
+  同一论文的重复 marker 合并为别名；「插入参考文献」把 `\bibitem` 块追加到源码末尾（已存在的 key
+  不重复插入，只提示）；「重新编号」先弹确认框，确认后调 `drafts.renumberCitations`、把返回的
+  `text` 写回并 `drafts.save`，孤立 marker 用通知列出但不删正文
+- **验证**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` → 0 警告 0 错误；
+  Probe（demo 环境）**196/196**，默认只读 **120/120**，已删除 SKIP 逻辑——旧核心会让新检查直接失败
+  并提示 `copy-core.ps1`。截图由 `artifacts/capture-m34.ps1` 生成：
+  `docs/screenshots/m34-annotate.png`（选中态 + 工具条）、`m34-export.png`（页范围面板）、
+  `m34-bibliography.png`（真实条目 + 排序提示）
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -548,6 +571,7 @@ M3.3 的标注与结构化引用检查：`PaperAnnotation` 的归一化几何解
 M2.4 / M2.5 的行使用 `sciark_core.dll` **0.9.0**（`15,270,129` 字节，2026-11-22 构建）；
 M3.3 使用 `sciark_core.dll` **0.10.0**（`17,375,076` 字节，SHA256
 `da9ff630bc90c705b02daa9e6cfb0bcc22099cd9239c0c7e753d3017d4bbcf11`）；
+M3.4 使用 **0.11.0**（`17,485,005` 字节，SHA256 前 12 位 `AF4E0DC57C50`，`core.version` 返回 0.11.0 / contract 1）；
 M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 
 | 检查 | 命令 | 结果 |
@@ -559,7 +583,7 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | 探针（core 0.4.0 排版降级） | 0.4.0 DLL + `SCIARK_PROBE_LATEX='1'` | 39/39 通过；`latex.*` 为 JSON `unknown_method`，界面显示金色提示并禁用编译 |
 | 探针（core 0.5.0 + M3.2） | `SCIARK_CORE_DLL=<0.5.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **76/76 通过，退出码 0**；含 `drafts.templates` / `snapshot` / `versions` / `restore`、`papers.bibtex` 两篇键唯一与 `thebibliography`，以及演示课题两篇文献 |
 | 探针（core 0.6.0 + PDF） | `SCIARK_CORE_DLL=<0.6.0 dll>`、`SCIARK_DATA_DIR='<scratch>'`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'` | **88/88 通过，退出码 0**；含 `papers.importPdf` 新论文 + 附件、重复 DOI 复用同一 paper、`papers.list` 的 `hasPdf` / `pdfSize`、`papers.pdf` 的路径 / 大小 / 文件名、未知 paper 报错，以及演示课题的 PDF 挂载 |
-| 探针（core 0.10.0 + M3.3） | `SCIARK_CORE_DLL=<0.10.0 dll>`、`SCIARK_DATA_DIR=artifacts\data-m33`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`、`SCIARK_PROBE_DEMO_PDF=artifacts\probe-paper.pdf` | **171/171 通过，退出码 0**；含 `papers.saveAnnotation` → `annotations` → `annotatedPdf`（文件存在 / 页数 / 绘制数）→ `deleteAnnotation` 往返、非法 `kind` 被拒、删除未知 id 幂等、`drafts.saveCitation` 缺省 marker 与未知草稿报错，以及演示课题的荧光笔 + 备注两条标注与 3 页 PDF |
+| 探针（core 0.11.0 + M3.4） | `SCIARK_DATA_DIR=artifacts\data-m33`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`、`SCIARK_PROBE_DEMO_PDF=artifacts\probe-paper.pdf` | **196/196 通过，退出码 0**（默认只读 **120/120**，无 SKIP）；M3.3 十项之外新增 `papers.annotatedPdf` 的 `pages` 子集 / `includedPages` / `includeNotes`、`drafts.bibliography`（首次出现排序、别名合并、`thebibliography` 与 `plainText`）、`drafts.renumberCitations`（重排、映射、孤立标记、未保存草稿不报错），以及标注同 id 更新的 `createdAt` 断言 |
 | 标注阅读器 | 02 → 已收入文献 → 打开 PDF → 「标注阅读」 | 3 页 PDF 逐页渲染，荧光笔金带与页边备注点来自核心（`2 条标注`），右栏按页列表 + 跳转 / 清空 / 导出标注 PDF（截图 `m33-annotate.png`） |
 | 结构化引用 | 06 → 写作舱 → 插入引用 → 插入 [P#] | `drafts.saveCitation` 返回 `[P2]`，源码末尾插入 marker，面板显示「结构化引用 1 条」与删除按钮（截图 `m33-citations.png`） |
 | 探针（core 0.5.0 PDF 降级） | 0.5.0 DLL、`SCIARK_PROBE_LIBRARY=0` | **51/51 通过，退出码 0**；`papers.importPdf` / `papers.pdf` 为 JSON `unknown_method`，界面显示金色「需要 core 0.6.0」提示，导入按钮禁用 |

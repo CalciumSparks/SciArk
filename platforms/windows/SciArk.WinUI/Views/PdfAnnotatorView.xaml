@@ -34,10 +34,11 @@
                             Click="OnToolClick"
                             Style="{StaticResource GhostButtonStyle}" />
                     <Button x:Name="SelectButton"
-                            Content="选择 / 删除"
+                            Content="选择 / 编辑"
                             Tag="select"
                             Click="OnToolClick"
-                            Style="{StaticResource GhostButtonStyle}" />
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="点击选中标注，拖动移动，矩形/高亮可拖四角缩放" />
                     <Button x:Name="HighlighterButton"
                             Content="荧光笔"
                             Tag="highlight"
@@ -53,6 +54,12 @@
                             Tag="note"
                             Click="OnToolClick"
                             Style="{StaticResource GhostButtonStyle}" />
+                    <Button x:Name="EraserButton"
+                            Content="橡皮擦"
+                            Tag="eraser"
+                            Click="OnToolClick"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="点击页面上的标注把它删除" />
 
                     <Border Width="1"
                             Height="20"
@@ -63,22 +70,41 @@
                               MinWidth="96"
                               Style="{StaticResource FieldComboBoxStyle}"
                               SelectionChanged="OnColorChanged"
-                              ToolTipService.ToolTip="新标注使用的颜色">
+                              ToolTipService.ToolTip="新标注使用的颜色；选中某条标注后改色会立即写回">
                         <ComboBoxItem Content="金" Tag="#c8a24a" IsSelected="True" />
                         <ComboBoxItem Content="松绿" Tag="#3f6e5a" />
                         <ComboBoxItem Content="朱红" Tag="#b3452f" />
                         <ComboBoxItem Content="靛蓝" Tag="#3b5c8a" />
                         <ComboBoxItem Content="紫" Tag="#6b4c8a" />
                     </ComboBox>
+                </StackPanel>
 
+                <StackPanel Orientation="Horizontal" Spacing="6">
                     <Button x:Name="UndoButton"
-                            Content="撤销上一笔"
+                            Content="撤销"
                             Click="OnUndoClick"
-                            Style="{StaticResource GhostButtonStyle}" />
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="撤销本次阅读会话内的上一步标注改动（跨页、全局）" />
+                    <Button x:Name="RedoButton"
+                            Content="重做"
+                            Click="OnRedoClick"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="重做刚刚撤销的标注改动" />
+                    <Button x:Name="EditNoteButton"
+                            Content="编辑备注"
+                            Click="OnEditNoteClick"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="给选中的标注补一段备注或引用原文" />
                     <Button x:Name="ClearPageButton"
                             Content="清空本页"
                             Click="OnClearPageClick"
                             Style="{StaticResource GhostButtonStyle}" />
+                    <TextBlock x:Name="SelectionStateText"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextTrimming="CharacterEllipsis"
+                               Text="未选中标注。" />
                 </StackPanel>
 
                 <Grid ColumnSpacing="10">
@@ -222,6 +248,7 @@
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <Border Width="10"
                                                                 Height="10"
@@ -241,6 +268,12 @@
                                                                        TextWrapping="Wrap" />
                                                         </StackPanel>
                                                         <Button Grid.Column="2"
+                                                                Content="选中"
+                                                                Tag="{x:Bind Id}"
+                                                                Click="OnSelectAnnotationClick"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                ToolTipService.ToolTip="在页面上选中这条标注，然后用工具栏拖动、缩放、改色或编辑备注" />
+                                                        <Button Grid.Column="3"
                                                                 Content="删除"
                                                                 Tag="{x:Bind Id}"
                                                                 Click="OnDeleteAnnotationClick"

@@ -33,9 +33,9 @@ use gtk::pango;
 
 use super::AppState;
 use crate::backend::{
-    BibtexEntry, BibtexResult, CitationNode, CoreError, Draft, DraftSaveInput, DraftSection,
-    DraftSummary, DraftTemplate, DraftVersionSummary, LatexCompileError, LatexCompileResult,
-    ProjectSummary, StoredPaper,
+    Bibliography, BibliographyEntry, BibtexEntry, BibtexResult, CitationNode, CitationRenumber,
+    CoreError, Draft, DraftSaveInput, DraftSection, DraftSummary, DraftTemplate,
+    DraftVersionSummary, LatexCompileError, LatexCompileResult, ProjectSummary, StoredPaper,
 };
 use crate::format;
 
@@ -75,6 +75,8 @@ struct Model {
     papers: Vec<StoredPaper>,
     /// 当前草稿的结构化引用（`drafts.citations`）。
     citations: Vec<CitationNode>,
+    /// 当前草稿最近一次生成的参考文献表（`drafts.bibliography`，M3.4）。
+    bibliography: Option<Bibliography>,
     dirty: bool,
     available: bool,
     busy: bool,
@@ -144,6 +146,15 @@ struct Page {
     citation_status: gtk::Label,
     citation_list: gtk::ListBox,
     citation_empty: gtk::Label,
+    /// 参考文献页签（M3.4）：生成 / 追加到源码 / 重新编号与条目列表。
+    bibliography_button: gtk::Button,
+    bibliography_append: gtk::Button,
+    renumber_button: gtk::Button,
+    bibliography_count: gtk::Label,
+    bibliography_list: gtk::ListBox,
+    bibliography_empty: gtk::Label,
+    bibliography_error: gtk::Label,
+    bibliography_status: gtk::Label,
     /// 最近一次成功编译写出的临时 PDF；失败时保留，供「外部预览」继续打开。
     last_pdf: RefCell<Option<std::path::PathBuf>>,
     /// 是否检测到可用的 Tectonic；`false` 时编译按钮禁用，但源码编辑不受影响。
@@ -760,6 +771,112 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     citation_empty.set_widget_name("citation-empty");
     citation_page.append(&citation_empty);
 
+    // 参考文献（M3.4）：drafts.bibliography 按正文 marker 顺序给出条目与
+    // 可直接排版的 thebibliography；重新编号走 drafts.renumberCitations。
+    let bibliography_separator = gtk::Separator::new(gtk::Orientation::Horizontal);
+    bibliography_separator.set_margin_top(6);
+    citation_page.append(&bibliography_separator);
+
+    let bibliography_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let bibliography_caption = gtk::Label::new(Some("参考文献"));
+    bibliography_caption.add_css_class("writing-editor-caption");
+    bibliography_caption.set_xalign(0.0);
+    bibliography_head.append(&bibliography_caption);
+    let bibliography_count = gtk::Label::new(Some("—"));
+    bibliography_count.add_css_class("chip");
+    bibliography_count.add_css_class("writing-count");
+    bibliography_count.set_widget_name("bibliography-count");
+    bibliography_head.append(&bibliography_count);
+    let bibliography_button = gtk::Button::with_label("生成参考文献");
+    bibliography_button.add_css_class("quiet");
+    bibliography_button.set_widget_name("bibliography-build");
+    bibliography_button.set_tooltip_text(Some(
+        "调 drafts.bibliography：按正文里 marker 首次出现的顺序生成参考文献表；\
+         同一篇论文的多个标记会合并，后来者进别名。",
+    ));
+    bibliography_head.append(&bibliography_button);
+    let bibliography_append = gtk::Button::with_label("追加到 LaTeX 源码");
+    bibliography_append.add_css_class("quiet");
+    bibliography_append.set_widget_name("bibliography-append");
+    bibliography_append.set_sensitive(false);
+    bibliography_append.set_tooltip_text(Some(
+        "把 core 生成的 thebibliography 插到 \\end{document} 之前；\
+         已有的参考文献区块会先被替换，源码改动仍要在编辑器里保存。",
+    ));
+    bibliography_head.append(&bibliography_append);
+    let renumber_button = gtk::Button::with_label("重新编号");
+    renumber_button.add_css_class("quiet");
+    renumber_button.set_widget_name("citation-renumber");
+    renumber_button.set_tooltip_text(Some(
+        "先确认，再调 drafts.renumberCitations：只改正文里的 [P<n>] 标记，\
+         成功后写回编辑器并保存；引用账本由 core 维护。",
+    ));
+    bibliography_head.append(&renumber_button);
+    citation_page.append(&bibliography_head);
+
+    let bibliography_note = gtk::Label::new(Some(
+        "「生成参考文献」读取 core 的参考文献表（条目已按正文首次引用顺序排好、\
+         同篇论文合并别名）；「追加到 LaTeX 源码」只改编辑器里的源码，\
+         保存仍由你点「保存」或自动保存完成。",
+    ));
+    bibliography_note.add_css_class("faint");
+    bibliography_note.set_xalign(0.0);
+    bibliography_note.set_wrap(true);
+    citation_page.append(&bibliography_note);
+
+    let bibliography_error = gtk::Label::new(None);
+    bibliography_error.add_css_class("writing-error");
+    bibliography_error.set_xalign(0.0);
+    bibliography_error.set_wrap(true);
+    bibliography_error.set_visible(false);
+    bibliography_error.set_widget_name("bibliography-error");
+    citation_page.append(&bibliography_error);
+
+    let bibliography_status = gtk::Label::new(Some("尚未生成参考文献。"));
+    bibliography_status.add_css_class("faint");
+    bibliography_status.add_css_class("writing-version-status");
+    bibliography_status.set_xalign(0.0);
+    bibliography_status.set_wrap(true);
+    bibliography_status.set_widget_name("bibliography-status");
+    citation_page.append(&bibliography_status);
+
+    let bibliography_list = gtk::ListBox::new();
+    bibliography_list.add_css_class("writing-version-list");
+    bibliography_list.set_selection_mode(gtk::SelectionMode::None);
+    bibliography_list.set_widget_name("bibliography-list");
+    let bibliography_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(140)
+        .vexpand(true)
+        .child(&bibliography_list)
+        .build();
+    bibliography_scroll.set_has_frame(false);
+    bibliography_scroll.set_widget_name("bibliography-scroll");
+    citation_page.append(&bibliography_scroll);
+
+    let bibliography_empty = gtk::Label::new(Some(
+        "还没有参考文献。先在正文里插入引用（[P<n>]），再点「生成参考文献」。",
+    ));
+    bibliography_empty.add_css_class("faint");
+    bibliography_empty.add_css_class("writing-version-empty");
+    bibliography_empty.set_xalign(0.0);
+    bibliography_empty.set_wrap(true);
+    bibliography_empty.set_visible(false);
+    bibliography_empty.set_widget_name("bibliography-empty");
+    citation_page.append(&bibliography_empty);
+
+    // 引用页现在有两段（引用节点 + 参考文献），窗口矮时必须能滚动，
+    // 否则「生成参考文献」的结果会落在可视区外。
+    let citation_page_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .vexpand(true)
+        .child(&citation_page)
+        .build();
+    citation_page_scroll.set_has_frame(false);
+    citation_page_scroll.set_widget_name("citation-page-scroll");
+
     let compile_tab: gtk::Widget = gtk::Label::new(Some("编译预览")).upcast();
     let latex_tab: gtk::Widget = gtk::Label::new(Some("LaTeX 源码（主）")).upcast();
     let section_tab: gtk::Widget = gtk::Label::new(Some("章节内容")).upcast();
@@ -769,7 +886,7 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     tabs.append_page(&section_page, Some(&section_tab));
     tabs.append_page(&compile_scroll, Some(&compile_tab));
     tabs.append_page(&versions_page, Some(&versions_tab));
-    tabs.append_page(&citation_page, Some(&citation_tab));
+    tabs.append_page(&citation_page_scroll, Some(&citation_tab));
     let _ = tabs.set_current_page(Some(0));
     right.append(&tabs);
 
@@ -833,6 +950,14 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
         citation_status,
         citation_list,
         citation_empty,
+        bibliography_button,
+        bibliography_append,
+        renumber_button,
+        bibliography_count,
+        bibliography_list,
+        bibliography_empty,
+        bibliography_error,
+        bibliography_status,
         last_pdf: RefCell::new(None),
         engine_available: Cell::new(false),
         compile_busy: Cell::new(false),
@@ -843,6 +968,7 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
             versions: Vec::new(),
             papers: Vec::new(),
             citations: Vec::new(),
+            bibliography: None,
             dirty: false,
             available: false,
             busy: false,
@@ -1054,6 +1180,24 @@ fn wire_signals(page: &Rc<Page>) {
         });
     }
 
+    let bibliography_button = page.bibliography_button.clone();
+    {
+        let page = page.clone();
+        bibliography_button.connect_clicked(move |_| present_bibliography(&page));
+    }
+
+    let bibliography_append = page.bibliography_append.clone();
+    {
+        let page = page.clone();
+        bibliography_append.connect_clicked(move |_| append_bibliography(&page));
+    }
+
+    let renumber_button = page.renumber_button.clone();
+    {
+        let page = page.clone();
+        renumber_button.connect_clicked(move |_| confirm_renumber(&page));
+    }
+
     let tabs = page.tabs.clone();
     {
         let page = page.clone();
@@ -1169,6 +1313,8 @@ fn load_draft(page: &Rc<Page>, draft: Draft) {
     render_citations(page);
     page.citation_status
         .set_text("切到「结构化引用」页读取本稿的引用节点。");
+    // 参考文献同理：换稿后清空，避免上一稿的条目留在界面上。
+    reset_bibliography(page);
 }
 
 fn save_current(page: &Rc<Page>) -> bool {
@@ -2288,6 +2434,191 @@ fn insert_references(source: &str, block: &str) -> String {
     text
 }
 
+// ---- M3.4 参考文献（drafts.bibliography / drafts.renumberCitations）----
+//
+// core 已经按正文首次引用顺序排好条目、把重复引用收进 aliases；客户端再做一层
+// 防御性合并（旧 core 或异常数据仍可能发重复条目），并把缺题名、孤立标记转成
+// 可读的中文提示。参考文献只改 LaTeX 源码，引用账本始终由 core 维护。
+
+/// 同 `paperId` 的条目合并成一条：后来者的 marker 进别名，空字段用后面的非空值补齐。
+fn merge_bibliography_entries(entries: &[BibliographyEntry]) -> Vec<BibliographyEntry> {
+    let mut merged: Vec<BibliographyEntry> = Vec::new();
+    for entry in entries {
+        if entry.paper_id.trim().is_empty() {
+            merged.push(entry.clone());
+            continue;
+        }
+        let Some(existing) = merged
+            .iter_mut()
+            .find(|item| item.paper_id == entry.paper_id)
+        else {
+            merged.push(entry.clone());
+            continue;
+        };
+        for alias in std::iter::once(&entry.marker).chain(entry.aliases.iter()) {
+            let alias = alias.trim();
+            if alias.is_empty()
+                || alias == existing.marker.trim()
+                || existing.aliases.iter().any(|item| item == alias)
+            {
+                continue;
+            }
+            existing.aliases.push(alias.to_string());
+        }
+        if existing.key.trim().is_empty() {
+            existing.key = entry.key.clone();
+        }
+        if existing.authors.trim().is_empty() {
+            existing.authors = entry.authors.clone();
+        }
+        if existing.title.trim().is_empty() {
+            existing.title = entry.title.clone();
+        }
+        if existing.venue.trim().is_empty() {
+            existing.venue = entry.venue.clone();
+        }
+        if existing.year.is_none() {
+            existing.year = entry.year;
+        }
+        if existing.doi.trim().is_empty() {
+            existing.doi = entry.doi.clone();
+        }
+        if existing.url.trim().is_empty() {
+            existing.url = entry.url.clone();
+        }
+        if existing.text.trim().is_empty() {
+            existing.text = entry.text.clone();
+        }
+    }
+    merged
+}
+
+/// 条目正文：优先用 core 排好的 `text`，缺题名时退回 title / paperId，避免空行。
+fn bibliography_entry_body(entry: &BibliographyEntry) -> String {
+    if !entry.text.trim().is_empty() {
+        return entry.text.trim().to_string();
+    }
+    if !entry.title.trim().is_empty() {
+        return entry.title.trim().to_string();
+    }
+    if !entry.paper_id.trim().is_empty() {
+        return entry.paper_id.trim().to_string();
+    }
+    "（缺少题名）".to_string()
+}
+
+/// 列表行文案：`[i] 正文`，有别名时补一句，和 core 的 plainText 风格一致。
+fn bibliography_entry_line(index: usize, entry: &BibliographyEntry) -> String {
+    let mut line = format!("[{}] {}", index + 1, bibliography_entry_body(entry));
+    if !entry.aliases.is_empty() {
+        line.push_str(&format!("（别名 {}）", entry.aliases.join("、")));
+    }
+    line
+}
+
+/// 列表行的副标题：标记 / key / 年份 / DOI，缺什么就跳过什么。
+fn bibliography_entry_meta(entry: &BibliographyEntry) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !entry.marker.trim().is_empty() {
+        parts.push(format!("标记 {}", entry.marker.trim()));
+    }
+    if !entry.key.trim().is_empty() {
+        parts.push(format!("key {}", entry.key.trim()));
+    }
+    if let Some(year) = entry.year {
+        parts.push(year.to_string());
+    }
+    if !entry.doi.trim().is_empty() {
+        parts.push(format!("doi {}", entry.doi.trim()));
+    }
+    parts.join(" · ")
+}
+
+/// 把 core 返回的 `thebibliography` 合进源码：旧的 References 区块先整块删掉再重建。
+///
+/// `latex` 不是完整环境时返回 `None`，避免把半截文本写进源码。
+fn merge_bibliography(source: &str, latex: &str) -> Option<String> {
+    let latex = latex.trim();
+    if !latex.starts_with("\\begin{thebibliography}") || !latex.ends_with("\\end{thebibliography}")
+    {
+        return None;
+    }
+    let block = format!("{REFERENCES_HEADER}\n{latex}");
+    Some(insert_references(&strip_references(source), &block))
+}
+
+/// 孤立标记提示：正文里有、引用账本里没有的 `[P<n>]` 需要补引用或手工删。
+fn orphan_hint(markers: &[String]) -> Option<String> {
+    if markers.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = markers.iter().take(8).map(|item| item.as_str()).collect();
+    let tail = if markers.len() > shown.len() { " 等" } else { "" };
+    Some(format!(
+        "正文有 {} 个标记不在引用账本里：{}{}；请在「结构化引用」里补引用，或手工删掉这些标记。",
+        markers.len(),
+        shown.join("、"),
+        tail
+    ))
+}
+
+/// 缺题名提示：core 用 paperId 占位，提醒用户去文献库补元数据。
+fn bibliography_missing_hint(missing: &[String]) -> Option<String> {
+    if missing.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = missing.iter().take(6).map(|item| item.as_str()).collect();
+    let tail = if missing.len() > shown.len() { " 等" } else { "" };
+    Some(format!(
+        "其中 {} 篇缺题名，core 用 paperId 占位：{}{}；补齐文献元数据后重新生成即可。",
+        missing.len(),
+        shown.join("、"),
+        tail
+    ))
+}
+
+/// 重新编号的一句话总结；孤立标记单独提示，不让「0 处」看起来像成功。
+fn renumber_summary(mapping: &[CitationRenumber], orphans: &[String]) -> String {
+    let mut text = if mapping.is_empty() {
+        "正文里的标记已经连续，不需要重新编号。".to_string()
+    } else {
+        let pairs: Vec<String> = mapping
+            .iter()
+            .take(8)
+            .map(|item| format!("[P{}]→[P{}]", item.from_marker, item.to))
+            .collect();
+        let tail = if mapping.len() > pairs.len() { "…" } else { "" };
+        format!(
+            "已重新编号 {} 处：{}{tail}。",
+            mapping.len(),
+            pairs.join("、")
+        )
+    };
+    if let Some(hint) = orphan_hint(orphans) {
+        text.push(' ');
+        text.push_str(&hint);
+    }
+    text
+}
+
+fn bibliography_error_text(error: &CoreError) -> String {
+    match error.code() {
+        Some("method_not_found") => "当前 native core 还没有 drafts.bibliography / \
+             drafts.renumberCitations（需要 sciark-core 0.11.0），参考文献页签暂时只显示本地提示。"
+            .to_string(),
+        Some("not_found") => format!("找不到这份草稿，参考文献没有生成：{}", error.user_message()),
+        Some("unavailable") => format!(
+            "native core 暂时不可用，参考文献没有生成：{}",
+            error.user_message()
+        ),
+        _ if error.is_storage_error() => format!(
+            "core 读写存储失败，参考文献没有生成：{}",
+            error.user_message()
+        ),
+        _ => format!("生成参考文献失败：{}", error.user_message()),
+    }
+}
+
 fn char_to_byte(text: &str, chars: usize) -> usize {
     text.char_indices()
         .nth(chars)
@@ -2637,6 +2968,253 @@ fn render_citations(page: &Rc<Page>) {
     for (index, node) in nodes.iter().enumerate() {
         page.citation_list.append(&citation_row(page, index, node));
     }
+}
+
+/// 切到引用页后按需生成参考文献：读 core 的条目表并渲染成可读列表。
+fn present_bibliography(page: &Rc<Page>) {
+    if !page.model.borrow().available
+        || page.model.borrow().busy
+        || page.model.borrow().draft.is_none()
+    {
+        return;
+    }
+    let Some(draft_id) = citation_draft_id(page) else {
+        return;
+    };
+    page.bibliography_error.set_visible(false);
+    page.bibliography_status.set_text("正在按正文首次引用顺序生成参考文献…");
+    match page
+        .state
+        .client
+        .draft_bibliography(&page.project_id, &draft_id)
+    {
+        Ok(bibliography) => {
+            let merged = merge_bibliography_entries(&bibliography.entries);
+            let latex_ready = !bibliography.latex.trim().is_empty();
+            {
+                let mut model = page.model.borrow_mut();
+                model.bibliography = Some(Bibliography {
+                    entries: merged.clone(),
+                    latex: bibliography.latex.clone(),
+                    plain_text: bibliography.plain_text.clone(),
+                    missing_papers: bibliography.missing_papers.clone(),
+                });
+            }
+            render_bibliography(page);
+            page.bibliography_append.set_sensitive(latex_ready);
+            let source = buffer_text(&page.latex_view.buffer());
+            let nodes = page.model.borrow().citations.clone();
+            let orphans = orphan_citation_markers(&source, &nodes);
+            let mut status = if merged.is_empty() {
+                "没有生成条目：正文里还没有 [P<n>] 标记，或账本里的论文都已不在文献库。"
+                    .to_string()
+            } else {
+                format!("已生成 {} 条参考文献。", merged.len())
+            };
+            if !latex_ready && !merged.is_empty() {
+                status.push_str(" core 没有返回 thebibliography，暂时不能追加到源码。");
+            }
+            if let Some(hint) = bibliography_missing_hint(&bibliography.missing_papers) {
+                status.push(' ');
+                status.push_str(&hint);
+            }
+            if let Some(hint) = orphan_hint(&orphans) {
+                status.push(' ');
+                status.push_str(&hint);
+            }
+            page.bibliography_status.set_text(&status);
+        }
+        Err(error) => {
+            let message = bibliography_error_text(&error);
+            page.bibliography_error.set_text(&message);
+            page.bibliography_error.set_visible(true);
+            page.bibliography_status
+                .set_text("参考文献没有生成；引用与正文编辑不受影响。");
+        }
+    }
+}
+
+fn render_bibliography(page: &Rc<Page>) {
+    let entries = page
+        .model
+        .borrow()
+        .bibliography
+        .as_ref()
+        .map(|bibliography| merge_bibliography_entries(&bibliography.entries))
+        .unwrap_or_default();
+    clear_list(&page.bibliography_list);
+    page.bibliography_count
+        .set_text(&format!("{} 条", entries.len()));
+    page.bibliography_empty.set_visible(entries.is_empty());
+    for (index, entry) in entries.iter().enumerate() {
+        page.bibliography_list
+            .append(&bibliography_row(index, entry));
+    }
+}
+
+fn bibliography_row(index: usize, entry: &BibliographyEntry) -> gtk::ListBoxRow {
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(&format!("bibliography-row-{index}"));
+    row.set_activatable(false);
+    let layout = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    layout.set_margin_top(6);
+    layout.set_margin_bottom(6);
+    layout.set_margin_start(8);
+    layout.set_margin_end(8);
+    let number = gtk::Label::new(Some(&format!("[{}]", index + 1)));
+    number.add_css_class("writing-version-label");
+    number.set_width_chars(5);
+    layout.append(&number);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    let body = gtk::Label::new(Some(&bibliography_entry_line(index, entry)));
+    body.add_css_class("writing-version-label");
+    body.set_xalign(0.0);
+    body.set_wrap(true);
+    text.append(&body);
+    let meta_text = bibliography_entry_meta(entry);
+    if !meta_text.is_empty() {
+        let meta = gtk::Label::new(Some(&meta_text));
+        meta.add_css_class("faint");
+        meta.set_xalign(0.0);
+        meta.set_ellipsize(pango::EllipsizeMode::End);
+        text.append(&meta);
+    }
+    layout.append(&text);
+    row.set_child(Some(&layout));
+    row
+}
+
+/// 把 core 生成的 thebibliography 写进源码：替换旧的 References 区块，交给用户保存。
+fn append_bibliography(page: &Rc<Page>) {
+    let latex = page
+        .model
+        .borrow()
+        .bibliography
+        .as_ref()
+        .map(|bibliography| bibliography.latex.clone())
+        .unwrap_or_default();
+    if latex.trim().is_empty() {
+        page.bibliography_error.set_text(
+            "还没有可用的 thebibliography：先点「生成参考文献」，且正文里至少有一条引用。",
+        );
+        page.bibliography_error.set_visible(true);
+        return;
+    }
+    let source = buffer_text(&page.latex_view.buffer());
+    let Some(merged) = merge_bibliography(&source, &latex) else {
+        page.bibliography_error.set_text(
+            "core 返回的参考文献不是完整的 thebibliography 环境，没有写进源码。",
+        );
+        page.bibliography_error.set_visible(true);
+        return;
+    };
+    page.bibliography_error.set_visible(false);
+    if merged == source {
+        page.bibliography_status
+            .set_text("源码里的参考文献已经是最新的，没有改动。");
+        return;
+    }
+    set_buffer(&page.latex_view, &merged);
+    mark_dirty(page);
+    page.bibliography_status.set_text(
+        "参考文献已插入 LaTeX 源码（替换了旧的 References 区块），还没有保存；\
+         保存后才会写进 core。",
+    );
+}
+
+/// 重新编号会覆盖正文并立即保存，所以先弹确认对话框。
+fn confirm_renumber(page: &Rc<Page>) {
+    if !page.model.borrow().available
+        || page.model.borrow().busy
+        || page.model.borrow().draft.is_none()
+    {
+        return;
+    }
+    let dirty = page.model.borrow().dirty;
+    let detail = if dirty {
+        "正文有未保存修改：重新编号会用 core 返回的正文覆盖编辑器，并立即保存。"
+    } else {
+        "只改正文里的 [P<n>] 标记，不动引用账本；确认后写入编辑器并立即保存。"
+    };
+    let dialog = gtk::AlertDialog::builder()
+        .modal(true)
+        .message("按引用账本重新编号正文里的标记？")
+        .detail(detail)
+        .buttons(["取消", "重新编号"])
+        .cancel_button(0)
+        .default_button(0)
+        .build();
+    let page_for_dialog = page.clone();
+    let parent = page.latex_view.root().and_downcast::<gtk::Window>();
+    dialog.choose(
+        parent.as_ref(),
+        None::<&gtk::gio::Cancellable>,
+        move |result| {
+            if let Ok(choice) = result {
+                if choice == 1 {
+                    renumber_now(&page_for_dialog);
+                }
+            }
+        },
+    );
+}
+
+fn renumber_now(page: &Rc<Page>) {
+    let Some(draft_id) = citation_draft_id(page) else {
+        return;
+    };
+    let source = buffer_text(&page.latex_view.buffer());
+    if source.trim().is_empty() {
+        page.bibliography_status
+            .set_text("正文是空的，没有需要重新编号的标记。");
+        return;
+    }
+    match page
+        .state
+        .client
+        .renumber_citations(&page.project_id, &draft_id, &source)
+    {
+        Ok(result) => {
+            page.bibliography_error.set_visible(false);
+            let summary = renumber_summary(&result.mapping, &result.orphans);
+            if result.changed {
+                set_buffer(&page.latex_view, &result.text);
+                mark_dirty(page);
+                cancel_autosave(page);
+                let saved = save_current(page);
+                let suffix = if saved {
+                    ""
+                } else {
+                    "（保存失败，改动仍在编辑器里，请点「保存」重试）"
+                };
+                page.bibliography_status
+                    .set_text(&format!("{summary}{suffix}"));
+                page.citation_status.set_text(&summary);
+            } else {
+                page.bibliography_status.set_text(&summary);
+                page.citation_status.set_text(&summary);
+            }
+        }
+        Err(error) => {
+            let message = bibliography_error_text(&error);
+            page.bibliography_error.set_text(&message);
+            page.bibliography_error.set_visible(true);
+            page.bibliography_status
+                .set_text("重新编号没有执行，正文与引用账本都没有改动。");
+        }
+    }
+}
+
+/// 换草稿时清掉上一稿的参考文献，等用户在引用页重新生成。
+fn reset_bibliography(page: &Rc<Page>) {
+    page.model.borrow_mut().bibliography = None;
+    clear_list(&page.bibliography_list);
+    page.bibliography_count.set_text("—");
+    page.bibliography_empty.set_visible(false);
+    page.bibliography_error.set_visible(false);
+    page.bibliography_status.set_text("尚未生成参考文献。");
+    page.bibliography_append.set_sensitive(false);
 }
 
 fn citation_row(page: &Rc<Page>, index: usize, node: &CitationNode) -> gtk::ListBoxRow {
@@ -3180,6 +3758,13 @@ fn set_enabled(page: &Rc<Page>, enabled: bool) {
     page.citation_prefix.set_sensitive(enabled);
     page.citation_insert.set_sensitive(enabled);
     page.citation_list.set_sensitive(enabled);
+    page.bibliography_button.set_sensitive(enabled);
+    page.renumber_button.set_sensitive(enabled);
+    page.bibliography_list.set_sensitive(enabled);
+    // 「追加到源码」还取决于是否已生成 thebibliography，不能让 set_enabled 把它打开。
+    if !enabled {
+        page.bibliography_append.set_sensitive(false);
+    }
 }
 
 const TECTONIC_HINT: &str = "安装 Tectonic 后设置 SCIARK_TECTONIC 指向可执行文件（或加入 PATH）再重启应用；LaTeX 源码编辑与草稿保存不受影响。";
@@ -4234,5 +4819,127 @@ mod tests {
         let message = citation_error_text(&storage);
         assert!(message.contains("存储不可用"), "{message}");
         assert!(message.contains("存储恢复"), "{message}");
+    }
+
+    // ---- M3.4 参考文献 ----
+
+    fn bibliography_entry(paper_id: &str, marker: &str, text: &str) -> BibliographyEntry {
+        BibliographyEntry {
+            marker: marker.to_string(),
+            paper_id: paper_id.to_string(),
+            text: text.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn bibliography_entries_merge_duplicate_papers_into_aliases() {
+        // core 一般已经合并；旧 core 或异常数据发两条时客户端仍要合成一行。
+        let mut second = bibliography_entry("paper-1", "[P2]", "重复条目不该出现");
+        second.title = "补上的题名".to_string();
+        let entries = vec![
+            bibliography_entry("paper-1", "[P1]", "张三. 论文. 期刊, 2024."),
+            second,
+            bibliography_entry("paper-2", "[P3]", "李四. 另一篇. 会议, 2023."),
+        ];
+        let merged = merge_bibliography_entries(&entries);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].marker, "[P1]");
+        assert_eq!(merged[0].aliases, vec!["[P2]".to_string()]);
+        // 空字段用后来的非空值补齐，正文仍用第一条的 text。
+        assert_eq!(merged[0].title, "补上的题名");
+        assert_eq!(merged[0].text, "张三. 论文. 期刊, 2024.");
+        assert_eq!(merged[1].marker, "[P3]");
+        assert!(merged[1].aliases.is_empty());
+    }
+
+    #[test]
+    fn bibliography_entry_line_keeps_number_text_and_aliases() {
+        let mut entry = bibliography_entry("paper-1", "[P1]", "张三. 论文. 期刊, 2024.");
+        entry.aliases = vec!["[P4]".to_string()];
+        let line = bibliography_entry_line(0, &entry);
+        assert_eq!(line, "[1] 张三. 论文. 期刊, 2024.（别名 [P4]）");
+
+        // text 缺失时退回题名，题名也缺失时用 paperId，绝不出现空行。
+        let mut no_text = bibliography_entry("paper-9", "[P9]", "");
+        no_text.title = "只有题名".to_string();
+        assert_eq!(bibliography_entry_line(2, &no_text), "[3] 只有题名");
+        let bare = bibliography_entry("paper-8", "[P8]", "");
+        assert_eq!(bibliography_entry_line(0, &bare), "[1] paper-8");
+    }
+
+    #[test]
+    fn bibliography_merge_replaces_the_existing_block_and_keeps_the_tail() {
+        let source = "\\documentclass{article}\n\\begin{document}\n正文 [P1]。\n\
+                      \\section*{References}\n\\begin{thebibliography}{9}\n\
+                      \\bibitem{p1} 旧条目\n\\end{thebibliography}\n\\end{document}\n";
+        let latex = "\\begin{thebibliography}{99}\n\\bibitem{p1} 新条目\n\\end{thebibliography}";
+        let merged = merge_bibliography(source, latex).expect("完整环境应当合并成功");
+        assert_eq!(merged.matches("\\begin{thebibliography}").count(), 1);
+        assert_eq!(merged.matches("\\end{thebibliography}").count(), 1);
+        assert_eq!(merged.matches(REFERENCES_HEADER).count(), 1);
+        assert!(!merged.contains("旧条目"), "{merged}");
+        assert!(merged.contains("新条目"), "{merged}");
+        assert!(merged.ends_with("\\end{document}\n"), "{merged}");
+    }
+
+    #[test]
+    fn bibliography_merge_refuses_partial_latex() {
+        let source = "\\begin{document}\n正文\n\\end{document}";
+        // 半截文本 / 空返回都不能写进源码，否则用户要手工收拾坏掉的参考文献。
+        assert!(merge_bibliography(source, "").is_none());
+        assert!(merge_bibliography(source, "\\bibitem{p1} 裸条目").is_none());
+        assert!(merge_bibliography(
+            source,
+            "\\begin{thebibliography}{9}\n没结束"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn renumber_summary_reports_mapping_and_orphan_markers() {
+        let mapping = vec![
+            CitationRenumber {
+                id: "c1".into(),
+                from_marker: 2,
+                to: 1,
+            },
+            CitationRenumber {
+                id: "c2".into(),
+                from_marker: 5,
+                to: 2,
+            },
+        ];
+        let orphans = vec!["[P9]".to_string()];
+        let summary = renumber_summary(&mapping, &orphans);
+        assert!(summary.contains("已重新编号 2 处"), "{summary}");
+        assert!(summary.contains("[P2]→[P1]"), "{summary}");
+        assert!(summary.contains("[P5]→[P2]"), "{summary}");
+        assert!(summary.contains("不在引用账本里"), "{summary}");
+        assert!(summary.contains("[P9]"), "{summary}");
+    }
+
+    #[test]
+    fn renumber_summary_is_honest_when_nothing_changed() {
+        let summary = renumber_summary(&[], &[]);
+        assert!(summary.contains("不需要重新编号"), "{summary}");
+        assert!(!summary.contains("已重新编号"), "{summary}");
+        // 0 处但有孤立标记时，也必须有提示，不能让人以为一切正常。
+        let summary = renumber_summary(&[], &["[P7]".to_string()]);
+        assert!(summary.contains("不需要重新编号"), "{summary}");
+        assert!(summary.contains("[P7]"), "{summary}");
+    }
+
+    #[test]
+    fn bibliography_error_copy_is_honest_about_core_version() {
+        let missing_method = CoreError::Rejected {
+            code: "method_not_found".into(),
+            message: "未知方法 drafts.bibliography".into(),
+            detail: serde_json::Value::Null,
+        };
+        let message = bibliography_error_text(&missing_method);
+        assert!(message.contains("sciark-core 0.11.0"), "{message}");
+        assert!(message.contains("drafts.bibliography"), "{message}");
+        assert!(!message.contains("已生成"), "{message}");
     }
 }

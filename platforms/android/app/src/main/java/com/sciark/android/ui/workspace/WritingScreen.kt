@@ -21,6 +21,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +39,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.Bibliography
+import com.sciark.android.data.BibliographyUiState
 import com.sciark.android.data.CitationNode
 import com.sciark.android.data.CitationNodes
 import com.sciark.android.data.CitationText
@@ -60,6 +64,7 @@ import com.sciark.android.data.WritingText
 import com.sciark.android.data.WritingUiState
 import com.sciark.android.typeset.NativeTypeset
 import com.sciark.android.typeset.NativeTypesetUiState
+import com.sciark.android.typeset.TypesetOptions
 import com.sciark.android.ui.components.DemoCoreNotice
 import com.sciark.android.ui.components.EyebrowLabel
 import com.sciark.android.ui.components.ErrorNotice
@@ -132,6 +137,22 @@ data class WritingCallbacks(
     // M3.3 原生 PDF（非 LaTeX）与 LaTeX 源码导出。
     val onExportNativeTypeset: (Context) -> Unit = {},
     val onExportLatex: (Context) -> Unit = {},
+    // M3.4 排版设置（typeset.options，客户端 Sidecar，不经内核）。
+    val onTypesetFontSize: (Float) -> Unit = {},
+    val onTypesetLineSpacing: (Float) -> Unit = {},
+    val onTypesetMargin: (Float) -> Unit = {},
+    val onToggleToc: (Boolean) -> Unit = {},
+    val onTogglePageNumbers: (Boolean) -> Unit = {},
+    val onResetTypesetOptions: () -> Unit = {},
+    // M3.4 参考文献：drafts.bibliography / drafts.renumberCitations。
+    val onOpenBibliography: () -> Unit = {},
+    val onCloseBibliography: () -> Unit = {},
+    val onRetryBibliography: () -> Unit = {},
+    val onInsertBibliographyLatex: () -> Unit = {},
+    val onInsertBibliographyPlainText: () -> Unit = {},
+    val onRequestRenumber: () -> Unit = {},
+    val onConfirmRenumber: () -> Unit = {},
+    val onCancelRenumber: () -> Unit = {},
 )
 
 /**
@@ -207,6 +228,7 @@ fun WritingScreen(
             templates = writing.templates,
             versions = writing.versions,
             citations = writing.citations,
+            bibliography = writing.bibliography,
             restoring = writing.restoring,
             callbacks = callbacks,
         )
@@ -373,6 +395,7 @@ private fun DraftEditorCard(
     templates: TemplatesUiState,
     versions: VersionsUiState,
     citations: CitationUiState,
+    bibliography: BibliographyUiState,
     restoring: Boolean,
     callbacks: WritingCallbacks,
 ) {
@@ -513,6 +536,7 @@ private fun DraftEditorCard(
             Spacer(Modifier.height(16.dp))
             CitationNodePanel(
                 citations = citations,
+                bibliography = bibliography,
                 hasDraftId = editor.id != null,
                 callbacks = callbacks,
             )
@@ -806,6 +830,114 @@ private fun CitationPanel(
 }
 
 @Composable
+private fun TypesetOptionsEditor(
+    options: TypesetOptions,
+    callbacks: WritingCallbacks,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PaperWhite, MaterialTheme.shapes.small)
+            .border(1.dp, LineSoft, MaterialTheme.shapes.small)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel("排版设置")
+            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = callbacks.onResetTypesetOptions) {
+                Text("重置", style = MaterialTheme.typography.labelMedium, color = Muted)
+            }
+        }
+        Text(
+            text = "字号、行距与页边距只影响本机原生 PDF 导出；目录与页码写入页眉页脚。",
+            style = MaterialTheme.typography.labelSmall,
+            color = InkFaint,
+        )
+        Spacer(Modifier.height(6.dp))
+        TypesetSlider(
+            label = "正文字号",
+            valueLabel = "${options.fontSizeLabel()} pt",
+            value = options.fontSizePt,
+            range = TypesetOptions.MIN_FONT_SIZE..TypesetOptions.MAX_FONT_SIZE,
+            steps = 5,
+            onChange = callbacks.onTypesetFontSize,
+        )
+        TypesetSlider(
+            label = "行距",
+            valueLabel = options.lineSpacingLabel(),
+            value = options.lineSpacing,
+            range = TypesetOptions.MIN_LINE_SPACING..TypesetOptions.MAX_LINE_SPACING,
+            steps = 9,
+            onChange = callbacks.onTypesetLineSpacing,
+        )
+        TypesetSlider(
+            label = "页边距",
+            valueLabel = "${options.marginPt.toInt()} pt",
+            value = options.marginPt,
+            range = TypesetOptions.MIN_MARGIN..TypesetOptions.MAX_MARGIN,
+            steps = 17,
+            onChange = callbacks.onTypesetMargin,
+        )
+        TypesetSwitch(
+            label = "生成目录页",
+            checked = options.includeToc,
+            onChange = callbacks.onToggleToc,
+        )
+        TypesetSwitch(
+            label = "页脚页码（第 N 页）",
+            checked = options.pageNumbers,
+            onChange = callbacks.onTogglePageNumbers,
+        )
+    }
+}
+
+@Composable
+private fun TypesetSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = Ink)
+            Spacer(Modifier.weight(1f))
+            Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = PineDeep)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            steps = steps,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun TypesetSwitch(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Ink,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
 private fun NativeTypesetCard(
     native: NativeTypesetUiState,
     title: String,
@@ -845,6 +977,11 @@ private fun NativeTypesetCard(
             color = InkFaint,
         )
         Spacer(Modifier.height(10.dp))
+        TypesetOptionsEditor(
+            options = native.options,
+            callbacks = callbacks,
+        )
+        Spacer(Modifier.height(10.dp))
         PrimaryActionButton(
             text = when {
                 native.exporting -> "正在生成原生 PDF…"
@@ -855,6 +992,12 @@ private fun NativeTypesetCard(
                 callbacks.onExportNativeTypeset(context)
             },
             enabled = !native.exporting,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "当前设置：${native.options.summary()}",
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -927,6 +1070,7 @@ private fun NativeTypesetCard(
 @Composable
 private fun CitationNodePanel(
     citations: CitationUiState,
+    bibliography: BibliographyUiState,
     hasDraftId: Boolean,
     callbacks: WritingCallbacks,
 ) {
@@ -1093,9 +1237,252 @@ private fun CitationNodePanel(
             }
         }
 
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SelectChip(
+                selected = bibliography.open,
+                label = "生成参考文献",
+                onClick = callbacks.onOpenBibliography,
+            )
+            SelectChip(
+                selected = bibliography.renumberOpen,
+                label = "重新编号",
+                onClick = callbacks.onRequestRenumber,
+            )
+            Spacer(Modifier.weight(1f))
+            when {
+                bibliography.renumberOrphans.isNotEmpty() ->
+                    Pill("${bibliography.renumberOrphans.size} 个孤立标记", RustSoft, Rust)
+                bibliography.loaded ->
+                    Pill("${bibliography.total} 条 · [P]", PineSoft, PineDeep)
+                else -> Pill("drafts.bibliography", PineSoft, PineDeep)
+            }
+        }
+        if (bibliography.open) {
+            Spacer(Modifier.height(10.dp))
+            BibliographyPreviewCard(
+                bibliography = bibliography,
+                callbacks = callbacks,
+            )
+        }
+        if (bibliography.renumberOpen) {
+            Spacer(Modifier.height(10.dp))
+            RenumberPreviewCard(
+                bibliography = bibliography,
+                callbacks = callbacks,
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = callbacks.onToggleStructured) {
             Text("收起结构化引用", style = MaterialTheme.typography.labelMedium, color = Muted)
+        }
+    }
+}
+
+/** 参考文献预览：latex / plainText 两种形态，可插入源码或正文末尾。 */
+@Composable
+private fun BibliographyPreviewCard(
+    bibliography: BibliographyUiState,
+    callbacks: WritingCallbacks,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PaperWhite, MaterialTheme.shapes.small)
+            .border(1.dp, LineSoft, MaterialTheme.shapes.small)
+            .padding(12.dp),
+    ) {
+        var plainMode by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel("参考文献")
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (bibliography.loaded) "${bibliography.total} 条" else "drafts.bibliography",
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = callbacks.onCloseBibliography) {
+                Text("收起", style = MaterialTheme.typography.labelMedium, color = Muted)
+            }
+        }
+        when {
+            bibliography.loading -> LoadingLine("正在汇总参考文献…")
+
+            bibliography.error != null -> ErrorNotice(
+                message = bibliography.error,
+                onRetry = callbacks.onRetryBibliography,
+                title = "参考文献生成失败",
+            )
+
+            else -> {
+                bibliography.missingNotice?.let { notice ->
+                    Spacer(Modifier.height(6.dp))
+                    TintedNote(notice, GoldSoft, InkSoft)
+                }
+                bibliography.orphanNotice?.let { notice ->
+                    Spacer(Modifier.height(6.dp))
+                    TintedNote(notice, RustSoft, Rust)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip(
+                        selected = !plainMode,
+                        label = "LaTeX thebibliography",
+                        onClick = { plainMode = false },
+                    )
+                    SelectChip(
+                        selected = plainMode,
+                        label = "纯文本编号",
+                        onClick = { plainMode = true },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                val preview = if (plainMode) bibliography.previewPlainText() else bibliography.previewLatex()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .background(PaperRaised, MaterialTheme.shapes.small)
+                        .padding(10.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = preview.ifBlank { "尚无引用节点可生成参考文献。" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                if (bibliography.entries.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    bibliography.entries.forEach { entry ->
+                        Text(
+                            text = Bibliography.entryLabel(entry) +
+                                if (entry.aliases.isEmpty()) "" else " · 别名 ${entry.aliases.joinToString(" ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkFaint,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip(
+                        selected = false,
+                        label = "插入 LaTeX 源码",
+                        onClick = callbacks.onInsertBibliographyLatex,
+                    )
+                    SelectChip(
+                        selected = false,
+                        label = "插入正文末尾",
+                        onClick = callbacks.onInsertBibliographyPlainText,
+                    )
+                }
+                if (bibliography.lastInserted.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = bibliography.lastInserted,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PineDeep,
+                    )
+                }
+                if (bibliography.insertError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorNotice(
+                        message = bibliography.insertError,
+                        onRetry = callbacks.onInsertBibliographyLatex,
+                        title = "插入参考文献失败",
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 重新编号确认：先预览映射与孤立标记，确认后才写回正文。 */
+@Composable
+private fun RenumberPreviewCard(
+    bibliography: BibliographyUiState,
+    callbacks: WritingCallbacks,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(GoldSoft, MaterialTheme.shapes.small)
+            .border(1.dp, LineSoft, MaterialTheme.shapes.small)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EyebrowLabel("引用重新编号")
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "drafts.renumberCitations",
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSoft,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = callbacks.onCancelRenumber) {
+                Text("取消", style = MaterialTheme.typography.labelMedium, color = Muted)
+            }
+        }
+        when {
+            bibliography.renumberLoading -> LoadingLine("正在计算新的编号…")
+
+            bibliography.renumberError != null -> ErrorNotice(
+                message = bibliography.renumberError,
+                onRetry = callbacks.onRequestRenumber,
+                title = "重新编号失败",
+            )
+
+            bibliography.renumberReady -> {
+                Text(
+                    text = if (bibliography.renumberChanged) {
+                        "将按首次出现顺序重排 ${bibliography.renumberMapping.size} 处引用标记。"
+                    } else {
+                        "引用编号已连续，无需调整。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink,
+                )
+                if (bibliography.renumberMapping.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = bibliography.renumberMapping.joinToString(" · ") {
+                            "[P${it.from}] → [P${it.to}]"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSoft,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                bibliography.orphanNotice?.let { notice ->
+                    Spacer(Modifier.height(6.dp))
+                    TintedNote(notice, RustSoft, Rust)
+                }
+                Spacer(Modifier.height(8.dp))
+                TintedNote(
+                    text = "确认后写回正文并触发自动保存；写回前请确认正文已保存。",
+                    container = SignalSoft,
+                    contentColor = SignalDark,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip(
+                        selected = true,
+                        label = if (bibliography.renumberChanged) "确认写回" else "知道了",
+                        onClick = callbacks.onConfirmRenumber,
+                    )
+                }
+            }
+
+            else -> LoadingLine("准备重新编号…")
         }
     }
 }

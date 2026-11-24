@@ -1,0 +1,165 @@
+{
+  "contract": 1,
+  "version": "0.11.0",
+  "note": "Reference payloads for M3.4 (`drafts.bibliography`, `drafts.renumberCitations`, and the new `pages` / `includeNotes` options of `papers.annotatedPdf`). The wire shape of every existing call is unchanged: `includedPages` is the only new field, and it is empty whenever the whole document was exported. `pages` is a 1-based subset in the requested order; `includeNotes: false` renders highlight/ink/rect geometry only. Paths are Windows examples; the core returns an absolute path for the current platform. The client owns applying `text` from `renumberCitations` (it calls `drafts.save` only after the user confirms).",
+  "requests": [
+    {
+      "id": "drafts-bibliography-1",
+      "method": "drafts.bibliography",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7"
+      }
+    },
+    {
+      "id": "drafts-renumber-citations-1",
+      "method": "drafts.renumberCitations",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "draftId": "c6e29f1e-2fd4-4784-b081-86f5728448f7",
+        "text": "Section 1 [P7] ... Section 2 [P2] ... Section 3 [P9]\n\n```\ncode sample [P1]\n```\n\nA LaTeX cite \\citep[see][p. 3]{[P4]} stays as it is."
+      }
+    },
+    {
+      "id": "papers-annotated-pdf-pages-1",
+      "method": "papers.annotatedPdf",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "pages": [3, 1]
+      }
+    },
+    {
+      "id": "papers-annotated-pdf-geometry-1",
+      "method": "papers.annotatedPdf",
+      "params": {
+        "projectId": "9067fa7c-bfc4-4582-91c4-731d544ecac7",
+        "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+        "includeNotes": false
+      }
+    }
+  ],
+  "examples": {
+    "bibliography": {
+      "entries": [
+        {
+          "marker": "[P2]",
+          "paperId": "1d5c7a9e-4b6f-4c1e-9f0a-2b3c4d5e6f70",
+          "key": "hopper2023b",
+          "authors": "Grace Hopper",
+          "title": "Compilers and the craft",
+          "venue": "Proceedings of the ACM",
+          "year": 2023,
+          "doi": "10.1145/1234567.1234568",
+          "url": null,
+          "text": "Grace Hopper. Compilers and the craft. Proceedings of the ACM, 2023.",
+          "aliases": ["[P4]"]
+        },
+        {
+          "marker": "[P7]",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "key": "lovelace2024a",
+          "authors": "Ada Lovelace, Alan Turing, Barbara Liskov, Edsger Dijkstra, Grace Hopper, John von Neumann, et al.",
+          "title": "Digital transformation of research",
+          "venue": "Nature Machine Intelligence",
+          "year": 2024,
+          "doi": "10.1038/s42256-024-00001-2",
+          "url": "https://example.org/lovelace-2024",
+          "text": "Ada Lovelace, Alan Turing, Barbara Liskov, Edsger Dijkstra, Grace Hopper, John von Neumann, et al. Digital transformation of research. Nature Machine Intelligence, 2024.",
+          "aliases": []
+        }
+      ],
+      "latex": "\\begin{thebibliography}{99}\n\\bibitem{hopper2023b} Grace Hopper. Compilers and the craft. Proceedings of the ACM, 2023.\n\n\\bibitem{lovelace2024a} Ada Lovelace, Alan Turing, Barbara Liskov, Edsger Dijkstra, Grace Hopper, John von Neumann, et al. Digital transformation of research. Nature Machine Intelligence, 2024.\n\\end{thebibliography}",
+      "plainText": "[1] Grace Hopper. Compilers and the craft. Proceedings of the ACM, 2023.\n[2] Ada Lovelace, Alan Turing, Barbara Liskov, Edsger Dijkstra, Grace Hopper, John von Neumann, et al. Digital transformation of research. Nature Machine Intelligence, 2024.",
+      "missingPapers": []
+    },
+    "bibliographyMissingTitle": {
+      "entries": [
+        {
+          "marker": "[P7]",
+          "paperId": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "key": "p88e657ef-945b-4199-8e22-295f445cfb2b",
+          "authors": "",
+          "title": "88e657ef-945b-4199-8e22-295f445cfb2b",
+          "venue": "",
+          "year": null,
+          "doi": null,
+          "url": null,
+          "text": "88e657ef-945b-4199-8e22-295f445cfb2b.",
+          "aliases": []
+        }
+      ],
+      "latex": "\\begin{thebibliography}{99}\n\\bibitem{p88e657ef-945b-4199-8e22-295f445cfb2b} 88e657ef-945b-4199-8e22-295f445cfb2b.\n\\end{thebibliography}",
+      "plainText": "[1] 88e657ef-945b-4199-8e22-295f445cfb2b.",
+      "missingPapers": ["88e657ef-945b-4199-8e22-295f445cfb2b"]
+    },
+    "emptyBibliography": {
+      "entries": [],
+      "latex": "\\begin{thebibliography}{99}\n\\end{thebibliography}",
+      "plainText": "",
+      "missingPapers": []
+    },
+    "renumberCitations": {
+      "text": "Section 1 [P1] ... Section 2 [P2] ... Section 3 [P9]\n\n```\ncode sample [P1]\n```\n\nA LaTeX cite \\citep[see][p. 3]{[P4]} stays as it is.",
+      "changed": true,
+      "mapping": [
+        { "id": "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c", "from": 7, "to": 1 },
+        { "id": "3f8b2f5a-2a44-4d47-9f8c-0f4e6f0b2c11", "from": 2, "to": 2 },
+        { "id": "[P9]", "from": 9, "to": 9 }
+      ],
+      "orphans": ["[P9]"]
+    },
+    "renumberCitationsOrphansOnly": {
+      "text": "Only orphans here: [P9] and [P12].",
+      "changed": false,
+      "mapping": [
+        { "id": "[P9]", "from": 9, "to": 9 },
+        { "id": "[P12]", "from": 12, "to": 12 }
+      ],
+      "orphans": ["[P9]", "[P12]"]
+    },
+    "annotatedPdf": {
+      "annotations": 2,
+      "pages": 2,
+      "path": "C:\\Users\\me\\Documents\\SciArk\\exports\\88e657ef-945b-4199-8e22-295f445cfb2b-annotated.pdf",
+      "includedPages": [3, 1]
+    },
+    "annotatedPdfFull": {
+      "annotations": 2,
+      "pages": 12,
+      "path": "C:\\Users\\me\\Documents\\SciArk\\exports\\88e657ef-945b-4199-8e22-295f445cfb2b-annotated.pdf",
+      "includedPages": []
+    },
+    "empty": {
+      "annotations": 0,
+      "entries": [],
+      "orphans": []
+    }
+  },
+  "errors": {
+    "unknown_draft": {
+      "code": "not_found",
+      "message": "draft not found: c6e29f1e-2fd4-4784-b081-86f5728448f7"
+    },
+    "missing_draft_id": {
+      "code": "invalid_params",
+      "message": "params.draftId must be a non-empty string"
+    },
+    "missing_renumber_text": {
+      "code": "invalid_params",
+      "message": "invalid drafts.renumberCitations params: missing field `text`"
+    },
+    "empty_pages": {
+      "code": "invalid_params",
+      "message": "params.pages must list at least one page number that the PDF has"
+    },
+    "unknown_paper": {
+      "code": "not_found",
+      "message": "paper not found in the native database: 88e657ef-945b-4199-8e22-295f445cfb2b"
+    },
+    "unknown_project": {
+      "code": "not_found",
+      "message": "project not found in the native database: 9067fa7c-bfc4-4582-91c4-731d544ecac7"
+    }
+  }
+}

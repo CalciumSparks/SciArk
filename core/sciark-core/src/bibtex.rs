@@ -50,17 +50,21 @@ pub struct BibtexResult {
     pub thebibliography: String,
 }
 
+/// One row of the schema-tolerant `papers` table.
+///
+/// Shared with [`crate::references`]: the M3.4 bibliography needs the same
+/// tolerant read as `papers.bibtex`, but must skip unknown ids instead of failing.
 #[derive(Debug, Clone)]
-struct PaperRecord {
-    id: String,
-    title: String,
-    authors: Vec<String>,
-    year: Option<i64>,
-    venue: String,
-    doi: Option<String>,
-    url: Option<String>,
-    abstract_text: String,
-    metadata: Value,
+pub(crate) struct PaperRecord {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) authors: Vec<String>,
+    pub(crate) year: Option<i64>,
+    pub(crate) venue: String,
+    pub(crate) doi: Option<String>,
+    pub(crate) url: Option<String>,
+    pub(crate) abstract_text: String,
+    pub(crate) metadata: Value,
 }
 
 fn invalid(message: impl Into<String>) -> CoreError {
@@ -131,16 +135,20 @@ fn readable_papers_columns(conn: &Connection) -> Result<Option<Vec<String>>, Cor
     Ok(Some(columns))
 }
 
-fn fetch_papers(
+/// Read the requested papers without failing on ids that are not in the database.
+///
+/// An absent `papers` table yields an empty map. Strict callers (`papers.bibtex`)
+/// turn a missing id into `not_found`; the M3.4 bibliography skips unknown papers.
+pub(crate) fn fetch_papers_optional(
     conn: &Connection,
     project_id: &str,
     ids: &[String],
-) -> Result<Vec<PaperRecord>, CoreError> {
+) -> Result<HashMap<String, PaperRecord>, CoreError> {
     if ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok(HashMap::new());
     }
     let Some(columns) = readable_papers_columns(conn)? else {
-        return Err(not_found(&ids[0]));
+        return Ok(HashMap::new());
     };
     let has = |name: &str| columns.iter().any(|column| column == name);
     let authors = if has("authors") {
@@ -218,10 +226,22 @@ fn fetch_papers(
         found.insert(record.id.clone(), record);
     }
 
+    Ok(found)
+}
+
+fn fetch_papers(
+    conn: &Connection,
+    project_id: &str,
+    ids: &[String],
+) -> Result<Vec<PaperRecord>, CoreError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found = fetch_papers_optional(conn, project_id, ids)?;
     let mut ordered = Vec::with_capacity(ids.len());
     for id in ids {
-        match found.get(id).cloned() {
-            Some(record) => ordered.push(record),
+        match found.get(id) {
+            Some(record) => ordered.push(record.clone()),
             None => return Err(not_found(id)),
         }
     }
@@ -270,7 +290,7 @@ fn metadata_string(metadata: &Value, key: &str) -> Option<String> {
     }
 }
 
-fn one_line(value: &str) -> String {
+pub(crate) fn one_line(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -368,7 +388,7 @@ fn unique_key(base: &str, used: &mut HashSet<String>) -> String {
     }
 }
 
-fn escape_latex(value: &str) -> String {
+pub(crate) fn escape_latex(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {

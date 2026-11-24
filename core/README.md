@@ -625,10 +625,45 @@ functions and only system-import DLLs (`kernel32`, `msvcrt`, `ntdll`, `WS2_32`,
 so no MSVC redistributable is required.
 
 The M3.3 iteration re-ran `cargo test --offline` (211 passed, see above) and
-`cargo clippy --offline --all-targets -- -D warnings` on 2026-11-24. The DLL/JNI rows
-still describe the M2.5 artifacts; the M3.3 `sciark_core.dll` and Android
-`libsciark_jni.so` are rebuilt and re-checked separately, and M3.3 adds no new C ABI
-export (annotations and citations travel through the same JSON `dispatch` entry point).
+`cargo clippy --offline --all-targets -- -D warnings` on 2026-11-24. The M3.4 iteration
+re-ran the same commands (244 passed, 85 lib + 14 contract + 7 ffi + 9/9/8/10/9/7/5/8
+per contract mate + 5/13/19/23/13 per milestone suite). The DLL/JNI rows
+still describe the M2.5 artifacts; the M3.3/M3.4 `sciark_core.dll` and Android
+`libsciark_jni.so` are rebuilt and re-checked separately, and neither milestone adds a
+new C ABI export (annotations, citations, bibliography and renumbering travel through
+the same JSON `dispatch` entry point).
+
+## M3.4: annotation editing, bibliography and renumbering
+
+M3.4 shipped `core.version` `0.11.0` (contract still `1`). No new crates: the
+bibliography renderer reuses the existing `bibtex` helpers, which were widened to
+`pub(crate)` and split into a lenient `fetch_papers_optional` loader.
+
+- **`papers.annotatedPdf`** now takes optional `pages` (1-based, duplicates collapse to
+  their first occurrence) and `includeNotes` (default `true`). `includedPages` reports
+  the real output order — `[]` for a full export, `[3,1]` for a reordered subset. Page
+  selection is best-effort: a flat `/Pages` parent is reordered as requested, a nested
+  tree falls back to document order and `includedPages` still tells the truth. A
+  zero-annotation full export remains a byte-for-byte copy of the attachment.
+- **`drafts.bibliography`** — `{projectId,draftId}` → `{entries,latex,plainText,
+  missingPapers}`. Entries are ordered by the first citation in the draft, repeated
+  markers of one paper merge into `aliases`, authors beyond six are truncated, and the
+  LaTeX block is `\begin{thebibliography}{99}` with `\bibitem` keys escaped (the older
+  `papers.bibtex` keeps its `{200}` header). Caps: 500 entries, 2000 chars each.
+  Unregistered `[P<n>]` markers are reported in `missingPapers` instead of failing.
+- **`drafts.renumberCitations`** — `{projectId,draftId,text}` → `{text,changed,mapping,
+  orphans}`. Rewrites only ASCII `[P<n>]` markers in first-appearance order, leaves
+  fenced code blocks and `\cite{}` untouched, and is deliberately lenient for an
+  unsaved draft (every marker becomes an `orphan`, the text is returned unchanged).
+- Typesetting stays client-side: desktop uses `latex.compile`, Android uses its native
+  `PdfDocument` and labels the output 「原生 PDF（非 LaTeX）」.
+
+Verification: `cargo test --offline` 244 passed; `cargo fmt --all --check` and
+`cargo clippy --offline --all-targets -- -D warnings` clean; `tests/m3_4.rs` (23 checks)
+plus `platforms/shared/native-m3_4.sample.json` (4 requests / 8 responses / 6 errors)
+pin the wire shapes. Lead re-verified through the CLI: `[P5]`→`[P1]` / `[P1]`→`[P2]`
+rewrite with `changed=true`, alias merge into one entry, and a `pages:[3,1]` export that
+`pdfinfo` reads as a 2-page A4 file.
 
 ### Environment caveat
 

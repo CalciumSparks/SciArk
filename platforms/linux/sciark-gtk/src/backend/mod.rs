@@ -931,6 +931,323 @@ pub struct CitationDelete {
     pub citations: Vec<CitationNode>,
 }
 
+/// 归一化矩形：坐标是页面宽高的 0..1 比例，原点在左上角（契约 M3.3）。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NormRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl NormRect {
+    pub fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
+        Self { x, y, w, h }
+    }
+
+    /// 两个对角点围成的矩形（拖动时用），始终返回非负的宽高。
+    pub fn from_corners(x0: f64, y0: f64, x1: f64, y1: f64) -> Self {
+        Self {
+            x: x0.min(x1),
+            y: y0.min(y1),
+            w: (x1 - x0).abs(),
+            h: (y1 - y0).abs(),
+        }
+    }
+
+    pub fn right(&self) -> f64 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f64 {
+        self.y + self.h
+    }
+
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    }
+
+    /// 四个角的并集，用于多矩形（`quads`）的命中测试与外接框。
+    pub fn union(&self, other: &Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        let right = self.right().max(other.right());
+        let bottom = self.bottom().max(other.bottom());
+        Self::new(x, y, right - x, bottom - y)
+    }
+}
+
+/// 归一化点：0..1 比例，原点在左上角。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NormPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl NormPoint {
+    pub fn new(x: f64, y: f64) -> Self {
+        Self {
+            x: clamp_unit(x),
+            y: clamp_unit(y),
+        }
+    }
+}
+
+/// 把一个任意实数夹到 0..1；界面坐标越界（拖出页面）时也要能收敛回契约范围。
+pub fn clamp_unit(value: f64) -> f64 {
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(0.0, 1.0)
+    }
+}
+
+/// 契约里的缺省标注颜色与不透明度（core 的 `DEFAULT_*` 同值）。
+pub const DEFAULT_ANNOTATION_COLOR: &str = "#f2c14e";
+pub const DEFAULT_ANNOTATION_OPACITY: f64 = 0.35;
+pub const DEFAULT_ANNOTATION_STROKE: f64 = 0.003;
+
+/// `papers.annotations` / `papers.saveAnnotation` 里的一条标注（M3.3，契约 v1）。
+///
+/// 界面「回传收到的对象」而不是重新拼一个：`id`/`createdAt`/`updatedAt` 由服务端
+/// 维护，`paperId` 必须与请求参数一致。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperAnnotation {
+    /// 空表示新建：`id` 与时间戳由 core 生成，请求里不出现该字段。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default)]
+    pub paper_id: String,
+    /// 1 基页码。
+    #[serde(default)]
+    pub page: u32,
+    /// `highlight` / `ink` / `note` / `rect`。
+    #[serde(default)]
+    pub kind: String,
+    /// `#rrggbb`，小写。
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub opacity: f64,
+    /// `highlight`/`rect`/`note` 必填，`ink` 为 null。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect: Option<NormRect>,
+    /// 有 `rect` 时至少一项；缺省由 core 存成 `[rect]`。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quads: Vec<NormRect>,
+    /// `ink` 需要 2..4000 个点，其它类型为空。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<NormPoint>,
+    #[serde(default)]
+    pub stroke_width: f64,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub quote: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub updated_at: String,
+}
+
+impl PaperAnnotation {
+    /// 新建一条标注的骨架：只填界面能决定的字段，其余走 core 缺省值
+    /// （颜色 `#f2c14e`、不透明度 0.35、笔宽 0.003）。
+    pub fn draft(paper_id: &str, page: u32, kind: &str) -> Self {
+        Self {
+            paper_id: paper_id.to_string(),
+            page: page,
+            kind: kind.to_string(),
+            color: DEFAULT_ANNOTATION_COLOR.to_string(),
+            opacity: DEFAULT_ANNOTATION_OPACITY,
+            stroke_width: DEFAULT_ANNOTATION_STROKE,
+            ..Self::default()
+        }
+    }
+
+    /// 命中所用的外接框：`rect` 与 `quads` 的并集，`ink` 用点集的包围盒。
+    pub fn bounds(&self) -> Option<NormRect> {
+        let mut bounds: Option<NormRect> = match &self.rect {
+            Some(rect) => Some(*rect),
+            None => None,
+        };
+        for quad in &self.quads {
+            bounds = Some(match bounds {
+                Some(current) => current.union(quad),
+                None => *quad,
+            });
+        }
+        if let Some(first) = self.points.first() {
+            let mut boxed = NormRect::new(first.x, first.y, 0.0, 0.0);
+            for point in &self.points[1..] {
+                boxed = boxed.union(&NormRect::new(point.x, point.y, 0.0, 0.0));
+            }
+            bounds = Some(match bounds {
+                Some(current) => current.union(&boxed),
+                None => boxed,
+            });
+        }
+        bounds
+    }
+
+    /// 点击是否落在标注上。`ink` 用点集包围盒，其它类型用外接框；
+    /// `slack` 是命中宽容度（归一化单位），方便点中细线。
+    pub fn hit(&self, x: f64, y: f64, slack: f64) -> bool {
+        let Some(bounds) = self.bounds() else {
+            return false;
+        };
+        let padded = NormRect::new(
+            bounds.x - slack,
+            bounds.y - slack,
+            bounds.w + slack * 2.0,
+            bounds.h + slack * 2.0,
+        );
+        padded.contains(x, y)
+    }
+}
+
+/// `papers.annotations` 的返回体。空列表是合法状态（该论文还没有标注）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Annotations {
+    #[serde(default)]
+    pub annotations: Vec<PaperAnnotation>,
+}
+
+/// `papers.saveAnnotation` 的返回体：保存后的标注 + 该论文的最新列表。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationSave {
+    #[serde(default)]
+    pub annotation: PaperAnnotation,
+    #[serde(default)]
+    pub annotations: Vec<PaperAnnotation>,
+}
+
+/// `papers.deleteAnnotation` 的返回体：`deleted=false` 表示 id 本来就不存在（幂等）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationDelete {
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub annotations: Vec<PaperAnnotation>,
+}
+
+/// `papers.annotatedPdf` 的返回体：带标注的 PDF 副本。
+///
+/// `includedPages` 是 M3.4 新增字段（core 0.11.0）；旧 core 不返回它，
+/// 界面据此如实说明「页码范围没有被采纳」。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotatedPdf {
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub pages: usize,
+    #[serde(default)]
+    pub annotations: usize,
+    #[serde(default, deserialize_with = "deserialize_optional_pages")]
+    pub included_pages: Vec<u32>,
+}
+
+/// `includedPages` 缺省或为 `null` 时都当成「core 没有报告」，而不是解析失败。
+fn deserialize_optional_pages<'de, D>(deserializer: D) -> Result<Vec<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items
+            .into_iter()
+            .filter_map(|item| item.as_u64())
+            .filter_map(|page| u32::try_from(page).ok())
+            .collect(),
+        Some(other) => {
+            return Err(serde::de::Error::custom(format!(
+                "includedPages 应为数组，实际是 {other}"
+            )))
+        }
+    })
+}
+
+/// `drafts.bibliography` 里的一条参考文献（M3.4，契约 v1）。
+///
+/// `aliases` 是同一篇论文的其它 marker（正文里重复引用时后来者进别名），
+/// `text` 是可直接排版的「作者. 标题. 出处, 年份.」。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BibliographyEntry {
+    #[serde(default)]
+    pub marker: String,
+    #[serde(default)]
+    pub paper_id: String,
+    #[serde(default)]
+    pub key: String,
+    /// core 已经把作者拼成展示用的单行文本（`陈明, Wang Lei`），客户端不再拆分。
+    #[serde(default)]
+    pub authors: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub venue: String,
+    #[serde(default, deserialize_with = "deserialize_year")]
+    pub year: Option<i32>,
+    /// core 的 `doi` / `url` 是可选字符串，缺省会发 `null`；这里统一折成空串。
+    #[serde(default, deserialize_with = "deserialize_string_or_null")]
+    pub doi: String,
+    #[serde(default, deserialize_with = "deserialize_string_or_null")]
+    pub url: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+}
+
+/// `drafts.bibliography` 的返回体。`latex` 是完整的 `thebibliography` 环境。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Bibliography {
+    #[serde(default)]
+    pub entries: Vec<BibliographyEntry>,
+    #[serde(default)]
+    pub latex: String,
+    #[serde(default)]
+    pub plain_text: String,
+    #[serde(default)]
+    pub missing_papers: Vec<String>,
+}
+
+/// `drafts.renumberCitations.mapping` 的一项：`from` 是旧编号，`to` 是新编号。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationRenumber {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default, rename = "from")]
+    pub from_marker: i64,
+    #[serde(default)]
+    pub to: i64,
+}
+
+/// `drafts.renumberCitations` 的返回体。`orphans` 是正文有、账本没有的标记。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RenumberResult {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub changed: bool,
+    #[serde(default)]
+    pub mapping: Vec<CitationRenumber>,
+    #[serde(default)]
+    pub orphans: Vec<String>,
+}
+
 /// `latex.status` 的返回体（M3.1）。`available=false` 时 `reason` 说明原因。
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1035,6 +1352,19 @@ where
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(text),
         Some(other) => Some(other.to_string()),
+    })
+}
+
+/// 可选字符串折成 `String`：缺字段 / `null` / 非字符串都当成空串。
+fn deserialize_string_or_null<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(text)) => text,
+        Some(other) => other.to_string(),
     })
 }
 
@@ -1592,6 +1922,97 @@ impl<T: Transport> CoreClient<T> {
         decode(self.call(
             "drafts.deleteCitation",
             json!({ "projectId": project_id, "draftId": draft_id, "id": id }),
+        )?)
+    }
+
+    /// M3.4：读取某篇论文的全部标注（按页与创建时间排序由 core 决定）。
+    pub fn paper_annotations(
+        &self,
+        project_id: &str,
+        paper_id: &str,
+    ) -> Result<Vec<PaperAnnotation>, CoreError> {
+        let list: Annotations = decode(self.call(
+            "papers.annotations",
+            json!({ "projectId": project_id, "paperId": paper_id }),
+        )?)?;
+        Ok(list.annotations)
+    }
+
+    /// M3.4：新增或更新一条标注（带 `id` 即更新，服务端保留原 `createdAt`）。
+    ///
+    /// 传入的必须是界面上「收到的那个对象」：只改几何/颜色/备注，不重拼时间戳。
+    pub fn save_paper_annotation(
+        &self,
+        project_id: &str,
+        paper_id: &str,
+        annotation: &PaperAnnotation,
+    ) -> Result<AnnotationSave, CoreError> {
+        let annotation = serde_json::to_value(annotation)
+            .map_err(|err| CoreError::Decode(format!("无法序列化标注：{err}")))?;
+        decode(self.call(
+            "papers.saveAnnotation",
+            json!({ "projectId": project_id, "paperId": paper_id, "annotation": annotation }),
+        )?)
+    }
+
+    /// M3.4：删除一条标注。core 对不存在的 id 返回 `deleted=false` 而不是报错。
+    pub fn delete_paper_annotation(
+        &self,
+        project_id: &str,
+        paper_id: &str,
+        id: &str,
+    ) -> Result<AnnotationDelete, CoreError> {
+        decode(self.call(
+            "papers.deleteAnnotation",
+            json!({ "projectId": project_id, "paperId": paper_id, "id": id }),
+        )?)
+    }
+
+    /// M3.4：导出一份把标注压平进去的 PDF 副本。
+    ///
+    /// `pages` 是 1 基页号子集（空表示全文）；`include_notes` 默认 true。
+    /// 原 PDF 只读，导出写到课题目录下的新文件。
+    pub fn paper_annotated_pdf(
+        &self,
+        project_id: &str,
+        paper_id: &str,
+        pages: &[u32],
+        include_notes: bool,
+    ) -> Result<AnnotatedPdf, CoreError> {
+        let mut params = json!({
+            "projectId": project_id,
+            "paperId": paper_id,
+            "includeNotes": include_notes,
+        });
+        if !pages.is_empty() {
+            params["pages"] = json!(pages);
+        }
+        decode(self.call("papers.annotatedPdf", params)?)
+    }
+
+    /// M3.4：按正文里的 marker 顺序生成参考文献表。
+    pub fn draft_bibliography(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+    ) -> Result<Bibliography, CoreError> {
+        decode(self.call(
+            "drafts.bibliography",
+            json!({ "projectId": project_id, "draftId": draft_id }),
+        )?)
+    }
+
+    /// M3.4：把正文里的 `[P<n>]` 按引用账本重新编号。只返回新正文，
+    /// 是否写回草稿由界面在用户确认后自己 `drafts.save`。
+    pub fn renumber_citations(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        text: &str,
+    ) -> Result<RenumberResult, CoreError> {
+        decode(self.call(
+            "drafts.renumberCitations",
+            json!({ "projectId": project_id, "draftId": draft_id, "text": text }),
         )?)
     }
 
@@ -2358,6 +2779,144 @@ mod tests {
         assert_eq!(sent["method"], "drafts.deleteCitation");
         assert_eq!(sent["params"]["draftId"], "d-1");
         assert_eq!(sent["params"]["id"], "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c");
+    }
+
+    // ---- M3.4 ------------------------------------------------------------
+    //
+    // 共享参考 payload 固定了 M3.4 的字段：`drafts.bibliography` 的
+    // `{entries, latex, plainText, missingPapers}`、`drafts.renumberCitations` 的
+    // 数字型 `from`/`to`，以及 `papers.annotatedPdf` 的 `includedPages`。
+
+    /// M3.4 参考 payload（跨平台共享）。
+    const M34_SAMPLE: &str = include_str!("../../../../shared/native-m3_4.sample.json");
+
+    fn m34_example(name: &str) -> Value {
+        let sample: Value = serde_json::from_str(M34_SAMPLE).expect("M3.4 参考 payload 应是 JSON");
+        let value = &sample["examples"][name];
+        assert!(!value.is_null(), "M3.4 参考 payload 缺少 examples.{name}");
+        value.clone()
+    }
+
+    #[test]
+    fn bibliography_parses_the_shared_m34_payload() {
+        let (client, request) = capturing_client(m34_example("bibliography"));
+        let result = client
+            .draft_bibliography("p1", "d-1")
+            .expect("应解析参考文献");
+        assert_eq!(result.entries.len(), 2);
+        assert_eq!(result.entries[0].marker, "[P2]");
+        assert_eq!(result.entries[0].authors, "Grace Hopper");
+        assert_eq!(result.entries[0].year, Some(2023));
+        assert_eq!(result.entries[0].doi, "10.1145/1234567.1234568");
+        assert_eq!(result.entries[0].aliases, vec!["[P4]".to_string()]);
+        // `url: null` 不能把整条参考文献打成解析错误。
+        assert_eq!(result.entries[0].url, "");
+        assert_eq!(result.entries[1].marker, "[P7]");
+        assert_eq!(result.entries[1].year, Some(2024));
+        assert!(result.missing_papers.is_empty());
+        assert!(result.latex.starts_with("\\begin{thebibliography}{99}"));
+        assert!(result.latex.ends_with("\\end{thebibliography}"));
+        assert!(result.plain_text.starts_with("[1] Grace Hopper."));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.bibliography");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["draftId"], "d-1");
+    }
+
+    #[test]
+    fn bibliography_missing_title_payload_is_readable() {
+        let (client, _) = capturing_client(m34_example("bibliographyMissingTitle"));
+        let result = client
+            .draft_bibliography("p1", "d-1")
+            .expect("缺题名的条目也应解析");
+        assert_eq!(
+            result.missing_papers,
+            vec!["88e657ef-945b-4199-8e22-295f445cfb2b".to_string()]
+        );
+        assert_eq!(result.entries[0].year, None);
+        assert_eq!(result.entries[0].doi, "");
+        assert!(result.entries[0]
+            .key
+            .starts_with("p88e657ef-945b-4199-8e22-295f445cfb2b"));
+
+        // 正文没有任何引用时 core 返回空 entries + 空的 thebibliography。
+        let (client, _) = capturing_client(m34_example("emptyBibliography"));
+        let empty = client
+            .draft_bibliography("p1", "d-1")
+            .expect("空参考文献应解析");
+        assert!(empty.entries.is_empty());
+        assert!(empty.latex.contains("thebibliography"));
+    }
+
+    #[test]
+    fn renumber_citations_parse_numeric_mapping_and_orphans() {
+        let (client, request) = capturing_client(m34_example("renumberCitations"));
+        let text = "Section 1 [P7] ...";
+        let result = client
+            .renumber_citations("p1", "d-1", text)
+            .expect("应解析重新编号结果");
+        assert!(result.changed);
+        assert_eq!(result.mapping.len(), 3);
+        assert_eq!(result.mapping[0].from_marker, 7);
+        assert_eq!(result.mapping[0].to, 1);
+        assert_eq!(result.mapping[0].id, "b9a1f0c5-62a3-4fd4-9d7b-1c0e2f3a4b5c");
+        assert_eq!(result.orphans, vec!["[P9]".to_string()]);
+        assert!(result.text.contains("[P1]"));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "drafts.renumberCitations");
+        assert_eq!(sent["params"]["projectId"], "p1");
+        assert_eq!(sent["params"]["draftId"], "d-1");
+        assert_eq!(sent["params"]["text"], text);
+
+        // 只有孤立标记时 changed=false，客户端据此不写回、不保存。
+        let (client, _) = capturing_client(m34_example("renumberCitationsOrphansOnly"));
+        let result = client
+            .renumber_citations("p1", "d-1", "Only orphans here: [P9] and [P12].")
+            .expect("应解析");
+        assert!(!result.changed);
+        assert_eq!(result.orphans.len(), 2);
+    }
+
+    #[test]
+    fn annotated_pdf_sends_page_options_and_parses_included_pages() {
+        let (client, request) = capturing_client(m34_example("annotatedPdf"));
+        let export = client
+            .paper_annotated_pdf("p1", "paper-1", &[3, 1], true)
+            .expect("应解析导出结果");
+        assert_eq!(export.pages, 2);
+        assert_eq!(export.annotations, 2);
+        assert_eq!(export.included_pages, vec![3, 1]);
+        assert!(export.path.ends_with("-annotated.pdf"));
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "papers.annotatedPdf");
+        assert_eq!(sent["params"]["paperId"], "paper-1");
+        assert_eq!(sent["params"]["pages"], json!([3, 1]));
+        assert_eq!(sent["params"]["includeNotes"], true);
+
+        // 全文导出：pages 不出现，includedPages 为空数组。
+        let (client, request) = capturing_client(m34_example("annotatedPdfFull"));
+        let full = client
+            .paper_annotated_pdf("p1", "paper-1", &[], false)
+            .expect("全文导出应解析");
+        assert_eq!(full.pages, 12);
+        assert!(full.included_pages.is_empty());
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert!(sent["params"].get("pages").is_none(), "全部页时不发 pages");
+        assert_eq!(sent["params"]["includeNotes"], false);
+
+        // 0.10.0 的旧 core 不返回 includedPages，也不能当成错误。
+        let (client, _) = capturing_client(json!({
+            "path": "/tmp/x-annotated.pdf",
+            "pages": 1,
+            "annotations": 0
+        }));
+        let legacy = client
+            .paper_annotated_pdf("p1", "paper-1", &[], true)
+            .expect("缺 includedPages 的旧返回应可解析");
+        assert!(legacy.included_pages.is_empty());
     }
 
     #[test]

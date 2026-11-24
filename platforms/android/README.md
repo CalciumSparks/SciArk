@@ -867,3 +867,29 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   正则下崩溃（`\{[^}]+}` → `\{[^}]+\}`）。
 - 诚实边界：荧光笔由注入的指针事件驱动，未做真机多点触控/压感/手写笔倾角；排版是简化分页
   （无断词、无浮动体、无公式）；未覆盖 ARM64 真机。
+
+### M3.4 标注编辑、参考文献与排版选项（2026-11-25）
+
+- JNI：换成 core `0.11.0` 双 ABI（arm64 `12,901,192` B、x86_64 `12,829,632` B），
+  `campus`/`papers` 之外的 `drafts.bibliography`、`drafts.renumberCitations`、
+  `papers.annotatedPdf` 的 `pages`/`includeNotes` 均走真实内核，没有「内核较旧」回退。
+- 测试：**240 个 JVM 用例**（新增 52：`AnnotationsEditingTest` 15、`BibliographyTest` 11、
+  `CitationRenumberTest` 8、`TypesetOptionsTest` 9、`TypesetPaginationTest` 9），20 个套件、0 失败。
+- 产物：`app-debug.apk` **44,961,428 字节**，SHA-256
+  `28F37AFF02C1DCA9B9FAC78A6B0D05B3FD79754C1CC1DD4A7F7993860634AECB`。
+- 模拟器（`emulator-5554`，API 35 x86_64，1080×2400）：
+  1. 参考文献预览：真实 `\begin{thebibliography}{99}` + `\bibitem`，`[P3]` 与 `[P1]` 合并为一条
+     并显示别名（`m3_4-11-bibliography.png`）；
+  2. 重新编号：预览「将按首次出现顺序重排 2 处引用标记」、mapping `[P3]→[P1]`、孤儿 `[P24]`
+     提示；确认后正文写回、快照与「已重新编号 2 处引用」通知（`m3_4-12-renumber.png`、
+     `m3_4-13-renumber-applied.png`）；
+  3. 标注编辑：矩形新建/拖动都落库，拖动后 `createdAt` 保持 `16:17:24.359Z`（同 id 重发
+     `papers.saveAnnotation`）；橡皮擦删到「全部标注 · 0 条」，撤销恢复 1 条、重做可用
+     （`m3_4-15-pdf-annotate.png`、`m3_4-16-annotation-moved.png`、`m3_4-21-undo-erase.png`）；
+  4. 导出选项：自定义页 `1` + 不含备注 → 1 页副本；pypdf 独立解析为 A4、原文文字保留、
+     无 `/Annots`，内容流含 `0.949 0.7569 0.3059 rg` 与矩形算子（与 `#f2c14e` 一致，
+     `m3_4-17-export-options.png`、`m3_4-18-export-result.png`、`docs/screenshots/m3_4-annotated-sample.pdf`）；
+  5. 排版选项：12 pt / 1.5 / 72 pt、目录开、页码关 → 2 页 PDF，第 1 页「目录」带点线页码、
+     两页均无「第 N 页」页脚（`m3_4-09-typeset-options.png`、`docs/screenshots/m3_4-typeset-options.pdf`）。
+- 偏差：`BibliographyEntry` 的 `year` 为 `Long?`、`doi`/`url` 为 `String?`（按内核真实 JSON 修正）；
+  排版选项是会话内状态，重启回到 11/1.45/56/false/true，尚未跨进程持久化。

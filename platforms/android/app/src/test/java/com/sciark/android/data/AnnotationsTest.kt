@@ -168,7 +168,7 @@ class AnnotationsTest {
             CoreException("unknown_method", "unknown method: papers.annotations"),
         )
         assertTrue(message.contains("暂不可用"))
-        assertTrue(message.contains("core 0.10.0"))
+        assertTrue(message.contains("需 0.11.0"))
         assertTrue(message.contains("复跑"))
 
         val failure = CoreAvailability.describe(

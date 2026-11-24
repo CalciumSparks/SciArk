@@ -45,6 +45,8 @@ data class NativeTypesetUiState(
     val error: String = "",
     val latexPath: String = "",
     val latexError: String = "",
+    /** M3.4 排版设置：客户端持有，随导出面板展示，导出时映射为 TypesetMetrics。 */
+    val options: TypesetOptions = TypesetOptions(),
 )
 
 /** A4 595×842pt；版面参数集中在这里，渲染与测试共用同一套数值。 */
@@ -79,6 +81,8 @@ data class TypesetLine(
     val baselineY: Float,
     val bold: Boolean,
     val size: Float,
+    /** 段落中除末行外两端对齐；渲染器按 usableWidth 拉伸或补词距。 */
+    val justify: Boolean = false,
 )
 
 data class TypesetPage(
@@ -87,11 +91,20 @@ data class TypesetPage(
     val footer: String,
 )
 
+/** 目录条目：标题级别（1/2）与最终页码（1 起）。 */
+data class TypesetTocEntry(
+    val title: String,
+    val level: Int,
+    val page: Int,
+)
+
 data class TypesetLayoutResult(
     val pages: List<TypesetPage>,
     val metrics: TypesetMetrics,
     val engine: String,
     val empty: Boolean,
+    /** 本次是否生成了目录；没开目录时为空。 */
+    val toc: List<TypesetTocEntry> = emptyList(),
 )
 
 /** 文本测宽抽象：生产用 Paint.measureText，测试用固定字宽表。 */
@@ -229,7 +242,14 @@ object TypesetTextWrap {
     }
 }
 
-/** 分页：段落跨页继续，标题与后续内容尽量同页。 */
+/**
+ * 分页（M3.4）：
+ * - 标题不与后文分离：标题后至少留两行正文，否则整块换页；
+ * - 段落避免孤行/寡行：段首不落单（剩不足两行时先换页）、段尾不把一行留在下一页；
+ * - 正文除段落末行外两端对齐（TypesetLine.justify 由渲染器拉伸）；
+ * - 可选目录页：按最终物理页码生成「目录」，页码稳定（最多迭代三次）；
+ * - 页脚保持「SciArk · 原生 PDF（非 LaTeX） · 第 N 页」，关闭页码时只留引擎标识。
+ */
 object TypesetLayout {
     private data class Style(
         val size: Float,
@@ -239,15 +259,71 @@ object TypesetLayout {
         val gapAfter: Float,
     )
 
+    private data class HeadingRecord(val text: String, val level: Int, val page: Int)
+
+    private data class Flow(
+        val pages: MutableList<MutableList<TypesetLine>>,
+        val headings: List<HeadingRecord>,
+    )
+
+    private data class TocDraft(val title: String, val level: Int, val page: Int)
+
     fun layout(
         document: TypesetDocument,
         metrics: TypesetMetrics = TypesetMetrics(),
         measure: TypesetMeasure = CharAdvanceMeasure,
+        includeToc: Boolean = false,
+        pageNumbers: Boolean = true,
     ): TypesetLayoutResult {
         val blocks = TypesetMarkup.blocks(document)
+        val empty = blocks.isEmpty() || blocks.all { it.text.isBlank() }
+        if (empty) {
+            return TypesetLayoutResult(
+                pages = listOf(TypesetPage(0, emptyList(), footerOf(document, 0, pageNumbers))),
+                metrics = metrics,
+                engine = document.engine,
+                empty = true,
+            )
+        }
+
+        val flow = buildFlow(blocks, metrics, measure)
+        val tocPages = if (includeToc) buildTocPages(flow, metrics, measure) else emptyList()
+        val allPages = tocPages + flow.pages
+        val pages = allPages.mapIndexed { index, lines ->
+            TypesetPage(index = index, lines = lines, footer = footerOf(document, index, pageNumbers))
+        }
+        val toc = if (includeToc) {
+            flow.headings.map { heading ->
+                TypesetTocEntry(
+                    title = heading.text,
+                    level = heading.level,
+                    page = heading.page + tocPages.size + 1,
+                )
+            }
+        } else {
+            emptyList()
+        }
+        return TypesetLayoutResult(
+            pages = pages,
+            metrics = metrics,
+            engine = document.engine,
+            empty = false,
+            toc = toc,
+        )
+    }
+
+    private fun footerOf(document: TypesetDocument, index: Int, pageNumbers: Boolean): String =
+        if (pageNumbers) "${document.footer} · 第 ${index + 1} 页" else document.footer
+
+    private fun buildFlow(
+        blocks: List<TypesetBlock>,
+        metrics: TypesetMetrics,
+        measure: TypesetMeasure,
+    ): Flow {
         val pages = mutableListOf<MutableList<TypesetLine>>()
         var current = mutableListOf<TypesetLine>()
         var y = metrics.margin
+        val headings = mutableListOf<HeadingRecord>()
 
         fun flush() {
             if (current.isNotEmpty()) {
@@ -256,6 +332,8 @@ object TypesetLayout {
             }
             y = metrics.margin
         }
+
+        fun atTop(): Boolean = current.isEmpty() && y <= metrics.margin + 0.01f
 
         fun styleOf(kind: TypesetBlockKind): Style = when (kind) {
             TypesetBlockKind.TITLE -> Style(
@@ -269,14 +347,14 @@ object TypesetLayout {
                 size = metrics.heading1Size,
                 line = metrics.heading1Line,
                 bold = true,
-                gapBefore = if (current.isEmpty() && y == metrics.margin) 0f else metrics.headingGapBefore,
+                gapBefore = if (atTop()) 0f else metrics.headingGapBefore,
                 gapAfter = metrics.headingGapAfter,
             )
             TypesetBlockKind.HEADING2 -> Style(
                 size = metrics.heading2Size,
                 line = metrics.heading2Line,
                 bold = true,
-                gapBefore = if (current.isEmpty() && y == metrics.margin) 0f else metrics.headingGapBefore * 0.75f,
+                gapBefore = if (atTop()) 0f else metrics.headingGapBefore * 0.75f,
                 gapAfter = metrics.headingGapAfter,
             )
             TypesetBlockKind.REFERENCE -> Style(
@@ -309,50 +387,173 @@ object TypesetLayout {
             val isHeading = block.kind == TypesetBlockKind.TITLE ||
                 block.kind == TypesetBlockKind.HEADING1 ||
                 block.kind == TypesetBlockKind.HEADING2
-            if (isHeading && y > metrics.margin) {
+            val isBody = block.kind == TypesetBlockKind.PARAGRAPH ||
+                block.kind == TypesetBlockKind.REFERENCE
+
+            if (isHeading && !atTop()) {
                 y += style.gapBefore
             }
-            // 标题最多两行；如果剩余空间连「标题 + 一行正文」都放不下，直接换页。
-            val keepWithNext = style.line * lines.size + style.gapAfter +
-                (if (isHeading) metrics.bodyLine else 0f)
-            if (isHeading && y + keepWithNext > metrics.contentBottom && current.isNotEmpty()) {
-                flush()
-            }
-
-            lines.forEach { text ->
-                if (y + style.line > metrics.contentBottom && current.isNotEmpty()) {
+            if (isHeading) {
+                // 标题不孤行：标题 + 至少两行正文都放得下才留在本页。
+                val keep = style.line * lines.size + style.gapAfter + metrics.bodyLine * 2f
+                if (current.isNotEmpty() && y + keep > metrics.contentBottom) {
                     flush()
                 }
-                val baseline = y + style.size * 0.82f
-                current.add(TypesetLine(
-                    text = text,
-                    x = metrics.margin,
-                    baselineY = baseline,
-                    bold = style.bold,
-                    size = style.size,
-                ))
-                y += style.line
+                if (block.kind == TypesetBlockKind.HEADING1 || block.kind == TypesetBlockKind.HEADING2) {
+                    headings += HeadingRecord(
+                        text = block.text.trim(),
+                        level = if (block.kind == TypesetBlockKind.HEADING1) 1 else 2,
+                        page = pages.size,
+                    )
+                }
+            }
+
+            if (isBody) {
+                // 段首孤行：本页只剩一行可用空间时，整段挪到下一页。
+                if (current.isNotEmpty() && lines.size >= 3) {
+                    val room = ((metrics.contentBottom - y) / style.line).toInt()
+                    if (room < 2) flush()
+                }
+                var index = 0
+                while (index < lines.size) {
+                    if (current.isNotEmpty() && y + style.line > metrics.contentBottom) flush()
+                    val room = ((metrics.contentBottom - y) / style.line).toInt()
+                    var take = minOf(lines.size - index, room)
+                    if (take <= 0) {
+                        if (current.isEmpty()) take = 1 else {
+                            flush()
+                            continue
+                        }
+                    }
+                    val remaining = lines.size - index - take
+                    // 寡行：只差一行到页末时把最后两行一起挪到下一页。
+                    if (remaining == 1 && take >= 3) take -= 1
+                    for (i in 0 until take) {
+                        val lineIndex = index + i
+                        val text = lines[lineIndex]
+                        val lastOfParagraph = lineIndex == lines.size - 1
+                        current += TypesetLine(
+                            text = text,
+                            x = metrics.margin,
+                            baselineY = y + style.size * 0.82f,
+                            bold = style.bold,
+                            size = style.size,
+                            justify = block.kind == TypesetBlockKind.PARAGRAPH && !lastOfParagraph && text.length > 1,
+                        )
+                        y += style.line
+                    }
+                    index += take
+                    if (index < lines.size) flush()
+                }
+            } else {
+                lines.forEach { text ->
+                    if (current.isNotEmpty() && y + style.line > metrics.contentBottom) flush()
+                    current.add(
+                        TypesetLine(
+                            text = text,
+                            x = metrics.margin,
+                            baselineY = y + style.size * 0.82f,
+                            bold = style.bold,
+                            size = style.size,
+                        ),
+                    )
+                    y += style.line
+                }
             }
             y += style.gapAfter
         }
 
         flush()
-        if (pages.isEmpty()) {
-            pages.add(mutableListOf())
-        }
-        val built = pages.mapIndexed { index, lines ->
-            TypesetPage(
-                index = index,
-                lines = lines,
-                footer = "${document.footer} · 第 ${index + 1} 页",
+        if (pages.isEmpty()) pages.add(mutableListOf())
+        return Flow(pages = pages, headings = headings)
+    }
+
+    /** 目录页；页码取自最终物理页，页数变化时最多再迭代三次。 */
+    private fun buildTocPages(
+        flow: Flow,
+        metrics: TypesetMetrics,
+        measure: TypesetMeasure,
+    ): List<MutableList<TypesetLine>> {
+        var offset = 1
+        var pages = layoutToc(
+            entries = flow.headings.map { TocDraft(it.text, it.level, it.page + offset) },
+            metrics = metrics,
+            measure = measure,
+        )
+        repeat(3) {
+            val nextOffset = pages.size
+            if (nextOffset == offset) return pages
+            offset = nextOffset
+            pages = layoutToc(
+                entries = flow.headings.map { TocDraft(it.text, it.level, it.page + offset) },
+                metrics = metrics,
+                measure = measure,
             )
         }
-        return TypesetLayoutResult(
-            pages = built,
-            metrics = metrics,
-            engine = document.engine,
-            empty = blocks.isEmpty() || blocks.all { it.text.isBlank() },
+        return pages
+    }
+
+    private fun layoutToc(
+        entries: List<TocDraft>,
+        metrics: TypesetMetrics,
+        measure: TypesetMeasure,
+    ): List<MutableList<TypesetLine>> {
+        val pages = mutableListOf<MutableList<TypesetLine>>()
+        var current = mutableListOf<TypesetLine>()
+        var y = metrics.margin
+
+        fun flush() {
+            if (current.isNotEmpty()) {
+                pages.add(current)
+                current = mutableListOf()
+            }
+            y = metrics.margin
+        }
+
+        current += TypesetLine(
+            text = "目录",
+            x = metrics.margin,
+            baselineY = y + metrics.heading1Size * 0.82f,
+            bold = true,
+            size = metrics.heading1Size,
         )
+        y += metrics.heading1Line + metrics.headingGapAfter
+
+        if (entries.isEmpty()) {
+            current += TypesetLine(
+                text = "（正文暂无章节标题）",
+                x = metrics.margin,
+                baselineY = y + metrics.bodySize * 0.82f,
+                bold = false,
+                size = metrics.bodySize,
+            )
+            y += metrics.bodyLine
+        }
+
+        entries.forEach { entry ->
+            val indent = if (entry.level >= 2) "    " else ""
+            val head = "$indent${entry.title.trim()}"
+            val pageText = entry.page.toString()
+            val headWidth = measure.width(head, metrics.bodySize, false)
+            val pageWidth = measure.width(pageText, metrics.bodySize, false)
+            val dotWidth = measure.width("·", metrics.bodySize, false).coerceAtLeast(0.5f)
+            val room = metrics.usableWidth - headWidth - pageWidth - metrics.bodySize * 0.9f
+            val dots = if (room <= dotWidth) "" else "·".repeat((room / dotWidth).toInt().coerceIn(2, 200))
+            val text = if (dots.isEmpty()) "$head $pageText" else "$head $dots $pageText"
+            if (current.isNotEmpty() && y + metrics.bodyLine > metrics.contentBottom) flush()
+            current += TypesetLine(
+                text = text,
+                x = metrics.margin,
+                baselineY = y + metrics.bodySize * 0.82f,
+                bold = false,
+                size = metrics.bodySize,
+            )
+            y += metrics.bodyLine
+        }
+
+        if (current.isNotEmpty()) pages.add(current)
+        if (pages.isEmpty()) pages.add(mutableListOf())
+        return pages
     }
 }
 
