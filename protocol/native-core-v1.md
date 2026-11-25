@@ -1250,3 +1250,67 @@ Android exposes `typeset.options { fontSizePt: 10..13, lineSpacing: 1.0..2.0, ma
 includeToc: bool, pageNumbers: bool }` in its export sheet; the defaults stay 11 pt / 1.45 / 56 pt /
 false / true. The PDF footer keeps the 「非 LaTeX」 label and the page count, and the UI still
 offers LaTeX source export.
+
+## M4.1 additions (AI settings, contract still 1)
+
+Core performs no network I/O and never sees an API key. It persists only the non-secret shape of
+the chosen provider so the three clients agree on what is configured; the key and the HTTP call
+stay in the client process.
+
+`AiSettings` (settings.json → `ai`):
+
+```json
+{
+  "provider": "deepseek",
+  "baseUrl": "https://api.deepseek.com/v1",
+  "model": "deepseek-chat",
+  "temperature": 0.7,
+  "maxTokens": 2048,
+  "enabled": false
+}
+```
+
+Defaults: `provider=deepseek`, `baseUrl=https://api.deepseek.com/v1`, `model=deepseek-chat`,
+`temperature=0.7`, `maxTokens=2048`, `enabled=false`.
+
+- `ai.settings` → `{ settings }` — always returns a complete object (defaults filled in).
+- `ai.saveSettings { settings }` → `{ settings }` — validates, clamps, persists under `ai` in
+  `settings.json` while preserving every other key, and returns what was stored.
+
+Validation: `provider` is one of `deepseek|openai|custom`; `baseUrl` must be http(s) and at most
+300 chars with a trailing slash trimmed; `model` is 1..120 chars, trimmed; `temperature` is clamped
+to 0..2; `maxTokens` is clamped to 1..32768; `enabled` is a bool. Bad values answer
+`invalid_params` with the field name (for example `params.settings.provider must be one of ...`).
+
+### Client-side call shape (not a core method)
+
+`ai.test` and every chat action are client actions because they need the key. All three clients use
+the same request:
+
+```
+POST {baseUrl}/chat/completions
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{ "model": "<model>", "messages": [{ "role": "user", "content": "..." }],
+  "temperature": <t>, "max_tokens": <n>, "stream": false }
+```
+
+Success reads `choices[0].message.content`. Failures map to Chinese messages: 401 密钥无效或未授权,
+403 无权访问该模型, 404 地址或模型不存在, 429 请求过多, 5xx 服务端错误; the call times out at 60 s.
+Keys are stored only by the platform: WinUI uses DPAPI (`ProtectedData`, CurrentUser) beside the
+campus session file with the same candidate fallbacks; Android uses an Android Keystore AES/GCM key
+with the ciphertext in SharedPreferences; GTK writes `ai-key` inside the data directory with 0600
+permissions and the UI says plainly that it is a local file, not a system keychain.
+
+### Gate M4 AI refinement (client-side)
+
+`probe` summaries go to the model as strict JSON. The prompt carries the page title, URL, source,
+up to 10 forms with selectors, up to 8 candidates with selectors and at most 3 sample titles, and
+nothing else (≤ 2500 chars, never page text). The reply must be
+`{ "fields": { <one of the ten names>: "<selector>" | null }, "notes": "..." }`. The client keeps
+only selectors that actually appeared in the probe, keeps the heuristic value for anything missing,
+and stores the result with `generatedBy: "ai"` and `aiModel` set to the model identifier.
+
+Acceptance: `ai.test` pointed at a local stub on `127.0.0.1` must show the Authorization header and
+request body and render the returned text; no automated test may call a paid endpoint.

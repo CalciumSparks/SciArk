@@ -1,17 +1,24 @@
-//! Read-only access to the `settings.json` written by the Electron reference app.
+//! Read/write access to the `settings.json` written by the Electron reference app.
 //!
-//! The native launcher only needs `theme`, `locale` and `onboarded`. Everything else in
-//! that file (campus URLs, profile fields, model preferences) stays untouched and is
-//! never logged. Secrets live in `secrets.bin` / the OS keychain and are deliberately
-//! never opened by this module.
+//! The native launcher only needs `theme`, `locale`, `onboarded`, the M2.4 `campus`
+//! selection and the M4.1 `ai` block. Everything else in that file (campus URLs, profile
+//! fields, model preferences) stays untouched and is never logged. Secrets live in
+//! `secrets.bin` / the OS keychain and are deliberately never opened by this module: the
+//! AI API key stays in the client process, `ai` only carries the non-secret provider
+//! shape.
 
 use std::fs;
 use std::path::Path;
 
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
 
 use crate::error::CoreError;
-use crate::model::{CampusSchoolSelection, CampusSettings, Settings, Theme, DEFAULT_LOCALE};
+use crate::model::{
+    AiSettings, CampusSchoolSelection, CampusSettings, Settings, Theme, AI_PROVIDERS,
+    DEFAULT_AI_TEMPERATURE, DEFAULT_LOCALE, MAX_AI_BASE_URL_LEN, MAX_AI_MAX_TOKENS,
+    MAX_AI_MODEL_LEN, MIN_AI_MAX_TOKENS,
+};
 
 /// Settings files larger than this are ignored instead of loaded into memory.
 pub const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
@@ -58,6 +65,7 @@ fn parse_settings(value: &Value) -> Settings {
         locale,
         onboarded,
         campus: parse_campus(value),
+        ai: parse_ai(value),
     }
 }
 
@@ -80,6 +88,123 @@ pub fn load_campus_school(data_dir: &Path) -> Option<CampusSchoolSelection> {
     load_settings(data_dir)
         .campus
         .and_then(|campus| campus.school)
+}
+
+/// Read the M4.1 `ai` block. Missing sections, missing fields and unusable stored values
+/// all fall back to the contract defaults, so `ai.settings` always answers completely.
+fn parse_ai(value: &Value) -> AiSettings {
+    value
+        .get("ai")
+        .cloned()
+        .and_then(|ai| serde_json::from_value::<AiSettings>(ai).ok())
+        .map(AiSettings::normalized)
+        .unwrap_or_default()
+}
+
+/// The persisted AI selection (defaults filled in).
+pub fn load_ai_settings(data_dir: &Path) -> AiSettings {
+    load_settings(data_dir).ai
+}
+
+/// `ai.saveSettings` parameters. `projectId` is accepted for symmetry with the other
+/// native methods and validated when present, but AI settings are profile-global.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveAiSettingsParams {
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Required; omitted here and enforced by [`validate_save_ai_settings`].
+    #[serde(default)]
+    pub settings: Option<AiSettings>,
+}
+
+/// Validate and clamp one AI selection. Bad values are `invalid_params` and name the
+/// offending field (`params.settings.<field>`), matching the M4.1 contract examples.
+pub fn validate_ai_settings(settings: AiSettings) -> Result<AiSettings, CoreError> {
+    let provider = settings.provider.trim().to_ascii_lowercase();
+    if !AI_PROVIDERS.contains(&provider.as_str()) {
+        return Err(CoreError::invalid_params(format!(
+            "params.settings.provider must be one of {}",
+            AI_PROVIDERS.join(", ")
+        )));
+    }
+
+    let base_url = settings.base_url.trim();
+    let base_url = base_url.trim_end_matches('/');
+    let http = base_url.starts_with("http://") || base_url.starts_with("https://");
+    if base_url.is_empty() || !http || base_url.chars().any(char::is_whitespace) {
+        return Err(CoreError::invalid_params(
+            "params.settings.baseUrl must be an http(s) URL",
+        ));
+    }
+    if base_url.chars().count() > MAX_AI_BASE_URL_LEN {
+        return Err(CoreError::invalid_params(format!(
+            "params.settings.baseUrl must be at most {MAX_AI_BASE_URL_LEN} characters"
+        )));
+    }
+
+    let model = settings.model.trim();
+    if model.is_empty() || model.chars().count() > MAX_AI_MODEL_LEN {
+        return Err(CoreError::invalid_params(format!(
+            "params.settings.model must be 1..{MAX_AI_MODEL_LEN} characters"
+        )));
+    }
+
+    let temperature = if settings.temperature.is_finite() {
+        settings.temperature.clamp(0.0, 2.0)
+    } else {
+        DEFAULT_AI_TEMPERATURE
+    };
+
+    Ok(AiSettings {
+        provider,
+        base_url: base_url.to_string(),
+        model: model.to_string(),
+        temperature,
+        max_tokens: settings
+            .max_tokens
+            .clamp(MIN_AI_MAX_TOKENS, MAX_AI_MAX_TOKENS),
+        enabled: settings.enabled,
+    })
+}
+
+/// Validate and resolve `ai.saveSettings` parameters.
+pub fn validate_save_ai_settings(params: SaveAiSettingsParams) -> Result<AiSettings, CoreError> {
+    if let Some(project_id) = params.project_id.as_deref() {
+        crate::drafts::validate_project_id(project_id)?;
+    }
+    let settings = params.settings.ok_or_else(|| {
+        CoreError::invalid_params("params.settings is required for ai.saveSettings")
+    })?;
+    validate_ai_settings(settings)
+}
+
+/// Persist the AI selection under `settings.json` → `ai`, preserving every other key.
+///
+/// The whole file is read as a JSON object first and only the six `ai` members are
+/// written, so `ui`, `campus`, Electron-only keys and even a legacy `ai.apiKey` survive.
+/// The write itself is the same temp-file + rename used by the campus selection.
+pub fn save_ai_settings(data_dir: &Path, settings: &AiSettings) -> Result<AiSettings, CoreError> {
+    let stored = validate_ai_settings(settings.clone())?;
+    let path = data_dir.join("settings.json");
+    let mut root = read_settings_object(&path)?;
+    let ai = root
+        .entry("ai".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !ai.is_object() {
+        *ai = Value::Object(Map::new());
+    }
+    let ai = ai
+        .as_object_mut()
+        .expect("ai value was replaced with an object");
+    ai.insert("provider".to_string(), json!(stored.provider));
+    ai.insert("baseUrl".to_string(), json!(stored.base_url));
+    ai.insert("model".to_string(), json!(stored.model));
+    ai.insert("temperature".to_string(), json!(stored.temperature));
+    ai.insert("maxTokens".to_string(), json!(stored.max_tokens));
+    ai.insert("enabled".to_string(), json!(stored.enabled));
+    write_settings_object(data_dir, &path, &root)?;
+    Ok(stored)
 }
 
 /// Persist `campus.school` into `settings.json` without discarding unrelated fields.

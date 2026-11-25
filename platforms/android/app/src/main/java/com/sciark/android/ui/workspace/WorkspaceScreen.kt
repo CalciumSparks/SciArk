@@ -33,7 +33,9 @@ import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.Settings
+import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.CampusSessionUiState
+import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
@@ -98,6 +100,14 @@ fun WorkspaceScreen(
     campus: CampusUiState,
     campusCallbacks: CampusCallbacks,
     campusSession: CampusSessionUiState,
+    ai: AiUiState,
+    onAiEditorChange: (AiSettingsEditor) -> Unit,
+    onAiSave: () -> Unit,
+    onAiReload: () -> Unit,
+    onAiKeyDraftChange: (String) -> Unit,
+    onAiSaveKey: () -> Unit,
+    onAiClearKey: () -> Unit,
+    onAiTest: () -> Unit,
 ) {
     val project = workspace.project
     val module = WorkModules.find(workspace.moduleId)
@@ -151,6 +161,14 @@ fun WorkspaceScreen(
                 campus = campus,
                 campusCallbacks = campusCallbacks,
                 campusSession = campusSession,
+                ai = ai,
+                onAiEditorChange = onAiEditorChange,
+                onAiSave = onAiSave,
+                onAiReload = onAiReload,
+                onAiKeyDraftChange = onAiKeyDraftChange,
+                onAiSaveKey = onAiSaveKey,
+                onAiClearKey = onAiClearKey,
+                onAiTest = onAiTest,
             )
         }
     }
@@ -269,10 +287,31 @@ private fun ModuleBody(
     campus: CampusUiState,
     campusCallbacks: CampusCallbacks,
     campusSession: CampusSessionUiState,
+    ai: AiUiState,
+    onAiEditorChange: (AiSettingsEditor) -> Unit,
+    onAiSave: () -> Unit,
+    onAiReload: () -> Unit,
+    onAiKeyDraftChange: (String) -> Unit,
+    onAiSaveKey: () -> Unit,
+    onAiClearKey: () -> Unit,
+    onAiTest: () -> Unit,
 ) {
     when (module.id) {
         WorkModules.overview.id -> OverviewModule(project, coreLabel)
-        WorkModules.settings.id -> SettingsModule(project, coreLabel, settings, dataDir)
+        WorkModules.settings.id -> SettingsModule(
+            project = project,
+            coreLabel = coreLabel,
+            settings = settings,
+            dataDir = dataDir,
+            ai = ai,
+            onAiEditorChange = onAiEditorChange,
+            onAiSave = onAiSave,
+            onAiReload = onAiReload,
+            onAiKeyDraftChange = onAiKeyDraftChange,
+            onAiSaveKey = onAiSaveKey,
+            onAiClearKey = onAiClearKey,
+            onAiTest = onAiTest,
+        )
         WorkModules.literature.id -> LiteratureRadarScreen(
             project = project,
             literature = literature,
@@ -412,7 +451,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.literature.id -> "M2 将提供文献检索、阅读笔记与证据矩阵；当前只保留导航入口。"
     WorkModules.writing.id -> "写作舱已接入 drafts.*、papers.bibtex 与 latex.status；Android M3.2 不编译、不渲染 PDF。"
     WorkModules.compute.id -> "M4 将提供分析脚本与结果登记；当前只保留导航入口。"
-    WorkModules.assistant.id -> "研究助理需要用户自备凭据并由共享设置管理；Android 端不存储任何密钥。"
+    WorkModules.assistant.id -> "研究助理尚未接入；模型密钥可在「设置 → AI」配置，只保存在本机 Android Keystore。"
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
     else -> "该模块将在后续里程碑接入。"
 }
@@ -423,11 +462,19 @@ private fun SettingsModule(
     coreLabel: String,
     settings: Settings,
     dataDir: String,
+    ai: AiUiState,
+    onAiEditorChange: (AiSettingsEditor) -> Unit,
+    onAiSave: () -> Unit,
+    onAiReload: () -> Unit,
+    onAiKeyDraftChange: (String) -> Unit,
+    onAiSaveKey: () -> Unit,
+    onAiClearKey: () -> Unit,
+    onAiTest: () -> Unit,
 ) {
     SectionHeader(
         index = "M1",
         title = "设置",
-        description = "当前为只读展示；可编辑项随共享设置能力接入",
+        description = "内核级设置只读展示；M4.1 的 AI 设置可在下方编辑",
     )
     Spacer(Modifier.height(10.dp))
     SectionCard {
@@ -445,17 +492,29 @@ private fun SettingsModule(
     }
 
     Spacer(Modifier.height(16.dp))
+    AiSettingsSection(
+        ai = ai,
+        onEditorChange = onAiEditorChange,
+        onSave = onAiSave,
+        onReload = onAiReload,
+        onKeyDraftChange = onAiKeyDraftChange,
+        onSaveKey = onAiSaveKey,
+        onClearKey = onAiClearKey,
+        onTest = onAiTest,
+    )
+
+    Spacer(Modifier.height(16.dp))
     SectionCard {
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.6.0 · M2.2 里程碑",
+            text = "SciArk Android 0.6.0 · M4.1 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "设置项暂为只读：共享内核提供 settings 写入方法后，这里会切换为可编辑控件。",
+            text = "内核级设置仍为只读展示；M4.1 的 AI 设置可编辑，API Key 只保存在本机 Keystore。",
             style = MaterialTheme.typography.bodySmall,
             color = InkFaint,
         )
@@ -463,7 +522,7 @@ private fun SettingsModule(
 
     Spacer(Modifier.height(16.dp))
     TintedNote(
-        text = "Android 客户端不直接读写项目数据库；网络仅由共享内核用于文献检索。",
+        text = "Android 客户端不直接读写项目数据库；文献检索由共享内核发起，AI 请求仅在用户触发时由客户端直连已配置的服务地址。",
         container = PineSoft,
         contentColor = PineDeep,
     )

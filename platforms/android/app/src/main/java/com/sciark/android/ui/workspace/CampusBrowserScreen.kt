@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -116,6 +117,9 @@ fun CampusBrowserScreen(
     onBlockedNavigation: (String) -> Unit,
     onDismissBlockedNavigation: () -> Unit,
     onDismissSessionFeedback: () -> Unit,
+    aiEnabled: Boolean,
+    aiModel: String,
+    onAiRefine: () -> Unit,
 ) {
     val context = LocalContext.current
     val bridgeScript = remember {
@@ -304,6 +308,9 @@ fun CampusBrowserScreen(
             onSaveSchema = onSaveSchema,
             onDeleteSchema = onDeleteSchema,
             onRefreshSchemas = onRefreshSchemas,
+            aiEnabled = aiEnabled,
+            aiModel = aiModel,
+            onAiRefine = onAiRefine,
         )
     }
 }
@@ -579,9 +586,13 @@ private fun CampusBrowserResultPanel(
     onSaveSchema: (CampusPageSchema) -> Unit,
     onDeleteSchema: (String) -> Unit,
     onRefreshSchemas: () -> Unit,
+    aiEnabled: Boolean,
+    aiModel: String,
+    onAiRefine: () -> Unit,
 ) {
     val hasContent = state.extract != null || state.probe != null || state.extractError != null ||
-        state.proposalError != null || state.schemas.isNotEmpty() || state.schemasError != null
+        state.proposalError != null || state.aiRefineError != null || state.aiRefineNotice != null ||
+        state.schemas.isNotEmpty() || state.schemasError != null
     if (!hasContent) return
 
     Column(
@@ -605,6 +616,12 @@ private fun CampusBrowserResultPanel(
                 proposal = state.proposal,
                 savedSchema = state.savedSchema,
                 onSaveSchema = onSaveSchema,
+                aiEnabled = aiEnabled,
+                aiModel = aiModel,
+                aiRefining = state.aiRefining,
+                aiRefineError = state.aiRefineError,
+                aiRefineNotice = state.aiRefineNotice,
+                onAiRefine = onAiRefine,
             )
         }
         SchemaListPanel(
@@ -680,6 +697,12 @@ private fun ProbePanel(
     proposal: CampusProposePageSchemaResult?,
     savedSchema: CampusPageSchema?,
     onSaveSchema: (CampusPageSchema) -> Unit,
+    aiEnabled: Boolean,
+    aiModel: String,
+    aiRefining: Boolean,
+    aiRefineError: String?,
+    aiRefineNotice: String?,
+    onAiRefine: () -> Unit,
 ) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -702,7 +725,8 @@ private fun ProbePanel(
             HorizontalDivider(color = LineSoft)
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "建议规则（置信度 ${"%.2f".format(proposal.confidence)}）",
+                text = "建议规则（置信度 ${"%.2f".format(proposal.confidence)}" +
+                    (if (proposal.schema.generatedBy == "ai") " · AI 细化" else "") + "）",
                 style = MaterialTheme.typography.labelLarge,
                 color = Pine,
             )
@@ -720,6 +744,41 @@ private fun ProbePanel(
             SelectorRow("来源", proposal.schema.venueSelector)
             SelectorRow("摘要", proposal.schema.abstractSelector)
             SelectorRow("翻页", proposal.schema.nextPageSelector)
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = LineSoft)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("AI 细化", style = MaterialTheme.typography.labelLarge, color = Pine)
+                if (aiModel.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Pill(aiModel, container = SkySoft, contentColor = InkSoft)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "只发送标题、地址、表单与候选容器选择器及样例标题（≤2500 字符），不发送正文；" +
+                    "模型返回的选择器必须出现在探针中才会采用。",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkFaint,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (!aiEnabled) {
+                TintedNoteLine("AI 细化未启用：请在「设置 → AI」中启用并保存 API Key。")
+            } else {
+                OutlinedButton(onClick = onAiRefine, enabled = !aiRefining) {
+                    Text(if (aiRefining) "AI 细化中…" else "用 AI 细化建议规则")
+                }
+            }
+            if (aiRefineError != null) {
+                Spacer(Modifier.height(6.dp))
+                ErrorNotice(message = aiRefineError, title = "AI 细化失败")
+            }
+            if (aiRefineNotice != null) {
+                Spacer(Modifier.height(6.dp))
+                TintedNoteLine(aiRefineNotice)
+            }
+
             Spacer(Modifier.height(10.dp))
             if (savedSchema != null && savedSchema.id.isNotEmpty()) {
                 TintedNoteLine("已保存规则：${savedSchema.displayName}")

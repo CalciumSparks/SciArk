@@ -3,12 +3,14 @@
 
     <!--
         M2 文献雷达的 Crossref / OpenAlex 请求由共享内核发起，因此需要 INTERNET；
-        客户端自身不直连网络，也不申请存储权限：项目文件通过系统文件选择器导入。
+        M4.1 起客户端仅在用户触发时直连已配置的 OpenAI 兼容 AI 服务；
+        不申请存储权限：项目文件通过系统文件选择器导入。
     -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"

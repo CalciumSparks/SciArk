@@ -39,6 +39,10 @@ pub fn orchestrate(
         capture_m34(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_AI_CAPTURE").is_some() {
+        capture_ai(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -850,6 +854,88 @@ fn capture_m34_writing(
                     });
                 });
             });
+        });
+    });
+}
+
+/// M4.1 截图：AI 设置页 + 连接测试结果。
+///
+/// 只使用 `127.0.0.1` 上的本地 stub（OpenAI 兼容）和假密钥 `sk-local-test`；
+/// 密钥写进 `SCIARK_DATA_DIR` 指向的临时数据目录，绝不读取用户真实密钥，
+/// 也绝不访问付费端点。要求运行时已设置 `SCIARK_DATA_DIR`，并保证 stub 在跑。
+fn capture_ai(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M4.1 AI 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let app = app.clone();
+
+    match crate::backend::ai::write_ai_key(&state.data_dir, "sk-local-test") {
+        Ok(path) => eprintln!(
+            "M4.1 截图：假密钥 sk-local-test 已写入 {}（0600；不是真实密钥）",
+            path.display()
+        ),
+        Err(error) => eprintln!("M4.1 截图：写入假密钥失败：{error}"),
+    }
+
+    let window = super::settings::open(state, launch);
+    if let Some(notebook) = find_widget(window.upcast_ref(), "settings-notebook")
+        .and_then(|widget| widget.downcast::<gtk::Notebook>().ok())
+    {
+        notebook.set_current_page(Some(1));
+    }
+    if let Some(provider) = find_widget(window.upcast_ref(), "ai-provider")
+        .and_then(|widget| widget.downcast::<gtk::DropDown>().ok())
+    {
+        // custom 允许填本地 stub；下拉顺序与 AI_PROVIDERS 一致。
+        provider.set_selected(2);
+    }
+    set_entry_text(&window, "ai-base-url", "http://127.0.0.1:18765/v1");
+    set_entry_text(&window, "ai-model", "stub-chat");
+    if let Some(spin) = find_widget(window.upcast_ref(), "ai-temperature")
+        .and_then(|widget| widget.downcast::<gtk::SpinButton>().ok())
+    {
+        spin.set_value(0.3);
+    }
+    if let Some(spin) = find_widget(window.upcast_ref(), "ai-max-tokens")
+        .and_then(|widget| widget.downcast::<gtk::SpinButton>().ok())
+    {
+        spin.set_value(512.0);
+    }
+    if let Some(switch) = find_widget(window.upcast_ref(), "ai-enabled")
+        .and_then(|widget| widget.downcast::<gtk::Switch>().ok())
+    {
+        switch.set_active(true);
+    }
+    // 真正走一次 ai.saveSettings（真实 core），截图上能看到“已保存”而不是默认值。
+    click_button(&window, "ai-save-settings");
+
+    let window_for_settings = window.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms), move || {
+        let settings_path = dir.join("m4_1-ai-settings.png");
+        report(
+            "AI 设置（本机 0600 密钥）",
+            capture_window(&window_for_settings, &settings_path).map(|()| settings_path),
+        );
+
+        click_button(&window_for_settings, "ai-test");
+        let window_for_test = window_for_settings.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1_600), move || {
+            let test_path = dir.join("m4_1-ai-test.png");
+            report(
+                "AI 连接测试（127.0.0.1 stub）",
+                capture_window(&window_for_test, &test_path).map(|()| test_path),
+            );
+            window_for_test.close();
+            maybe_quit(&app, quit_after);
         });
     });
 }

@@ -13,12 +13,15 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
+use gtk::glib;
 use gtk::prelude::*;
 use serde_json::Value;
 
 use super::AppState;
+use crate::backend::ai;
 use crate::backend::{
     parse_campus_page_schema, CampusPageSchema, CampusSchoolSelection, CampusSchoolSummary,
     CampusSource, CoreError, ProjectSummary, CAMPUS_PAGE_FIELDS,
@@ -779,7 +782,14 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
     let generated_save = gtk::Button::with_label("保存生成的规则");
     generated_save.set_sensitive(false);
     generated_save.set_halign(gtk::Align::Start);
-    probe_page.append(&generated_save);
+    let probe_refine = gtk::Button::with_label("用 AI 细化");
+    probe_refine.set_widget_name("campus-ai-refine");
+    probe_refine.add_css_class("suggested-action");
+    probe_refine.set_sensitive(false);
+    let generated_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    generated_actions.append(&generated_save);
+    generated_actions.append(&probe_refine);
+    probe_page.append(&generated_actions);
     notebook.append_page(&probe_page, Some(&gtk::Label::new(Some("探测生成"))));
 
     let close = gtk::Button::with_label("关闭");
@@ -903,13 +913,16 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
     });
 
     let pending: Rc<RefCell<Option<CampusPageSchema>>> = Rc::new(RefCell::new(None));
+    let pending_probe: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
     probe_generate.connect_clicked({
         let state = state.clone();
         let view = probe_view.clone();
         let status = probe_status.clone();
         let generated_view = generated_view.clone();
         let save_button = generated_save.clone();
+        let refine_button = probe_refine.clone();
         let pending = pending.clone();
+        let pending_probe = pending_probe.clone();
         move |_| {
             let raw = view.buffer().text(
                 &view.buffer().start_iter(),
@@ -943,7 +956,9 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
                     }
                     set_status(&status, &format!("已生成规则：{detail}。"), false);
                     *pending.borrow_mut() = Some(schema);
+                    *pending_probe.borrow_mut() = Some(probe);
                     save_button.set_sensitive(true);
+                    refine_button.set_sensitive(true);
                 }
                 Err(error) => set_status(
                     &status,
@@ -953,10 +968,178 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
             }
         }
     });
+    // 「用 AI 细化」：只用探测摘要（标题/url/source/表单/候选，绝不含正文）
+    // 请求一次 chat.completions，把回复里的选择器按探测白名单过滤后合并到启发式
+    // 规则上；任何失败都保留启发式规则不动。
+    probe_refine.connect_clicked({
+        let state = state.clone();
+        let pending = pending.clone();
+        let pending_probe = pending_probe.clone();
+        let status = probe_status.clone();
+        let generated_view = generated_view.clone();
+        let refine_button = probe_refine.clone();
+        let save_button = generated_save.clone();
+        move |_| {
+            let schema = pending.borrow().clone();
+            let Some(schema) = schema else {
+                set_status(&status, "还没有生成的规则；先点「生成规则」。", true);
+                return;
+            };
+            let probe = pending_probe.borrow().clone();
+            let Some(probe) = probe else {
+                set_status(&status, "没有探测 JSON；先点「生成规则」。", true);
+                return;
+            };
+            let settings = match state.client.ai_settings() {
+                Ok(settings) => settings,
+                Err(error) => {
+                    set_status(
+                        &status,
+                        &format!(
+                            "AI 细化失败：{}（已保留启发式规则）",
+                            core_hint(&error, "sciark-core 0.12.0+")
+                        ),
+                        true,
+                    );
+                    return;
+                }
+            };
+            if !settings.enabled {
+                set_status(
+                    &status,
+                    "AI 细化失败：AI 尚未启用；先到「设置 → AI」打开「启用 AI」并保存。（已保留启发式规则）",
+                    true,
+                );
+                return;
+            }
+            let key = match ai::read_ai_key(&state.data_dir) {
+                Ok(Some(key)) => key,
+                Ok(None) => {
+                    set_status(
+                        &status,
+                        "AI 细化失败：还没有配置密钥；到「设置 → AI」保存密钥（仅本机 0600 文件，不是系统钥匙串）。（已保留启发式规则）",
+                        true,
+                    );
+                    return;
+                }
+                Err(error) => {
+                    set_status(
+                        &status,
+                        &format!("AI 细化失败：读取密钥失败：{error}（已保留启发式规则）"),
+                        true,
+                    );
+                    return;
+                }
+            };
+
+            let prompt = ai::refine_prompt(&probe);
+            refine_button.set_sensitive(false);
+            save_button.set_sensitive(false);
+            set_status(
+                &status,
+                &format!(
+                    "正在请求 {} 细化规则（探测摘要 ≤2500 字符，不含正文）…",
+                    or_unknown(&settings.model)
+                ),
+                false,
+            );
+
+            let (sender, receiver) = std::sync::mpsc::channel::<Result<ai::ChatReply, ai::AiError>>();
+            let request_settings = settings.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(ai::chat(
+                    &request_settings,
+                    &key,
+                    &prompt,
+                ));
+            });
+
+            glib::timeout_add_local(Duration::from_millis(120), {
+                let pending = pending.clone();
+                let status = status.clone();
+                let generated_view = generated_view.clone();
+                let refine_button = refine_button.clone();
+                let save_button = save_button.clone();
+                move || match receiver.try_recv() {
+                    Ok(Ok(reply)) => {
+                        refine_button.set_sensitive(true);
+                        match ai::parse_refinement_reply(&reply.content) {
+                            Ok(refinement) => {
+                                let outcome =
+                                    ai::refine_schema(&probe, &schema, &refinement, &reply.model);
+                                generated_view.buffer().set_text(&schema_json(&outcome.schema));
+                                *pending.borrow_mut() = Some(outcome.schema);
+                                save_button.set_sensitive(true);
+                                let mut detail = format!(
+                                    "AI 已细化：应用 {} 个字段",
+                                    outcome.applied.len()
+                                );
+                                if !outcome.dropped.is_empty() {
+                                    detail.push_str(&format!(
+                                        "，丢弃 {} 个不在探测里的选择器",
+                                        outcome.dropped.len()
+                                    ));
+                                }
+                                detail.push_str(&format!(
+                                    " · {} · {} ms",
+                                    or_unknown(&reply.model),
+                                    reply.elapsed.as_millis()
+                                ));
+                                if !outcome.notes.trim().is_empty() {
+                                    detail.push_str(&format!(
+                                        "。AI 备注：{}",
+                                        ai::snippet(&outcome.notes, 240)
+                                    ));
+                                }
+                                detail.push('。');
+                                set_status(&status, &detail, false);
+                            }
+                            Err(error) => {
+                                save_button.set_sensitive(true);
+                                set_status(
+                                    &status,
+                                    &format!(
+                                        "AI 细化失败：回复不是约定 JSON（{error}），已保留启发式规则。"
+                                    ),
+                                    true,
+                                );
+                            }
+                        }
+                        glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        refine_button.set_sensitive(true);
+                        save_button.set_sensitive(true);
+                        set_status(
+                            &status,
+                            &format!(
+                                "AI 细化失败：{}（已保留启发式规则）",
+                                error.user_message()
+                            ),
+                            true,
+                        );
+                        glib::ControlFlow::Break
+                    }
+                    Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+                    Err(TryRecvError::Disconnected) => {
+                        refine_button.set_sensitive(true);
+                        save_button.set_sensitive(true);
+                        set_status(
+                            &status,
+                            "AI 细化失败：请求线程意外结束，请重试。（已保留启发式规则）",
+                            true,
+                        );
+                        glib::ControlFlow::Break
+                    }
+                }
+            });
+        }
+    });
     generated_save.connect_clicked({
         let state = state.clone();
         let status = probe_status.clone();
         let save_button = generated_save.clone();
+        let refine_button = probe_refine.clone();
         let pending = pending.clone();
         let reload = reload.clone();
         let notebook = notebook.clone();
@@ -967,6 +1150,7 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
                 return;
             };
             save_button.set_sensitive(false);
+            refine_button.set_sensitive(false);
             match state.client.save_campus_page_schema(&schema) {
                 Ok((saved, _)) => {
                     set_status(
@@ -992,6 +1176,7 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
                     );
                     *pending.borrow_mut() = Some(schema);
                     save_button.set_sensitive(true);
+                    refine_button.set_sensitive(true);
                 }
             }
         }

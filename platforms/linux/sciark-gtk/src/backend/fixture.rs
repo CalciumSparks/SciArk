@@ -144,6 +144,17 @@ impl FixtureTransport {
                 let state = self.state.borrow();
                 envelope::response_ok(&id, json!(state.settings))
             }
+            // M4.1：样例后端不保存 AI 设置（settings.json 由 core 写），但读取
+            // 可以照契约返回默认值；保存明确报 unavailable，不伪造成功。
+            "ai.settings" => envelope::response_ok(
+                &id,
+                json!({ "settings": crate::backend::AiSettings::default() }),
+            ),
+            "ai.saveSettings" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端不写 settings.json：保存 AI 设置需要 native core 0.12.0+（去掉 --fixture 启动）。",
+            ),
             "literature.search" | "papers.import" => envelope::response_error(
                 &id,
                 "unavailable",

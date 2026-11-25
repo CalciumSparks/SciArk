@@ -1,4 +1,4 @@
-# SciArk Android（M1–M3.2，含 M2.2 PDF、M2.3a RIS 导入与 M2.4/M2.5 校园联动）
+# SciArk Android（M1–M4.1，含 M2.2 PDF、M2.3a RIS 导入与 M2.4/M2.5 校园联动）
 
 SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
 
@@ -40,6 +40,13 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
   状态）、`drafts.versions/snapshot/restore` 历史快照与恢复（恢复前自动快照）、
   `papers.list + papers.bibtex` 文献引用在 LaTeX 光标处插入 `\cite{...}` 并合并
   `thebibliography`。排版状态仍为桌面端专属禁用态。
+- **M4.1**：设置屏新增可编辑的「AI」区块，通过真实内核 `ai.settings` / `ai.saveSettings`
+  读取与保存非敏感配置（provider / baseUrl / model / temperature / maxTokens / enabled）；
+  API Key 只在本机 Android Keystore（AES/GCM）加密后落入应用私有 SharedPreferences，
+  不写入内核、设置文件或日志。新增 OpenAI 兼容「连接测试」（`{baseUrl}/chat/completions`，
+  Bearer + JSON，60 秒超时，401/403/404/429/5xx/超时/网络异常中文映射），
+  以及校园「分析页面结构」面板的「用 AI 细化」：只发送标题、地址、表单与候选容器选择器
+  （≤2500 字符，不含正文），只采用探针中出现过的选择器，失败保留启发式规则。
 
 应用优先加载随 APK 打包的 `libsciark_jni.so` 调用共享内核；原生库缺失或加载失败时自动回退到纯
 Kotlin 的 `DemoCore`，界面顶部明确标注「预览内核 DemoCore · 项目仅存于内存」。DemoCore 只实现
@@ -57,7 +64,7 @@ platforms/android/
 ├── gradle/wrapper/                     Gradle Wrapper 8.10.2
 ├── app/build.gradle.kts
 ├── app/src/main/
-│   ├── AndroidManifest.xml             # 仅 INTERNET（由共享内核发起检索请求）
+│   ├── AndroidManifest.xml             # INTERNET（内核检索 + 用户触发的 AI 请求）
 │   ├── assets/campus-page.js           # M2.5 页面桥（与 platforms/shared 同源、逐字节一致）
 │   ├── cpp/sciark_env.c                # 把 SCIARK_DATA_DIR 指向应用私有目录
 │   ├── jniLibs/arm64-v8a/              # libsciark_jni.so + libsciark_env.so
@@ -893,3 +900,85 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
      两页均无「第 N 页」页脚（`m3_4-09-typeset-options.png`、`docs/screenshots/m3_4-typeset-options.pdf`）。
 - 偏差：`BibliographyEntry` 的 `year` 为 `Long?`、`doi`/`url` 为 `String?`（按内核真实 JSON 修正）；
   排版选项是会话内状态，重启回到 11/1.45/56/false/true，尚未跨进程持久化。
+
+### M4.1 AI 设置、连接测试与页面规则细化（2026-11-25）
+
+- JNI：换成 core `0.12.0` 双 ABI（arm64 `12,957,160` B，SHA-256 前缀 `917c6a4d`；
+  x86_64 `12,855,008` B，`9a11dafc`）。`ai.settings {}` 返回补全默认值的
+  `{settings}`；`ai.saveSettings {settings}` 校验 / 钳制 / 落盘并回读；`settings.get` 与
+  `bootstrap` 不包含 `ai`，AI 密钥从不下发给内核。
+- 测试：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug` → **275 个 JVM 用例**
+  （新增 35：`AiClientTest` 11、`AiContractsTest` 10、`AiKeyStoreTest` 7、
+  `AiRefinementTest` 7），24 个套件、0 failures / 0 errors。
+  `AiClientTest` 用本地 `ServerSocket` stub 起 HTTP 服务：本项目的 `android.jar` 单元测试
+  类路径不含 JDK `com.sun.net.httpserver`（`jdk.httpserver` 模块），因此没有依赖宿主进程或
+  JDK HttpServer，而是用 `LocalHttpStub` 自己解析请求行 / 头 / `Content-Length` / chunked。
+  覆盖：`Authorization: Bearer …`、`Content-Type: application/json`、body 中
+  `model / messages / temperature / max_tokens / stream:false`、成功回复解析、
+  401/403/404/429/500 中文文案、超时（客户端 150 ms vs 响应 900 ms）、连接失败、
+  空回复与缺 key 不发请求。
+- 产物：`app/build/outputs/apk/debug/app-debug.apk` **45,034,757 字节**，SHA-256
+  `6076b27c70da94e09e1398e10066e27f8cf08d3740a4fce062b71d0cd08b8c5a`
+  （每次重签哈希都会变化；以最后一次 `assembleDebug` 为准）。
+- 密钥：`data/AiKeyStore.kt`（纯 Kotlin 逻辑）+ `data/AiKeystoreProvider.kt`（Android 适配）。
+  Android Keystore alias `sciark-ai-key`，AES-256/GCM/NoPadding，GCM tag 128；
+  IV 由 Keystore 随机生成（Android Keystore 默认拒绝调用方提供 IV，首版显式 IV 在模拟器上
+  被拒，已改为让 Keystore 生成并读回 `cipher.iv`），密文格式固定为
+  `base64(iv(12) + ciphertext)`，写入 `SharedPreferences("sciark-ai", "ai.key")`。
+  明文不落盘、不写 `settings.json`、不进日志、不发给内核；Keystore 不可用或写入失败时
+  直接中文报错，**没有明文或软加密兜底**。`allowBackup=false` 保持不动。
+- 明文 HTTP 只放行回环：新增 `res/xml/network_security_config.xml`，默认
+  `cleartextTrafficPermitted="false"`，只对 `127.0.0.1` / `localhost` 放行，便于
+  Ollama、LM Studio 等监听本机回环的 OpenAI 兼容服务；远程端点与局域网地址必须 https。
+  早期版本额外放行了模拟器宿主别名 `10.0.2.2`，但它落在 `10/8` 私网，真实设备的
+  局域网里可能指向另一台主机，属于比必要更宽的明文豁免，已删除；模拟器联调改用
+  `adb reverse tcp:18765 tcp:18765`，设备侧仍访问 `127.0.0.1`（复验见下方第 5 条）。
+- AI 细化：`data/AiRefinement.kt` 生成严格 JSON 探针摘要（title/url/source + ≤10 forms +
+  ≤8 candidates，每项 ≤3 个样例标题，共 ≤2500 字符，**不含页面正文**），要求模型返回
+  `{"fields":{十个字段之一:"选择器"|null},"notes":"…"}`；只接受探针中出现过的选择器，
+  缺失字段保留启发式值，成功后写 `generatedBy="ai"` 与 `aiModel=<model>`，失败保留启发式
+  并给出中文原因。
+- 设备验收（API 35 x86_64，`emulator-5556`，1080×2400；任务说明里的 `emulator-5554`
+  本轮未运行，实际启动的是 5556）：
+  1. 设置 → AI：provider 选「自定义（OpenAI 兼容）」、Base URL
+     `http://10.0.2.2:18765/v1`、Model `stub-chat`、temperature 0.7、maxTokens 2048、
+     启用；保存后 `run-as com.sciark.android cat files/core/settings.json` 出现
+     `"ai": {"baseUrl":"http://10.0.2.2:18765/v1","enabled":true,"maxTokens":2048,
+     "model":"stub-chat","provider":"custom","temperature":0.7}`，没有密钥；
+     强制停止并重启后，AI 区块仍显示上述已保存值（真实 `ai.settings` 读回）。
+     （`m4_1-01-ai-settings.png`）
+  2. 保存 API Key `sk-local-test`（非真实密钥）→ 显示「已配置」；
+     `shared_prefs/sciark-ai.xml` 只有 `ai.key` 的 base64 密文；连接测试 73 ms / 36 ms，
+     模型 `stub-chat`、tokens 18、回复 `pong from stub · request N`。宿主 stub 的
+     `.research/ai-stub.log` 记录到 `Authorization: Bearer …`、
+     `Content-Type: application/json; charset=utf-8` 与完整 body
+     `{"model":"stub-chat","messages":[…],"temperature":0.7,"max_tokens":2048,"stream":false}`。
+     （`m4_1-02-ai-test.png`）
+  3. 把密钥换成 `stub-401` 再测 → 「连接测试失败：密钥无效或未授权」，随后恢复
+     `sk-local-test`；证明 401 映射不是只存在于单测。（`m4_1-03-error-401.png`）
+  4. 校园浏览器打开万方公开页 `https://s.wanfangdata.com.cn/paper?q=`，点「分析页面结构」
+     得到启发式规则（表单 0、候选 1、置信度 0.20）；再把 Base URL 改为
+     `http://10.0.2.2:18766/v1`、Model `stub-refine`（本机细化 stub，18 行 Node，
+     只回填请求里出现过的 `"selector"`），保存后点「用 AI 细化建议规则」：
+     「AI 已细化 5 个选择器；5 项沿用启发式值；过滤 0 个探针中不存在的选择器（14 ms）」；
+     保存规则后 `settings.json` 的 `campus.pageSchemas[0]` 为
+     `"generatedBy": "ai"`、`"aiModel": "stub-refine"`，选择器均为该页真实探针值。
+     （`m4_1-04-ai-refine.png`）
+   5. 收紧明文策略后的回环复验（同一台 `emulator-5556`）：先 `adb reverse tcp:18765
+      tcp:18765`，把 Base URL 改为 `http://127.0.0.1:18765/v1`（Model 保持
+      `stub-refine`），保存后点「测试连接」，显示「连接成功 · 88 ms · 模型 stub-refine ·
+      tokens 18」与「回复片段：pong from stub · request 17」；`settings.json` 的
+      `ai.baseUrl` 为 loopback，仍无密钥。这证明收窄到 `127.0.0.1`/`localhost` 后本机
+      服务路径仍可用；非回环明文由 `<base-config>` 静态拒绝（本轮未单独构造失败截图，
+      该结论来自配置语义而非运行时断言）。（`m4_1-05-ai-loopback.png`）
+- 诚实边界：
+  - 设备上的 AI 细化成功链路用本机 stub（`127.0.0.1:18766`）与万方**空结果页**验证；
+    它证明「探针摘要 → HTTP → JSON 解析 → 选择器过滤 → `generatedBy=ai` 落盘」的接线，
+    但不证明真实模型在正常检索结果 DOM 上的选择器质量。宿主 18765 stub 的正常回复是纯文本
+    `pong from stub · request N`，只能验证失败回退（该路径由 7 个 `AiRefinementTest`
+    的摘要不含正文、超长截断、伪造选择器过滤、缺失字段回退、Markdown 围栏容错覆盖）。
+  - 连接测试只验证到本机 OpenAI 兼容 stub；没有真实 DeepSeek/OpenAI 密钥，也没有调用任何
+    付费端点，真实供应商的网络与计费路径未实测。
+  - 未覆盖 ARM64 真机；模拟器序列号与任务说明不同（`emulator-5556` vs `emulator-5554`），
+    属环境偏差而非代码差异。
+  - AI 请求由客户端 `HttpURLConnection` 直连；未接入流式输出、重试、代理或证书固定。

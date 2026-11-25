@@ -12,4 +12,10 @@
   <!-- The wrapper is intentionally UI-framework free so the WinUI app and the headless
        probe (SciArk.NativeCore.Probe) share exactly the same P/Invoke + JSON code. -->
 
+  <ItemGroup>
+    <!-- DPAPI (ProtectedData, CurrentUser scope) for ai-key.bin. The net9.0 asset works on any
+         TFM, so the wrapper stays net9.0 instead of flipping to net9.0-windows. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
+  </ItemGroup>
+
 </Project>

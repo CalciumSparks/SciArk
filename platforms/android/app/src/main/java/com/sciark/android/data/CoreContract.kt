@@ -822,6 +822,13 @@ object CoreContract {
             ),
         ).jsonObject
 
+    /** M4.1 `ai.saveSettings` 参数；发送前按协议归一化（trim、去 baseUrl 末尾斜杠、夹取数值）。 */
+    fun saveAiSettingsParams(settings: AiSettings): JsonObject =
+        json.encodeToJsonElement(
+            SaveAiSettingsParams.serializer(),
+            SaveAiSettingsParams(settings = AiSettingsRules.normalize(settings)),
+        ).jsonObject
+
     const val MAX_BIBTEX_IDS: Int = 200
 }
 

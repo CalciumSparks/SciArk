@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sciark.android.data.AiKeyStores
 import com.sciark.android.data.CampusSessionStore
 import com.sciark.android.ui.AppViewModel
 import com.sciark.android.ui.SciArkApp
@@ -19,7 +20,11 @@ class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels {
         viewModelFactory {
             initializer {
-                AppViewModel(campusSessionStore = CampusSessionStore(applicationContext))
+                AppViewModel(
+                    campusSessionStore = CampusSessionStore(applicationContext),
+                    // M4.1：API Key 只写入 Android Keystore 加密的私有存储。
+                    aiKeyStore = AiKeyStores.from(applicationContext),
+                )
             }
         }
     }

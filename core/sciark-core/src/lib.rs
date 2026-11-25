@@ -8,7 +8,8 @@
 //!   `papers.import/importRis/list/importPdf/pdf/bibtex/annotations/saveAnnotation/
 //!   deleteAnnotation/annotatedPdf`,
 //!   `drafts.list/get/save/templates/versions/snapshot/restore/citations/saveCitation/
-//!   deleteCitation`, `latex.status/compile`) against a local SQLite database.
+//!   deleteCitation`, `latex.status/compile`, `ai.settings/saveSettings`) against a local
+//!   SQLite database.
 //! - [`ffi`] exposes the C ABI (`sciark_core_invoke`, `sciark_core_free`,
 //!   `sciark_core_version`) used by the WinUI 3 client.
 //! - [`store`] owns the only database writer; migrations are additive.
@@ -64,8 +65,11 @@ pub use literature::{
     SourcesResult,
 };
 pub use model::{
-    Bootstrap, CampusSchoolSelection, CampusSettings, CreateProjectParams, ProjectSummary,
-    ResearchType, Settings, Stage, Theme, CONTRACT_VERSION,
+    AiSettings, Bootstrap, CampusSchoolSelection, CampusSettings, CreateProjectParams,
+    ProjectSummary, ResearchType, Settings, Stage, Theme, AI_PROVIDERS, CONTRACT_VERSION,
+    DEFAULT_AI_BASE_URL, DEFAULT_AI_MAX_TOKENS, DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER,
+    DEFAULT_AI_TEMPERATURE, MAX_AI_BASE_URL_LEN, MAX_AI_MAX_TOKENS, MAX_AI_MODEL_LEN,
+    MIN_AI_MAX_TOKENS,
 };
 pub use papers::{
     ImportPapersParams, ImportPdfParams, ImportPdfResult, ImportRecord, ImportResult,
@@ -77,7 +81,10 @@ pub use references::{
     BibliographyEntry, BibliographyParams, BibliographyResult, RenumberMapping, RenumberParams,
     RenumberResult,
 };
-pub use settings::load_settings;
+pub use settings::{
+    load_ai_settings, load_settings, save_ai_settings, validate_ai_settings,
+    validate_save_ai_settings, SaveAiSettingsParams,
+};
 pub use storage::{probe_writable, StorageKind};
 pub use store::Store;
 pub use templates::{DraftTemplate, TemplatesResult};

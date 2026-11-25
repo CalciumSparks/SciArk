@@ -1,4 +1,4 @@
-# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2 + M3.3 + M3.4）
+# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2 + M3.3 + M3.4 + M4.1）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22）+ WebKitGTK 6.0
 （只有应用内「校园登录」窗口使用 WebView），没有 Electron；界面是浅色纸感的 SciArk
@@ -8,7 +8,7 @@
 外部打开）+ M2.3a RIS 导入 + M2.3.2 应用内校园登录（WebKitGTK 6.0）+ M2.4 校园认证源
 与学校选择 + M2.5 Gate M4 页面规则 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 /
 自动保存 / 版本历史 / 引用 + M3.3 结构化引用与标注层 + M3.4 应用内 PDF 标注与
-参考文献页签**：
+参考文献页签 + M4.1 AI 设置与页面规则细化**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
@@ -47,6 +47,14 @@
   `campus.proposePageSchema` 生成启发式规则、显示 confidence/notes 并可保存。
   「探测生成」页签仍接受粘贴的 probe JSON；M2.3.2 起也可以在应用内校园窗口直接
   「分析页面结构」，probe 来自同一个 `platforms/shared/campus-page.js` 桥；
+- AI 设置（M4.1）：启动器标题栏「设置」→「AI」页签经 `ai.settings` /
+  `ai.saveSettings` 读写 provider / baseUrl / model / temperature / maxTokens /
+  enabled；密钥只写入数据目录的 `ai-key`（0600，仅本机文件，不是系统钥匙串），
+  界面只显示「已配置/未配置」、不回显内容；「测试连接」会对 OpenAI 兼容的
+  `/chat/completions` 发一次真实请求并显示耗时、模型、回复片段或中文错误。页面规则
+  「探测生成」页签在多出「用 AI 细化」按钮：把 ≤2500 字符的 probe 摘要交给 AI，
+  只接受探测里真实出现过的选择器，其余字段保留启发式值，保存时写
+  `generatedBy:"ai"` 与 `aiModel`；
 - 应用内校园登录（M2.3.2）：文献库「校园源」→ 行内「在应用内打开」进入
   「校园登录 · M2.3.2」窗口（GTK 4 + WebKitGTK 6.0，`webkit6` crate）。窗口有
   地址栏、后退/前进/刷新/停止，地址与每一次导航都先过**页面级白名单**：白名单由
@@ -645,6 +653,7 @@ src/
   backend/
     envelope.rs        JSON 信封编解码
     mod.rs             契约类型、CoreError、Transport、CoreClient
+    ai.rs              M4.1：AI 设置/密钥（0600）/OpenAI 兼容 HTTP/probe 摘要与细化合并
     native.rs          core/sciark-core 适配（默认）
     fixture.rs         本地样例传输层
   app/
@@ -657,6 +666,7 @@ src/
     campus.rs          M2.4/M2.5：学校选择与当前学校卡片、派生校园入口、页面规则导入/探测/保存/删除
     campus_browser.rs  M2.3.2：WebKitGTK 6.0 校园窗口、白名单、登录门禁、本地会话、提取/分析/退出并清除
     writing.rs         M3/M3.1/M3.2/M3.3 写作舱：草稿、章节、模板、自动保存、版本历史、BibTeX 引用、结构化引用节点、编译预览
+    settings.rs        M4.1：设置窗口（通用信息 + AI 页签：设置/密钥/连接测试）
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
     capture.rs         截图模式编排
 ```
@@ -711,6 +721,19 @@ src/
   页面规则列表由 core 持有（最多 100 条），GTK 不做本地缓存或离线编辑。
 - 打开本地 `.sciark` 工程文件：启动器只接受课题库中已登记 `filePath`
   的条目；导入/解析工程文件由 core 负责，待后续里程碑接线。
+- M4.1 的 AI 调用只支持 OpenAI 兼容的 `POST {baseUrl}/chat/completions`：不流式、
+  不做函数调用/多轮对话，每次请求在后台线程同步等待（60 秒超时），连接测试固定发
+  一句短提示；AI 只用于「测试连接」和页面规则细化，不自动改写文献或草稿。
+- AI 密钥只存本机数据目录的 `ai-key`（写入走临时文件 + rename，Linux 文件系统上
+  权限为 0600），不进 core 的 `settings.json`、不回显、不写系统钥匙串，也没有
+  「查看密钥」入口；数据目录若落在 WSL 的 DrvFs（`/mnt/...`）上，WSL 的 chmod 是
+  模拟层，`ls` 可能仍显示 777，0600 只在 Linux 文件系统（如 `/tmp` 或 `$HOME`）上
+  真实生效。
+- AI 细化需要先在「设置 → AI」保存并启用配置：只接受探测 JSON 中出现过的选择器，
+  回复不符合约定 JSON 时保留启发式规则；探测摘要上限 2500 字符，且只含标题/URL/
+  来源、表单与候选选择器及少量样例标题，绝不含页面正文。
+- 设置窗口在 M4.1 只可编辑 AI 设置；界面语言/主题/数据目录仍是只读展示，通用设置
+  的编辑留待后续里程碑。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。
 
 ## M2.3–M2.5 campus work
@@ -793,3 +816,85 @@ A WSLg capture run (`--capture`, fresh `SCIARK_DATA_DIR`, real `literature.searc
 status come from core), `screenshots/writing-citations-source.png` (the `[P1]` token is in
 the LaTeX source at the cursor) and `screenshots/writing-citations-deleted.png` (node
 deleted, list back to 0, orphan-marker hint visible).
+
+## M4.1 AI settings and rule refinement (GTK)
+
+M4.1 adds AI while keeping the secret out of core. Native core 0.12.0 owns the validated,
+persisted settings through `ai.settings {}` → `{settings}` (always complete with defaults:
+`deepseek` / `https://api.deepseek.com/v1` / `deepseek-chat` / `0.7` / `2048` / `false`) and
+`ai.saveSettings {settings}` → `{settings}` (trims provider/baseUrl/model, clamps
+temperature to 0–2 and maxTokens to 1–32768, preserves the rest of `settings.json`, and
+rejects a bad provider/baseUrl/model with `invalid_params` naming the field). `settings.get`
+and `app.bootstrap` still do not contain AI data. GTK stores only the API key, in
+`<data dir>/ai-key`.
+
+Backend (`src/backend/ai.rs`, module of `backend/mod.rs`):
+
+- the key file is written atomically (temp file + `rename`), permissions are forced to
+  0600 through `PermissionsExt`, reads trim the content, an empty key means unconfigured,
+  and clear deletes the file; the UI states「仅本机 0600 文件，不是系统钥匙串」and never
+  echoes the key (only `已配置` / `未配置`);
+- HTTP uses `soup3` 0.9's synchronous `Session` inside a worker thread (the crate was
+  already in `Cargo.lock` through `webkit6`, so `--offline` builds need no new dependency),
+  with a 60-second timeout. It posts to `{baseUrl}/chat/completions` with
+  `Authorization: Bearer <key>`, body
+  `{model, messages:[{role:"user",content}], temperature, max_tokens, stream:false}`, and
+  reads `choices[0].message.content` plus `usage`; 401/403/404/429/5xx/timeout are mapped
+  to Chinese messages and non-2xx replies never look like success;
+- the rule-refinement prompt carries a bounded probe summary (≤2500 characters: title,
+  URL, source, ≤10 forms with selectors, ≤8 candidates with selectors and ≤3 sample
+  titles — never page body text) and demands strict JSON
+  `{"fields":{"<one of the ten selectors>":"<selector>"|null},"notes":"..."}`. The merge
+  keeps only selectors that actually occur in the probe, keeps the heuristic value for
+  missing/invalid fields, and on success stores `generatedBy:"ai"` plus `aiModel`; a bad
+  reply or HTTP error keeps the heuristic rule and shows a Chinese status.
+
+UI: the launcher header has a `设置` button; the settings window's `AI` tab exposes the
+provider drop-down (deepseek/openai/custom), baseUrl, model, temperature, maxTokens,
+enabled switch, a write-only key entry, save/clear-key buttons, and `测试连接`, which shows
+elapsed milliseconds, the returned model, a reply fragment and usage or the mapped error.
+The campus `页面规则 → 探测生成` tab gains `用 AI 细化` next to `保存生成的规则`; both share
+the same window state, so the refined schema is what gets saved.
+
+Verification (native core 0.12.0, offline, WSL Fedora 43):
+
+```text
+cargo test --offline   # 188 passed; 0 failed; 0 ignored
+cargo build --offline  # Finished `dev` profile, 0 warnings
+```
+
+The 14 new tests are 11 in `backend/ai.rs` (defaults/validation, request/response shape,
+status mapping, key 0600 + atomic roundtrip + clear, probe summary bounds and no body
+text, selector filtering with heuristic fallbacks, fenced reply parsing), 2 `CoreClient`
+RPC tests in `backend/mod.rs` (camelCase shape, no key/apiKey in params) and
+`backend/native::tests::native_core_round_trips_ai_settings`, which runs against the real
+core: defaults → save a deliberately messy custom baseUrl/model with out-of-range
+temperature/maxTokens → read back the trimmed/clamped settings → a `provider:"magic"`
+save returns `invalid_params` naming `provider`. Fixture mode answers `ai.settings` with
+defaults and `ai.saveSettings` with `unavailable`, so the roundtrip cannot be a fixture.
+
+Screenshots were produced with a local-only stub and a non-real key; no paid endpoint was
+contacted:
+
+```bash
+SCIARK_AI_CAPTURE=1 SCIARK_DATA_DIR=/tmp/sciark-ai-capture-data \
+DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+  cargo run --offline -- --capture <repo>/screenshots --capture-delay 1500
+```
+
+| AI settings (key `已配置`, 0600 note) | connection test (`stub-chat`, 93 ms) |
+| --- | --- |
+| ![AI 设置](screenshots/m4_1-ai-settings.png) | ![AI 连接测试](screenshots/m4_1-ai-test.png) |
+
+The stub log records `auth=Bearer sk-local-test` and the expected JSON body; the fake key
+file was `-rw-------` (`0600`) and `settings.json` contains the `ai` block. Note: the
+Lead's stub was bound to Windows `127.0.0.1` and is not reachable from WSL, so this run
+used an equivalent Python `ThreadingHTTPServer` inside WSL on the same port
+(`.research/ai-stub-wsl.py`, `127.0.0.1` only, no outbound requests) with the same
+responses and special keys (`stub-401`, `stub-429`, `stub-500`, `stub-slow`).
+
+Limits: no streaming, tool calls, multi-turn chat or model listing in the UI; the key is
+not stored in a system keychain and cannot be read back; AI refinement is a manual step
+in the page-rules panel and never rewrites papers or drafts; on a DrvFs data directory
+(`/mnt/...`) WSL's chmod is synthetic, so the 0600 mode is only real on a Linux
+filesystem (verified with `/tmp/sciark-ai-capture-data`: `-rw-------`).

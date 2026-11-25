@@ -35,7 +35,7 @@ pub fn present(app: &gtk::Application, state: &Rc<AppState>) -> gtk::Application
     window
 }
 
-fn build_header(state: &AppState, window: &gtk::ApplicationWindow) -> gtk::HeaderBar {
+fn build_header(state: &Rc<AppState>, window: &gtk::ApplicationWindow) -> gtk::HeaderBar {
     let header = gtk::HeaderBar::new();
     header.set_show_title_buttons(false);
 
@@ -54,8 +54,21 @@ fn build_header(state: &AppState, window: &gtk::ApplicationWindow) -> gtk::Heade
         state.contract_version
     )));
     backend.add_css_class("pill-version");
+
+    let settings_button = gtk::Button::with_label("设置");
+    settings_button.set_widget_name("open-settings");
+    settings_button.add_css_class("quiet");
+    settings_button.connect_clicked({
+        let state = state.clone();
+        let window = window.clone();
+        move |_| {
+            super::settings::open(&state, &window);
+        }
+    });
+
     header.pack_end(&super::window_controls(window.upcast_ref()));
     header.pack_end(&backend);
+    header.pack_end(&settings_button);
     header
 }
 

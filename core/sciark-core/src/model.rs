@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Version of the JSON contract implemented by this core.
 pub const CONTRACT_VERSION: u32 = 1;
@@ -25,6 +26,27 @@ pub const STAGES: [&str; 6] = [
 pub const THEMES: [&str; 4] = ["voyage", "observatory", "herbarium", "celadon"];
 /// Fallback locale for hosts that have no explicit preference.
 pub const DEFAULT_LOCALE: &str = "zh-CN";
+
+/// Providers accepted by the M4.1 `ai` settings section.
+pub const AI_PROVIDERS: [&str; 3] = ["deepseek", "openai", "custom"];
+/// Default AI provider (`settings.json` → `ai.provider`).
+pub const DEFAULT_AI_PROVIDER: &str = "deepseek";
+/// Default OpenAI-compatible base URL (`ai.baseUrl`).
+pub const DEFAULT_AI_BASE_URL: &str = "https://api.deepseek.com/v1";
+/// Default model identifier (`ai.model`).
+pub const DEFAULT_AI_MODEL: &str = "deepseek-chat";
+/// Default sampling temperature (`ai.temperature`).
+pub const DEFAULT_AI_TEMPERATURE: f64 = 0.7;
+/// Default completion budget (`ai.maxTokens`).
+pub const DEFAULT_AI_MAX_TOKENS: u32 = 2048;
+/// Longest accepted `ai.baseUrl`, in characters.
+pub const MAX_AI_BASE_URL_LEN: usize = 300;
+/// Longest accepted `ai.model`, in characters.
+pub const MAX_AI_MODEL_LEN: usize = 120;
+/// Inclusive `ai.maxTokens` floor.
+pub const MIN_AI_MAX_TOKENS: u32 = 1;
+/// Inclusive `ai.maxTokens` ceiling.
+pub const MAX_AI_MAX_TOKENS: u32 = 32_768;
 
 /// Kind of study; drives which route stages make sense.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -161,7 +183,7 @@ pub struct ProjectSummary {
 }
 
 /// Subset of the Electron `AppSettings` that the native launcher needs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: Theme,
     pub locale: String,
@@ -169,6 +191,12 @@ pub struct Settings {
     /// M2.4 campus selection. Missing in older stores, hence optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campus: Option<CampusSettings>,
+    /// M4.1 AI selection. It is persisted in `settings.json` but deliberately kept out
+    /// of the `settings.get` / `app.bootstrap` payload: the contract's `Settings` object
+    /// stays `{theme, locale, onboarded}` and clients read the AI block through
+    /// `ai.settings` instead.
+    #[serde(default, skip_serializing)]
+    pub ai: AiSettings,
 }
 
 impl Default for Settings {
@@ -178,8 +206,141 @@ impl Default for Settings {
             locale: DEFAULT_LOCALE.to_string(),
             onboarded: false,
             campus: None,
+            ai: AiSettings::default(),
         }
     }
+}
+
+/// M4.1 non-secret AI selection (`settings.json` → `ai`).
+///
+/// The core never stores or reads the API key: the key lives in the platform key store
+/// and the HTTP call happens in the client process. Every field defaults, so a missing
+/// or partial `ai` object still loads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettings {
+    #[serde(default = "default_ai_provider")]
+    pub provider: String,
+    #[serde(default = "default_ai_base_url")]
+    pub base_url: String,
+    #[serde(default = "default_ai_model")]
+    pub model: String,
+    #[serde(default = "default_ai_temperature")]
+    pub temperature: f64,
+    #[serde(
+        default = "default_ai_max_tokens",
+        deserialize_with = "deserialize_max_tokens"
+    )]
+    pub max_tokens: u32,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            provider: DEFAULT_AI_PROVIDER.to_string(),
+            base_url: DEFAULT_AI_BASE_URL.to_string(),
+            model: DEFAULT_AI_MODEL.to_string(),
+            temperature: DEFAULT_AI_TEMPERATURE,
+            max_tokens: DEFAULT_AI_MAX_TOKENS,
+            enabled: false,
+        }
+    }
+}
+
+impl AiSettings {
+    /// Sanitize a value read from disk without failing.
+    ///
+    /// Unknown providers, non-http(s) URLs and empty/overlong model ids fall back to the
+    /// defaults; numbers are clamped. Old or hand-edited `settings.json` files therefore
+    /// still answer `ai.settings` with a complete, usable object.
+    #[must_use]
+    pub fn normalized(self) -> Self {
+        let fallback = AiSettings::default();
+
+        let provider = self.provider.trim().to_ascii_lowercase();
+        let provider = if AI_PROVIDERS.contains(&provider.as_str()) {
+            provider
+        } else {
+            fallback.provider
+        };
+
+        let base_url = normalize_base_url(&self.base_url).unwrap_or(fallback.base_url);
+        let model = normalize_model(&self.model).unwrap_or(fallback.model);
+        let temperature = if self.temperature.is_finite() {
+            self.temperature.clamp(0.0, 2.0)
+        } else {
+            fallback.temperature
+        };
+
+        AiSettings {
+            provider,
+            base_url,
+            model,
+            temperature,
+            max_tokens: self.max_tokens.clamp(MIN_AI_MAX_TOKENS, MAX_AI_MAX_TOKENS),
+            enabled: self.enabled,
+        }
+    }
+}
+
+/// Trim, length-check and scheme-check a stored `baseUrl`; `None` means "not usable".
+fn normalize_base_url(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    let trimmed = trimmed.trim_end_matches('/');
+    if trimmed.is_empty()
+        || trimmed.chars().count() > MAX_AI_BASE_URL_LEN
+        || trimmed.chars().any(char::is_whitespace)
+        || !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Trim and length-check a stored `model`; `None` means "not usable".
+fn normalize_model(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > MAX_AI_MODEL_LEN {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn default_ai_provider() -> String {
+    DEFAULT_AI_PROVIDER.to_string()
+}
+
+fn default_ai_base_url() -> String {
+    DEFAULT_AI_BASE_URL.to_string()
+}
+
+fn default_ai_model() -> String {
+    DEFAULT_AI_MODEL.to_string()
+}
+
+fn default_ai_temperature() -> f64 {
+    DEFAULT_AI_TEMPERATURE
+}
+
+fn default_ai_max_tokens() -> u32 {
+    DEFAULT_AI_MAX_TOKENS
+}
+
+/// Accept any JSON number for `maxTokens` and coerce it into the `u32` range.
+///
+/// Validation clamps the result to `1..=32768`; parsing is this tolerant so that a
+/// negative or oversized value is clamped instead of failing the whole request.
+fn deserialize_max_tokens<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    let number = value
+        .as_f64()
+        .ok_or_else(|| serde::de::Error::custom("expected a number of max tokens"))?;
+    Ok(number.clamp(0.0, f64::from(u32::MAX)).round() as u32)
 }
 
 /// `campus` section of `settings.json`; the Electron app uses the same nesting.
@@ -236,7 +397,7 @@ impl CampusSchoolSelection {
 }
 
 /// `app.bootstrap` result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bootstrap {
     pub projects: Vec<ProjectSummary>,
     pub settings: Settings,
@@ -316,5 +477,71 @@ mod tests {
         assert_eq!(settings.theme, Theme::Voyage);
         assert_eq!(settings.locale, "zh-CN");
         assert!(!settings.onboarded);
+    }
+
+    #[test]
+    fn ai_settings_defaults_and_camel_case_wire_shape() {
+        let ai = AiSettings::default();
+        assert_eq!(ai.provider, "deepseek");
+        assert_eq!(ai.base_url, "https://api.deepseek.com/v1");
+        assert_eq!(ai.model, "deepseek-chat");
+        assert_eq!(ai.temperature, 0.7);
+        assert_eq!(ai.max_tokens, 2048);
+        assert!(!ai.enabled);
+
+        let value = serde_json::to_value(&ai).expect("serialize");
+        assert_eq!(value["baseUrl"], "https://api.deepseek.com/v1");
+        assert_eq!(value["maxTokens"], 2048);
+        assert_eq!(
+            value.as_object().expect("object").len(),
+            6,
+            "ai has exactly the six contract fields"
+        );
+
+        // A partial object fills every missing field from the defaults.
+        let partial: AiSettings =
+            serde_json::from_value(serde_json::json!({ "enabled": true })).expect("deserialize");
+        assert_eq!(partial.provider, "deepseek");
+        assert_eq!(partial.model, "deepseek-chat");
+        assert!(partial.enabled);
+    }
+
+    #[test]
+    fn ai_settings_normalization_repairs_stored_values() {
+        let repaired = AiSettings {
+            provider: "  OpenAI ".into(),
+            base_url: " https://api.openai.com/v1// ".into(),
+            model: "  gpt-4o-mini  ".into(),
+            temperature: 9.5,
+            max_tokens: 0,
+            enabled: true,
+        }
+        .normalized();
+        assert_eq!(repaired.provider, "openai");
+        assert_eq!(repaired.base_url, "https://api.openai.com/v1");
+        assert_eq!(repaired.model, "gpt-4o-mini");
+        assert_eq!(repaired.temperature, 2.0);
+        assert_eq!(repaired.max_tokens, 1);
+        assert!(repaired.enabled);
+
+        let fallen_back = AiSettings {
+            provider: "bogus".into(),
+            base_url: "ftp://example.invalid".into(),
+            model: "   ".into(),
+            temperature: f64::NAN,
+            max_tokens: 2048,
+            enabled: false,
+        }
+        .normalized();
+        assert_eq!(fallen_back, AiSettings::default());
+    }
+
+    #[test]
+    fn settings_keep_ai_out_of_the_wire_shape() {
+        let value = serde_json::to_value(Settings::default()).expect("serialize");
+        assert!(
+            value.get("ai").is_none(),
+            "settings.get shape stays three keys"
+        );
     }
 }

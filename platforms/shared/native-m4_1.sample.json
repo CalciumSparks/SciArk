@@ -1,0 +1,79 @@
+{
+  "contract": 1,
+  "version": "0.12.0",
+  "note": "Reference payloads for M4.1 AI settings (`ai.settings`, `ai.saveSettings`). Core stores only the non-secret provider shape in `settings.json` → `ai`; the API key and the HTTP call stay in the client process. `ai.settings` always answers all six fields (defaults filled in), and `ai.saveSettings` validates, clamps, returns what was stored and preserves every other key of settings.json. `params.settings` is required; `projectId` is optional, validated when present, and never used to scope the profile-global AI settings.",
+  "requests": [
+    {
+      "id": "ai-settings-1",
+      "method": "ai.settings",
+      "params": {}
+    },
+    {
+      "id": "ai-save-settings-1",
+      "method": "ai.saveSettings",
+      "params": {
+        "projectId": "0b6f4c1e-9d2a-4a7b-8c3d-2f1e0a9b8c7d",
+        "settings": {
+          "provider": "deepseek",
+          "baseUrl": "https://api.deepseek.com/v1/",
+          "model": " deepseek-reasoner ",
+          "temperature": 1.1,
+          "maxTokens": 8192,
+          "enabled": true
+        }
+      }
+    }
+  ],
+  "examples": {
+    "ai.settings.defaults": {
+      "settings": {
+        "provider": "deepseek",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat",
+        "temperature": 0.7,
+        "maxTokens": 2048,
+        "enabled": false
+      }
+    },
+    "ai.settings.configured": {
+      "settings": {
+        "provider": "openai",
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini",
+        "temperature": 0.3,
+        "maxTokens": 4096,
+        "enabled": true
+      }
+    },
+    "ai.saveSettings.saved": {
+      "settings": {
+        "provider": "deepseek",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "model": "deepseek-reasoner",
+        "temperature": 1.1,
+        "maxTokens": 8192,
+        "enabled": true
+      }
+    },
+    "ai.saveSettings.clamped": {
+      "settings": {
+        "provider": "custom",
+        "baseUrl": "http://127.0.0.1:8000/v1",
+        "model": "local-model",
+        "temperature": 2.0,
+        "maxTokens": 32768,
+        "enabled": true
+      }
+    }
+  },
+  "errors": {
+    "ai.saveSettings.invalid_provider": {
+      "code": "invalid_params",
+      "message": "params.settings.provider must be one of deepseek, openai, custom"
+    },
+    "ai.saveSettings.invalid_baseUrl": {
+      "code": "invalid_params",
+      "message": "params.settings.baseUrl must be an http(s) URL"
+    }
+  }
+}

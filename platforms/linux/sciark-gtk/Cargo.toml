@@ -22,6 +22,10 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_22"] }
 webkit6 = { version = "0.6", features = ["v2_52"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# M4.1：AI 连接测试走 libsoup（WebKitGTK 6.0 的依赖树里已有 soup3 0.9，作为直接
+# 依赖不会引入新的 crate，`cargo build --offline` 可以直接解析）。同步 API 在
+# worker 线程里调用，界面线程只轮询结果，与文献检索/LaTeX 编译的线程模型一致。
+soup = { package = "soup3", version = "0.9" }
 
 [features]
 # Native core is the real backend: the shared Rust crate in core/sciark-core,

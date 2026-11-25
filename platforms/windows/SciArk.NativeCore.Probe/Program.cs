@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using SciArk.NativeCore;
@@ -2474,6 +2475,359 @@ if (m34Supported && Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") =
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// AI settings / DPAPI key / HTTP client / refinement (M4.1; the RPC block needs core 0.12.0)
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("AI settings / key / client (M4.1)");
+
+static bool RawContains(byte[] bytes, string text) =>
+    bytes.Length > 0 && Encoding.UTF8.GetString(bytes).Contains(text, StringComparison.Ordinal);
+
+var defaultAiJson = JsonSerializer.Serialize(AiSettings.CreateDefault());
+using (var aiDocument = JsonDocument.Parse(defaultAiJson))
+{
+    var root = aiDocument.RootElement;
+    var keys = root.EnumerateObject().Select(property => property.Name).ToArray();
+    Check("AiSettings JSON uses the camelCase contract keys",
+        keys.SequenceEqual(["provider", "baseUrl", "model", "temperature", "maxTokens", "enabled"]),
+        string.Join(",", keys));
+    Check("AiSettings defaults match the M4.1 contract",
+        root.GetProperty("provider").GetString() == "deepseek"
+        && root.GetProperty("baseUrl").GetString() == "https://api.deepseek.com/v1"
+        && root.GetProperty("model").GetString() == "deepseek-chat"
+        && Math.Abs(root.GetProperty("temperature").GetDouble() - 0.7) < 1e-9
+        && root.GetProperty("maxTokens").GetInt32() == 2048
+        && root.GetProperty("enabled").ValueKind == JsonValueKind.False,
+        defaultAiJson);
+}
+
+var parsedAiSettings = JsonSerializer.Deserialize<AiSettings>(
+    """{"provider":"openai","baseUrl":"https://api.openai.com/v1","model":"gpt-4o-mini","temperature":1.2,"maxTokens":4096,"enabled":true}""");
+Check("AiSettings reads the contract JSON shape",
+    parsedAiSettings is { Provider: "openai", Model: "gpt-4o-mini", MaxTokens: 4096, Enabled: true }
+    && parsedAiSettings.BaseUrl == "https://api.openai.com/v1"
+    && Math.Abs(parsedAiSettings.Temperature - 1.2) < 1e-9,
+    $"provider={parsedAiSettings?.Provider} model={parsedAiSettings?.Model} maxTokens={parsedAiSettings?.MaxTokens}");
+
+var probeChatRequest = new AiChatRequest
+{
+    Model = "stub-model",
+    Messages = [AiChatMessage.User("ping")],
+    Temperature = 0.3,
+    MaxTokens = 256,
+    Stream = false,
+};
+var probeChatRequestJson = JsonSerializer.Serialize(probeChatRequest);
+using (var requestDocument = JsonDocument.Parse(probeChatRequestJson))
+{
+    var root = requestDocument.RootElement;
+    var bodyKeys = root.EnumerateObject().Select(property => property.Name).ToArray();
+    var firstMessage = root.GetProperty("messages").EnumerateArray().First();
+    Check("chat request body has the OpenAI shape and stream=false",
+        bodyKeys.SequenceEqual(["model", "messages", "temperature", "max_tokens", "stream"])
+        && root.GetProperty("model").GetString() == "stub-model"
+        && firstMessage.GetProperty("role").GetString() == "user"
+        && firstMessage.GetProperty("content").GetString() == "ping"
+        && Math.Abs(root.GetProperty("temperature").GetDouble() - 0.3) < 1e-9
+        && root.GetProperty("max_tokens").GetInt32() == 256
+        && root.GetProperty("stream").ValueKind == JsonValueKind.False,
+        probeChatRequestJson);
+}
+
+string? capturedAuthorization = null;
+string? capturedBody = null;
+string? capturedUrl = null;
+using (var stubClient = new AiClient(new ProbeHttpHandler(async request =>
+{
+    capturedUrl = request.RequestUri?.ToString();
+    capturedAuthorization = request.Headers.Authorization?.ToString();
+    capturedBody = request.Content is null ? null : await request.Content.ReadAsStringAsync();
+    const string reply =
+        """{"id":"stub-1","model":"stub-model-echo","choices":[{"index":0,"message":{"role":"assistant","content":"本地 stub 回复"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}""";
+    return new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(reply, Encoding.UTF8, "application/json"),
+    };
+})))
+{
+    var stubSettings = new AiSettings
+    {
+        Provider = "custom",
+        BaseUrl = "http://127.0.0.1:18765/v1/",
+        Model = "stub-model",
+        Temperature = 0.2,
+        MaxTokens = 128,
+    };
+    var stubResult = stubClient
+        .ChatAsync(stubSettings, "sk-probe-not-real", [AiChatMessage.User("ping")])
+        .GetAwaiter()
+        .GetResult();
+
+    Check("chat client posts to {baseUrl}/chat/completions with Bearer auth",
+        capturedUrl == "http://127.0.0.1:18765/v1/chat/completions"
+        && capturedAuthorization == "Bearer sk-probe-not-real",
+        $"url={capturedUrl} auth={(capturedAuthorization is null ? "(missing)" : "Bearer ***")}");
+    Check("chat client parses choices[0].message.content and usage",
+        stubResult.Success
+        && stubResult.Content == "本地 stub 回复"
+        && stubResult.Model == "stub-model-echo"
+        && stubResult.Usage?.TotalTokens == 10
+        && stubResult.StatusCode == 200,
+        $"success={stubResult.Success} content={stubResult.Content} model={stubResult.Model} total={stubResult.Usage?.TotalTokens} error={stubResult.Error}");
+    Check("chat request body carries no API key",
+        capturedBody is not null
+        && capturedBody.Contains("\"max_tokens\":128", StringComparison.Ordinal)
+        && capturedBody.Contains("\"stream\":false", StringComparison.Ordinal)
+        && !capturedBody.Contains("sk-probe-not-real", StringComparison.Ordinal)
+        && !capturedBody.Contains("apiKey", StringComparison.OrdinalIgnoreCase),
+        capturedBody);
+}
+
+var statusMappings = new (int Status, string Expected)[]
+{
+    (401, "密钥无效或未授权"),
+    (403, "无权访问该模型"),
+    (404, "地址或模型不存在"),
+    (429, "请求过多"),
+    (500, "服务端错误"),
+};
+foreach (var (httpStatus, expected) in statusMappings)
+{
+    using var statusClient = new AiClient(new ProbeHttpHandler(_ => Task.FromResult(new HttpResponseMessage((HttpStatusCode)httpStatus)
+    {
+        Content = new StringContent("{\"error\":\"stub\"}", Encoding.UTF8, "application/json"),
+    })));
+    var mapped = statusClient
+        .ChatAsync(
+            new AiSettings { BaseUrl = "http://127.0.0.1:18765/v1", Model = "stub-model" },
+            "sk-probe-not-real",
+            [AiChatMessage.User("ping")])
+        .GetAwaiter()
+        .GetResult();
+    Check($"HTTP {httpStatus} maps to the Chinese contract message",
+        !mapped.Success
+        && mapped.StatusCode == httpStatus
+        && mapped.Error?.Contains(expected, StringComparison.Ordinal) == true,
+        $"success={mapped.Success} status={mapped.StatusCode} error={mapped.Error}");
+}
+
+Check("provider validation accepts exactly the three contract values",
+    AiSettings.IsKnownProvider("deepseek")
+    && AiSettings.IsKnownProvider(" OpenAI ")
+    && AiSettings.IsKnownProvider("custom")
+    && !AiSettings.IsKnownProvider("anthropic")
+    && !AiSettings.IsKnownProvider(null));
+
+var clampedSettings = new AiSettings
+{
+    Temperature = 9,
+    MaxTokens = 0,
+    BaseUrl = "https://api.deepseek.com/v1/",
+    Model = "  deepseek-chat  ",
+}.Normalize();
+Check("settings normalization clamps temperature/maxTokens and trims strings",
+    clampedSettings.Temperature == 2
+    && clampedSettings.MaxTokens == 1
+    && clampedSettings.BaseUrl == "https://api.deepseek.com/v1"
+    && clampedSettings.Model == "deepseek-chat",
+    $"t={clampedSettings.Temperature} max={clampedSettings.MaxTokens} base={clampedSettings.BaseUrl} model={clampedSettings.Model}");
+
+var badProviderRejected = !new AiSettings { Provider = "bogus" }.TryValidateForRequest(out var badProviderError)
+    && badProviderError!.Contains("服务商", StringComparison.Ordinal);
+var badUrlRejected = !new AiSettings { BaseUrl = "ftp://example.com/v1" }.TryValidateForRequest(out var badUrlError)
+    && badUrlError!.Contains("baseUrl", StringComparison.Ordinal);
+Check("request pre-flight rejects an unknown provider and a non-http baseUrl",
+    badProviderRejected && badUrlRejected,
+    $"{badProviderError} / {badUrlError}");
+
+var keyCandidates = AiKeyStore.KeyFileCandidates();
+Check("ai-key.bin candidates mirror the campus session order",
+    keyCandidates.Count is >= 1 and <= 3
+    && keyCandidates.All(path => Path.GetFileName(path) == "ai-key.bin")
+    && keyCandidates[0] == Path.Combine(CampusSessionStore.SessionDirectory, "ai-key.bin")
+    && keyCandidates[^1] == Path.Combine(Path.GetTempPath(), "SciArk", "ai-key.bin"),
+    string.Join(" | ", keyCandidates));
+
+if (OperatingSystem.IsWindows())
+{
+    // Keep the test file inside the probe data directory: the sandbox may deny writes to %TEMP%.
+    var keyDirectory = string.IsNullOrWhiteSpace(requestedDataDir) ? AppContext.BaseDirectory : requestedDataDir;
+    var keyPath = Path.Combine(keyDirectory, $"probe-ai-key-{Guid.NewGuid():N}.bin");
+    var probeKey = "sk-probe-not-real-" + Guid.NewGuid().ToString("N");
+    var keySaved = AiKeyStore.TrySave(probeKey, out var keySaveError, keyPath);
+    var keyLoadedOk = AiKeyStore.TryLoad(out var loadedKey, out var keyLoadError, keyPath);
+    var keyBytes = keySaved && File.Exists(keyPath) ? File.ReadAllBytes(keyPath) : [];
+    var plaintextVisible = RawContains(keyBytes, probeKey);
+    var keyCleared = AiKeyStore.TryDeleteFile(keyPath, out var keyDeleteError) && !File.Exists(keyPath);
+    Check("DPAPI ai-key.bin round-trips and never stores plaintext",
+        keySaved && keyLoadedOk && loadedKey == probeKey && !plaintextVisible && keyCleared,
+        $"saved={keySaved} loaded={keyLoadedOk} plaintext={plaintextVisible} cleared={keyCleared} errors={keySaveError ?? keyLoadError ?? keyDeleteError}");
+}
+else
+{
+    Check("DPAPI ai-key.bin round-trips and never stores plaintext", false, "not running on Windows");
+}
+
+var probePage = new CampusPageProbe
+{
+    Url = "https://example.edu/search?q=test",
+    Title = "检索结果",
+    Source = "probe-fixture",
+    Text = "SECRET-PAGE-BODY 不应出现在提示中",
+    Forms =
+    [
+        new CampusPageForm
+        {
+            Selector = "form#search",
+            Method = "get",
+            Inputs =
+            [
+                new CampusPageFormInput { Name = "q", Type = "text", Selector = "input#q" },
+            ],
+        },
+    ],
+    Candidates =
+    [
+        new CampusPageCandidate { Selector = "article.item", Count = 3, SampleTitles = ["标题 A", "标题 B"] },
+    ],
+};
+var heuristicSchema = new CampusPageSchema
+{
+    QueryInputSelector = "input#q",
+    SubmitSelector = "button[type=submit]",
+    ItemSelector = "li.result",
+    TitleSelector = "h3.title",
+    LinkSelector = "a.link",
+    AuthorsSelector = ".authors",
+    YearSelector = ".year",
+    VenueSelector = ".venue",
+    AbstractSelector = ".abstract",
+    NextPageSelector = "a.next",
+    Confidence = 0.55,
+    Notes = "heuristic",
+};
+var aiReply =
+    """{"fields":{"queryInputSelector":"input#q","itemSelector":"article.item","titleSelector":".invented-title","authorsSelector":null},"notes":"stub 推断"}""";
+var refined = AiRefinement.Apply(probePage, heuristicSchema, aiReply, "stub-model");
+Check("AI refinement keeps only selectors that appeared in the probe",
+    refined.Success
+    && refined.AppliedCount == 2
+    && refined.DroppedCount == 1
+    && refined.KeptCount == 8
+    && refined.Schema.QueryInputSelector == "input#q"
+    && refined.Schema.ItemSelector == "article.item"
+    && refined.Schema.TitleSelector == "h3.title"
+    && refined.Schema.AuthorsSelector == ".authors",
+    $"success={refined.Success} applied={refined.AppliedCount} dropped={refined.DroppedCount} kept={refined.KeptCount} notes={refined.Notes}");
+Check("AI refinement marks the stored schema as AI-generated",
+    refined.Schema.GeneratedBy == "ai"
+    && refined.Schema.AiModel == "stub-model"
+    && refined.Schema.Confidence == 0.55,
+    $"by={refined.Schema.GeneratedBy} model={refined.Schema.AiModel} confidence={refined.Schema.Confidence}");
+
+var refinementPrompt = AiRefinement.BuildPrompt(probePage);
+Check("AI refinement prompt is bounded, JSON-shaped and never carries page text",
+    refinementPrompt.Length <= AiRefinement.MaxPromptChars
+    && refinementPrompt.Contains("\"itemSelector\"", StringComparison.Ordinal)
+    && refinementPrompt.Contains("article.item", StringComparison.Ordinal)
+    && !refinementPrompt.Contains("SECRET-PAGE-BODY", StringComparison.Ordinal)
+    && !refinementPrompt.Contains(probePage.Text, StringComparison.Ordinal),
+    $"length={refinementPrompt.Length}");
+
+var inventedOnly = AiRefinement.Apply(
+    probePage,
+    heuristicSchema,
+    """{"fields":{"itemSelector":".nope","titleSelector":"div.fake"},"notes":"x"}""",
+    "stub-model");
+Check("AI refinement failure keeps the heuristic schema untouched",
+    !inventedOnly.Success
+    && !string.IsNullOrWhiteSpace(inventedOnly.Error)
+    && ReferenceEquals(inventedOnly.Schema, heuristicSchema)
+    && heuristicSchema.GeneratedBy == "heuristic",
+    $"success={inventedOnly.Success} error={inventedOnly.Error}");
+
+if (status.IsReady)
+{
+    AiSettings? originalAiSettings = null;
+    try
+    {
+        originalAiSettings = client.GetAiSettings();
+        Check("ai.settings returns a complete contract-shaped object",
+            AiSettings.IsKnownProvider(originalAiSettings.Provider)
+            && !string.IsNullOrWhiteSpace(originalAiSettings.BaseUrl)
+            && !string.IsNullOrWhiteSpace(originalAiSettings.Model)
+            && originalAiSettings.Temperature is >= 0 and <= 2
+            && originalAiSettings.MaxTokens is >= 1 and <= 32768,
+            $"provider={originalAiSettings.Provider} baseUrl={originalAiSettings.BaseUrl} model={originalAiSettings.Model}");
+
+        var savedAi = client.SaveAiSettings(new AiSettings
+        {
+            Provider = "custom",
+            BaseUrl = "http://127.0.0.1:18765/v1/",
+            Model = "stub-probe-model",
+            Temperature = 0.5,
+            MaxTokens = 512,
+            Enabled = true,
+        });
+        Check("ai.saveSettings trims baseUrl and returns the stored shape",
+            savedAi.Provider == "custom"
+            && savedAi.BaseUrl == "http://127.0.0.1:18765/v1"
+            && savedAi.Model == "stub-probe-model"
+            && Math.Abs(savedAi.Temperature - 0.5) < 1e-9
+            && savedAi.MaxTokens == 512
+            && savedAi.Enabled,
+            $"provider={savedAi.Provider} baseUrl={savedAi.BaseUrl} model={savedAi.Model} enabled={savedAi.Enabled}");
+
+        var reloadedAi = client.GetAiSettings();
+        Check("ai.settings reads back the saved shape",
+            reloadedAi.Provider == "custom"
+            && reloadedAi.Model == "stub-probe-model"
+            && reloadedAi.MaxTokens == 512
+            && reloadedAi.Enabled,
+            $"provider={reloadedAi.Provider} model={reloadedAi.Model} maxTokens={reloadedAi.MaxTokens}");
+
+        var invalidRejected = false;
+        string? invalidCode = null;
+        string? invalidMessage = null;
+        try
+        {
+            client.SaveAiSettings(new AiSettings { Provider = "bogus" });
+        }
+        catch (NativeCoreException ex)
+        {
+            invalidRejected = true;
+            invalidCode = ex.Code;
+            invalidMessage = ex.Message;
+        }
+
+        Check("ai.saveSettings rejects an unknown provider with invalid_params",
+            invalidRejected
+            && invalidCode == "invalid_params"
+            && invalidMessage?.Contains("provider", StringComparison.Ordinal) == true,
+            $"code={invalidCode} message={invalidMessage}");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("ai.settings / ai.saveSettings are implemented (core >= 0.12.0)", false,
+            $"code={ex.Code} message={ex.Message}");
+    }
+    finally
+    {
+        if (originalAiSettings is not null)
+        {
+            try
+            {
+                client.SaveAiSettings(originalAiSettings);
+            }
+            catch (NativeCoreException ex)
+            {
+                Console.WriteLine($"  NOTE  could not restore AI settings: {ex.Code}");
+            }
+        }
+    }
+}
+
 if (status.IsReady)
 {
     try
@@ -2508,3 +2862,11 @@ if (!status.IsReady)
 }
 
 return 0;
+
+/// <summary>Fake transport for the M4.1 AI client checks; no socket is opened.</summary>
+internal sealed class ProbeHttpHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken) => handler(request);
+}

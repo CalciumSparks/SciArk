@@ -27,7 +27,10 @@ use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CON
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::references;
-use crate::settings::{load_campus_school, load_settings, save_campus_selection};
+use crate::settings::{
+    load_ai_settings, load_campus_school, load_settings, save_ai_settings, save_campus_selection,
+    validate_save_ai_settings, SaveAiSettingsParams,
+};
 use crate::storage::attach_storage_data;
 use crate::store::Store;
 use crate::templates;
@@ -167,6 +170,19 @@ impl Core {
             "settings.get" => {
                 let settings: Settings = load_settings(&self.paths.data_dir);
                 to_value(&settings, "settings")
+            }
+            "ai.settings" => {
+                let settings = load_ai_settings(&self.paths.data_dir);
+                Ok(json!({ "settings": settings }))
+            }
+            "ai.saveSettings" => {
+                let input: SaveAiSettingsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid ai.saveSettings params: {err}"))
+                    })?;
+                let settings = validate_save_ai_settings(input)?;
+                let saved = save_ai_settings(&self.paths.data_dir, &settings)?;
+                Ok(json!({ "settings": saved }))
             }
             "latex.status" => {
                 let status = latex::status(&self.paths.data_dir);

@@ -78,11 +78,13 @@ public sealed partial class CampusBrowserView : UserControl
     private readonly ObservableCollection<CampusPageSchemaItem> _schemas = new();
 
     private CampusPageSchemaProposal? _proposal;
+    private CampusPageProbe? _probe;
     private string? _projectId;
     private string? _sourceId;
     private bool _webViewReady;
     private bool _extractBusy;
     private bool _probeBusy;
+    private bool _aiRefineBusy;
     private bool _schemaBusy;
     private bool _schemasLoaded;
     private WebView2? _webView;
@@ -679,8 +681,11 @@ public sealed partial class CampusBrowserView : UserControl
 
         _probeBusy = true;
         ProbeButton.IsEnabled = false;
+        AiRefineButton.IsEnabled = false;
+        _probe = null;
         ProbeStateText.Text = "正在探测当前页面…";
         ProbeNoteBorder.Visibility = Visibility.Collapsed;
+        AiRefineStateText.Visibility = Visibility.Collapsed;
         SaveSchemaButton.IsEnabled = false;
         _selectors.Clear();
 
@@ -702,18 +707,17 @@ public sealed partial class CampusBrowserView : UserControl
 
             var proposal = await Task.Run(() => App.Core.ProposeCampusPageSchema(probe));
             _proposal = proposal;
+            _probe = probe;
             var schema = proposal.Schema;
-            if (schema is not null)
-            {
-                foreach (var (field, label) in SelectorLabels)
-                {
-                    _selectors.Add(new CampusSelectorItem(field, label, schema.GetSelector(field)));
-                }
-            }
+            ApplyProbeSchema(schema);
 
             ProbeStateText.Text =
                 $"置信度 {proposal.Confidence:0.00}（启发式）· {proposal.Notes}";
             SaveSchemaButton.IsEnabled = schema is not null;
+            AiRefineButton.IsEnabled = schema is not null;
+            AiRefineStateText.Text = "启发式结果已就绪；可在「AI 设置」启用后点「用 AI 细化」。";
+            AiRefineStateText.Foreground = CampusLabels.ResolveBrush("MutedBrush");
+            AiRefineStateText.Visibility = schema is null ? Visibility.Collapsed : Visibility.Visible;
 
             var warnings = new List<string>();
             if (probe.LoginWall)
@@ -744,6 +748,124 @@ public sealed partial class CampusBrowserView : UserControl
         {
             _probeBusy = false;
             ProbeButton.IsEnabled = true;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // AI refinement (Gate M4): the summary is bounded, the reply only fills selectors that the
+    // probe actually reported, and every failure keeps the heuristic schema.
+    // ---------------------------------------------------------------------------------------
+
+    private void ApplyProbeSchema(CampusPageSchema? schema)
+    {
+        _selectors.Clear();
+        if (schema is null)
+        {
+            return;
+        }
+
+        foreach (var (field, label) in SelectorLabels)
+        {
+            _selectors.Add(new CampusSelectorItem(field, label, schema.GetSelector(field)));
+        }
+    }
+
+    private void ShowAiRefineState(string message, bool error)
+    {
+        AiRefineStateText.Text = message;
+        AiRefineStateText.Foreground = CampusLabels.ResolveBrush(error ? "RedBrush" : "InkSoftBrush");
+        AiRefineStateText.Visibility = Visibility.Visible;
+    }
+
+    private async void OnAiRefineClick(object sender, RoutedEventArgs e)
+    {
+        if (_aiRefineBusy || _probe is not { } probe || _proposal?.Schema is not { } heuristic)
+        {
+            return;
+        }
+
+        _aiRefineBusy = true;
+        AiRefineButton.IsEnabled = false;
+        ShowAiRefineState("正在读取 AI 设置与本机密钥…", error: false);
+
+        try
+        {
+            AiSettings settings;
+            try
+            {
+                settings = await App.Core.AiSettingsAsync();
+            }
+            catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+            {
+                ShowAiRefineState("当前内核尚未实现 ai.settings（需要 0.12.0+），无法使用 AI 细化；启发式结果保留。", error: true);
+                return;
+            }
+
+            if (!settings.Enabled)
+            {
+                ShowAiRefineState("AI 尚未启用：请在工作台「AI 设置」中打开开关并保存。启发式结果保留。", error: true);
+                return;
+            }
+
+            if (!AiKeyStore.TryLoad(out var apiKey, out var keyError))
+            {
+                ShowAiRefineState("读取本机 API 密钥失败：" + keyError + " 启发式结果保留。", error: true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                ShowAiRefineState("尚未保存 API 密钥：请先在「AI 设置」中保存密钥。启发式结果保留。", error: true);
+                return;
+            }
+
+            if (!settings.TryValidateForRequest(out var validationError))
+            {
+                ShowAiRefineState("AI 设置不可用：" + validationError + " 启发式结果保留。", error: true);
+                return;
+            }
+
+            var prompt = AiRefinement.BuildPrompt(probe);
+            ShowAiRefineState($"正在请求 {settings.Model} 细化选择器（提示词 {prompt.Length} 字符）…", error: false);
+
+            using var client = new AiClient();
+            var chat = await client.ChatAsync(settings, apiKey, [AiChatMessage.User(prompt)]);
+            if (!chat.Success)
+            {
+                ShowAiRefineState($"AI 调用失败（{chat.ElapsedLabel}）：{chat.Error} 启发式结果保留。", error: true);
+                return;
+            }
+
+            var refined = AiRefinement.Apply(probe, heuristic, chat.Content, chat.Model);
+            if (!refined.Success)
+            {
+                ShowAiRefineState($"AI 细化未采用（{chat.ElapsedLabel}）：{refined.Error}", error: true);
+                return;
+            }
+
+            _proposal = new CampusPageSchemaProposal
+            {
+                Schema = refined.Schema,
+                Confidence = _proposal.Confidence,
+                Notes = _proposal.Notes,
+            };
+            ApplyProbeSchema(refined.Schema);
+            ProbeStateText.Text =
+                $"置信度 {_proposal.Confidence:0.00}（AI 细化 {refined.AppliedCount}/10，模型 {chat.Model}）· {refined.Notes}";
+            SaveSchemaButton.IsEnabled = true;
+            ShowAiRefineState(
+                $"已用 {chat.Model} 细化 {refined.AppliedCount} 个选择器（{chat.ElapsedLabel}），其余 {refined.KeptCount} 个保留启发式值。" +
+                (refined.DroppedCount > 0 ? $" 已忽略 {refined.DroppedCount} 个未在探测结果中出现的选择器。" : string.Empty),
+                error: false);
+        }
+        catch (Exception ex)
+        {
+            ShowAiRefineState("AI 细化失败：" + DescribeCoreError(ex) + " 启发式结果保留。", error: true);
+        }
+        finally
+        {
+            _aiRefineBusy = false;
+            AiRefineButton.IsEnabled = _proposal?.Schema is not null;
         }
     }
 

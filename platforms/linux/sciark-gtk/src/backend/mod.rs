@@ -1,9 +1,11 @@
 //! Native core 契约的类型与传输层。
 //!
-//! 这个模块刻意不依赖 GTK：UI 只通过 [`CoreClient`] 调用 `protocol/native-core-v1.md`
-//! 中的方法。真实 core（`core/` crate）与样例后端都实现 [`Transport`]，所以切换
-//! 后端不需要改任何界面代码。
+//! 除 M4.1 的 [`ai`] 模块（AI 网络调用需要 glib/gio 类型）外，这个模块刻意不依赖
+//! GTK：UI 只通过 [`CoreClient`] 调用 `protocol/native-core-v1.md` 中的方法。真实
+//! core（`core/` crate）与样例后端都实现 [`Transport`]，所以切换后端不需要改任何
+//! 界面代码。
 
+pub mod ai;
 pub mod envelope;
 pub mod fixture;
 #[cfg(feature = "native-core")]
@@ -15,6 +17,8 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+pub use ai::{AiSettings, AiSettingsResult};
 
 /// 本客户端实现的契约版本。
 pub const CONTRACT_VERSION: u32 = 1;
@@ -1624,6 +1628,21 @@ impl<T: Transport> CoreClient<T> {
     #[allow(dead_code)]
     pub fn settings(&self) -> Result<Settings, CoreError> {
         decode(self.call("settings.get", json!({}))?)
+    }
+
+    /// M4.1：读取 AI 设置。core 始终返回完整设置（缺省字段已填默认值），密钥
+    /// 不在这份数据里。
+    pub fn ai_settings(&self) -> Result<AiSettings, CoreError> {
+        let result: AiSettingsResult = decode(self.call("ai.settings", json!({}))?)?;
+        Ok(result.settings)
+    }
+
+    /// M4.1：保存 AI 设置。core 负责校验、裁剪并保留 settings.json 的其它键；
+    /// 返回值是规范化后的完整设置。
+    pub fn ai_save_settings(&self, settings: &AiSettings) -> Result<AiSettings, CoreError> {
+        let result: AiSettingsResult =
+            decode(self.call("ai.saveSettings", json!({ "settings": settings }))?)?;
+        Ok(result.settings)
     }
 
     /// M2：可用文献来源（Crossref / OpenAlex；校园源在 native M2 不可用）。
@@ -3356,5 +3375,64 @@ mod tests {
                 .expect("应解析共享 delete 样例");
         assert!(deleted.deleted);
         assert!(deleted.schemas.is_empty());
+    }
+
+    #[test]
+    fn ai_settings_rpc_parses_defaults_and_camel_case() {
+        let (client, request) = capturing_client(json!({
+            "settings": {
+                "provider": "custom",
+                "baseUrl": "http://127.0.0.1:18765/v1",
+                "model": "stub-chat",
+                "temperature": 0.2,
+                "maxTokens": 512,
+                "enabled": true
+            }
+        }));
+        let settings = client.ai_settings().expect("应解析 AI 设置");
+        assert_eq!(settings.provider, "custom");
+        assert_eq!(settings.base_url, "http://127.0.0.1:18765/v1");
+        assert_eq!(settings.model, "stub-chat");
+        assert_eq!(settings.temperature, 0.2);
+        assert_eq!(settings.max_tokens, 512);
+        assert!(settings.enabled);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "ai.settings");
+        assert_eq!(sent["params"], json!({}));
+
+        // 缺省字段按契约补默认值（core 0.12.0 也总是返回完整设置）。
+        let (client, _) = capturing_client(json!({ "settings": {} }));
+        let settings = client.ai_settings().expect("空设置应回落默认值");
+        assert_eq!(settings, AiSettings::default());
+    }
+
+    #[test]
+    fn ai_save_settings_rpc_sends_contract_payload() {
+        let settings = AiSettings {
+            provider: "custom".into(),
+            base_url: "http://127.0.0.1:18765/v1".into(),
+            model: "stub-chat".into(),
+            temperature: 0.4,
+            max_tokens: 1024,
+            enabled: true,
+        };
+        let (client, request) = capturing_client(json!({ "settings": settings }));
+        let saved = client
+            .ai_save_settings(&settings)
+            .expect("应解析保存结果");
+        assert_eq!(saved.model, "stub-chat");
+        assert!(saved.enabled);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "ai.saveSettings");
+        assert_eq!(sent["params"]["settings"]["provider"], "custom");
+        assert_eq!(
+            sent["params"]["settings"]["baseUrl"],
+            "http://127.0.0.1:18765/v1"
+        );
+        assert_eq!(sent["params"]["settings"]["maxTokens"], 1024);
+        assert_eq!(sent["params"]["settings"]["temperature"], 0.4);
+        // 密钥字段绝不进入 core 请求。
+        assert!(sent["params"]["settings"].get("apiKey").is_none());
+        assert!(sent["params"]["settings"].get("key").is_none());
     }
 }

@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-cli"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "sciark-core",
  "serde_json",
@@ -1164,7 +1164,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "lopdf",
@@ -1178,7 +1178,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-jni"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "jni",
  "sciark-core",

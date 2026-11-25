@@ -74,6 +74,9 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onBlockedNavigation = viewModel::handleCampusBlockedNavigation,
                 onDismissBlockedNavigation = viewModel::dismissCampusBlockedNavigation,
                 onDismissSessionFeedback = viewModel::dismissCampusSessionFeedback,
+                aiEnabled = state.ai.settings.enabled && state.ai.hasKey,
+                aiModel = state.ai.settings.model,
+                onAiRefine = viewModel::aiRefineCampusProposal,
             )
 
             workspace != null -> WorkspaceScreen(
@@ -208,6 +211,14 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onDismissSessionFeedback = viewModel::dismissCampusSessionFeedback,
                 ),
                 campusSession = state.campusSession,
+                ai = state.ai,
+                onAiEditorChange = viewModel::editAiSettings,
+                onAiSave = viewModel::saveAiSettings,
+                onAiReload = viewModel::loadAiSettings,
+                onAiKeyDraftChange = viewModel::updateAiKeyDraft,
+                onAiSaveKey = viewModel::saveAiKey,
+                onAiClearKey = viewModel::clearAiKey,
+                onAiTest = viewModel::testAiConnection,
             )
 
             else -> LaunchScreen(

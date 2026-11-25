@@ -3,6 +3,14 @@ package com.sciark.android.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.content.Context
+import com.sciark.android.data.AiChatMessage
+import com.sciark.android.data.AiClient
+import com.sciark.android.data.AiClientException
+import com.sciark.android.data.AiKeyException
+import com.sciark.android.data.AiKeyStore
+import com.sciark.android.data.AiRefinement
+import com.sciark.android.data.AiRefinementException
+import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.AnnotationColors
 import com.sciark.android.data.AnnotationExport
 import com.sciark.android.data.AnnotationGeometry
@@ -84,6 +92,10 @@ import java.io.File
 /** 学校检索防抖；与 Electron 端保持一致，避免每次按键都打内核。 */
 private const val CAMPUS_SEARCH_DEBOUNCE_MS: Long = 350L
 
+/** M4.1 密钥库不可用时的中文提示：绝不退化为明文保存。 */
+private const val AI_KEY_UNAVAILABLE =
+    "系统密钥库（Android Keystore）不可用，无法安全保存 AI 密钥；为避免泄露，不会改用明文保存。"
+
 /**
  * 启动 → 新建 → 工作区 三段式导航。
  * 状态全部在这里聚合并以单一 StateFlow 暴露，Compose 只做无状态渲染。
@@ -92,6 +104,10 @@ class AppViewModel(
     private val repository: ProjectRepository = ProjectRepository(),
     /** M2.3.0 本机会话存储；为空时（单测/预览）会话只存在内存里。 */
     private val campusSessionStore: CampusSessionStore? = null,
+    /** M4.1 AI 密钥：只写 Android Keystore；为空时（单测/预览）不提供密钥能力。 */
+    private val aiKeyStore: AiKeyStore? = null,
+    /** M4.1 OpenAI 兼容客户端；可注入以便测试。 */
+    private val aiClient: AiClient = AiClient(),
 ) : ViewModel() {
 
     /**
@@ -165,6 +181,7 @@ class AppViewModel(
 
     init {
         refresh()
+        loadAiSettings()
     }
 
     fun refresh() {
@@ -1056,6 +1073,258 @@ class AppViewModel(
             }
         }
     }
+
+    // ---- M4.1 AI：非敏感设置走共享内核，API Key 只保存在本机 Keystore ----
+
+    fun loadAiSettings() {
+        _state.value = _state.value.copy(
+            ai = _state.value.ai.copy(loading = true, loadError = null, saveError = null, saveNotice = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.aiSettings() }
+            }.onSuccess { settings ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        loading = false,
+                        settings = settings,
+                        editor = AiSettingsEditor.from(settings),
+                        loadError = null,
+                        hasKey = aiKeyConfigured(),
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        loading = false,
+                        loadError = "读取 AI 设置失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun editAiSettings(editor: AiSettingsEditor) {
+        _state.value = _state.value.copy(
+            ai = _state.value.ai.copy(
+                editor = editor,
+                saveError = null,
+                saveNotice = null,
+                testError = null,
+            ),
+        )
+    }
+
+    fun saveAiSettings() {
+        val ai = _state.value.ai
+        if (ai.saving) return
+        val problem = ai.editor.error()
+        if (problem != null) {
+            _state.value = _state.value.copy(ai = ai.copy(saveError = problem, saveNotice = null))
+            return
+        }
+        val settings = ai.editor.toSettings() ?: return
+        _state.value = _state.value.copy(ai = ai.copy(saving = true, saveError = null, saveNotice = null))
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.saveAiSettings(settings) }
+            }.onSuccess { saved ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        saving = false,
+                        settings = saved,
+                        editor = AiSettingsEditor.from(saved),
+                        saveNotice = "已保存 AI 设置；API Key 不会发给共享内核。",
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        saving = false,
+                        saveError = "保存 AI 设置失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun updateAiKeyDraft(value: String) {
+        _state.value = _state.value.copy(
+            ai = _state.value.ai.copy(keyDraft = value, keyError = null, keyNotice = null),
+        )
+    }
+
+    fun saveAiKey() {
+        val ai = _state.value.ai
+        if (ai.keySaving) return
+        val store = aiKeyStore
+        if (store == null) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = AI_KEY_UNAVAILABLE))
+            return
+        }
+        val key = ai.keyDraft.trim()
+        if (key.isEmpty()) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = "API Key 不能为空。"))
+            return
+        }
+        _state.value = _state.value.copy(ai = ai.copy(keySaving = true, keyError = null, keyNotice = null))
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.save(key) }
+            }.onSuccess {
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        keySaving = false,
+                        keyDraft = "",
+                        hasKey = true,
+                        keyNotice = "已使用 Android Keystore（AES/GCM）加密保存 API Key。",
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        keySaving = false,
+                        keyError = "保存 API Key 失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun clearAiKey() {
+        val ai = _state.value.ai
+        if (ai.keySaving) return
+        val store = aiKeyStore
+        if (store == null) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = AI_KEY_UNAVAILABLE))
+            return
+        }
+        _state.value = _state.value.copy(ai = ai.copy(keySaving = true, keyError = null, keyNotice = null))
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.clear() }
+            }.onSuccess {
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        keySaving = false,
+                        keyDraft = "",
+                        hasKey = false,
+                        keyNotice = "已清除本机保存的 API Key。",
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        keySaving = false,
+                        hasKey = aiKeyConfigured(),
+                        keyError = "清除 API Key 失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun testAiConnection() {
+        val ai = _state.value.ai
+        if (ai.testing) return
+        val store = aiKeyStore
+        if (store == null) {
+            _state.value = _state.value.copy(ai = ai.copy(testError = AI_KEY_UNAVAILABLE))
+            return
+        }
+        _state.value = _state.value.copy(ai = ai.copy(testing = true, test = null, testError = null))
+        viewModelScope.launch {
+            runCatching {
+                val key = withContext(Dispatchers.IO) { store.load() }
+                    ?: throw AiClientException("尚未配置 API Key，请先保存密钥。")
+                val result = withContext(Dispatchers.IO) {
+                    aiClient.chat(
+                        ai.settings,
+                        key,
+                        listOf(
+                            AiChatMessage("system", "你是连接测试助手，只回复一句话。"),
+                            AiChatMessage("user", "请回复：连接成功。"),
+                        ),
+                    )
+                }
+                AiTestUiResult(
+                    elapsedMs = result.elapsedMs,
+                    model = result.model,
+                    reply = result.content.take(160),
+                    usage = result.usage,
+                )
+            }.onSuccess { result ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(testing = false, test = result, testError = null),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        testing = false,
+                        test = null,
+                        testError = "连接测试失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * M4.1 AI 细化：只把探针摘要（标题/地址/表单与候选容器选择器/样例标题）发给模型；
+     * 失败时保留启发式规则，只提示中文原因。
+     */
+    fun aiRefineCampusProposal() {
+        val ai = _state.value.ai
+        val current = _state.value.campusBrowser ?: return
+        val probe = current.probe ?: return
+        val proposal = current.proposal ?: return
+        if (current.aiRefining) return
+        if (!ai.settings.enabled) {
+            _state.value = _state.value.copy(
+                campusBrowser = current.copy(aiRefineError = "AI 细化未启用：请先在设置中启用 AI 并保存。"),
+            )
+            return
+        }
+        val store = aiKeyStore
+        if (store == null) {
+            _state.value = _state.value.copy(campusBrowser = current.copy(aiRefineError = AI_KEY_UNAVAILABLE))
+            return
+        }
+        _state.value = _state.value.copy(
+            campusBrowser = current.copy(aiRefining = true, aiRefineError = null, aiRefineNotice = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                val key = withContext(Dispatchers.IO) { store.load() }
+                    ?: throw AiRefinementException("尚未保存 API Key：请先在设置中保存密钥。")
+                val reply = withContext(Dispatchers.IO) {
+                    aiClient.chat(ai.settings, key, AiRefinement.messages(probe))
+                }
+                AiRefinement.apply(reply.content, probe, proposal.schema, ai.settings.model) to reply.elapsedMs
+            }.onSuccess { (result, elapsedMs) ->
+                val latest = _state.value.campusBrowser ?: return@onSuccess
+                _state.value = _state.value.copy(
+                    campusBrowser = latest.copy(
+                        aiRefining = false,
+                        proposal = latest.proposal?.copy(schema = result.schema),
+                        aiRefineNotice = "AI 已细化 ${result.applied} 个选择器；${result.missing} 项沿用启发式值；" +
+                            "过滤 ${result.rejected} 个探针中不存在的选择器（${elapsedMs} ms）。",
+                    ),
+                )
+            }.onFailure { failure ->
+                val latest = _state.value.campusBrowser ?: return@onFailure
+                _state.value = _state.value.copy(
+                    campusBrowser = latest.copy(
+                        aiRefining = false,
+                        aiRefineError = "AI 细化失败，已保留启发式规则：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun aiKeyConfigured(): Boolean =
+        runCatching { aiKeyStore?.has() == true }.getOrDefault(false)
 
     /** 把浏览器里提取到的文献收入当前课题（复用 `papers.import`）。 */
     fun importCampusExtracted() {
@@ -3768,6 +4037,9 @@ class AppViewModel(
         }
 
         is SerializationException -> "响应解析失败：${failure.message ?: "格式不符合契约"}"
+        is AiClientException -> failure.message ?: "AI 服务调用失败"
+        is AiKeyException -> failure.message ?: "系统密钥库不可用"
+        is AiRefinementException -> failure.message ?: "AI 细化失败"
         else -> "操作失败：${failure.message ?: failure::class.java.simpleName}"
     }
 
@@ -3807,6 +4079,8 @@ data class AppUiState(
     val campusBrowser: CampusBrowserUiState? = null,
     /** M2.3.0：应用内校园登录的本机会话与瞬态反馈。 */
     val campusSession: CampusSessionUiState = CampusSessionUiState(),
+    /** M4.1：AI 设置与密钥状态；密钥本身不进入这里。 */
+    val ai: AiUiState = AiUiState(),
 )
 
 data class LaunchUiState(
@@ -3891,6 +4165,10 @@ data class CampusBrowserUiState(
     val probe: CampusPageProbe? = null,
     val proposal: CampusProposePageSchemaResult? = null,
     val proposalError: String? = null,
+    /** M4.1：本轮「用 AI 细化」的进行中、失败提示与成功摘要。 */
+    val aiRefining: Boolean = false,
+    val aiRefineError: String? = null,
+    val aiRefineNotice: String? = null,
     val savedSchema: CampusPageSchema? = null,
     val schemas: List<CampusPageSchema> = emptyList(),
     val schemasLoading: Boolean = false,

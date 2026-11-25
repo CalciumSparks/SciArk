@@ -265,16 +265,29 @@
                                         Style="{StaticResource CaptionTextStyle}"
                                         TextWrapping="Wrap"
                                         Text="「分析页面结构」会在当前页面做只读 DOM 探测，然后由核心用固定启发式规则给出十个选择器。提取结果是否准确仍需人工核对。" />
-                                    <Button
-                                        x:Name="ProbeButton"
-                                        Content="分析页面结构"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Click="OnProbeClick" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button
+                                            x:Name="ProbeButton"
+                                            Content="分析页面结构"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Click="OnProbeClick" />
+                                        <Button
+                                            x:Name="AiRefineButton"
+                                            Content="用 AI 细化"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            IsEnabled="False"
+                                            Click="OnAiRefineClick" />
+                                    </StackPanel>
                                     <TextBlock
                                         x:Name="ProbeStateText"
                                         Style="{StaticResource CaptionTextStyle}"
                                         TextWrapping="Wrap"
                                         Text="尚未分析。" />
+                                    <TextBlock
+                                        x:Name="AiRefineStateText"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
                                     <Border
                                         x:Name="ProbeNoteBorder"
                                         Visibility="Collapsed"

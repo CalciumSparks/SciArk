@@ -413,6 +413,53 @@ M3.3 只做「新增与删除」，M3.4 把标注补成可反复调整的对象�
   `docs/screenshots/m34-annotate.png`（选中态 + 工具条）、`m34-export.png`（页范围面板）、
   `m34-bibliography.png`（真实条目 + 排序提示）
 
+## AI 设置与页面结构细化（M4.1）
+
+M4.1 把「AI 连接」接进 WinUI，但核心保持零网络：`ai.settings` / `ai.saveSettings` 只读写
+`settings.json` 的 `ai` 段（provider / baseUrl / model / temperature / maxTokens / enabled），
+**API 密钥从不进入核心、settings.json 或日志**。这些 RPC 需要 **core 0.12.0**；旧核心上
+AI 卡片给出中文降级提示并禁用保存 / 测试，校园「用 AI 细化」同样提示需要 0.12.0+。
+
+- **AI 卡片的位置**：WinUI 目前没有独立「设置页」（侧栏 00–09 固定），AI 面板放在
+  **00 研究工作台**的「原生核心」卡片下方，标题「AI 设置 / M4.1 · 本机密钥」；这是与任务书
+  「设置页」的唯一偏差，功能一致。
+- **参数**：服务商下拉 DeepSeek / OpenAI / 自定义（OpenAI 兼容）；baseUrl 与 model 文本框；
+  temperature / maxTokens 输入框；`enabled` 开关。保存走 `ai.saveSettings`，核心负责校验与
+  夹取（provider 枚举、http(s) baseUrl、model 1–120、temperature 0–2、maxTokens 1–32768），
+  成功后回填核心返回值；失败显示 `invalid_params` 的中文字段说明。
+- **密钥**：`PasswordBox` 只写不显，保存后只显示「已保存密钥（DPAPI，当前用户）· ai-key.bin」。
+  加密用 `ProtectedData.Protect(..., DataProtectionScope.CurrentUser)` + 固定 entropy，文件
+  `ai-key.bin` 按 `%LOCALAPPDATA%\SciArk` → 当前数据目录 → `%TEMP%\SciArk` 顺序尝试：保存取
+  第一个可写目录并清掉旧副本，读取取第一个存在的文件，「清除密钥」删除全部候选。本机这次
+  保存落在数据目录（以受限令牌启动时 `%LOCALAPPDATA%\SciArk` 首次写入被拒，回退顺序按设计
+  生效），三处文件都已确认不含密钥明文。
+- **连接测试**：`连接测试` 用当前（未保存也可）参数 + 已保存密钥 POST
+  `{baseUrl}/chat/completions`，`Authorization: Bearer <key>`、`Content-Type: application/json`，
+  body `{model,messages,temperature,max_tokens,stream:false}`，60 秒超时；成功后显示
+  「连接成功 · 69 ms · 模型 stub-model · tokens 18」与回复片段，失败显示中文原因
+  （401 密钥无效或未授权 / 403 无权访问该模型 / 404 地址或模型不存在 / 429 请求过多 /
+  5xx 服务端错误 / 超时）。本轮只对 `127.0.0.1:18765` 的本地 stub 测试，未调用任何付费端点。
+- **AI 细化页面规则**：校园浏览器「分析页面结构」先跑启发式，再可点「用 AI 细化」。客户端把
+  probe 摘要压成严格 JSON（title / url / source、≤10 个 forms 的选择器与输入、≤8 个
+  candidates 的选择器 / count / ≤3 条 sampleTitles），**不含正文**，整段 prompt ≤2500 字符；
+  模型须回 `{"fields":{<10 个字段名之一>: "<selector>"|null},"notes":"…"}`。客户端只接受
+  在 probe 选择器集合里逐字出现过的值，其余字段保留启发式，结果写
+  `generatedBy:"ai"` + `aiModel:<model>`；解析失败、0 个可用字段或网络错误时给中文说明并
+  **保留原启发式结果**，不会把未经验证的选择器写回。
+- **验证**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` → 0 警告 0 错误；
+  Probe（demo 环境）**221/221**，默认只读 **144/144**（空数据目录；数据目录里已有校园选择时
+  会多一项 `live selected school` 检查 → 145/145，两者均退出码 0），均为 core 0.12.0，已删除
+  SKIP / 旧核心兜底；新增 25 项 AI 检查（DTO camelCase、请求体形状、五种状态映射、provider 校验、
+  DPAPI 往返、摘要长度与选择器过滤、失败保留启发式、`ai.settings` / `ai.saveSettings` 真实
+  RPC 往返）。截图 `docs/screenshots/m4_1-ai-settings.png`（已保存 + 已保存密钥）与
+  `m4_1-ai-test.png`（连接成功）；本机桌面为 1440×900 @192 DPI，截图用 `DPIUNAWARE` 以 96 DPI
+  运行，故为 **1240×772**，与 M3.4 的 2200×1400（200% DPI）不同。
+- **未验证 / 边界**：AI 细化按钮的完整链路没有在真实学校页面上跑过（需要登录态与可写数据
+  目录；本轮只验证了同一 `AiClient` 的连接测试、摘要 / 过滤 / 失败保留的探针断言与界面接线），
+  因此不声称「已对真实校园页面验证」；连接测试只覆盖 401 的界面显示，403/404/429/5xx 与超时
+  由探针的假处理器断言；未实现流式输出、多轮会话、token 计费与模型列表；密钥绑定当前 Windows
+  用户 + 本机（DPAPI），换用户或换机不可解密；AI 面板不是独立设置页。
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -442,6 +489,10 @@ platforms/windows/
 │  ├─ AnnotationContracts.cs #  papers.annotations / annotatedPdf 与 drafts.citations 的 M3.3 模型
 │  ├─ CampusContracts.cs    #   campus.* 学校 / 选择 / 页面结构模型（M2.4 / M2.5）
 │  ├─ CampusSession.cs      #   来源白名单、登录闸门与客户端本地登录状态（M2.3.0，无 UI 依赖）
+│  ├─ AiContracts.cs        #   ai.settings / ai.saveSettings DTO、聊天请求与校验（M4.1）
+│  ├─ AiKeyStore.cs         #   DPAPI 当前用户加密的 ai-key.bin 候选目录读写（M4.1）
+│  ├─ AiClient.cs           #   OpenAI 兼容 /chat/completions 客户端、状态映射与 60s 超时（M4.1）
+│  ├─ AiRefinement.cs       #   probe 摘要、严格 JSON 提示与选择器过滤（M4.1）
 │  ├─ NativeCoreExceptions.cs #  code/message/method + error.data
 │  ├─ DataDirectoryPreference.cs # 可写数据目录偏好与环境变量
 │  ├─ ProjectFileReader.cs  #   .sciarkproj 描述符校验
@@ -451,7 +502,7 @@ platforms/windows/
    ├─ Styles/Theme.xaml     # paper/pine 调色板、字体、Light 主题覆盖
    ├─ Styles/Controls.xaml  # 文本/卡片/按钮/输入控件样式
    ├─ Views/LaunchPage.*    # 启动页 + 新建课题浮层 + 存储恢复面板
-   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台 + 02 文献雷达 / 文献库 / 校园 + 06 写作舱）
+   ├─ Views/WorkspacePage.* # 工作区壳（248px 侧栏 + 00 工作台含 AI 设置 + 02 文献雷达 / 文献库 / 校园 + 06 写作舱）
    ├─ Views/CampusView.*    # 02 校园认证：学校检索、当前学校卡片、在应用内登录与会话状态、33 个校园源
    ├─ Views/CampusBrowserView.* # 应用内 WebView2 校园浏览器：来源白名单 / 登录状态、提取文献 / 分析页面结构
    ├─ Views/WritingCabinView.* # 06 写作舱：草稿列表、LaTeX/章节编辑、模板、自动保存、版本、引用、编译预览
@@ -544,6 +595,16 @@ M3.3 的标注与结构化引用检查：`PaperAnnotation` 的归一化几何解
 `SCIARK_PROBE_DEMO=1` 时演示课题里会种一条荧光笔与一条备注标注（`SCIARK_PROBE_DEMO_PDF` 可换成
 `artifacts/probe-paper.pdf` 这样的 3 页真实 PDF），供 `artifacts/capture-m33.ps1` 截图。
 
+M4.1 的 AI 检查：`AiSettings` 的 camelCase 键、默认值与缺省字段解析；`AiChatRequest` 的 body
+恰好是 `model` / `messages` / `temperature` / `max_tokens` / `stream=false`，不含密钥或 `apiKey`；
+假处理器断言 `POST http://127.0.0.1:18765/v1/chat/completions` 与 `Authorization: Bearer`，并解析
+`choices[0].message.content` / `usage`；401 / 403 / 404 / 429 / 500 的中文映射；provider / baseUrl /
+model 预检与 `Normalize` 的夹取；`ai-key.bin` 候选目录顺序与 DPAPI 加密往返（密文不含明文）；
+probe 摘要 ≤2500 字符且绝不含正文、只接受 probe 中出现过的选择器、0 个可用字段时返回启发式同一
+引用并给出中文说明；设置 `SCIARK_PROBE_LIBRARY=1` 时再走 `ai.settings` → `ai.saveSettings` →
+读回 → 非法 provider 的 `invalid_params` 往返，并在 `finally` 恢复原设置。密钥只写入本机
+`ai-key.bin`，任何检查都不访问付费端点。
+
 界面截图见 [`docs/screenshots/`](docs/screenshots/)（本机 200% DPI，按 1240×820 逻辑尺寸截取）：
 
 - [启动页：核心就绪与最近课题（截图时核心 0.2.0）](docs/screenshots/launch.png)
@@ -572,6 +633,7 @@ M2.4 / M2.5 的行使用 `sciark_core.dll` **0.9.0**（`15,270,129` 字节，202
 M3.3 使用 `sciark_core.dll` **0.10.0**（`17,375,076` 字节，SHA256
 `da9ff630bc90c705b02daa9e6cfb0bcc22099cd9239c0c7e753d3017d4bbcf11`）；
 M3.4 使用 **0.11.0**（`17,485,005` 字节，SHA256 前 12 位 `AF4E0DC57C50`，`core.version` 返回 0.11.0 / contract 1）；
+M4.1 使用 **0.12.0**（`17,524,421` 字节，SHA256 `D10486CE938A…`，三处部署的 DLL 哈希一致）；
 M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 
 | 检查 | 命令 | 结果 |
@@ -616,6 +678,11 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | 探针（core 0.9.0 + 校园登录，M2.3.0） | `SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`、`SCIARK_DATA_DIR='<repo>\.research\probe-scratch-m230'`，运行重新构建的 `SciArk.NativeCore.Probe\bin\Debug\net9.0\SciArk.NativeCore.Probe.exe` | **154/154 通过，退出码 0**；新增 M2.3.0 段 50 项全 PASS：白名单派生 / 允许 / 拒绝 / 中文原因、闸门七态、session 四字段白名单与无凭据断言、状态机四态、clear / 损坏 JSON / profile 目录真实删除 |
 | 探针（core 0.9.0，默认只读，M2.3.0） | 同上但不设置 `SCIARK_PROBE_LIBRARY` / `SCIARK_PROBE_DEMO` | **104/104 通过，退出码 0**；M2.3.0 只读检查全 PASS，写入往返按 NOTE 跳过 |
 | 应用内登录（M2.3.0，真实界面） | 02 校园 → 在应用内登录 → 打开浮层 | **本轮未做真实学校 SSO 手动验证**（只做了构建 + 无头探针）；界面路径、白名单拦截、会话状态与清除逻辑见下方「已知限制」 |
+| 探针（core 0.12.0 + M4.1） | `SCIARK_DATA_DIR=platforms\windows\.probe-data-m41`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`，运行 `SciArk.NativeCore.Probe.exe` | **221/221 通过，退出码 0**；含 AI 25 项与 `ai.settings` / `ai.saveSettings` 真实 RPC 往返 |
+| 探针（core 0.12.0，默认只读，M4.1） | 同上但去掉 `SCIARK_PROBE_LIBRARY` / `SCIARK_PROBE_DEMO`（空数据目录） | **144/144 通过，退出码 0**（复用已有校园选择的数据目录时 145/145，多一项 `live selected school` 检查） |
+| AI 设置面板（M4.1，真实界面） | 00 → AI 设置 → 自定义 baseUrl / model / 参数 → 保存 | 「设置已保存到 settings.json（不含密钥）。 密钥已用 DPAPI 加密保存到本机。」；`settings.json` 的 `ai` 段无密钥，`ai-key.bin` 230 B 且无明文（截图 `m4_1-ai-settings.png`） |
+| AI 连接测试（M4.1，真实界面） | 同一面板 → 连接测试（本地 stub `127.0.0.1:18765`） | 「连接成功 · 69 ms · 模型 stub-model · tokens 18 / 回复：pong from stub · request 13」；stub 日志含 POST、Bearer 与 `max_tokens` / `stream:false`（截图 `m4_1-ai-test.png`）；`stub-401` 显示中文 401 |
+| AI 细化选择器过滤（M4.1） | 无头探针（真实校园页面未跑） | 只接受 probe 中出现过的选择器；0 个可用时返回原启发式并给出中文说明 |
 
 > 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
 > `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、
@@ -667,6 +734,18 @@ Release 构建不包含这些分支。
   真实磁盘上是否删净取决于 WebView2 运行时；会话只存在 `%LOCALAPPDATA%\SciArk\campus-session.json`
   的四个字段里，不含任何 Cookie / 令牌 / 密码，但登录态本身仍由 WebView2 配置目录承载，清除前该目录
   里会有学校站点自己的 Cookie —— 这属于浏览器配置目录，不是 SciArk 的数据文件
+- AI（M4.1）：只支持 OpenAI 兼容的 `POST /chat/completions` 非流式调用；没有会话历史、模型列表、
+  计费统计、重试或流式渲染；本轮只用 `127.0.0.1:18765` 本地 stub 验证，**没有对 DeepSeek / OpenAI
+  真实端点发起过付费请求**，真实延迟、限流与厂商返回差异未覆盖。
+- AI 密钥：DPAPI `CurrentUser` + 本机，换 Windows 用户或换机不可解密；`ai-key.bin` 按
+  `%LOCALAPPDATA%\SciArk` → 数据目录 → `%TEMP%\SciArk` 回退，权限受限时可能落在数据目录
+  （本轮即如此）；界面只显示是否已保存，不提供导出 / 查看；密钥不进 settings.json、日志与截图；
+  「清除密钥」只删本机文件，服务商侧的密钥仍需另行吊销。
+- AI 细化（M4.1）：真实校园页面（含登录态）**未做手动验证**；摘要依赖 probe 成功，登录墙 /
+  验证码或空 candidates 会让可用字段变少；模型返回非 JSON 或 0 个 probe 中出现过的选择器时保留
+  启发式，不写入 AI 结果；不自动提交页面。AI 面板位于 00 研究工作台，不是独立设置页。
+- 截图环境（M4.1）：本机桌面 1440×900 @192 DPI，用 `DPIUNAWARE` 让 1240×820 窗口完整可见，
+  截图是 1240×772；M3.4 的 2200×1400 来自 200% DPI 的另一会话，两者不可直接比较。
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储
 - 不做 SQLite 直连、不缓存凭据、不写 Electron/Android/Linux 源码

@@ -241,6 +241,136 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- =============================================== AI settings (M4.1) -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="12">
+                                    <Grid>
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="MODULE 00 / AI" Style="{StaticResource EyebrowTextStyle}" />
+                                            <TextBlock Text="AI 设置" Style="{StaticResource SectionTitleTextStyle}" />
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                Style="{StaticResource SignalChipBorderStyle}">
+                                            <TextBlock Text="M4.1 · 本机密钥" Style="{StaticResource SignalChipTextStyle}" />
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Text="provider / baseUrl / model / 参数保存在 settings.json（不含密钥）；API 密钥只经 Windows DPAPI（当前用户）加密写入 ai-key.bin，界面仅显示是否已保存。" />
+
+                                    <Grid ColumnSpacing="14" RowSpacing="9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="服务商" Style="{StaticResource FormLabelTextStyle}" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1"
+                                                  x:Name="AiProviderBox"
+                                                  Width="230"
+                                                  HorizontalAlignment="Left"
+                                                  Style="{StaticResource FieldComboBoxStyle}"
+                                                  SelectionChanged="OnAiProviderChanged">
+                                            <ComboBoxItem Content="DeepSeek" Tag="deepseek" />
+                                            <ComboBoxItem Content="OpenAI" Tag="openai" />
+                                            <ComboBoxItem Content="自定义（OpenAI 兼容）" Tag="custom" />
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Base URL" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBox Grid.Row="1" Grid.Column="1"
+                                                 x:Name="AiBaseUrlBox"
+                                                 Style="{StaticResource FieldTextBoxStyle}"
+                                                 TextChanged="OnAiBaseUrlChanged"
+                                                 PlaceholderText="https://api.deepseek.com/v1" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="模型" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBox Grid.Row="2" Grid.Column="1"
+                                                 x:Name="AiModelBox"
+                                                 Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="deepseek-chat" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="生成参数" Style="{StaticResource FormLabelTextStyle}" />
+                                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                            <TextBox x:Name="AiTemperatureBox"
+                                                     Width="90"
+                                                     Style="{StaticResource FieldTextBoxStyle}"
+                                                     PlaceholderText="0.7" />
+                                            <TextBlock Text="温度"
+                                                       VerticalAlignment="Center"
+                                                       Style="{StaticResource CaptionTextStyle}" />
+                                            <TextBox x:Name="AiMaxTokensBox"
+                                                     Width="120"
+                                                     Margin="8,0,0,0"
+                                                     Style="{StaticResource FieldTextBoxStyle}"
+                                                     PlaceholderText="2048" />
+                                            <TextBlock Text="最大 tokens"
+                                                       VerticalAlignment="Center"
+                                                       Style="{StaticResource CaptionTextStyle}" />
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="启用" Style="{StaticResource FormLabelTextStyle}" />
+                                        <ToggleSwitch Grid.Row="4" Grid.Column="1"
+                                                      x:Name="AiEnabledSwitch"
+                                                      HorizontalAlignment="Left"
+                                                      OnContent="已启用"
+                                                      OffContent="已停用" />
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="API 密钥" Style="{StaticResource FormLabelTextStyle}" />
+                                        <StackPanel Grid.Row="5" Grid.Column="1" Spacing="5">
+                                            <PasswordBox x:Name="AiKeyBox"
+                                                         MinHeight="38"
+                                                         FontSize="13.5"
+                                                         Padding="11,8"
+                                                         CornerRadius="5"
+                                                         PasswordRevealMode="Hidden"
+                                                         PlaceholderText="sk-…（只写不显；留空表示不修改）" />
+                                            <TextBlock x:Name="AiKeyStateText"
+                                                       Style="{StaticResource CaptionTextStyle}"
+                                                       TextWrapping="Wrap"
+                                                       Text="尚未保存密钥。" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock x:Name="AiEndpointText"
+                                               Style="{StaticResource MonoTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Text="POST —" />
+
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="AiSaveButton"
+                                                Content="保存设置"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Click="OnAiSaveClick" />
+                                        <Button x:Name="AiTestButton"
+                                                Content="连接测试"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="OnAiTestClick" />
+                                        <Button x:Name="AiClearKeyButton"
+                                                Content="清除密钥"
+                                                Style="{StaticResource GhostButtonStyle}"
+                                                Click="OnAiClearKeyClick" />
+                                    </StackPanel>
+
+                                    <TextBlock x:Name="AiStatusText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="AiTestStateText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+
                             <Border Style="{StaticResource SunkCardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="这一版接通了什么" Style="{StaticResource SectionTitleTextStyle}" />

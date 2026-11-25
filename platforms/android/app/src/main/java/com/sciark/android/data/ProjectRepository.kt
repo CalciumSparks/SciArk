@@ -342,6 +342,19 @@ class ProjectRepository(
         serializer = RenumberCitationsResult.serializer(),
     )
 
+    /** M4.1：读取非敏感 AI 设置；内核总会补全默认值。 */
+    fun aiSettings(): AiSettings = call(
+        method = "ai.settings",
+        serializer = AiSettingsResult.serializer(),
+    ).settings
+
+    /** M4.1：保存非敏感 AI 设置；密钥不经过这里。 */
+    fun saveAiSettings(settings: AiSettings): AiSettings = call(
+        method = "ai.saveSettings",
+        params = CoreContract.saveAiSettingsParams(settings),
+        serializer = AiSettingsResult.serializer(),
+    ).settings
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

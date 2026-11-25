@@ -645,4 +645,57 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// M4.1：真实 core 0.12.0 的 `ai.settings` / `ai.saveSettings` 往返。
+    /// 样例后端对保存返回 unavailable，所以这条测试专门证明设置落到真实
+    /// settings.json，而不是 fixture 兜底。
+    #[test]
+    fn native_core_round_trips_ai_settings() {
+        let dir = std::env::temp_dir().join(format!("sciark-gtk-ai-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp data dir");
+
+        let core = Core::new(CorePaths::new(&dir, dir.join("sciark.db")));
+        let client = CoreClient::new(NativeTransport { core });
+
+        let defaults = client.ai_settings().expect("ai.settings");
+        assert_eq!(defaults.provider, "deepseek");
+        assert_eq!(defaults.base_url, "https://api.deepseek.com/v1");
+        assert_eq!(defaults.model, "deepseek-chat");
+        assert_eq!(defaults.temperature, 0.7);
+        assert_eq!(defaults.max_tokens, 2048);
+        assert!(!defaults.enabled);
+
+        let wanted = crate::backend::AiSettings {
+            provider: "custom".into(),
+            base_url: " http://127.0.0.1:18765/v1/ ".into(),
+            model: " stub-chat ".into(),
+            temperature: 9.0,
+            max_tokens: 999_999,
+            enabled: true,
+        };
+        let saved = client.ai_save_settings(&wanted).expect("ai.saveSettings");
+        assert_eq!(saved.provider, "custom");
+        assert_eq!(saved.base_url, "http://127.0.0.1:18765/v1");
+        assert_eq!(saved.model, "stub-chat");
+        assert_eq!(saved.temperature, 2.0);
+        assert_eq!(saved.max_tokens, 32_768);
+        assert!(saved.enabled);
+
+        let read_back = client.ai_settings().expect("ai.settings after save");
+        assert_eq!(read_back, saved, "保存后再读必须拿到同一份设置");
+
+        let bad = crate::backend::AiSettings {
+            provider: "magic".into(),
+            ..saved
+        };
+        let error = client
+            .ai_save_settings(&bad)
+            .expect_err("非法 provider 应被 core 拒绝");
+        assert_eq!(error.code(), Some("invalid_params"));
+        let message = error.user_message();
+        assert!(message.contains("provider"), "错误应点名字段：{message}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

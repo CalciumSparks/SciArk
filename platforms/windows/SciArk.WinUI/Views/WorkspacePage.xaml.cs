@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -26,6 +27,7 @@ public sealed partial class WorkspacePage : Page
     private WorkspaceModule? _active;
     private bool _literatureBusy;
     private bool _sourcesLoaded;
+    private bool _aiBusy;
     private int _literatureImportedTotal;
 
     // Stored library (`papers.list`): loaded when a project opens and refreshed after every import.
@@ -96,6 +98,7 @@ public sealed partial class WorkspacePage : Page
         }
 
         await LoadCoreDetailsAsync();
+        await LoadAiSettingsAsync();
 
         // Reload the project's stored library on every open; it is independent of the active module.
         await LoadStoredPapersAsync();
@@ -344,6 +347,311 @@ public sealed partial class WorkspacePage : Page
             CoreStatusNoteText.Text = $"无法读取核心状态：{ex.Message}";
             CoreStatusNoteText.Visibility = Visibility.Visible;
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // AI settings (M4.1): non-secret shape via core (`settings.json`), key via DPAPI locally.
+    // ---------------------------------------------------------------------------------------
+
+    private async Task LoadAiSettingsAsync()
+    {
+        try
+        {
+            var settings = await App.Core.AiSettingsAsync();
+            ApplyAiSettings(settings);
+            ShowAiStatus(string.Empty, error: false);
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            ApplyAiSettings(AiSettings.CreateDefault());
+            ShowAiStatus("当前内核较旧，未实现 ai.settings（需要 0.12.0+）；AI 面板只显示默认值。", error: true);
+            AiSaveButton.IsEnabled = false;
+            AiTestButton.IsEnabled = false;
+        }
+        catch (Exception ex)
+        {
+            ApplyAiSettings(AiSettings.CreateDefault());
+            ShowAiStatus("无法读取 AI 设置：" + ex.Message, error: true);
+            AiSaveButton.IsEnabled = false;
+            AiTestButton.IsEnabled = false;
+        }
+
+        RefreshAiKeyState();
+    }
+
+    private void ApplyAiSettings(AiSettings settings)
+    {
+        var provider = (settings.Provider ?? AiSettings.DefaultProvider).Trim();
+        ComboBoxItem? matched = null;
+        foreach (var item in AiProviderBox.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag as string, provider, StringComparison.OrdinalIgnoreCase))
+            {
+                matched = item;
+                break;
+            }
+        }
+
+        AiProviderBox.SelectedItem = matched ?? AiProviderBox.Items[0];
+        AiBaseUrlBox.Text = settings.BaseUrl ?? string.Empty;
+        AiModelBox.Text = settings.Model ?? string.Empty;
+        AiTemperatureBox.Text = settings.Temperature.ToString("0.##", CultureInfo.InvariantCulture);
+        AiMaxTokensBox.Text = settings.MaxTokens.ToString(CultureInfo.InvariantCulture);
+        AiEnabledSwitch.IsOn = settings.Enabled;
+        UpdateAiEndpointPreview();
+    }
+
+    private AiSettings? BuildSettingsFromUi()
+    {
+        var provider = (AiProviderBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (!AiSettings.IsKnownProvider(provider))
+        {
+            ShowAiStatus("请选择 deepseek、openai 或 custom。", error: true);
+            return null;
+        }
+
+        if (!TryReadDouble(AiTemperatureBox.Text, AiSettings.DefaultTemperature, out var temperature))
+        {
+            ShowAiStatus("温度需要是 0–2 之间的数字。", error: true);
+            return null;
+        }
+
+        if (!TryReadInt(AiMaxTokensBox.Text, AiSettings.DefaultMaxTokens, out var maxTokens))
+        {
+            ShowAiStatus("最大 tokens 需要是整数。", error: true);
+            return null;
+        }
+
+        var settings = new AiSettings
+        {
+            Provider = provider!,
+            BaseUrl = AiBaseUrlBox.Text,
+            Model = AiModelBox.Text,
+            Temperature = temperature,
+            MaxTokens = maxTokens,
+            Enabled = AiEnabledSwitch.IsOn,
+        }.Normalize();
+
+        if (!settings.TryValidateForRequest(out var error))
+        {
+            ShowAiStatus("设置不可用：" + error, error: true);
+            return null;
+        }
+
+        return settings;
+    }
+
+    private static bool TryReadDouble(string text, double fallback, out double value)
+    {
+        var trimmed = (text ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            value = fallback;
+            return true;
+        }
+
+        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            || double.TryParse(trimmed, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+    }
+
+    private static bool TryReadInt(string text, int fallback, out int value)
+    {
+        var trimmed = (text ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            value = fallback;
+            return true;
+        }
+
+        return int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+            || int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.CurrentCulture, out value);
+    }
+
+    private void UpdateAiEndpointPreview()
+    {
+        var baseUrl = (AiBaseUrlBox.Text ?? string.Empty).Trim();
+        AiEndpointText.Text = baseUrl.Length == 0
+            ? "POST —"
+            : "POST " + AiClient.EndpointFor(new AiSettings { BaseUrl = baseUrl });
+    }
+
+    private void RefreshAiKeyState()
+    {
+        if (!AiKeyStore.TryLoad(out var key, out var error))
+        {
+            AiKeyStateText.Text = "读取密钥状态失败：" + error;
+            AiKeyStateText.Foreground = ResourceBrush("RedBrush");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            AiKeyStateText.Text = "尚未保存密钥。";
+            AiKeyStateText.Foreground = ResourceBrush("MutedBrush");
+            return;
+        }
+
+        AiKeyStateText.Text = "已保存密钥（DPAPI，当前用户）· ai-key.bin";
+        AiKeyStateText.Foreground = ResourceBrush("PineBrush");
+    }
+
+    private void ShowAiStatus(string message, bool error)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            AiStatusText.Text = string.Empty;
+            AiStatusText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        AiStatusText.Text = message;
+        AiStatusText.Foreground = ResourceBrush(error ? "RedBrush" : "PineBrush");
+        AiStatusText.Visibility = Visibility.Visible;
+    }
+
+    private void OnAiBaseUrlChanged(object sender, TextChangedEventArgs e) => UpdateAiEndpointPreview();
+
+    private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var provider = (AiProviderBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (provider is "deepseek" or "openai")
+        {
+            var isDeepSeek = provider == "deepseek";
+            if (string.IsNullOrWhiteSpace(AiBaseUrlBox.Text))
+            {
+                AiBaseUrlBox.Text = isDeepSeek ? "https://api.deepseek.com/v1" : "https://api.openai.com/v1";
+            }
+
+            if (string.IsNullOrWhiteSpace(AiModelBox.Text))
+            {
+                AiModelBox.Text = isDeepSeek ? "deepseek-chat" : "gpt-4o-mini";
+            }
+        }
+
+        UpdateAiEndpointPreview();
+    }
+
+    private async void OnAiSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_aiBusy || BuildSettingsFromUi() is not { } settings)
+        {
+            return;
+        }
+
+        _aiBusy = true;
+        AiSaveButton.IsEnabled = false;
+        AiTestButton.IsEnabled = false;
+        try
+        {
+            var saved = await App.Core.AiSaveSettingsAsync(settings);
+            ApplyAiSettings(saved);
+            var status = "设置已保存到 settings.json（不含密钥）。";
+            var pendingKey = AiKeyBox.Password;
+            if (!string.IsNullOrWhiteSpace(pendingKey))
+            {
+                if (!AiKeyStore.TrySave(pendingKey.Trim(), out var keyError))
+                {
+                    ShowAiStatus("设置已保存，但密钥写入失败：" + keyError, error: true);
+                    RefreshAiKeyState();
+                    return;
+                }
+
+                AiKeyBox.Password = string.Empty;
+                status += " 密钥已用 DPAPI 加密保存到本机。";
+            }
+
+            RefreshAiKeyState();
+            ShowAiStatus(status, error: false);
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            ShowAiStatus("当前内核尚未实现 ai.saveSettings（需要 0.12.0+）。", error: true);
+        }
+        catch (Exception ex)
+        {
+            ShowAiStatus("保存失败：" + ex.Message, error: true);
+        }
+        finally
+        {
+            _aiBusy = false;
+            AiSaveButton.IsEnabled = true;
+            AiTestButton.IsEnabled = true;
+        }
+    }
+
+    private void OnAiClearKeyClick(object sender, RoutedEventArgs e)
+    {
+        if (!AiKeyStore.TryClear(out var error))
+        {
+            ShowAiStatus("清除密钥失败：" + error, error: true);
+            return;
+        }
+
+        AiKeyBox.Password = string.Empty;
+        RefreshAiKeyState();
+        ShowAiStatus("本机保存的 API 密钥已清除（settings.json 未受影响）。", error: false);
+    }
+
+    private async void OnAiTestClick(object sender, RoutedEventArgs e)
+    {
+        if (_aiBusy || BuildSettingsFromUi() is not { } settings)
+        {
+            return;
+        }
+
+        if (!AiKeyStore.TryLoad(out var apiKey, out var keyError))
+        {
+            ShowAiStatus("读取密钥失败：" + keyError, error: true);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            ShowAiStatus("请先输入 API 密钥并保存；密钥只写入本机 DPAPI 文件。", error: true);
+            return;
+        }
+
+        _aiBusy = true;
+        AiSaveButton.IsEnabled = false;
+        AiTestButton.IsEnabled = false;
+        AiTestStateText.Text = $"正在请求 {AiClient.EndpointFor(settings)} …";
+        AiTestStateText.Foreground = ResourceBrush("MutedBrush");
+        AiTestStateText.Visibility = Visibility.Visible;
+
+        try
+        {
+            using var client = new AiClient();
+            var result = await client.TestAsync(settings, apiKey);
+            if (result.Success)
+            {
+                var usage = result.Usage is { } used ? $" · tokens {used.TotalTokens}" : string.Empty;
+                AiTestStateText.Text =
+                    $"连接成功 · {result.ElapsedLabel} · 模型 {result.Model}{usage}\n回复：{ClipReply(result.Content, 120)}";
+                AiTestStateText.Foreground = ResourceBrush("PineBrush");
+            }
+            else
+            {
+                AiTestStateText.Text = $"连接失败 · {result.ElapsedLabel}：{result.Error}";
+                AiTestStateText.Foreground = ResourceBrush("RedBrush");
+            }
+        }
+        catch (Exception ex)
+        {
+            AiTestStateText.Text = "连接测试异常：" + ex.Message;
+            AiTestStateText.Foreground = ResourceBrush("RedBrush");
+        }
+        finally
+        {
+            _aiBusy = false;
+            AiSaveButton.IsEnabled = true;
+            AiTestButton.IsEnabled = true;
+        }
+    }
+
+    private static string ClipReply(string text, int max)
+    {
+        var singleLine = (text ?? string.Empty).Trim().Replace('\r', ' ').Replace('\n', ' ');
+        return singleLine.Length <= max ? singleLine : singleLine[..max] + "…";
     }
 
     // ---------------------------------------------------------------------------------------

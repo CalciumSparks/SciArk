@@ -1089,6 +1089,70 @@ public sealed class NativeCoreClient
     }
 
     /// <summary>
+    /// Reads the persisted AI settings (<c>ai.settings</c>, core 0.12.0). The core answers a complete
+    /// object with contract defaults even when nothing was saved. The API key is deliberately absent:
+    /// WinUI keeps it DPAPI-protected in <c>ai-key.bin</c>, the core never sees it.
+    /// </summary>
+    public AiSettings GetAiSettings()
+    {
+        var result = Invoke("ai.settings");
+        try
+        {
+            return result.Deserialize<AiSettingsResult>(JsonOptions)?.Settings ?? AiSettings.CreateDefault();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 ai.settings 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Persists the non-secret AI settings (<c>ai.saveSettings</c>, core 0.12.0). The core validates
+    /// and clamps (<c>invalid_params</c> names the offending field) and preserves unrelated keys in
+    /// <c>settings.json</c> → <c>ai</c>. Returns the stored shape, not the request echo.
+    /// </summary>
+    public AiSettings SaveAiSettings(AiSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var result = Invoke("ai.saveSettings", new Dictionary<string, object?>
+        {
+            ["settings"] = new Dictionary<string, object?>
+            {
+                ["provider"] = settings.Provider,
+                ["baseUrl"] = settings.BaseUrl,
+                ["model"] = settings.Model,
+                ["temperature"] = settings.Temperature,
+                ["maxTokens"] = settings.MaxTokens,
+                ["enabled"] = settings.Enabled
+            }
+        });
+
+        try
+        {
+            return result.Deserialize<AiSettingsResult>(JsonOptions)?.Settings ?? AiSettings.CreateDefault();
+        }
+        catch (JsonException ex)
+        {
+            throw new NativeCoreInvocationException(0, $"无法解析 ai.saveSettings 的返回结果：{ex.Message}", result.GetRawText(), ex);
+        }
+    }
+
+    /// <summary>
+    /// Non-blocking wrapper for UI callers. The native envelope call is synchronous by design, so
+    /// this only moves it onto the thread pool; use <see cref="GetAiSettings"/> inside a probe.
+    /// </summary>
+    public Task<AiSettings> AiSettingsAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(GetAiSettings, cancellationToken);
+
+    /// <summary>Non-blocking wrapper around <see cref="SaveAiSettings"/> for UI callers.</summary>
+    public Task<AiSettings> AiSaveSettingsAsync(AiSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return Task.Run(() => SaveAiSettings(settings), cancellationToken);
+    }
+
+    /// <summary>
     /// True when the loaded core predates the contract a call needed: it answered
     /// <c>unknown_method</c> (or one of its historical spellings) instead of a real result. Clients
     /// turn this into a "内核版本较旧" hint rather than an error dialog.

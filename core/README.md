@@ -665,6 +665,41 @@ pin the wire shapes. Lead re-verified through the CLI: `[P5]`→`[P1]` / `[P1]`�
 rewrite with `changed=true`, alias merge into one entry, and a `pages:[3,1]` export that
 `pdfinfo` reads as a 2-page A4 file.
 
+## M4.1: AI settings without secrets or sockets
+
+M4.1 shipped `core.version` `0.12.0` (contract still `1`). The core stays offline: it
+stores only the non-secret shape of the chosen provider and never accepts, logs or
+returns an API key. Each client owns the key (DPAPI / Android Keystore / a 0600 file)
+and performs the HTTP call itself.
+
+- **`ai.settings`** — `{}` → `{settings}`. Always complete: missing fields fall back to
+  `deepseek` / `https://api.deepseek.com/v1` / `deepseek-chat` / `0.7` / `2048` /
+  `false`.
+- **`ai.saveSettings`** — `{projectId?, settings}` → `{settings}`. `projectId` is
+  optional and only format-checked (AI settings are global). The base URL is trimmed of
+  a trailing slash, the model is trimmed, `temperature` is clamped to `0..2` and
+  `maxTokens` to `1..32768`; a bad provider or URL answers `invalid_params` with
+  `params.settings.<field>` in the message. Only the six `ai` keys are rewritten, so
+  `ui`, `campus`, `searchUrls` and unknown keys survive, and the write is atomic.
+- `settings.get` / `app.bootstrap` deliberately keep their three-key contract and do
+  **not** include `ai`; clients read it through `ai.settings`.
+
+Verification: `cargo test --offline` **261 passed** (88 lib + 14 contract + 7 ffi +
+9/9/8/10/9/7/5/8 per contract mate + 5/13/19/23/14/13 per milestone suite);
+`cargo fmt --all --check` and `cargo clippy --offline --all-targets -- -D warnings`
+clean; `tests/m4_1.rs` (14 checks) plus `platforms/shared/native-m4_1.sample.json`
+(2 requests / 4 examples / 2 errors) pin the wire shapes. Lead re-verified through the
+CLI: partial `ai` input filled defaults, `custom` + `https://example.com/v1/` + model
+`  x  ` + `temperature:5` + `maxTokens:999999` stored as `https://example.com/v1` /
+`x` / `2.0` / `32768`, `provider:"nope"` returned
+`params.settings.provider must be one of deepseek, openai, custom`, and `ui`, `campus`
+and an unknown key were still in `settings.json` afterwards.
+
+Artifacts for 0.12.0: `sciark_core.dll` 17,524,421 B SHA256
+`d10486ce938abdf31bbbd031c4c519fe74f13b86d08d5ca03fde4721d92bc373`, CLI 17,596,208 B,
+JNI arm64 12,957,160 B / x86_64 12,855,008 B. No new C ABI export: both methods travel
+through `dispatch`.
+
 ### Environment caveat
 
 On this development machine the local security software (Huorong HipsTray and
