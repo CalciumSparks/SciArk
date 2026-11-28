@@ -452,6 +452,15 @@ object CoreContract {
     /** 内核允许的单页上限；超出时由内核返回 invalid_params。 */
     const val MAX_PAPERS_LIMIT: Int = 200
 
+    /** M4.2 `jobs.list` 默认条数，与内核契约一致。 */
+    const val DEFAULT_JOBS_LIMIT: Int = 50
+
+    /** M4.2 `jobs.list` 允许的最大条数；超出时由内核返回 invalid_params。 */
+    const val MAX_JOBS_LIMIT: Int = 200
+
+    /** M4.2 `jobs.create` 的默认超时秒数；Android 只读，这里仅用于展示缺省值。 */
+    const val DEFAULT_JOB_TIMEOUT_SECONDS: Int = 900
+
     /** 宽松解析：核心未来加入字段时，旧客户端不应崩溃。 */
     val json = Json {
         ignoreUnknownKeys = true
@@ -827,6 +836,28 @@ object CoreContract {
         json.encodeToJsonElement(
             SaveAiSettingsParams.serializer(),
             SaveAiSettingsParams(settings = AiSettingsRules.normalize(settings)),
+        ).jsonObject
+
+    /** M4.2 `jobs.list` 参数：limit 按契约夹取到 1..200，避免内核返回 invalid_params。 */
+    fun jobsListParams(
+        projectId: String,
+        limit: Int = DEFAULT_JOBS_LIMIT,
+    ): JsonObject = json.encodeToJsonElement(
+        JobsListParams.serializer(),
+        JobsListParams(
+            projectId = projectId.trim(),
+            limit = limit.coerceIn(1, MAX_JOBS_LIMIT),
+        ),
+    ).jsonObject
+
+    /** M4.2 `jobs.get` 参数：未知 jobId 由内核返回 CORE_NOT_FOUND。 */
+    fun jobGetParams(projectId: String, jobId: String): JsonObject =
+        json.encodeToJsonElement(
+            JobGetParams.serializer(),
+            JobGetParams(
+                projectId = projectId.trim(),
+                jobId = jobId.trim(),
+            ),
         ).jsonObject
 
     const val MAX_BIBTEX_IDS: Int = 200

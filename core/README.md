@@ -695,6 +695,39 @@ CLI: partial `ai` input filled defaults, `custom` + `https://example.com/v1/` + 
 `params.settings.provider must be one of deepseek, openai, custom`, and `ui`, `campus`
 and an unknown key were still in `settings.json` afterwards.
 
+## M4.2: the compute-job ledger
+
+M4.2 shipped `core.version` `0.13.0` (contract still `1`). The core is a **ledger**, not
+a process supervisor: it stores job rows and has no RPC that starts, stops or observes
+a process. Clients spawn scripts and write the outcome back through `jobs.update`.
+
+- **`jobs.create`** — `{projectId, job}` → `{job}`. Validates `kind`
+  (`python`/`r`/`shell`), the matching extension (`.py/.pyw`, `.r/.R`, `.sh/.ps1/.bat/.cmd`
+  or none), ≤20 args of ≤300 chars, a `1..86400` s timeout (default `900`) and an
+  optional project-relative artefacts directory; inserts `queued` with `exitCode:null`,
+  `logBytes:0`, `artifacts:[]`.
+- **`jobs.list` / `jobs.get`** — newest first, `limit` default `50` / max `200`; an
+  unknown id is `not_found`.
+- **`jobs.update`** — `{projectId, jobId, patch}` → `{job}`. Status may only move
+  `queued → running|cancelled|failed|interrupted` or `running → succeeded|failed|cancelled|interrupted`;
+  anything else is `invalid_params` (`job status cannot change from X to Y`) and a
+  terminal row never changes again. `logChunk` appends ≤60000 chars per call, keeps at
+  most 200000 characters and prefixes `[日志已截断，仅保留最后 200000 字符]\n` once
+  truncation occurs, while `logBytes` counts every raw UTF-8 byte (including dropped
+  ones). Artifact lists hold ≤200 entries of `{name, bytes}`.
+- **`jobs.clear`** — without ids only terminal rows are deleted; **`jobs.reconcileInterrupted`**
+  turns leftover `queued`/`running` rows into `interrupted` with
+  「客户端上次退出时任务仍在运行」.
+
+Verification: `cargo test --offline` **298 passed** (91 lib + 14 contract + 7 ffi +
+9/9/8/10/9/7/5/8 per contract mate + 5/13/19/23/14/34/13 per milestone suite);
+fmt/clippy clean; `tests/m4_2.rs` (34 checks) and
+`platforms/shared/native-m4_2.sample.json` pin the wire shapes. Lead re-verified through
+the CLI: title trimming and the 900 s default, a refused terminal transition, `logBytes`
+12, `logBytes=240000` after 4×60000 chars with a 200024-char `logTail`, one reconciled
+row, `limit:0` rejected, `clear` removing only terminal rows, `not_found` for an unknown
+id, and `kind:"ruby"` / `python` + `.R` rejected with field-specific messages.
+
 Artifacts for 0.12.0: `sciark_core.dll` 17,524,421 B SHA256
 `d10486ce938abdf31bbbd031c4c519fe74f13b86d08d5ca03fde4721d92bc373`, CLI 17,596,208 B,
 JNI arm64 12,957,160 B / x86_64 12,855,008 B. No new C ABI export: both methods travel

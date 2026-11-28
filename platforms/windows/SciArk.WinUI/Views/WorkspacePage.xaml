@@ -781,6 +781,9 @@
                         <!-- ============================================ writing cabin -->
                         <views:WritingCabinView x:Name="WritingPanel" Visibility="Collapsed" />
 
+                        <!-- ============================================ compute jobs -->
+                        <views:ComputeJobsView x:Name="ComputeJobsPanel" Visibility="Collapsed" />
+
                         <!-- ============================================ placeholder -->
                         <StackPanel x:Name="PlaceholderPanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="6">

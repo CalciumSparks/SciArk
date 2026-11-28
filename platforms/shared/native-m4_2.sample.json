@@ -1,0 +1,219 @@
+{
+  "contract": 1,
+  "version": "0.13.0",
+  "note": "M4.2 compute-job ledger. The core only persists what the desktop client reports; it never spawns, stops or observes a process. Android reads the same rows through jobs.list/jobs.get. This file is illustrative, not executable: all ids and timestamps are examples.",
+  "requests": [
+    {
+      "id": "version",
+      "method": "core.version",
+      "params": {}
+    },
+    {
+      "id": "create-python",
+      "method": "jobs.create",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "job": {
+          "kind": "python",
+          "title": "Fit dose-response curve",
+          "scriptPath": "C:\\Users\\me\\project\\compute\\fit.py",
+          "args": ["--input", "data.csv", "--model", "hill"],
+          "timeoutSeconds": 900,
+          "artifactsDir": "C:\\Users\\me\\project\\compute\\out"
+        }
+      }
+    },
+    {
+      "id": "start",
+      "method": "jobs.update",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "jobId": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "patch": {
+          "status": "running",
+          "startedAt": "2026-11-28T08:00:00.000Z",
+          "logChunk": "loading data.csv\n"
+        }
+      }
+    },
+    {
+      "id": "finish",
+      "method": "jobs.update",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "jobId": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "patch": {
+          "status": "succeeded",
+          "exitCode": 0,
+          "message": "fit converged",
+          "finishedAt": "2026-11-28T08:00:04.500Z",
+          "artifacts": [
+            { "name": "curve.png", "bytes": 48213 },
+            { "name": "fit.csv", "bytes": 1204 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "list",
+      "method": "jobs.list",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "limit": 50
+      }
+    },
+    {
+      "id": "get",
+      "method": "jobs.get",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "jobId": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33"
+      }
+    },
+    {
+      "id": "clear",
+      "method": "jobs.clear",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "jobIds": ["6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33"]
+      }
+    },
+    {
+      "id": "reconcile",
+      "method": "jobs.reconcileInterrupted",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11"
+      }
+    }
+  ],
+  "examples": {
+    "version": {
+      "version": "0.13.0",
+      "contract": 1
+    },
+    "job_created": {
+      "job": {
+        "id": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "kind": "python",
+        "title": "Fit dose-response curve",
+        "scriptPath": "C:\\Users\\me\\project\\compute\\fit.py",
+        "args": ["--input", "data.csv", "--model", "hill"],
+        "timeoutSeconds": 900,
+        "artifactsDir": "C:\\Users\\me\\project\\compute\\out",
+        "status": "queued",
+        "exitCode": null,
+        "message": "",
+        "logTail": "",
+        "logBytes": 0,
+        "artifacts": [],
+        "createdAt": "2026-11-28T07:59:59.812Z",
+        "startedAt": null,
+        "finishedAt": null,
+        "updatedAt": "2026-11-28T07:59:59.812Z"
+      }
+    },
+    "job_running": {
+      "job": {
+        "id": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "kind": "python",
+        "title": "Fit dose-response curve",
+        "scriptPath": "C:\\Users\\me\\project\\compute\\fit.py",
+        "args": ["--input", "data.csv", "--model", "hill"],
+        "timeoutSeconds": 900,
+        "artifactsDir": "C:\\Users\\me\\project\\compute\\out",
+        "status": "running",
+        "exitCode": null,
+        "message": "",
+        "logTail": "loading data.csv\n",
+        "logBytes": 16,
+        "artifacts": [],
+        "createdAt": "2026-11-28T07:59:59.812Z",
+        "startedAt": "2026-11-28T08:00:00.000Z",
+        "finishedAt": null,
+        "updatedAt": "2026-11-28T08:00:00.004Z"
+      }
+    },
+    "job_succeeded": {
+      "job": {
+        "id": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "kind": "python",
+        "title": "Fit dose-response curve",
+        "scriptPath": "C:\\Users\\me\\project\\compute\\fit.py",
+        "args": ["--input", "data.csv", "--model", "hill"],
+        "timeoutSeconds": 900,
+        "artifactsDir": "C:\\Users\\me\\project\\compute\\out",
+        "status": "succeeded",
+        "exitCode": 0,
+        "message": "fit converged",
+        "logTail": "loading data.csv\nfitting hill model\ndone\n",
+        "logBytes": 46,
+        "artifacts": [
+          { "name": "curve.png", "bytes": 48213 },
+          { "name": "fit.csv", "bytes": 1204 }
+        ],
+        "createdAt": "2026-11-28T07:59:59.812Z",
+        "startedAt": "2026-11-28T08:00:00.000Z",
+        "finishedAt": "2026-11-28T08:00:04.500Z",
+        "updatedAt": "2026-11-28T08:00:04.502Z"
+      }
+    },
+    "jobs_list": {
+      "jobs": [
+        {
+          "id": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+          "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+          "kind": "python",
+          "title": "Fit dose-response curve",
+          "scriptPath": "C:\\Users\\me\\project\\compute\\fit.py",
+          "args": ["--input", "data.csv", "--model", "hill"],
+          "timeoutSeconds": 900,
+          "artifactsDir": "C:\\Users\\me\\project\\compute\\out",
+          "status": "succeeded",
+          "exitCode": 0,
+          "message": "fit converged",
+          "logTail": "loading data.csv\nfitting hill model\ndone\n",
+          "logBytes": 46,
+          "artifacts": [
+            { "name": "curve.png", "bytes": 48213 },
+            { "name": "fit.csv", "bytes": 1204 }
+          ],
+          "createdAt": "2026-11-28T07:59:59.812Z",
+          "startedAt": "2026-11-28T08:00:00.000Z",
+          "finishedAt": "2026-11-28T08:00:04.500Z",
+          "updatedAt": "2026-11-28T08:00:04.502Z"
+        }
+      ]
+    },
+    "cleared": {
+      "removed": 1
+    },
+    "reconciled": {
+      "interrupted": 0
+    }
+  },
+  "errors": {
+    "invalid_kind": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "params.job.kind must be one of python, r, shell"
+    },
+    "invalid_script_extension": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "params.job.scriptPath must end with .py or .pyw for kind python"
+    },
+    "invalid_transition": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "job status cannot change from succeeded to running"
+    },
+    "unknown_job": {
+      "code": "CORE_NOT_FOUND",
+      "message": "job not found: 00000000-0000-4000-8000-000000000000"
+    },
+    "invalid_limit": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "params.limit must be an integer between 1 and 200"
+    }
+  }
+}

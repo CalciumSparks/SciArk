@@ -18,6 +18,7 @@ import com.sciark.android.ui.launch.LaunchScreen
 import com.sciark.android.ui.launch.NewProjectScreen
 import com.sciark.android.ui.workspace.CampusBrowserScreen
 import com.sciark.android.ui.workspace.CampusCallbacks
+import com.sciark.android.ui.workspace.JobsCallbacks
 import com.sciark.android.ui.workspace.PdfAnnotationCallbacks
 import com.sciark.android.ui.workspace.PdfCallbacks
 import com.sciark.android.ui.workspace.PdfShare
@@ -184,6 +185,12 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onRequestRenumber = viewModel::requestRenumberCitations,
                     onConfirmRenumber = viewModel::confirmRenumberCitations,
                     onCancelRenumber = viewModel::cancelRenumberCitations,
+                ),
+                jobs = state.jobs,
+                jobsCallbacks = JobsCallbacks(
+                    onRefresh = { viewModel.loadJobs(force = true) },
+                    onToggleJob = viewModel::toggleJob,
+                    onRetryJob = viewModel::retryJobDetail,
                 ),
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,

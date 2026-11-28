@@ -60,8 +60,8 @@ mod tests {
     use serde_json::json;
 
     use crate::backend::{
-        CitationNode, CoreClient, CreateProjectInput, DraftSaveInput, DraftSection,
-        LiteratureRecord, CONTRACT_VERSION,
+        CitationNode, CoreClient, CreateProjectInput, DraftSaveInput, DraftSection, JobArtifact,
+        JobInput, JobPatch, LiteratureRecord, CONTRACT_VERSION,
     };
     /// 端到端校验：客户端序列化 → core 方法表 → SQLite → 读取。
     #[test]
@@ -695,6 +695,200 @@ mod tests {
         assert_eq!(error.code(), Some("invalid_params"));
         let message = error.user_message();
         assert!(message.contains("provider"), "错误应点名字段：{message}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// M4.2：真实 core 0.13.0 的 `jobs.*` 往返：创建、运行、日志块、
+    /// 成功产物、列表/详情、清理与崩溃恢复，全部走 SQLite 持久化。
+    #[test]
+    fn native_core_round_trips_compute_jobs() {
+        let dir = std::env::temp_dir().join(format!("sciark-gtk-jobs-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp data dir");
+
+        let core = Core::new(CorePaths::new(&dir, dir.join("sciark.db")));
+        let client = CoreClient::new(NativeTransport { core });
+
+        let project = client
+            .create_project(&CreateProjectInput {
+                title: "计算任务往返".into(),
+                field: "计算社会科学".into(),
+                question: String::new(),
+                summary: String::new(),
+                research_type: "empirical".into(),
+                stage: "data".into(),
+            })
+            .expect("projects.create");
+
+        let input = JobInput {
+            kind: "python".into(),
+            title: "清洗问卷数据".into(),
+            script_path: "jobs/clean.py".into(),
+            args: vec!["--top".into(), "10".into()],
+            timeout_seconds: 30,
+            artifacts_dir: Some("jobs/out".into()),
+        };
+        let created = client.jobs_create(&project.id, &input).expect("jobs.create");
+        assert_eq!(created.project_id, project.id);
+        assert_eq!(created.kind, "python");
+        assert_eq!(created.script_path, "jobs/clean.py");
+        assert_eq!(created.args, ["--top", "10"]);
+        assert_eq!(created.timeout_seconds, 30);
+        assert_eq!(created.artifacts_dir.as_deref(), Some("jobs/out"));
+        assert_eq!(created.status, "queued");
+        assert!(created.exit_code.is_none());
+        assert!(created.started_at.is_none());
+        assert!(created.log_tail.is_empty());
+        assert_eq!(created.log_bytes, 0);
+        assert!(created.artifacts.is_empty());
+        assert!(!created.created_at.is_empty(), "core 必须写 createdAt");
+
+        let bad_kind = JobInput {
+            kind: "ruby".into(),
+            ..input.clone()
+        };
+        let error = client
+            .jobs_create(&project.id, &bad_kind)
+            .expect_err("非法 kind 应被 core 拒绝");
+        assert_eq!(error.code(), Some("invalid_params"));
+
+        let running = client
+            .jobs_update(
+                &project.id,
+                &created.id,
+                &JobPatch {
+                    status: Some("running".into()),
+                    started_at: Some("2024-01-01T00:00:00Z".into()),
+                    message: Some("进程已启动".into()),
+                    ..JobPatch::default()
+                },
+            )
+            .expect("jobs.update running");
+        assert_eq!(running.status, "running");
+        assert_eq!(running.started_at.as_deref(), Some("2024-01-01T00:00:00Z"));
+        assert_eq!(running.message, "进程已启动");
+
+        let first = client
+            .jobs_update(
+                &project.id,
+                &created.id,
+                &JobPatch {
+                    log_chunk: Some("第一行\n".into()),
+                    ..JobPatch::default()
+                },
+            )
+            .expect("jobs.update logChunk 1");
+        assert_eq!(first.log_tail, "第一行\n");
+        assert_eq!(first.log_bytes, "第一行\n".len() as u64);
+
+        let second = client
+            .jobs_update(
+                &project.id,
+                &created.id,
+                &JobPatch {
+                    log_chunk: Some("第二行\n".into()),
+                    ..JobPatch::default()
+                },
+            )
+            .expect("jobs.update logChunk 2");
+        assert_eq!(second.log_tail, "第一行\n第二行\n");
+        assert_eq!(second.log_bytes, "第一行\n第二行\n".len() as u64);
+
+        let succeeded = client
+            .jobs_update(
+                &project.id,
+                &created.id,
+                &JobPatch {
+                    status: Some("succeeded".into()),
+                    exit_code: Some(0),
+                    finished_at: Some("2024-01-01T00:00:05Z".into()),
+                    artifacts: Some(vec![JobArtifact {
+                        name: "out/result.csv".into(),
+                        bytes: 12,
+                    }]),
+                    ..JobPatch::default()
+                },
+            )
+            .expect("jobs.update succeeded");
+        assert_eq!(succeeded.status, "succeeded");
+        assert_eq!(succeeded.exit_code, Some(0));
+        assert_eq!(succeeded.artifacts.len(), 1);
+        assert_eq!(succeeded.artifacts[0].name, "out/result.csv");
+        assert_eq!(succeeded.artifacts[0].bytes, 12);
+        assert_eq!(
+            succeeded.finished_at.as_deref(),
+            Some("2024-01-01T00:00:05Z")
+        );
+
+        let listed = client
+            .jobs_list(&project.id, None)
+            .expect("jobs.list");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, created.id);
+
+        let fetched = client.jobs_get(&project.id, &created.id).expect("jobs.get");
+        assert_eq!(fetched, succeeded);
+
+        let error = client
+            .jobs_update(
+                &project.id,
+                &created.id,
+                &JobPatch {
+                    status: Some("running".into()),
+                    ..JobPatch::default()
+                },
+            )
+            .expect_err("终态任务不能再改状态");
+        assert_eq!(error.code(), Some("invalid_params"));
+
+        let error = client
+            .jobs_get(&project.id, "job-does-not-exist")
+            .expect_err("未知 jobId 应返回 CORE_NOT_FOUND");
+        assert!(
+            error
+                .code()
+                .is_some_and(|code| code == "not_found" || code == "CORE_NOT_FOUND"),
+            "未知任务必须走 not-found 错误：{error:?}"
+        );
+
+        let removed = client
+            .jobs_clear(&project.id, Some(&[created.id.clone()]))
+            .expect("jobs.clear with ids");
+        assert_eq!(removed, 1);
+        assert!(
+            client
+                .jobs_list(&project.id, None)
+                .expect("jobs.list after clear")
+                .is_empty(),
+            "指定 jobIds 清理后不应留下记录"
+        );
+
+        // 恢复流程：queued/running 在客户端重启后转 interrupted；无 jobIds 的
+        // clear 只清终态，所以排队中的任务会保留。
+        let left_over = client
+            .jobs_create(&project.id, &input)
+            .expect("jobs.create leftover");
+        let still_queued = client
+            .jobs_clear(&project.id, None)
+            .expect("jobs.clear terminal only");
+        assert_eq!(still_queued, 0, "queued 任务不属于终态，不应被清掉");
+
+        let interrupted = client
+            .jobs_reconcile_interrupted(&project.id)
+            .expect("jobs.reconcileInterrupted");
+        assert_eq!(interrupted, 1);
+        let recovered = client
+            .jobs_get(&project.id, &left_over.id)
+            .expect("jobs.get interrupted");
+        assert_eq!(recovered.status, "interrupted");
+        assert_eq!(recovered.message, "客户端上次退出时任务仍在运行");
+        assert!(recovered.finished_at.is_some());
+
+        let removed = client
+            .jobs_clear(&project.id, None)
+            .expect("jobs.clear terminal interrupted");
+        assert_eq!(removed, 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

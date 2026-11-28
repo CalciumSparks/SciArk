@@ -1442,6 +1442,155 @@ pub struct ProjectSummary {
     pub updated_at: String,
 }
 
+/// M4.2：计算任务种类（与契约 `kind` 一致）。
+pub const JOB_KIND_PYTHON: &str = "python";
+pub const JOB_KIND_R: &str = "r";
+pub const JOB_KIND_SHELL: &str = "shell";
+
+/// M4.2：默认超时（秒），与契约一致。
+pub const JOB_DEFAULT_TIMEOUT_SECONDS: u32 = 900;
+/// M4.2：`jobs.update.logChunk` 单次上限（字符数），与契约一致。
+pub const JOB_LOG_CHUNK_LIMIT: usize = 60_000;
+/// M4.2：`logTail` 在 core 中保留的最大字符数。
+pub const JOB_LOG_TAIL_LIMIT: usize = 200_000;
+
+fn default_job_timeout_seconds() -> u32 {
+    JOB_DEFAULT_TIMEOUT_SECONDS
+}
+
+fn default_job_status() -> String {
+    "queued".into()
+}
+
+/// M4.2：任务产物条目。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobArtifact {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub bytes: i64,
+}
+
+/// M4.2：`jobs.create` 的输入。`scriptPath` 相对项目目录，由客户端校验。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobInput {
+    pub kind: String,
+    pub title: String,
+    pub script_path: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default = "default_job_timeout_seconds")]
+    pub timeout_seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts_dir: Option<String>,
+}
+
+/// M4.2：`jobs.update` 的补丁；未设置的字段不会进入请求。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<JobArtifact>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_chunk: Option<String>,
+}
+
+/// M4.2：计算任务记录（`jobs.*` 返回体）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeJob {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub script_path: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default = "default_job_timeout_seconds")]
+    pub timeout_seconds: u32,
+    #[serde(default)]
+    pub artifacts_dir: Option<String>,
+    #[serde(default = "default_job_status")]
+    pub status: String,
+    #[serde(default)]
+    pub exit_code: Option<i64>,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub log_tail: String,
+    #[serde(default)]
+    pub log_bytes: u64,
+    #[serde(default)]
+    pub artifacts: Vec<JobArtifact>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    pub finished_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+impl ComputeJob {
+    /// 是否处于终态（可清理、可再次创建）。
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self.status.as_str(),
+            "succeeded" | "failed" | "cancelled" | "interrupted"
+        )
+    }
+
+    /// 是否仍在运行或排队。
+    pub fn is_active(&self) -> bool {
+        matches!(self.status.as_str(), "queued" | "running")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobEnvelope {
+    pub job: ComputeJob,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobListResult {
+    #[serde(default)]
+    pub jobs: Vec<ComputeJob>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobClearResult {
+    #[serde(default)]
+    pub removed: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobReconcileResult {
+    #[serde(default)]
+    pub interrupted: u32,
+}
+
 /// `Settings`（只保留启动器需要的字段）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2054,6 +2203,75 @@ impl<T: Transport> CoreClient<T> {
         }
         decode(self.call("latex.compile", params)?)
     }
+
+    /// M4.2：创建计算任务。`script_path` 由调用方解析并保证位于项目目录内。
+    pub fn jobs_create(&self, project_id: &str, input: &JobInput) -> Result<ComputeJob, CoreError> {
+        let result: JobEnvelope = decode(self.call(
+            "jobs.create",
+            json!({ "projectId": project_id, "job": input }),
+        )?)?;
+        Ok(result.job)
+    }
+
+    /// M4.2：更新任务状态、时间、产物或追加日志块。
+    pub fn jobs_update(
+        &self,
+        project_id: &str,
+        job_id: &str,
+        patch: &JobPatch,
+    ) -> Result<ComputeJob, CoreError> {
+        let result: JobEnvelope = decode(self.call(
+            "jobs.update",
+            json!({ "projectId": project_id, "jobId": job_id, "patch": patch }),
+        )?)?;
+        Ok(result.job)
+    }
+
+    /// M4.2：列出项目下最近的任务（newest first）。
+    pub fn jobs_list(
+        &self,
+        project_id: &str,
+        limit: Option<u32>,
+    ) -> Result<Vec<ComputeJob>, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(limit) = limit {
+            params["limit"] = json!(limit);
+        }
+        let result: JobListResult = decode(self.call("jobs.list", params)?)?;
+        Ok(result.jobs)
+    }
+
+    /// M4.2：读取单个任务，未知 id 返回 `CORE_NOT_FOUND`。
+    pub fn jobs_get(&self, project_id: &str, job_id: &str) -> Result<ComputeJob, CoreError> {
+        let result: JobEnvelope = decode(self.call(
+            "jobs.get",
+            json!({ "projectId": project_id, "jobId": job_id }),
+        )?)?;
+        Ok(result.job)
+    }
+
+    /// M4.2：清理任务。`job_ids=None` 时只清理终态任务。
+    pub fn jobs_clear(
+        &self,
+        project_id: &str,
+        job_ids: Option<&[String]>,
+    ) -> Result<u32, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(ids) = job_ids {
+            params["jobIds"] = json!(ids);
+        }
+        let result: JobClearResult = decode(self.call("jobs.clear", params)?)?;
+        Ok(result.removed)
+    }
+
+    /// M4.2：把上次退出时遗留的 queued/running 任务标记为 interrupted。
+    pub fn jobs_reconcile_interrupted(&self, project_id: &str) -> Result<u32, CoreError> {
+        let result: JobReconcileResult = decode(self.call(
+            "jobs.reconcileInterrupted",
+            json!({ "projectId": project_id }),
+        )?)?;
+        Ok(result.interrupted)
+    }
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
@@ -2145,6 +2363,29 @@ mod tests {
             request: request.clone(),
         });
         (client, request)
+    }
+
+    fn sample_job(id: &str, status: &str) -> Value {
+        json!({
+            "id": id,
+            "projectId": "p-1",
+            "kind": "python",
+            "title": "回归脚本",
+            "scriptPath": "scripts/run.py",
+            "args": ["--fast", "数据.csv"],
+            "timeoutSeconds": 120,
+            "artifactsDir": "jobs/1",
+            "status": status,
+            "exitCode": null,
+            "message": "",
+            "logTail": "",
+            "logBytes": 0,
+            "artifacts": [],
+            "createdAt": "2026-11-28T09:00:00Z",
+            "startedAt": null,
+            "finishedAt": null,
+            "updatedAt": "2026-11-28T09:00:00Z"
+        })
     }
 
     #[test]
@@ -3434,5 +3675,167 @@ mod tests {
         // 密钥字段绝不进入 core 请求。
         assert!(sent["params"]["settings"].get("apiKey").is_none());
         assert!(sent["params"]["settings"].get("key").is_none());
+    }
+
+    #[test]
+    fn jobs_create_serializes_contract_params_and_parses_job() {
+        let mut job = sample_job("job-1", "queued");
+        job["artifacts"] = json!([{ "name": "summary.csv", "bytes": 2048 }]);
+        let (client, request) = capturing_client(json!({ "job": job }));
+        let input = JobInput {
+            kind: JOB_KIND_PYTHON.into(),
+            title: "回归脚本".into(),
+            script_path: "scripts/run.py".into(),
+            args: vec!["--fast".into(), "数据.csv".into()],
+            timeout_seconds: 120,
+            artifacts_dir: Some("jobs/1".into()),
+        };
+
+        let job = client.jobs_create("p-1", &input).expect("应解析创建结果");
+        assert_eq!(job.id, "job-1");
+        assert_eq!(job.status, "queued");
+        assert_eq!(job.timeout_seconds, 120);
+        assert_eq!(job.args, vec!["--fast", "数据.csv"]);
+        assert_eq!(job.artifacts[0].name, "summary.csv");
+        assert!(job.is_active());
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "jobs.create");
+        assert_eq!(sent["params"]["projectId"], "p-1");
+        assert_eq!(sent["params"]["job"]["kind"], "python");
+        assert_eq!(sent["params"]["job"]["scriptPath"], "scripts/run.py");
+        assert_eq!(sent["params"]["job"]["timeoutSeconds"], 120);
+        assert_eq!(sent["params"]["job"]["artifactsDir"], "jobs/1");
+        assert!(sent["params"]["job"].get("script_path").is_none());
+    }
+
+    #[test]
+    fn jobs_update_serializes_patch_and_omits_unset_fields() {
+        let (client, request) = capturing_client(json!({ "job": sample_job("job-1", "running") }));
+        let patch = JobPatch {
+            status: Some("running".into()),
+            started_at: Some("2026-11-28T09:00:01Z".into()),
+            log_chunk: Some("第一行日志\n".into()),
+            ..JobPatch::default()
+        };
+        client
+            .jobs_update("p-1", "job-1", &patch)
+            .expect("应解析更新结果");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "jobs.update");
+        assert_eq!(sent["params"]["jobId"], "job-1");
+        assert_eq!(
+            sent["params"]["patch"],
+            json!({
+                "status": "running",
+                "startedAt": "2026-11-28T09:00:01Z",
+                "logChunk": "第一行日志\n"
+            })
+        );
+
+        let mut finished = sample_job("job-1", "succeeded");
+        finished["exitCode"] = json!(0);
+        finished["message"] = json!("脚本执行完成");
+        finished["artifacts"] = json!([{ "name": "plot.png", "bytes": 88 }]);
+        let (client, request) = capturing_client(json!({ "job": finished }));
+        let patch = JobPatch {
+            status: Some("succeeded".into()),
+            exit_code: Some(0),
+            message: Some("脚本执行完成".into()),
+            finished_at: Some("2026-11-28T09:00:09Z".into()),
+            artifacts: Some(vec![JobArtifact {
+                name: "plot.png".into(),
+                bytes: 88,
+            }]),
+            ..JobPatch::default()
+        };
+        let job = client
+            .jobs_update("p-1", "job-1", &patch)
+            .expect("应解析完成结果");
+        assert!(job.is_terminal());
+        assert_eq!(job.exit_code, Some(0));
+        assert_eq!(job.artifacts[0].bytes, 88);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"]["patch"]["exitCode"], 0);
+        assert_eq!(sent["params"]["patch"]["message"], "脚本执行完成");
+        assert_eq!(sent["params"]["patch"]["artifacts"][0]["name"], "plot.png");
+        assert_eq!(sent["params"]["patch"]["finishedAt"], "2026-11-28T09:00:09Z");
+    }
+
+    #[test]
+    fn jobs_list_and_get_serialize_params_and_parse_results() {
+        let (client, request) = capturing_client(json!({
+            "jobs": [sample_job("job-2", "failed"), sample_job("job-1", "succeeded")]
+        }));
+        let jobs = client.jobs_list("p-1", Some(2)).expect("应解析任务列表");
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0].id, "job-2");
+        assert!(jobs[0].is_terminal());
+        assert!(!jobs[0].is_active());
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "jobs.list");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "limit": 2 }));
+
+        let (client, request) =
+            capturing_client(json!({ "job": sample_job("job-9", "interrupted") }));
+        let job = client.jobs_get("p-1", "job-9").expect("应解析单个任务");
+        assert_eq!(job.status, "interrupted");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "jobs.get");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "jobId": "job-9" }));
+    }
+
+    #[test]
+    fn jobs_clear_and_reconcile_return_counts_and_params() {
+        let (client, request) = capturing_client(json!({ "removed": 3 }));
+        let removed = client
+            .jobs_clear("p-1", Some(&["job-1".to_string(), "job-2".to_string()]))
+            .expect("应解析清理数量");
+        assert_eq!(removed, 3);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "jobs.clear");
+        assert_eq!(sent["params"]["projectId"], "p-1");
+        assert_eq!(sent["params"]["jobIds"], json!(["job-1", "job-2"]));
+
+        let (client, request) = capturing_client(json!({ "removed": 1 }));
+        client.jobs_clear("p-1", None).expect("应解析清理数量");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+
+        let (client, request) = capturing_client(json!({ "interrupted": 2 }));
+        let interrupted = client
+            .jobs_reconcile_interrupted("p-1")
+            .expect("应解析中断数量");
+        assert_eq!(interrupted, 2);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "jobs.reconcileInterrupted");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+    }
+
+    #[test]
+    fn compute_job_defaults_optional_fields_for_old_core() {
+        let (client, _) = capturing_client(json!({ "job": { "id": "job-1" } }));
+        let job = client.jobs_get("p-1", "job-1").expect("缺字段应回落默认值");
+        assert_eq!(job.timeout_seconds, JOB_DEFAULT_TIMEOUT_SECONDS);
+        assert_eq!(job.status, "queued");
+        assert!(job.args.is_empty());
+        assert!(job.artifacts.is_empty());
+        assert!(job.message.is_empty());
+        assert_eq!(job.log_bytes, 0);
+        assert!(job.exit_code.is_none());
+    }
+
+    #[test]
+    fn jobs_error_channel_keeps_core_code() {
+        let request = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let client = CoreClient::new(CapturingTransport {
+            response: envelope::response_error("gtk-1", "CORE_NOT_FOUND", "任务不存在"),
+            request: request.clone(),
+        });
+        let error = client
+            .jobs_get("p-1", "job-404")
+            .expect_err("未知任务应报错");
+        assert_eq!(error.code(), Some("CORE_NOT_FOUND"));
+        assert!(error.user_message().contains("任务不存在"));
     }
 }

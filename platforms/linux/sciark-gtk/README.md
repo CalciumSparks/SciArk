@@ -1,4 +1,4 @@
-# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2 + M3.3 + M3.4 + M4.1）
+# SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2 + M3.3 + M3.4 + M4.1 + M4.2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22）+ WebKitGTK 6.0
 （只有应用内「校园登录」窗口使用 WebView），没有 Electron；界面是浅色纸感的 SciArk
@@ -8,13 +8,14 @@
 外部打开）+ M2.3a RIS 导入 + M2.3.2 应用内校园登录（WebKitGTK 6.0）+ M2.4 校园认证源
 与学校选择 + M2.5 Gate M4 页面规则 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 /
 自动保存 / 版本历史 / 引用 + M3.3 结构化引用与标注层 + M3.4 应用内 PDF 标注与
-参考文献页签 + M4.1 AI 设置与页面规则细化**：
+参考文献页签 + M4.1 AI 设置与页面规则细化 + M4.2 计算任务**：
 
 - 启动器：最近课题列表、新建课题、打开课题、刷新；
 - 新建课题表单：标题、方向、核心问题、摘要、研究类型、初始阶段；
-- 工作区：课题侧栏 + 11 个模块入口，M1 接通「研究工作台」，M2 接通「文献雷达」，
+- 工作区：课题侧栏 + 12 个模块入口，M1 接通「研究工作台」，M2 接通「文献雷达」，
   M3 接通「写作舱」（草稿标题 / 章节列表 / LaTeX 源码与章节正文编辑，经
-  `drafts.list/get/save` 读写 native core），其余模块为 M4–M5 占位页；
+  `drafts.list/get/save` 读写 native core），M4 接通「计算任务」，其余模块为
+  M4–M5 占位页；
 - 已收入文献库：模块 02 顶部的「已收入文献」卡片经 `papers.list` 显示课题文献总数
   与最近 50 篇（标题 / 年份 / 期刊或会议 / 来源）；打开课题即读取，导入成功后立即刷新，
   空库与读取失败是两种独立状态；
@@ -55,6 +56,14 @@
   「探测生成」页签在多出「用 AI 细化」按钮：把 ≤2500 字符的 probe 摘要交给 AI，
   只接受探测里真实出现过的选择器，其余字段保留启发式值，保存时写
   `generatedBy:"ai"` 与 `aiModel`；
+- 计算任务（M4.2）：模块 10 在**项目目录**内运行 Python / R / Shell 脚本。脚本路径经
+  GTK 文件选择器限定在项目目录内（提交给 core 的是相对路径），参数按空白拆分并支持
+  引号，超时 1–86400 秒；`jobs.create` 后由 `gio::Subprocess` 启动（stdout 与 stderr
+  合并），主循环每 250ms 取一次日志、按 ≤4 Hz、单块 ≤60000 字符批量写
+  `jobs.update.logChunk`；到达超时先 SIGTERM、宽限期后 `force_exit`；进程退出后扫描
+  产物目录，把 `{name, bytes}` 随终态一次写回。启动页面时调用
+  `jobs.reconcileInterrupted` 把上次残留的 queued/running 标为「已中断」，同一项目
+  同时只允许一个任务；状态、运行时不可用与失败原因全部中文；
 - 应用内校园登录（M2.3.2）：文献库「校园源」→ 行内「在应用内打开」进入
   「校园登录 · M2.3.2」窗口（GTK 4 + WebKitGTK 6.0，`webkit6` crate）。窗口有
   地址栏、后退/前进/刷新/停止，地址与每一次导航都先过**页面级白名单**：白名单由
@@ -396,7 +405,7 @@ M3.3 的引用节点在真实 `draft_citations` 表里往返：缺省 `marker` �
 | 参数 | 作用 |
 | --- | --- |
 | `--fixture <path>` | 改用本地 JSON 样例（默认走 native core） |
-| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-citations.png`、`writing-citations-source.png`、`writing-citations-deleted.png`、`writing-compile.png` 后退出；设置 `SCIARK_CAMPUS_CAPTURE=1` 时只截校园窗口，设置 `SCIARK_M34_CAPTURE=1` 时只截 M3.4 的阅读器 / 导出 / 参考文献流程（见下） |
+| `--capture <dir>` | 截图模式：依次保存 `launch.png`、`create-project.png`、`workspace.png`、`literature.png`、`literature-imported.png`、`library.png`、`library-pdf.png`、`writing.png`、`writing-versions.png`、`writing-template.png`、`writing-citation.png`、`writing-citations.png`、`writing-citations-source.png`、`writing-citations-deleted.png`、`writing-compile.png` 后退出；设置 `SCIARK_CAMPUS_CAPTURE=1` 时只截校园窗口，设置 `SCIARK_M34_CAPTURE=1` 时只截 M3.4 的阅读器 / 导出 / 参考文献流程，设置 `SCIARK_JOBS_CAPTURE=1` 时只截 M4.2 的计算任务页与一次真实 Python 任务（`m4_2-jobs-page/running/finished.png`，见下） |
 | `--capture-delay <ms>` | 截图前等待首帧的时间，默认 1200 |
 | `--keep-open` | 截图后不退出，便于人工检查 |
 | `--help` / `--version` | 帮助 / 版本 |
@@ -667,8 +676,9 @@ src/
     campus_browser.rs  M2.3.2：WebKitGTK 6.0 校园窗口、白名单、登录门禁、本地会话、提取/分析/退出并清除
     writing.rs         M3/M3.1/M3.2/M3.3 写作舱：草稿、章节、模板、自动保存、版本历史、BibTeX 引用、结构化引用节点、编译预览
     settings.rs        M4.1：设置窗口（通用信息 + AI 页签：设置/密钥/连接测试）
+    jobs.rs            M4.2：计算任务（运行时探测、脚本/参数、日志分批、超时与产物）
     storage.rs         storage_error 恢复：数据目录 / 数据库路径 / 另选目录
-    capture.rs         截图模式编排
+    capture.rs         截图模式编排（含 M4.2 的真实 Python 任务）
 ```
 
 ## 已知限制
@@ -734,6 +744,22 @@ src/
   来源、表单与候选选择器及少量样例标题，绝不含页面正文。
 - 设置窗口在 M4.1 只可编辑 AI 设置；界面语言/主题/数据目录仍是只读展示，通用设置
   的编辑留待后续里程碑。
+- M4.2 的运行时由客户端自己探测（`python3 --version` → `python --version`、
+  `Rscript --version`，以及「运行时」面板里的手动路径）。协议没有 runtimes RPC，core
+  也不保存计算设置，因此手动路径写在数据目录的 `compute-settings.json`（仅
+  `pythonPath` / `rPath` 两个字段），不是 core 的 `settings.json`；删除该文件即回到
+  自动探测。
+- M4.2 的脚本必须位于项目目录内（先 canonicalize 再比较前缀，符号链接不能逃逸）；
+  参数只做「空白拆分 + 单/双引号 + 双引号内反斜杠转义」的简单解析，不支持 shell
+  管道、重定向、变量展开与嵌套引号，需要复杂命令请写成脚本。
+- 任务日志由 `gio::Subprocess` 的合并管道经 `read_async` 在主循环读取（GIO 的
+  `Subprocess`/`InputStream` 不是 `Send`，不能像 Electron 那样放进工作线程），每
+  250ms 最多写一块、单块 ≤60000 字符，因此界面上最多有约 250ms 延迟；`logTail`
+  由 core 截断到末尾 200000 字符。
+- 同一项目同时只允许一个任务（创建前检查 queued/running）；应用退出或关闭工作区
+  窗口时会 SIGTERM 并 `force_exit` 当前子进程，下次打开页面由
+  `jobs.reconcileInterrupted` 标为「已中断」。产物扫描只登记名称与字节数，不递归
+  超过 200 条、不读取文件内容，也不自动打开产物。
 - 未实现打包（RPM/Flatpak），M5 发布阶段处理。
 
 ## M2.3–M2.5 campus work
@@ -898,3 +924,88 @@ not stored in a system keychain and cannot be read back; AI refinement is a manu
 in the page-rules panel and never rewrites papers or drafts; on a DrvFs data directory
 (`/mnt/...`) WSL's chmod is synthetic, so the 0600 mode is only real on a Linux
 filesystem (verified with `/tmp/sciark-ai-capture-data`: `-rw-------`).
+
+## M4.2 compute jobs (GTK)
+
+Native core 0.13.0 adds the `jobs.*` family while the envelope contract stays `1`.
+`jobs.create {projectId, job}` stores a job as `queued`; `jobs.update {projectId, jobId,
+patch}` appends `logChunk` (≤60000 chars per call, `logTail` keeps the newest 200000 with
+the core-side truncation marker) and accepts one terminal status transition; `jobs.list`
+returns newest-first; `jobs.get` answers `not_found` for unknown ids; `jobs.clear` removes
+only terminal jobs unless explicit `jobIds` are given; `jobs.reconcileInterrupted` turns
+stale `queued`/`running` rows into `interrupted`. The job record is camelCase
+(`scriptPath`, `timeoutSeconds`, `artifactsDir`, `logTail`, `logBytes`, `createdAt`,
+`startedAt`, `finishedAt`, `updatedAt`, `artifacts:[{name,bytes}]`).
+
+GTK implementation (`src/backend/mod.rs`, `src/app/jobs.rs`, module 10 计算任务):
+
+- `CoreClient` gained `jobs_create / jobs_update / jobs_list / jobs_get / jobs_clear /
+  jobs_reconcile_interrupted`. `JobPatch` skips `None` fields so a log flush never rewrites
+  status, and `JobInput` defaults `timeoutSeconds` to 900. Six RPC-shape tests pin the
+  camelCase params and the error channel.
+- The page detects runtimes itself: `python3 --version`, then `python --version`,
+  `Rscript --version`, plus the manual paths saved in `<data dir>/compute-settings.json`
+  (the protocol has no runtimes RPC and core stores no compute settings — this local file
+  is the deliberate deviation). An unavailable runtime disables `开始运行` and shows the
+  Chinese hint.
+- Script selection is restricted to the project folder: the entry stores a relative path,
+  `resolve_script` canonicalizes both sides, rejects escapes with 「脚本必须位于项目目录内。」,
+  and the extension must match the kind (`.py/.pyw`, `.r/.R`, `.sh/.ps1/.bat/.cmd` or none
+  for shell). Args use a small whitespace splitter with single/double quotes; timeout is
+  1–86400 s.
+- `jobs.create` → `gio::Subprocess` via `SubprocessLauncher` (`STDOUT_PIPE |
+  STDERR_MERGE`, cwd = the job's artifacts folder, `PYTHONUNBUFFERED=1`). The merged pipe
+  is drained with successive `read_async` callbacks on the main loop because GIO's
+  `Subprocess`/`InputStream` are not `Send`. Every 250 ms at most one `logChunk` update is
+  sent (≤4 Hz) and the visible log is capped at the same 200000 chars.
+- `wait_async` records process exit (polling `has_exited()` before the wait finishes trips
+  a GLib `pid == 0` assertion). On timeout the page sends SIGTERM, waits 3 s (cancel) or
+  5 s, then calls `force_exit`. After exit it scans the artifacts folder recursively for
+  `{name, bytes}` (relative names, ≤200 entries) and writes status, exit code, message,
+  `finishedAt` and artifacts in one `jobs.update`.
+- `jobs.reconcileInterrupted` runs when the page opens; only one job per project may run
+  (the start button checks for `queued`/`running`). `取消任务` cancels a queued row directly
+  and SIGTERMs a running child. Closing the workspace window kills the live child.
+
+Verification (native core 0.13.0, offline, WSL Fedora 43, GTK 4.22):
+
+```text
+cargo test --offline   # 206 passed; 0 failed; 0 ignored
+cargo build --offline  # Finished `dev` profile, 0 warnings
+```
+
+The 18 new tests are 6 `CoreClient` RPC tests in `backend/mod.rs`, 10 pure-logic tests in
+`app/jobs.rs` (arg splitting and quoting errors, script containment/extension, artifacts
+walk, log-chunk char boundaries, 200000-char clamp, ISO-8601 conversion, Chinese status,
+project-folder fallback, missing runtime probe), 1 fixture test in `backend/fixture.rs`
+(the six `jobs.*` calls stay `unavailable` instead of fabricating jobs) and
+`backend/native::tests::native_core_round_trips_compute_jobs`, which runs against the real
+core: create (queued, empty log/artifacts) → invalid kind → running → two `logChunk`
+updates (checks UTF-8 `logBytes`) → succeeded with artifacts → list/get equality →
+terminal rejection → clear by id → clear without ids keeps the queued row → reconcile →
+interrupted with 「客户端上次退出时任务仍在运行」 → clear. The roundtrip accepts both
+`not_found` and `CORE_NOT_FOUND` for the unknown-job case: core 0.13.0 emits the former,
+while the protocol text names the latter.
+
+Screenshots were produced by a real Python job against native core in a temp data dir
+(`/tmp/sciark-m42-data`), not a fixture:
+
+```bash
+SCIARK_JOBS_CAPTURE=1 SCIARK_DATA_DIR=/tmp/sciark-m42-data DISPLAY=:0 \
+  ./target/debug/sciark-gtk --capture /tmp/sciark-m42-shots --capture-delay 900
+```
+
+| compute page (runtimes + form) | running (streaming log) | succeeded (artifacts) |
+| --- | --- | --- |
+| ![计算任务页](screenshots/m4_2-jobs-page.png) | ![运行中](screenshots/m4_2-jobs-running.png) | ![已完成](screenshots/m4_2-jobs-finished.png) |
+
+The captured job ran Python 3.14.3 on `jobs/m4_2-demo.py` with `--demo` and a 60 s
+timeout; the finished page shows exit code 0, log 149 B and artifacts `result.csv` (36 B)
+and `summary.md` (42 B). `job.logChunk` updates are one per 250 ms tick; the running shot
+shows 「已运行 1 秒 · 产物：暂无（任务结束后扫描产物目录）」.
+
+Limits/deviation notes: the compute settings file is client-local (`compute-settings.json`)
+rather than a core setting; the log pipe is async on the GTK main loop instead of a reader
+thread; artifacts live under `<project>/jobs/<unix-millis>/` because `jobs.create` accepts
+no id and `jobs.update` has no `artifactsDir` patch (Electron uses `compute/<id>`); args
+parsing is intentionally minimal (no pipes/redirection/expansion).

@@ -28,6 +28,9 @@ public sealed partial class WorkspacePage : Page
     private bool _literatureBusy;
     private bool _sourcesLoaded;
     private bool _aiBusy;
+
+    // M4.2 compute: the panel resolves project folders against the data dir the core reported.
+    private string? _dataDir;
     private int _literatureImportedTotal;
 
     // Stored library (`papers.list`): loaded when a project opens and refreshed after every import.
@@ -202,10 +205,12 @@ public sealed partial class WorkspacePage : Page
         var isWorkbench = module.Number == "00";
         var isLiterature = module.Number == "02";
         var isWriting = module.Number == "06";
+        var isCompute = module.Number == "10";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting
+        ComputeJobsPanel.Visibility = isCompute ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isCompute
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -231,6 +236,13 @@ public sealed partial class WorkspacePage : Page
             _ = WritingPanel.OpenProjectAsync(_args.Project.Id);
         }
 
+        if (isCompute)
+        {
+            // The data dir may still be unknown during the initial navigation; LoadCoreDetailsAsync
+            // re-opens the panel once the core reports it.
+            _ = OpenComputePanelAsync();
+        }
+
         if (!isWorkbench && !isLiterature && !isWriting)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
@@ -247,6 +259,24 @@ public sealed partial class WorkspacePage : Page
     // ---------------------------------------------------------------------------------------
     // Project data
     // ---------------------------------------------------------------------------------------
+
+    /// <summary>Opens the compute panel for the current project; failures surface inside the panel.</summary>
+    private async Task OpenComputePanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await ComputeJobsPanel.OpenProjectAsync(_args.Project, _dataDir);
+        }
+        catch (Exception ex)
+        {
+            ComputeJobsPanel.ShowPanelError($"计算任务面板加载失败：{ex.Message}");
+        }
+    }
 
     private void ApplyProject(WorkspaceNavigationArgs args)
     {
@@ -326,6 +356,7 @@ public sealed partial class WorkspacePage : Page
                 var info = storageError.StorageInfo;
                 var fallbackTarget = DataDirectoryPreference.DescribeCurrentTarget();
                 var dataDir = info?.DataDir ?? fallbackTarget.DataDir;
+                _dataDir = dataDir;
                 DataDirText.Text = string.IsNullOrWhiteSpace(dataDir) ? "—" : dataDir;
                 SidebarDataDirText.Text = dataDir;
                 CoreStatusNoteText.Text =
@@ -336,6 +367,7 @@ public sealed partial class WorkspacePage : Page
             else if (bootstrap is not null)
             {
                 var dataDir = bootstrap.DataDir;
+                _dataDir = dataDir;
                 DataDirText.Text = string.IsNullOrWhiteSpace(dataDir) ? "—" : dataDir;
                 SidebarDataDirText.Text = dataDir;
             }
@@ -346,6 +378,11 @@ public sealed partial class WorkspacePage : Page
             HeaderCoreText.Text = "NativeCore 异常";
             CoreStatusNoteText.Text = $"无法读取核心状态：{ex.Message}";
             CoreStatusNoteText.Visibility = Visibility.Visible;
+        }
+
+        if (ComputeJobsPanel.Visibility == Visibility.Visible)
+        {
+            await OpenComputePanelAsync();
         }
     }
 

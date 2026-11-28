@@ -43,6 +43,7 @@ import com.sciark.android.data.CampusWebSession
 import com.sciark.android.data.CitationNode
 import com.sciark.android.data.CitationNodes
 import com.sciark.android.data.CitationText
+import com.sciark.android.data.ComputeJob
 import com.sciark.android.data.CoreAvailability
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
@@ -179,6 +180,9 @@ class AppViewModel(
     /** M2.5 页面结构规则列表的响应令牌。 */
     private var campusSchemasToken: Int = 0
 
+    /** M4.2：计算任务列表的加载令牌，避免换项目后旧响应覆盖新项目。 */
+    private var jobsToken: Int = 0
+
     init {
         refresh()
         loadAiSettings()
@@ -229,6 +233,8 @@ class AppViewModel(
             ),
             // 校园浏览器属于上一个工作区，换项目时关闭，避免把 A 项目的页面提取结果导入 B 项目。
             campusBrowser = null,
+            // M4.2：任务记录按项目隔离；换项目立即清空，进入模块时再向内核读取。
+            jobs = JobsUiState(projectId = project.id),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -298,6 +304,7 @@ class AppViewModel(
                         typeset = typeset,
                         templates = templates,
                     ),
+                    jobs = JobsUiState(projectId = project.id),
                     notice = "项目「${project.title}」已创建",
                 )
                 // 新课题理论上没有文献与草稿，仍向内核读取一次，保持“真实数据、不臆造”的约定。
@@ -358,6 +365,13 @@ class AppViewModel(
             }
             if (!writing.typeset.loaded && !writing.typeset.loading) {
                 loadTypesetStatus()
+            }
+        }
+        if (moduleId == WorkModules.compute.id) {
+            // M4.2：进入计算任务模块时读取一次桌面端同步过来的记录（Android 不发起运行）。
+            val jobs = _state.value.jobs
+            if (!jobs.loading && (!jobs.loaded || jobs.projectId != workspace.project.id)) {
+                loadJobs()
             }
         }
     }
@@ -4006,6 +4020,146 @@ class AppViewModel(
         if (scheduleAutosave) scheduleAutosave()
     }
 
+    // ---------------------------------------------------------------------
+    // M4.2 计算任务（只读）：记录由桌面端写入同一份项目库
+    // ---------------------------------------------------------------------
+
+    /**
+     * 读取当前项目的计算任务（newest first）。
+     *
+     * Android 没有运行器：这里只调用 `jobs.list`，不创建、不运行、不取消任务。
+     * [force] 用于「重试 / 刷新」，否则已加载过的同一项目直接复用。
+     */
+    fun loadJobs(force: Boolean = false) {
+        val project = _state.value.workspace?.project ?: return
+        val current = _state.value.jobs
+        if (current.loading) return
+        if (!force && current.loaded && current.projectId == project.id) return
+        val token = ++jobsToken
+        updateJobs {
+            it.copy(
+                projectId = project.id,
+                loading = true,
+                error = null,
+                // 本项目刷新时保留展开位置；换项目则整体收起。
+                expandedId = it.expandedId.takeIf { _ -> it.projectId == project.id && !force },
+                detail = null,
+                detailError = null,
+                detailLoading = false,
+            )
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.jobs(project.id) }
+            }.onSuccess { result ->
+                if (!isCurrentJobs(project.id, token)) return@onSuccess
+                updateJobs { state ->
+                    // 刷新后任务可能已消失：展开项不在新列表里时收起，避免空白日志块。
+                    val expanded = state.expandedId?.takeIf { id -> result.jobs.any { it.id == id } }
+                    state.copy(
+                        items = result.jobs,
+                        loading = false,
+                        loaded = true,
+                        error = null,
+                        expandedId = expanded,
+                        detail = null,
+                        detailLoading = false,
+                    )
+                }
+            }.onFailure { failure ->
+                if (!isCurrentJobs(project.id, token)) return@onFailure
+                updateJobs {
+                    it.copy(
+                        loading = false,
+                        loaded = true,
+                        error = "计算任务读取失败：${describe(failure)}",
+                    )
+                }
+            }
+        }
+    }
+
+    /** 错误态「重试」：强制重新读取列表。 */
+    fun retryJobs() {
+        loadJobs(force = true)
+    }
+
+    /**
+     * 点击任务卡片：已展开则收起；否则展开，并用 `jobs.get` 拉取最新单条记录。
+     * 列表项本身也带日志尾部，接口返回前先显示，避免空白。
+     */
+    fun toggleJob(jobId: String) {
+        if (jobId.isBlank()) return
+        val project = _state.value.workspace?.project ?: return
+        val current = _state.value.jobs
+        if (current.projectId != project.id) return
+        if (current.expandedId == jobId) {
+            updateJobs {
+                it.copy(
+                    expandedId = null,
+                    detail = null,
+                    detailLoading = false,
+                    detailError = null,
+                )
+            }
+            return
+        }
+        updateJobs {
+            it.copy(
+                expandedId = jobId,
+                detail = null,
+                detailLoading = true,
+                detailError = null,
+            )
+        }
+        loadJobDetail(project.id, jobId)
+    }
+
+    /** 展开的日志读取失败时「重试」：只重读当前任务，不收起卡片。 */
+    fun retryJobDetail(jobId: String) {
+        val project = _state.value.workspace?.project ?: return
+        val current = _state.value.jobs
+        if (current.projectId != project.id || current.expandedId != jobId) return
+        updateJobs { it.copy(detailLoading = true, detailError = null) }
+        loadJobDetail(project.id, jobId)
+    }
+
+    private fun loadJobDetail(projectId: String, jobId: String) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.job(projectId, jobId) }
+            }.onSuccess { job ->
+                val current = _state.value.jobs
+                if (current.projectId != projectId || current.expandedId != jobId) return@onSuccess
+                _state.value = _state.value.copy(
+                    jobs = current.copy(
+                        detail = job,
+                        detailLoading = false,
+                        detailError = null,
+                        // 用最新记录替换列表项，退出码与状态不陈旧。
+                        items = current.items.map { if (it.id == jobId) job else it },
+                    ),
+                )
+            }.onFailure { failure ->
+                val current = _state.value.jobs
+                if (current.projectId != projectId || current.expandedId != jobId) return@onFailure
+                _state.value = _state.value.copy(
+                    jobs = current.copy(
+                        detailLoading = false,
+                        detailError = "任务记录读取失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun updateJobs(transform: (JobsUiState) -> JobsUiState) {
+        _state.value = _state.value.copy(jobs = transform(_state.value.jobs))
+    }
+
+    private fun isCurrentJobs(projectId: String, token: Int): Boolean =
+        token == jobsToken && _state.value.workspace?.project?.id == projectId
+
     fun showNotice(message: String?) {
         _state.value = _state.value.copy(notice = message)
     }
@@ -4081,6 +4235,8 @@ data class AppUiState(
     val campusSession: CampusSessionUiState = CampusSessionUiState(),
     /** M4.1：AI 设置与密钥状态；密钥本身不进入这里。 */
     val ai: AiUiState = AiUiState(),
+    /** M4.2：计算任务（只读）列表与展开的日志详情。 */
+    val jobs: JobsUiState = JobsUiState(),
 )
 
 data class LaunchUiState(
@@ -4124,6 +4280,30 @@ data class PapersLibraryUiState(
     val loaded: Boolean = false,
     val error: String? = null,
 )
+
+/**
+ * M4.2 计算任务（只读）的界面状态。
+ *
+ * 记录由桌面端通过 `jobs.create` / 运行器写入同一份项目库，Android 只调用
+ * `jobs.list` / `jobs.get` 读取；[expandedId] 表示当前展开日志的任务。
+ */
+data class JobsUiState(
+    val projectId: String = "",
+    val items: List<ComputeJob> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+    /** 当前展开日志的任务 id；null 表示全部收起。 */
+    val expandedId: String? = null,
+    /** `jobs.get` 返回的最新单条记录；比列表项新，可能为 null。 */
+    val detail: ComputeJob? = null,
+    val detailLoading: Boolean = false,
+    val detailError: String? = null,
+) {
+    /** 展开卡片展示的记录：优先取 `jobs.get` 的最新结果，否则退回列表项。 */
+    fun record(id: String): ComputeJob? =
+        detail?.takeIf { it.id == id } ?: items.firstOrNull { it.id == id }
+}
 
 /**
  * M2.4 校园学校选择状态：检索结果、已应用的学校，以及“清除”的两步确认。

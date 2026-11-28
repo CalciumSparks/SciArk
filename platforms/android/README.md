@@ -982,3 +982,40 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   - 未覆盖 ARM64 真机；模拟器序列号与任务说明不同（`emulator-5556` vs `emulator-5554`），
     属环境偏差而非代码差异。
   - AI 请求由客户端 `HttpURLConnection` 直连；未接入流式输出、重试、代理或证书固定。
+
+### M4.2 计算任务（只读，2026-11-28）
+
+- JNI：换成 core `0.13.0` 双 ABI（arm64 `13,116,984` B，SHA-256 前缀 `d5238204`；
+  x86_64 `13,044,216` B，`670252b6`）。Android **不创建、不运行、不取消**任务：
+  设计上计算进程只在桌面端，手机端只读历史。
+- 数据层：新增 `data/JobContracts.kt`（`ComputeJob`、`JobStatus`、`JobKind`、`JobArtifact`
+  与 `jobs.list` 解析）、`data/JobDisplay.kt`（状态中文名、耗时、退出码与产物大小格式化），
+  `ProjectRepository` 加 `jobs.list(projectId, limit)`；12 个状态/事件接进 `AppViewModel`，
+  失败保留上次结果并给 `storage_error` 中文提示，可重试。
+- 界面：侧栏「计算任务」（`ui/workspace/ComputeJobsScreen.kt`）按新→旧列出题目、类型徽标、
+  状态、相对时间、耗时与产物数；点开显示参数、退出码、产物名与大小，以及深色等宽、
+  可滚动的日志尾部，底部注明「仅保留最后 200000 字符」。页头明说
+  「计算任务在桌面端运行，这里查看记录」，空态是「桌面端运行脚本后，这里能看到记录」。
+- 测试：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug` → **291 个 JVM 用例**
+  （新增 16：`JobContractsTest`），25 个套件、0 failures / 0 errors。
+- 产物：`app/build/outputs/apk/debug/app-debug.apk` **32,774,874 字节**，SHA-256
+  `159AECAE5EB2FD712CD43142619310D7BCD65B31121F1EA1D2BD6FD4A1DF0894`
+  （比 M4.1 小是因为 `.so` 以压缩形式入库，不是功能删减；每次重签哈希都会变化）。
+- 设备验收（API 35 x86_64，`emulator-5554`，1080×2400；用 `sciark-cli` 0.13.0 在项目库
+  里造了四条记录，手机端不参与执行）：
+  1. 列表显示四条：`蒙特卡洛温度扫描` succeeded（4 m 30 s，1 个产物，96.0 KB，2.7 KB 日志）、
+     `拟合 Langmuir 曲线` succeeded、`方差分析 R` failed（exit 1，
+     `Rscript 退出码 1：object 'group' not found`）、`导出补充材料 Shell` queued。
+  2. 展开成功任务 → 深色等宽日志面板显示「2.7 KB · 最后 2779 字符」，滚动 001→011 行，
+     产物区列出名称与大小；底部是「仅保留最后 200000 字符」的说明。
+  3. 未知/空项目显示空态；把数据库换成垃圾文件后刷新 → 「刷新失败，显示上次结果」与
+     `storage_error`，恢复数据库后重试成功。
+  4. 截图：`platforms/android/docs/screenshots/m4_2-jobs-*.png`（8 张）。
+- 诚实边界：
+  - Android 端没有「新建/运行/取消」入口是本轮设计决定，不是遗漏：跨端共享的是任务账本，
+    执行仍然绑定桌面端的解释器与进程树。
+  - 设备上的四条记录由 CLI 造数，不是由手机提交；20 万字符截断标记只有单测覆盖
+    （设备上最长日志 2.7 KB）。
+  - 覆盖了仓库预置的 `jniLibs` 两个 `.so`（旧的不含 `jobs.*`），因此 M4.1 的 APK 记录
+    与 0.12.0 ABI 只作历史；当前以 0.13.0 为准。
+  - 未覆盖 ARM64 真机；模拟器序列号是 `emulator-5554`。

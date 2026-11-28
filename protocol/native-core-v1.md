@@ -1314,3 +1314,69 @@ and stores the result with `generatedBy: "ai"` and `aiModel` set to the model id
 
 Acceptance: `ai.test` pointed at a local stub on `127.0.0.1` must show the Authorization header and
 request body and render the returned text; no automated test may call a paid endpoint.
+
+## M4.2 additions (compute jobs, contract still 1)
+
+The core owns the durable job ledger; the platform owns the process. A client creates the row before
+spawning anything and writes every state change back, so the two desktop clients show the same
+history and Android can read it while saying plainly that it cannot run scripts. No RPC in this
+section starts, stops or observes a process.
+
+### `jobs.create { projectId, job }` → `{ job }`
+
+`job` input:
+
+- `kind`: `"python" | "r" | "shell"`, required.
+- `title`: 1..120 chars, required.
+- `scriptPath`: 1..1000 chars, required. It is stored verbatim; the client resolves it inside the
+  project folder before spawning. `python` expects `.py`/`.pyw`, `r` expects `.r`/`.R`; `shell`
+  accepts `.sh`, `.ps1`, `.bat`, `.cmd` or no extension.
+- `args`: array of 0..20 strings, each ≤ 300 chars.
+- `timeoutSeconds`: integer 1..86400, default 900.
+- `artifactsDir`: optional 0..1000 chars; the client normally passes the per-job folder it created.
+
+The stored job starts as `status: "queued"` with `exitCode: null`, `message: ""`, `logTail: ""`,
+`logBytes: 0`, `artifacts: []`, and `createdAt`/`updatedAt` set by the core.
+
+### Job record
+
+```json
+{ "id": "uuid", "projectId": "uuid", "kind": "python", "title": "拟合 Langmuir",
+  "scriptPath": "code/fit.py", "args": ["--data", "data.csv"], "timeoutSeconds": 900,
+  "artifactsDir": "jobs/<jobId>", "status": "running", "exitCode": null,
+  "message": "", "logTail": "...", "logBytes": 4213,
+  "artifacts": [{ "name": "fit.png", "bytes": 20480 }],
+  "createdAt": "2026-11-28T08:00:00Z", "startedAt": "2026-11-28T08:00:01Z",
+  "finishedAt": null, "updatedAt": "2026-11-28T08:00:09Z" }
+```
+
+`status`: `queued | running | succeeded | failed | cancelled | interrupted`. Allowed transitions:
+`queued → running | cancelled | failed | interrupted`; `running → succeeded | failed | cancelled |
+interrupted`; everything else is rejected with `invalid_params`. Terminal rows keep their message
+and log but reject further status changes.
+
+### `jobs.update { projectId, jobId, patch }` → `{ job }`
+
+`patch` accepts `status`, `exitCode` (integer −1..2147483647 or null), `message` (≤ 2000),
+`startedAt`/`finishedAt` (ISO 8601), `artifacts` (≤ 200 items of `{name, bytes}` with
+`name` 1..300 and `bytes` 0..1e12), and `logChunk` (≤ 60000 chars per call). `logChunk` is
+appended to `logTail`; if the tail would exceed 200000 chars the core keeps the newest 200000 and
+prepends `[日志已截断，仅保留最后 200000 字符]\n`. `logBytes` accumulates the number of raw bytes
+the client reported (UTF-8 length of every chunk ever sent, including truncation drops).
+
+### Other methods
+
+- `jobs.list { projectId, limit? }` → `{ jobs }` newest first; `limit` 1..200, default 50.
+- `jobs.get { projectId, jobId }` → `{ job }`; unknown id is `not_found`.
+- `jobs.clear { projectId, jobIds? }` → `{ removed }`; without `jobIds` only terminal jobs are
+  removed, with `jobIds` the listed rows are removed regardless of status.
+- `jobs.reconcileInterrupted { projectId }` → `{ interrupted }`: every `queued`/`running` row becomes
+  `interrupted` with message `客户端上次退出时任务仍在运行`, `finishedAt = now`.
+
+### Client contract
+
+Desktops detect runtimes themselves (`python --version`, `py -3 --version`, `Rscript --version`,
+manual paths from settings), run at most one job per project at a time, stream output through
+`jobs.update.logChunk` in batches of at most 4 Hz, enforce `timeoutSeconds` by terminating the child,
+and scan `artifactsDir` for `{name, bytes}` after the process ends. Android lists and shows records
+read-only: creating, running and cancelling stay desktop-only and the UI says so.

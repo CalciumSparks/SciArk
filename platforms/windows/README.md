@@ -460,6 +460,34 @@ AI 卡片给出中文降级提示并禁用保存 / 测试，校园「用 AI 细�
   由探针的假处理器断言；未实现流式输出、多轮会话、token 计费与模型列表；密钥绑定当前 Windows
   用户 + 本机（DPAPI），换用户或换机不可解密；AI 面板不是独立设置页。
 
+## 计算任务（M4.2）
+
+侧栏「计算任务」页把 Python / R / Shell 脚本作为**可回看的任务记录**跑起来。真正的进度
+来自 core 的任务账本（`jobs.create/list/get/update/clear/reconcileInterrupted`，`core 0.13.0`），
+WinUI 只负责起进程、收日志、写回状态。
+
+- **运行时探测**：依次尝试 `python`、`py -3`、`Rscript`，显示版本与来源；可在页面里
+  手动指定解释器路径并持久化到 `%LOCALAPPDATA%\SciArk\compute.json`（受限主机上同样走
+  数据目录 / `%TEMP%` 回退）。
+- **提交**：脚本必须位于当前课题目录内（先 canonicalize 再比较前缀），参数按空白与引号
+  拆分（不支持管道与重定向），超时 1..86400 s（默认 900）。同一课题同时只跑一个任务，
+  页面会说明「已有任务在运行」。
+- **运行**：`ComputeJobRunner` 用 `ProcessStartInfo` 起进程、合并 stdout/stderr、按
+  250 ms 批量写 `jobs.update.logChunk`（避免每行一次 IPC）；超时与取消都走
+  `Kill(entireProcessTree: true)`，退出码与 `succeeded`/`failed`/`cancelled` 一起回写。
+- **产物与回看**：结束后扫描 `artifactsDir`（默认 `<project>/jobs/<jobId>/`），写入
+  `{name, bytes}`；列表按状态着色，详情页显示完整日志尾部与产物大小；应用启动时调用
+  `jobs.reconcileInterrupted`，把上次退出时仍在跑的记录改为 `interrupted`。
+- **验证**：`dotnet build` 0 警告 0 错误；Probe 带 demo 数据 **247/247**、默认只读
+  **164/164**，新增 26 项（DTO、状态机拒绝、日志截断与 `logBytes`、取消、并发 1、真实
+  Python 3.13.18 成功 / 2 s 超时 / 退出码 3 / 取消 / artefacts）。真实任务
+  `66059a4a-…`（`scripts/analysis.py --demo 42`，2.0 s，1,226 B 日志，`result.csv` 102 B +
+  `summary.json` 142 B，截图 `docs/screenshots/m4_2-running.png`、`m4_2-succeeded.png`）。
+- **边界**：本机 PATH 里的 `python` 是 Microsoft Store 存根，验收时用的是 anaconda 路径；
+  运行器放在 `SciArk.NativeCore` 而不是 `SciArk.WinUI`，便于探针无界面复用；日志截断的
+  「20 万字符」只在探针与单测里构造，真实任务日志都很短；`jobs.get` 未命中返回 `not_found`，
+  与早期协议里的 `CORE_NOT_FOUND` 措辞不同但两者都接受。
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：
@@ -683,6 +711,9 @@ M3.2 / M3.1 / M3 的 0.5.0 / 0.4.1 / 0.4.0 记录保留在表中）：
 | AI 设置面板（M4.1，真实界面） | 00 → AI 设置 → 自定义 baseUrl / model / 参数 → 保存 | 「设置已保存到 settings.json（不含密钥）。 密钥已用 DPAPI 加密保存到本机。」；`settings.json` 的 `ai` 段无密钥，`ai-key.bin` 230 B 且无明文（截图 `m4_1-ai-settings.png`） |
 | AI 连接测试（M4.1，真实界面） | 同一面板 → 连接测试（本地 stub `127.0.0.1:18765`） | 「连接成功 · 69 ms · 模型 stub-model · tokens 18 / 回复：pong from stub · request 13」；stub 日志含 POST、Bearer 与 `max_tokens` / `stream:false`（截图 `m4_1-ai-test.png`）；`stub-401` 显示中文 401 |
 | AI 细化选择器过滤（M4.1） | 无头探针（真实校园页面未跑） | 只接受 probe 中出现过的选择器；0 个可用时返回原启发式并给出中文说明 |
+| 探针（core 0.13.0 + M4.2） | `SCIARK_DATA_DIR=<repo>\.research\probe-m42`、`SCIARK_PROBE_LIBRARY='1'`、`SCIARK_PROBE_DEMO='1'`，运行 `SciArk.NativeCore.Probe.exe` | **247/247 通过，退出码 0**；新增 26 项：DTO、状态机非法转换、日志批次与 `logBytes`、取消、并发 1、真实 Python 3.13.18 的成功 / 2 s 超时 / 退出码 3 / 取消 / 产物扫描 |
+| 探针（core 0.13.0，默认只读，M4.2） | 同上但去掉 `SCIARK_PROBE_LIBRARY` / `SCIARK_PROBE_DEMO`（空数据目录） | **164/164 通过，退出码 0**；写操作按 NOTE 跳过 |
+| 计算任务（M4.2，真实界面） | 侧栏「计算任务」→ 选择 `scripts/analysis.py`、参数 `--demo 42` → 运行 | 2.0 s 完成，`result.csv` 102 B + `summary.json` 142 B，日志 1,226 B（截图 `m4_2-running.png`、`m4_2-succeeded.png`） |
 
 > 本机默认数据目录 `%APPDATA%\SciArk` 的 `sciark.db` 当前只读，因此实际运行会走
 > `storage_error` 恢复路径（核心 M2 会返回 `error.data`，客户端显示目录、库文件、可写性、

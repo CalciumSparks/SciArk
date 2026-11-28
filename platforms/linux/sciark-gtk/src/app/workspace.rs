@@ -285,6 +285,8 @@ fn module_page(
         super::literature::build(state, project, window, &inner);
     } else if info.code == "06" {
         super::writing::build(state, project, &inner);
+    } else if info.code == "10" {
+        super::jobs::build(state, project, window, &inner);
     } else if info.live {
         build_workbench(state, project, window, &inner);
     } else {

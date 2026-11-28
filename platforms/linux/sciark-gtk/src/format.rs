@@ -76,7 +76,7 @@ pub struct ModuleInfo {
 }
 
 /// 与 Electron 版侧栏一致的模块目录；M1 研究工作台、M2 文献雷达已接入。
-pub const MODULES: [ModuleInfo; 11] = [
+pub const MODULES: [ModuleInfo; 12] = [
     ModuleInfo { code: "00", name: "研究工作台", name_en: "Workbench", desc: "课题概况、今日待办与最近动作", milestone: "M1", live: true },
     ModuleInfo { code: "01", name: "研究航图", name_en: "Route map", desc: "从选题到成稿的路线、里程碑与卡点", milestone: "M2", live: false },
     ModuleInfo { code: "02", name: "文献雷达", name_en: "Literature radar", desc: "检索 Crossref / OpenAlex，筛选并收入课题", milestone: "M2", live: true },
@@ -87,6 +87,7 @@ pub const MODULES: [ModuleInfo; 11] = [
     ModuleInfo { code: "07", name: "知识库", name_en: "Library", desc: "术语、方法卡片与证据沉淀", milestone: "M3", live: false },
     ModuleInfo { code: "08", name: "协作台", name_en: "Collaboration", desc: "评论、评审与消息流", milestone: "M4", live: false },
     ModuleInfo { code: "09", name: "研究代理", name_en: "Research agent", desc: "文献代理与写作代理任务队列", milestone: "M4", live: false },
+    ModuleInfo { code: "10", name: "计算任务", name_en: "Compute jobs", desc: "Python / R 脚本、日志与产物", milestone: "M4", live: true },
     ModuleInfo { code: "11", name: "分子工作台", name_en: "Molecule bench", desc: "结构、性质与实验记录（领域扩展）", milestone: "M5", live: false },
 ];
 
@@ -225,10 +226,12 @@ mod tests {
     #[test]
     fn modules_keep_electron_order_and_codes() {
         let codes: Vec<_> = MODULES.iter().map(|m| m.code).collect();
-        assert_eq!(codes, ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "11"]);
+        assert_eq!(codes, ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"]);
         assert!(module("00").live);
         assert!(module("06").live, "M3 写作舱已接入 native core");
         assert_eq!(module("06").name, "写作舱");
+        assert_eq!(module("10").name, "计算任务");
+        assert!(module("10").live, "M4.2 计算任务已接入 native core");
         assert_eq!(module("11").name, "分子工作台");
     }
 

@@ -37,6 +37,7 @@ import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
+import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.WorkspaceState
@@ -85,6 +86,8 @@ fun WorkspaceScreen(
     risCallbacks: RisCallbacks,
     writing: WritingUiState,
     writingCallbacks: WritingCallbacks,
+    jobs: JobsUiState,
+    jobsCallbacks: JobsCallbacks,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -148,6 +151,8 @@ fun WorkspaceScreen(
                 risCallbacks = risCallbacks,
                 writing = writing,
                 writingCallbacks = writingCallbacks,
+                jobs = jobs,
+                jobsCallbacks = jobsCallbacks,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -274,6 +279,8 @@ private fun ModuleBody(
     risCallbacks: RisCallbacks,
     writing: WritingUiState,
     writingCallbacks: WritingCallbacks,
+    jobs: JobsUiState,
+    jobsCallbacks: JobsCallbacks,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -344,6 +351,12 @@ private fun ModuleBody(
             callbacks = writingCallbacks,
         )
 
+        WorkModules.compute.id -> ComputeJobsScreen(
+            project = project,
+            jobs = jobs,
+            callbacks = jobsCallbacks,
+        )
+
         else -> PlannedModule(module)
     }
 }
@@ -398,7 +411,8 @@ private fun OverviewModule(project: ProjectSummary, coreLabel: String) {
         Bullet("M2.2 PDF：SAF 选择后复制进缓存，papers.importPdf 写入内核 attachments，列表显示真实 PDF 徽标")
         Bullet("M2.2 预览：papers.pdf 返回真实路径，Android PdfRenderer 渲染并翻页")
         Bullet("排版状态：读取 latex.status 并明确标注 Android 为桌面端专属，不伪造 PDF")
-        Bullet("工作区模块导航；计算 / AI / 协作随后续内核接入")
+        Bullet("M4.2 计算任务：jobs.list / jobs.get 只读展示桌面端运行记录与日志尾部，不发起运行")
+        Bullet("工作区模块导航；AI / 协作随后续内核接入")
         Spacer(Modifier.height(10.dp))
         Text(
             text = "当前内核来源：$coreLabel",
@@ -450,7 +464,7 @@ private fun PlannedModule(module: WorkModule) {
 private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.literature.id -> "M2 将提供文献检索、阅读笔记与证据矩阵；当前只保留导航入口。"
     WorkModules.writing.id -> "写作舱已接入 drafts.*、papers.bibtex 与 latex.status；Android M3.2 不编译、不渲染 PDF。"
-    WorkModules.compute.id -> "M4 将提供分析脚本与结果登记；当前只保留导航入口。"
+    WorkModules.compute.id -> "M4.2 只读展示 jobs.list / jobs.get：任务在桌面端运行，Android 不创建、不运行、不取消。"
     WorkModules.assistant.id -> "研究助理尚未接入；模型密钥可在「设置 → AI」配置，只保存在本机 Android Keystore。"
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
     else -> "该模块将在后续里程碑接入。"
@@ -488,6 +502,7 @@ private fun SettingsModule(
         DetailRow("引用", "papers.list + papers.bibtex · 光标插入 \\cite")
         DetailRow("排版", "latex.status · Android 桌面端专属")
         DetailRow("PDF", "papers.importPdf / papers.pdf · SAF + PdfRenderer")
+        DetailRow("计算任务", "jobs.list / jobs.get · 只读，任务在桌面端运行")
         DetailRow("项目文件", project.filePath ?: "未关联")
     }
 
@@ -508,13 +523,14 @@ private fun SettingsModule(
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.6.0 · M4.1 里程碑",
+            text = "SciArk Android 0.6.0 · M4.2 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "内核级设置仍为只读展示；M4.1 的 AI 设置可编辑，API Key 只保存在本机 Keystore。",
+            text = "内核级设置仍为只读展示；M4.1 的 AI 设置可编辑，API Key 只保存在本机 Keystore。" +
+                "M4.2 的计算任务只读：任务由桌面端运行。",
             style = MaterialTheme.typography.bodySmall,
             color = InkFaint,
         )

@@ -33,6 +33,44 @@ public partial class App : Application
     {
         MainWindow = new MainWindow();
         MainWindow.Activate();
+
+        // M4.2: a session that crashed mid-job leaves queued/running rows behind; reconcile them so
+        // the compute panel never claims a job is still running.
+        StartJobReconciliation();
+    }
+
+    /// <summary>
+    /// Marks jobs left queued/running by a previous session as interrupted. Best effort: an older
+    /// core (pre-0.13.0) answers unknown_method and is simply skipped.
+    /// </summary>
+    private static void StartJobReconciliation()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var bootstrap = Core.Bootstrap();
+                foreach (var project in bootstrap.Projects)
+                {
+                    try
+                    {
+                        Core.ReconcileInterruptedJobs(project.Id);
+                    }
+                    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+                    {
+                        return;
+                    }
+                    catch (NativeCoreException)
+                    {
+                        // One project's storage problem must not stop the other projects.
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Startup housekeeping is best effort; the compute panel retries on first open.
+            }
+        });
     }
 
     /// <summary>

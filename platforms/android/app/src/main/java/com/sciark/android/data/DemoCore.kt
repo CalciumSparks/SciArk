@@ -161,6 +161,14 @@ class DemoCore(
                     )
                 }
 
+                // M4.2 计算任务只在桌面端执行；DemoCore 没有真实运行记录，不伪造任务与日志。
+                "jobs.list", "jobs.get", "jobs.create", "jobs.cancel", "jobs.retry" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供计算任务记录；计算任务在桌面端运行，" +
+                            "请安装包含 libsciark_jni.so 的原生构建",
+                    )
+
                 else -> throw CoreException(
                     code = "unsupported_method",
                     message = "DemoCore 尚未实现方法 ${parsed.method}",

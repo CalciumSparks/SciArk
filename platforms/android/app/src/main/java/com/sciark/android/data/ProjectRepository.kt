@@ -355,6 +355,26 @@ class ProjectRepository(
         serializer = AiSettingsResult.serializer(),
     ).settings
 
+    /**
+     * M4.2：当前项目的计算任务记录（newest first）。
+     * Android 只读：只列出桌面端运行后同步过来的记录，不创建、不运行、不取消。
+     */
+    fun jobs(
+        projectId: String,
+        limit: Int = CoreContract.DEFAULT_JOBS_LIMIT,
+    ): JobsListResult = call(
+        method = "jobs.list",
+        params = CoreContract.jobsListParams(projectId, limit),
+        serializer = JobsListResult.serializer(),
+    )
+
+    /** M4.2：单条任务记录（含完整日志尾部）；未知 jobId 抛出 CORE_NOT_FOUND。 */
+    fun job(projectId: String, jobId: String): ComputeJob = call(
+        method = "jobs.get",
+        params = CoreContract.jobGetParams(projectId, jobId),
+        serializer = JobRecordResult.serializer(),
+    ).job
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

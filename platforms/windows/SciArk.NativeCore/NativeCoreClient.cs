@@ -13,7 +13,7 @@ namespace SciArk.NativeCore;
 /// process crash, so the UI can show setup guidance.
 /// </para>
 /// </summary>
-public sealed class NativeCoreClient
+public sealed partial class NativeCoreClient
 {
     public const string LibraryName = "sciark_core";
     public const string LibraryFileName = "sciark_core.dll";

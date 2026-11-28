@@ -14,6 +14,7 @@ enum class ModuleStatus(val label: String) {
     ACTIVE("M1 可用"),
     M2_ACTIVE("M2 可用"),
     M3_ACTIVE("M3 可用"),
+    M4_ACTIVE("M4 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -49,10 +50,10 @@ object WorkModules {
     val compute = WorkModule(
         id = "compute",
         code = "M4",
-        title = "计算工作台",
-        shortTitle = "计算",
-        description = "分析脚本、运行记录与结果登记",
-        status = ModuleStatus.PLANNED,
+        title = "计算任务",
+        shortTitle = "计算任务",
+        description = "桌面端运行的分析脚本及其运行记录；Android 只读展示同步过来的任务与日志尾部",
+        status = ModuleStatus.M4_ACTIVE,
     )
 
     val assistant = WorkModule(

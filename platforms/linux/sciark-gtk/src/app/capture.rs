@@ -43,6 +43,10 @@ pub fn orchestrate(
         capture_ai(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_JOBS_CAPTURE").is_some() {
+        capture_jobs(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -939,6 +943,106 @@ fn capture_ai(
         });
     });
 }
+
+/// M4.2 截图：用真实 core 跑一个 Python 任务，依次截下表单、运行中与完成态。
+fn capture_jobs(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M4.2 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let Some(project) = m34_project(state, launch) else {
+        eprintln!("M4.2 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    let project_dir = super::jobs::project_dir(&project, &state.data_dir);
+    let script = project_dir.join("jobs").join("m4_2-demo.py");
+    if let Some(parent) = script.parent() {
+        if let Err(error) = std::fs::create_dir_all(parent) {
+            eprintln!("M4.2 截图：无法创建脚本目录：{error}");
+            maybe_quit(app, quit_after);
+            return;
+        }
+    }
+    if let Err(error) = std::fs::write(&script, M4_2_SAMPLE_SCRIPT) {
+        eprintln!("M4.2 截图：无法写入样例脚本：{error}");
+        maybe_quit(app, quit_after);
+        return;
+    }
+    eprintln!("M4.2 截图：样例脚本 {}", script.display());
+
+    let window = workspace::open(app, state, &project);
+    select_module(&window, "10");
+    let app = app.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 2_600), move || {
+        set_entry_text(&window, "jobs-title", "清洗问卷数据（示例）");
+        set_entry_text(&window, "jobs-script", "jobs/m4_2-demo.py");
+        set_entry_text(&window, "jobs-args", "--demo");
+        if let Some(spin) = find_widget(window.upcast_ref(), "jobs-timeout")
+            .and_then(|widget| widget.downcast::<gtk::SpinButton>().ok())
+        {
+            spin.set_value(60.0);
+        }
+        let page_path = dir.join("m4_2-jobs-page.png");
+        let next: Rc<dyn Fn()> = {
+            let window = window.clone();
+            let app = app.clone();
+            let dir = dir.clone();
+            Rc::new(move || {
+                click_button(&window, "jobs-start");
+                let window_running = window.clone();
+                let dir_running = dir.clone();
+                let app_running = app.clone();
+                glib::timeout_add_local_once(Duration::from_millis(1_500), move || {
+                    let running_path = dir_running.join("m4_2-jobs-running.png");
+                    report(
+                        "计算任务（运行中，日志分批写入）",
+                        capture_window(&window_running, &running_path).map(|()| running_path),
+                    );
+                    let window_done = window_running.clone();
+                    let dir_done = dir_running.clone();
+                    let app_done = app_running.clone();
+                    glib::timeout_add_local_once(Duration::from_millis(4_500), move || {
+                        let done_path = dir_done.join("m4_2-jobs-finished.png");
+                        report(
+                            "计算任务（已完成，产物已登记）",
+                            capture_window(&window_done, &done_path).map(|()| done_path),
+                        );
+                        maybe_quit(&app_done, quit_after);
+                    });
+                });
+            })
+        };
+        capture_page_then(window.clone(), page_path, 4, next);
+    });
+}
+
+/// 样例脚本刻意分步输出并写入 CSV，便于截图展示日志分批与产物登记。
+const M4_2_SAMPLE_SCRIPT: &str = r##"#!/usr/bin/env python3
+"""M4.2 截图用样例：模拟问卷清洗，输出日志并生成两个产物。"""
+import csv
+import time
+
+print("开始清洗问卷数据", flush=True)
+rows = [["样本", "数值"], ["A", 1.0], ["B", 2.0], ["C", 3.5]]
+for step in range(1, 4):
+    print(f"第 {step} 步：校验 {step * 400} 行", flush=True)
+    time.sleep(1.4)
+with open("result.csv", "w", newline="", encoding="utf-8") as handle:
+    csv.writer(handle).writerows(rows)
+with open("summary.md", "w", encoding="utf-8") as handle:
+    handle.write("# 清洗摘要\n\n- 样本：3\n- 缺失：0\n")
+print("产物已写入 result.csv 与 summary.md", flush=True)
+"##;
 
 /// 给 M3.4 截图准备引用账本：[P1] 与 [P3] 指向同一篇已入库文献，
 /// 参考文献随后应把两个标记合并为一条（[P3] 进别名），重新编号把 [P3] 收到 [P2]。
@@ -1846,6 +1950,31 @@ mod tests {
             .expect("startxref 偏移");
         assert_eq!(&bytes[start..start + 4], b"xref");
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// 窗口刚打开时 WidgetPaintable 可能还没记录到绘制内容（Xvfb/无窗管下尤其常见），
+/// 截图失败就隔几帧重试，成功或次数用尽后再执行后续步骤。
+fn capture_page_then(
+    window: gtk::ApplicationWindow,
+    path: PathBuf,
+    attempts_left: u32,
+    next: Rc<dyn Fn()>,
+) {
+    match capture_window(&window, &path) {
+        Ok(()) => {
+            report("计算任务页（运行时探测与表单）", Ok(path));
+            next();
+        }
+        Err(_) if attempts_left > 1 => {
+            glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                capture_page_then(window, path, attempts_left - 1, next);
+            });
+        }
+        Err(error) => {
+            report("计算任务页（运行时探测与表单）", Err(error));
+            next();
+        }
     }
 }
 

@@ -247,6 +247,14 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有页面规则库：Gate M4 规则需要 native core 0.9.0+（去掉 --fixture 启动）。",
             ),
+            // M4.2 计算任务账本由 core 的 SQLite 持有（jobs.create 等），样例后端
+            // 不伪造任务、日志或产物；明确报 unavailable，让界面提示去掉 --fixture。
+            "jobs.create" | "jobs.update" | "jobs.list" | "jobs.get" | "jobs.clear"
+            | "jobs.reconcileInterrupted" => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有计算任务账本：运行与记录任务需要 native core 0.13.0+（去掉 --fixture 启动）。",
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",
@@ -731,6 +739,30 @@ mod tests {
             let request = envelope::request(id, method, params);
             let error = envelope::parse_response(&fixture.handle(&request), id)
                 .expect_err("样例后端不应伪造 PDF 附件");
+            assert_eq!(error.code(), Some("unavailable"), "{method}");
+            assert!(
+                error.user_message().contains("native core"),
+                "{method} 的错误文案必须说明需要 native core：{}",
+                error.user_message()
+            );
+        }
+    }
+
+    #[test]
+    fn job_methods_stay_unavailable_in_fixture_mode() {
+        let fixture = sample();
+        for (id, method, params) in [
+            (
+                "c19",
+                "jobs.create",
+                json!({ "projectId": "p1", "job": { "kind": "python", "title": "t", "scriptPath": "a.py" } }),
+            ),
+            ("c20", "jobs.list", json!({ "projectId": "p1" })),
+            ("c21", "jobs.reconcileInterrupted", json!({ "projectId": "p1" })),
+        ] {
+            let request = envelope::request(id, method, params);
+            let error = envelope::parse_response(&fixture.handle(&request), id)
+                .expect_err("样例后端不应伪造计算任务");
             assert_eq!(error.code(), Some("unavailable"), "{method}");
             assert!(
                 error.user_message().contains("native core"),

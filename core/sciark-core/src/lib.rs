@@ -26,6 +26,7 @@ pub mod drafts;
 pub mod error;
 pub mod ffi;
 pub mod index;
+pub mod jobs;
 pub mod latex;
 pub mod literature;
 pub mod model;
@@ -58,6 +59,11 @@ pub use drafts::{
 };
 pub use error::{CoreError, ErrorCode};
 pub use index::{merge_with_database, projects_from_index};
+pub use jobs::{
+    ClearJobsParams, ClearJobsResult, ComputeJob, CreateJobParams, GetJobParams, JobArtifact,
+    JobEnvelope, JobKind, JobPatch, JobStatus, ListJobsParams, ListJobsResult,
+    ReconcileInterruptedParams, ReconcileInterruptedResult, UpdateJobParams,
+};
 pub use latex::{LatexCompileError, LatexCompileResult, LatexParams, LatexStatus};
 pub use literature::sources as literature_sources;
 pub use literature::{

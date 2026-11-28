@@ -2828,6 +2828,474 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// M4.2 compute jobs (contract 1, core 0.13.0): DTO rules, log batching, artifact scanning,
+// path containment, runtime detection and the real process runner (against a fake gateway).
+// ---------------------------------------------------------------------------------------
+{
+    var jobsDataRoot = Path.Combine(
+        Environment.GetEnvironmentVariable("SCIARK_DATA_DIR") is { Length: > 0 } dataDirOverride
+            ? dataDirOverride
+            : AppContext.BaseDirectory,
+        "probe-jobs");
+    Directory.CreateDirectory(jobsDataRoot);
+
+    static string? ResolveProbePython()
+    {
+        var explicitPath = Environment.GetEnvironmentVariable("SCIARK_PROBE_PYTHON");
+        if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))
+        {
+            return Path.GetFullPath(explicitPath);
+        }
+
+        var detected = JobRuntimeDetector.DetectPython();
+        if (detected.Available)
+        {
+            return detected.ExecutablePath;
+        }
+
+        var roots = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Python"),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        };
+        foreach (var root in roots)
+        {
+            try
+            {
+                if (!Directory.Exists(root))
+                {
+                    continue;
+                }
+
+                foreach (var directory in Directory.EnumerateDirectories(root, "Python3*"))
+                {
+                    var exePath = Path.Combine(directory, "python.exe");
+                    if (File.Exists(exePath) && JobRuntimeDetector.DetectPython(exePath).Available)
+                    {
+                        return exePath;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return null;
+    }
+
+    static void WriteProbeScript(string projectRoot, string name, string content)
+    {
+        var scriptDirectory = Path.Combine(projectRoot, "scripts");
+        Directory.CreateDirectory(scriptDirectory);
+        File.WriteAllText(
+            Path.Combine(scriptDirectory, name),
+            content.ReplaceLineEndings("\n"),
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    static async Task<string?> WaitForProbeJobAsync(ProbeJobGateway gateway, string projectId, int afterCount, int timeoutMs)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var jobs = gateway.ListJobs(projectId, JobLimits.MaxListLimit);
+            if (jobs.Count > afterCount)
+            {
+                return jobs[0].Id;
+            }
+
+            await Task.Delay(50);
+        }
+
+        return null;
+    }
+
+    // ---- contracts --------------------------------------------------------------------
+    Check("job kinds accept only their contract extensions",
+        JobKinds.AcceptsScriptPath(JobKinds.Python, "run.py")
+        && JobKinds.AcceptsScriptPath(JobKinds.Python, "run.PYW")
+        && !JobKinds.AcceptsScriptPath(JobKinds.Python, "run.r")
+        && JobKinds.AcceptsScriptPath(JobKinds.R, "plot.R")
+        && !JobKinds.AcceptsScriptPath(JobKinds.R, "plot.py")
+        && JobKinds.AcceptsScriptPath(JobKinds.Shell, "make")
+        && JobKinds.AcceptsScriptPath(JobKinds.Shell, "run.ps1")
+        && !JobKinds.AcceptsScriptPath(JobKinds.Shell, "run.exe"));
+
+    Check("job status machine matches core transitions",
+        JobStatuses.CanTransition(JobStatuses.Queued, JobStatuses.Running)
+        && JobStatuses.CanTransition(JobStatuses.Queued, JobStatuses.Cancelled)
+        && JobStatuses.CanTransition(JobStatuses.Running, JobStatuses.Succeeded)
+        && !JobStatuses.CanTransition(JobStatuses.Queued, JobStatuses.Succeeded)
+        && !JobStatuses.CanTransition(JobStatuses.Succeeded, JobStatuses.Running)
+        && JobStatuses.IsTerminal(JobStatuses.Interrupted)
+        && !JobStatuses.IsTerminal(JobStatuses.Running));
+
+    var validRequest = CreateJobRequest.CreateDefault(JobKinds.Python, "聚合分析", "scripts/run.py");
+    validRequest.Args = ["--fast", "42"];
+    var badKindRequest = CreateJobRequest.CreateDefault("julia", "聚合分析", "scripts/run.py");
+    var badTitleRequest = CreateJobRequest.CreateDefault(JobKinds.Python, new string('长', 121), "scripts/run.py");
+    var badTimeoutRequest = CreateJobRequest.CreateDefault(JobKinds.Python, "聚合分析", "scripts/run.py");
+    badTimeoutRequest.TimeoutSeconds = 0;
+    var tooManyArgsRequest = CreateJobRequest.CreateDefault(JobKinds.Python, "聚合分析", "scripts/run.py");
+    tooManyArgsRequest.Args = [.. Enumerable.Repeat("x", 21)];
+    var badExtensionRequest = CreateJobRequest.CreateDefault(JobKinds.R, "画图", "scripts/run.py");
+
+    Check("create request validation mirrors the core rules",
+        validRequest.TryValidate(out _)
+        && !badKindRequest.TryValidate(out _)
+        && !badTitleRequest.TryValidate(out _)
+        && !badTimeoutRequest.TryValidate(out _)
+        && !tooManyArgsRequest.TryValidate(out _)
+        && !badExtensionRequest.TryValidate(out _));
+
+    var patchWire = new JobPatch()
+        .WithStatus(JobStatuses.Running)
+        .WithExitCode(0)
+        .WithArtifacts([new JobArtifact("out/table.csv", 12)])
+        .ToWire();
+    Check("job patch wire only carries the fields that were set",
+        patchWire.Count == 3
+        && patchWire.ContainsKey("status")
+        && patchWire.ContainsKey("exitCode")
+        && patchWire.ContainsKey("artifacts")
+        && !patchWire.ContainsKey("logChunk"),
+        string.Join(",", patchWire.Keys));
+
+    Check("job times render durations and ISO stamps",
+        JobTimes.FormatDuration("2026-01-01T00:00:00Z", "2026-01-01T00:00:12.5Z") == "12.5 秒"
+        && JobTimes.FormatDuration("2026-01-01T00:00:00Z", "2026-01-01T00:02:30Z") == "2 分 30 秒"
+        && JobTimes.FormatDuration(null, null).Length == 0
+        && JobTimes.TryParse(JobTimes.NowIso(), out _));
+
+    // ---- log batcher ------------------------------------------------------------------
+    var batcher = new JobLogBatcher();
+    batcher.AppendLine("first line");
+    batcher.AppendLine("second line");
+    var batcherNow = DateTimeOffset.UtcNow;
+    var earlyTake = batcher.Take(batcherNow);
+    var laterTake = batcher.Take(batcherNow.AddMilliseconds(300));
+    Check("log batcher holds lines until the 250 ms window elapses",
+        earlyTake is null && laterTake == "first line\nsecond line\n" && !batcher.HasPending,
+        $"early={earlyTake?.Length.ToString() ?? "null"} later={laterTake?.Length.ToString() ?? "null"}");
+
+    var oversizeBatcher = new JobLogBatcher();
+    oversizeBatcher.Append(new string('x', 70_000));
+    var oversizeChunk = oversizeBatcher.Take(DateTimeOffset.UtcNow);
+    Check("log batcher splits output that exceeds the 60000 char cap",
+        oversizeChunk is { Length: JobLogBatcher.MaxChunkChars } && oversizeBatcher.PendingChars == 10_000,
+        $"chunk={oversizeChunk?.Length} pending={oversizeBatcher.PendingChars}");
+
+    // ---- artifact scanner -------------------------------------------------------------
+    var scanRoot = Path.Combine(jobsDataRoot, "scan");
+    if (Directory.Exists(scanRoot))
+    {
+        Directory.Delete(scanRoot, recursive: true);
+    }
+
+    Directory.CreateDirectory(Path.Combine(scanRoot, "out"));
+    File.WriteAllText(Path.Combine(scanRoot, JobPaths.LogFileName), "runner log");
+    File.WriteAllText(Path.Combine(scanRoot, "result.txt"), "three");
+    File.WriteAllText(Path.Combine(scanRoot, "out", "table.csv"), "x,y\n1,2\n");
+    var scannedArtifacts = JobArtifactScanner.Scan(scanRoot);
+    Check("artifact scanner reports nested files, skips job.log and sorts by name",
+        scannedArtifacts.Count == 2
+        && scannedArtifacts[0].Name == "out/table.csv"
+        && scannedArtifacts[1].Name == "result.txt"
+        && scannedArtifacts[1].Bytes == 5,
+        string.Join(",", scannedArtifacts.Select(a => $"{a.Name}:{a.Bytes}")));
+
+    // ---- paths ------------------------------------------------------------------------
+    var probeProjectRoot = Path.Combine(jobsDataRoot, "project");
+    Directory.CreateDirectory(Path.Combine(probeProjectRoot, "scripts"));
+    File.WriteAllText(Path.Combine(probeProjectRoot, "scripts", "run.py"), "print('probe')");
+    File.WriteAllText(Path.Combine(probeProjectRoot, "scripts", "quick.ps1"), "Write-Output 'probe'");
+    File.WriteAllText(Path.Combine(probeProjectRoot, "outside-marker.txt"), "x");
+
+    var probeProject = new ProjectSummary
+    {
+        Id = "probe-project",
+        Title = "M4.2 探针项目",
+        FilePath = probeProjectRoot,
+    };
+
+    var resolvedProjectDir = JobPaths.ResolveProjectDirectory(probeProject, jobsDataRoot);
+    var scriptResolved = JobPaths.TryResolveScript(probeProjectRoot, "scripts/run.py", out var probeScriptPath, out _);
+    var escapeRejected = !JobPaths.TryResolveScript(probeProjectRoot, "..\\escape.py", out _, out _);
+    var missingRejected = !JobPaths.TryResolveScript(probeProjectRoot, "scripts/missing.py", out _, out _);
+    var artifactsResolved = JobPaths.TryResolveArtifactsDirectory(probeProjectRoot, null, "job-1", out var probeArtifactsPath, out _);
+    Check("job paths stay inside the project folder and reject escapes",
+        string.Equals(resolvedProjectDir.TrimEnd(Path.DirectorySeparatorChar), probeProjectRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+        && scriptResolved && escapeRejected && missingRejected && artifactsResolved
+        && JobPaths.IsInside(probeProjectRoot, probeArtifactsPath)
+        && JobPaths.ToProjectRelative(probeProjectRoot, probeArtifactsPath) == "jobs/job-1",
+        $"script={probeScriptPath} artifacts={JobPaths.ToProjectRelative(probeProjectRoot, probeArtifactsPath)}");
+
+    var shellPlanOk = ComputeJobRunner.TryCreatePlan(
+        probeProject, jobsDataRoot,
+        CreateJobRequest.CreateDefault(JobKinds.Shell, "规划校验", "scripts/quick.ps1"),
+        new JobRuntimesSettings(), out _, out var shellPlanError);
+    var missingPlanRejected = !ComputeJobRunner.TryCreatePlan(
+        probeProject, jobsDataRoot,
+        CreateJobRequest.CreateDefault(JobKinds.Shell, "规划校验", "scripts/missing.ps1"),
+        new JobRuntimesSettings(), out _, out var missingPlanError);
+    Check("runner plan resolves a shell script and explains missing ones",
+        shellPlanOk && missingPlanRejected
+        && missingPlanError?.Contains("不存在", StringComparison.Ordinal) == true,
+        shellPlanError ?? missingPlanError);
+
+    // ---- runtime detection ------------------------------------------------------------
+    var detectedPython = JobRuntimeDetector.DetectPython();
+    var detectedR = JobRuntimeDetector.DetectR();
+    Check("runtime detection reports python and R with actionable hints",
+        (detectedPython.Available ? detectedPython.Version.Contains("Python", StringComparison.OrdinalIgnoreCase) : detectedPython.Hint.Contains("Python", StringComparison.Ordinal))
+        && (detectedR.Available ? detectedR.Version.Length > 0 : detectedR.Hint.Contains("Rscript", StringComparison.Ordinal)),
+        $"python={(detectedPython.Available ? detectedPython.Version : detectedPython.Hint)} | r={(detectedR.Available ? detectedR.Version : detectedR.Hint)}");
+
+    var probePythonPath = ResolveProbePython();
+    if (probePythonPath is null)
+    {
+        Console.WriteLine("  NOTE  no python.exe found; set SCIARK_PROBE_PYTHON to cover the real-process runner checks.");
+    }
+    else
+    {
+        var pythonRuntime = JobRuntimeDetector.DetectPython(probePythonPath);
+        Check("manual python path is detected with its version",
+            pythonRuntime.Available && Path.GetFileName(pythonRuntime.ExecutablePath) == "python.exe",
+            $"path={pythonRuntime.ExecutablePath} version={pythonRuntime.Version}");
+
+        var jobGateway = new ProbeJobGateway();
+        using var runner = new ComputeJobRunner(jobGateway);
+
+        JobStartPlan PlanFor(string scriptName, params string[] args)
+        {
+            var request = CreateJobRequest.CreateDefault(JobKinds.Python, $"探针任务 {scriptName}", $"scripts/{scriptName}");
+            request.Args = [.. args];
+            return new JobStartPlan
+            {
+                Project = probeProject,
+                ProjectDirectory = probeProjectRoot,
+                ScriptFullPath = Path.Combine(probeProjectRoot, "scripts", scriptName),
+                Request = request,
+                Runtime = pythonRuntime,
+            };
+        }
+
+        WriteProbeScript(probeProjectRoot, "ok.py", """
+            import os
+            import sys
+
+            argument = sys.argv[1] if len(sys.argv) > 1 else "none"
+            print(f"probe job {argument}")
+            os.makedirs("out", exist_ok=True)
+            with open("result.txt", "w", encoding="utf-8") as handle:
+                handle.write("probe artifact\n")
+            with open(os.path.join("out", "table.csv"), "w", encoding="utf-8") as handle:
+                handle.write("x,y\n1,2\n")
+            print("probe job done")
+            """);
+        WriteProbeScript(probeProjectRoot, "sleep.py", """
+            import time
+
+            print("sleeping", flush=True)
+            time.sleep(20)
+            """);
+        WriteProbeScript(probeProjectRoot, "exit3.py", """
+            import sys
+
+            print("boom", file=sys.stderr)
+            sys.exit(3)
+            """);
+        WriteProbeScript(probeProjectRoot, "long.py", """
+            import time
+
+            print("long running", flush=True)
+            time.sleep(30)
+            """);
+        WriteProbeScript(probeProjectRoot, "quick.py", """
+            import time
+
+            print("quick", flush=True)
+            time.sleep(0.4)
+            """);
+
+        var okJob = await runner.RunAsync(PlanFor("ok.py", "42"));
+        Check("runner executes a real python job and reports success",
+            okJob.Status == JobStatuses.Succeeded
+            && okJob.ExitCode == 0
+            && okJob.LogBytes > 0
+            && okJob.LogTail.Contains("probe job 42", StringComparison.Ordinal)
+            && okJob.StartedAt is not null
+            && okJob.FinishedAt is not null,
+            $"status={okJob.Status} exit={okJob.ExitCode} logBytes={okJob.LogBytes}");
+        Check("runner scans artifacts and keeps the job log on disk",
+            okJob.Artifacts.Any(a => a.Name == "result.txt")
+            && okJob.Artifacts.Any(a => a.Name == "out/table.csv")
+            && File.Exists(Path.Combine(probeProjectRoot, "jobs", okJob.Id, JobPaths.LogFileName))
+            && !okJob.Artifacts.Any(a => a.Name == JobPaths.LogFileName),
+            string.Join(",", okJob.Artifacts.Select(a => a.Name)));
+
+        var timeoutPlan = PlanFor("sleep.py");
+        timeoutPlan.Request.TimeoutSeconds = 2;
+        var timeoutWatch = System.Diagnostics.Stopwatch.StartNew();
+        var timedOutJob = await runner.RunAsync(timeoutPlan);
+        timeoutWatch.Stop();
+        Check("runner enforces timeoutSeconds by killing the process tree",
+            timedOutJob.Status == JobStatuses.Failed
+            && timedOutJob.ExitCode == -1
+            && timedOutJob.Message.Contains("超过", StringComparison.Ordinal)
+            && timeoutWatch.Elapsed < TimeSpan.FromSeconds(15),
+            $"elapsed={timeoutWatch.Elapsed.TotalSeconds:0.0}s message={timedOutJob.Message}");
+
+        var failedJob = await runner.RunAsync(PlanFor("exit3.py"));
+        Check("runner records a non-zero exit code as failed",
+            failedJob.Status == JobStatuses.Failed
+            && failedJob.ExitCode == 3
+            && failedJob.Message.Contains("3", StringComparison.Ordinal),
+            $"status={failedJob.Status} exit={failedJob.ExitCode}");
+
+        var jobsBeforeCancel = jobGateway.ListJobs(probeProject.Id, JobLimits.MaxListLimit).Count;
+        var cancelTask = runner.RunAsync(PlanFor("long.py"));
+        var longJobId = await WaitForProbeJobAsync(jobGateway, probeProject.Id, jobsBeforeCancel, 5_000);
+        await Task.Delay(300);
+        var cancelAccepted = longJobId is not null && runner.Cancel(longJobId);
+        var cancelledJob = await cancelTask;
+        Check("runner cancels a running job and marks it cancelled",
+            cancelAccepted && cancelledJob.Status == JobStatuses.Cancelled && cancelledJob.ExitCode == -1,
+            $"accepted={cancelAccepted} status={cancelledJob.Status} exit={cancelledJob.ExitCode}");
+
+        var firstJob = runner.RunAsync(PlanFor("quick.py"));
+        var secondJob = runner.RunAsync(PlanFor("quick.py"));
+        await Task.WhenAll(firstJob, secondJob);
+        Check("runner runs at most one job per project at a time",
+            jobGateway.MaxConcurrentRunning == 1
+            && firstJob.Result.Status == JobStatuses.Succeeded
+            && secondJob.Result.Status == JobStatuses.Succeeded,
+            $"maxConcurrent={jobGateway.MaxConcurrentRunning}");
+    }
+
+    // ---- live core RPCs ---------------------------------------------------------------
+    if (status.IsReady)
+    {
+        try
+        {
+            var jobsProject = client.CreateProject(new CreateProjectRequest
+            {
+                Title = "M4.2 计算任务探针",
+                Field = "计算科学",
+                Question = "jobs.* 冒烟测试",
+                Summary = "Project created by SciArk.NativeCore.Probe for the M4.2 compute jobs checks.",
+            });
+
+            var createdJob = client.CreateJob(jobsProject.Id, new CreateJobRequest
+            {
+                Kind = JobKinds.Python,
+                Title = "探针任务",
+                ScriptPath = "scripts/probe.py",
+                Args = ["--fast"],
+                TimeoutSeconds = 120,
+            });
+            Check("jobs.create stores a queued contract-shaped job",
+                createdJob.Id.Length > 0
+                && createdJob.ProjectId == jobsProject.Id
+                && createdJob.Status == JobStatuses.Queued
+                && createdJob.ExitCode is null
+                && createdJob.LogBytes == 0
+                && createdJob.TimeoutSeconds == 120
+                && createdJob.CreatedAt.Length > 0,
+                $"id={createdJob.Id} status={createdJob.Status} timeout={createdJob.TimeoutSeconds}");
+
+            var runningJob = client.UpdateJob(jobsProject.Id, createdJob.Id, new JobPatch()
+                .WithStatus(JobStatuses.Running)
+                .WithStartedAt(JobTimes.NowIso())
+                .WithLogChunk("你好，计算任务\n"));
+            Check("jobs.update appends logChunk and counts UTF-8 bytes",
+                runningJob.Status == JobStatuses.Running
+                && runningJob.LogTail.Contains("你好", StringComparison.Ordinal)
+                && runningJob.LogBytes == 22,
+                $"logBytes={runningJob.LogBytes} tail={runningJob.LogTail.TrimEnd()}");
+
+            var finishedJob = client.UpdateJob(jobsProject.Id, createdJob.Id, new JobPatch()
+                .WithStatus(JobStatuses.Succeeded)
+                .WithExitCode(0)
+                .WithMessage("脚本执行完成。")
+                .WithFinishedAt(JobTimes.NowIso())
+                .WithArtifacts([new JobArtifact("out/result.csv", 12)]));
+            Check("jobs.update writes terminal status, exitCode and artifacts",
+                finishedJob.Status == JobStatuses.Succeeded
+                && finishedJob.ExitCode == 0
+                && finishedJob.Artifacts.Count == 1
+                && finishedJob.FinishedAt is not null,
+                $"status={finishedJob.Status} exit={finishedJob.ExitCode} artifacts={finishedJob.Artifacts.Count}");
+
+            var listedJobs = client.ListJobs(jobsProject.Id);
+            var fetchedJob = client.GetJob(jobsProject.Id, createdJob.Id);
+            Check("jobs.list / jobs.get return the stored job",
+                listedJobs.Count >= 1
+                && listedJobs[0].Id == createdJob.Id
+                && fetchedJob.Id == createdJob.Id
+                && fetchedJob.Artifacts.Count == 1,
+                $"listed={listedJobs.Count} first={listedJobs.FirstOrDefault()?.Id}");
+
+            var transitionRejected = false;
+            string? transitionCode = null;
+            try
+            {
+                client.UpdateJob(jobsProject.Id, createdJob.Id, new JobPatch().WithStatus(JobStatuses.Running));
+            }
+            catch (NativeCoreException ex)
+            {
+                transitionRejected = true;
+                transitionCode = ex.Code;
+            }
+
+            Check("jobs.update rejects an illegal status transition with invalid_params",
+                transitionRejected && transitionCode == "invalid_params", $"code={transitionCode}");
+
+            var queuedJob = client.CreateJob(jobsProject.Id, new CreateJobRequest
+            {
+                Kind = JobKinds.R,
+                Title = "待中断任务",
+                ScriptPath = "scripts/plot.R",
+            });
+            var interruptedCount = client.ReconcileInterruptedJobs(jobsProject.Id);
+            var reconciledJob = client.GetJob(jobsProject.Id, queuedJob.Id);
+            Check("jobs.reconcileInterrupted folds queued rows into interrupted",
+                interruptedCount >= 1
+                && reconciledJob.Status == JobStatuses.Interrupted
+                && reconciledJob.Message == JobLimits.InterruptedMessage
+                && reconciledJob.FinishedAt is not null,
+                $"count={interruptedCount} status={reconciledJob.Status} message={reconciledJob.Message}");
+
+            var unknownJobRejected = false;
+            string? unknownJobCode = null;
+            try
+            {
+                client.GetJob(jobsProject.Id, "00000000-0000-0000-0000-000000000000");
+            }
+            catch (NativeCoreException ex)
+            {
+                unknownJobRejected = true;
+                unknownJobCode = ex.Code;
+            }
+
+            Check("jobs.get on an unknown id returns the not_found code",
+                unknownJobRejected && unknownJobCode is "not_found" or "core_not_found", $"code={unknownJobCode}");
+
+            var removedJobs = client.ClearJobs(jobsProject.Id);
+            Check("jobs.clear removes the terminal jobs of the probe project",
+                removedJobs >= 2 && client.ListJobs(jobsProject.Id).Count == 0,
+                $"removed={removedJobs}");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("jobs.* RPCs are implemented (core >= 0.13.0)", false,
+                $"code={ex.Code} message={ex.Message}");
+        }
+    }
+}
+
 if (status.IsReady)
 {
     try
@@ -2869,4 +3337,147 @@ internal sealed class ProbeHttpHandler(Func<HttpRequestMessage, Task<HttpRespons
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken) => handler(request);
+}
+
+/// <summary>In-memory job store for the compute-runner checks; mirrors the core's log bookkeeping.</summary>
+internal sealed class ProbeJobGateway : IComputeJobGateway
+{
+    private readonly object _gate = new();
+    private readonly List<ComputeJob> _jobs = [];
+    private int _sequence;
+
+    /// <summary>Highest number of simultaneously running jobs observed for one project.</summary>
+    public int MaxConcurrentRunning { get; private set; }
+
+    public ComputeJob CreateJob(string projectId, CreateJobRequest request)
+    {
+        lock (_gate)
+        {
+            var now = JobTimes.NowIso();
+            var job = new ComputeJob
+            {
+                Id = $"job-{Interlocked.Increment(ref _sequence)}",
+                ProjectId = projectId,
+                Kind = request.Kind,
+                Title = request.Title,
+                ScriptPath = request.ScriptPath,
+                Args = [.. request.Args],
+                TimeoutSeconds = request.TimeoutSeconds,
+                ArtifactsDir = request.ArtifactsDir,
+                Status = JobStatuses.Queued,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            _jobs.Add(job);
+            return job.Clone();
+        }
+    }
+
+    public IReadOnlyList<ComputeJob> ListJobs(string projectId, int limit = JobLimits.DefaultListLimit)
+    {
+        lock (_gate)
+        {
+            return _jobs.Where(job => job.ProjectId == projectId)
+                .Reverse()
+                .Take(limit)
+                .Select(job => job.Clone())
+                .ToList();
+        }
+    }
+
+    public ComputeJob GetJob(string projectId, string jobId)
+    {
+        lock (_gate)
+        {
+            return Find(projectId, jobId).Clone();
+        }
+    }
+
+    public ComputeJob UpdateJob(string projectId, string jobId, JobPatch patch)
+    {
+        lock (_gate)
+        {
+            var job = Find(projectId, jobId);
+            if (patch.Status is not null)
+            {
+                job.Status = patch.Status;
+                if (patch.Status == JobStatuses.Running)
+                {
+                    var running = _jobs.Count(item => item.ProjectId == projectId && item.Status == JobStatuses.Running);
+                    MaxConcurrentRunning = Math.Max(MaxConcurrentRunning, running);
+                }
+            }
+
+            if (patch.ExitCode is { } exitCode)
+            {
+                job.ExitCode = exitCode;
+            }
+
+            if (patch.Message is not null)
+            {
+                job.Message = patch.Message;
+            }
+
+            if (patch.StartedAt is not null)
+            {
+                job.StartedAt = patch.StartedAt;
+            }
+
+            if (patch.FinishedAt is not null)
+            {
+                job.FinishedAt = patch.FinishedAt;
+            }
+
+            if (patch.Artifacts is not null)
+            {
+                job.Artifacts = [.. patch.Artifacts];
+            }
+
+            if (!string.IsNullOrEmpty(patch.LogChunk))
+            {
+                job.LogBytes += Encoding.UTF8.GetByteCount(patch.LogChunk);
+                job.LogTail += patch.LogChunk;
+                if (job.LogTail.Length > JobLimits.MaxLogTailChars)
+                {
+                    job.LogTail = JobLimits.LogTruncationMarker
+                        + job.LogTail[^JobLimits.MaxLogTailChars..];
+                }
+            }
+
+            job.UpdatedAt = JobTimes.NowIso();
+            return job.Clone();
+        }
+    }
+
+    public int ClearJobs(string projectId, IReadOnlyList<string>? jobIds = null)
+    {
+        lock (_gate)
+        {
+            return jobIds is null
+                ? _jobs.RemoveAll(job => job.ProjectId == projectId && job.IsTerminal)
+                : _jobs.RemoveAll(job => job.ProjectId == projectId && jobIds.Contains(job.Id, StringComparer.Ordinal));
+        }
+    }
+
+    public int ReconcileInterruptedJobs(string projectId)
+    {
+        lock (_gate)
+        {
+            var count = 0;
+            foreach (var job in _jobs.Where(job => job.ProjectId == projectId && job.IsActive))
+            {
+                job.Status = JobStatuses.Interrupted;
+                job.Message = JobLimits.InterruptedMessage;
+                job.FinishedAt = JobTimes.NowIso();
+                job.UpdatedAt = job.FinishedAt;
+                count++;
+            }
+
+            return count;
+        }
+    }
+
+    private ComputeJob Find(string projectId, string jobId) =>
+        _jobs.FirstOrDefault(job => job.ProjectId == projectId && job.Id == jobId)
+        ?? throw new InvalidOperationException($"probe job {jobId} is missing");
 }

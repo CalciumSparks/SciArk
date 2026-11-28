@@ -21,6 +21,11 @@ use crate::citations::{
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
+use crate::jobs::{
+    self, ClearJobsParams, ClearJobsResult, CreateJobParams, GetJobParams, JobEnvelope,
+    ListJobsParams, ListJobsResult, ReconcileInterruptedParams, ReconcileInterruptedResult,
+    UpdateJobParams,
+};
 use crate::latex::{self, LatexParams};
 use crate::literature::{self, parse_search_params};
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
@@ -607,6 +612,107 @@ impl Core {
                 let deleted = citations::delete_citation(&conn, &project_id, &draft_id, &id)
                     .map_err(|err| self.with_index_storage_data(err))?;
                 to_value(&deleted, "deleted citation")
+            }
+            "jobs.create" => {
+                let input: CreateJobParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid jobs.create params: {err}"))
+                })?;
+                let (project_id, job) = jobs::validate_create(input)?;
+                let conn = self.open_store_with_index()?;
+                let job = jobs::create_job(&conn, &project_id, job)?;
+                to_value(&JobEnvelope { job }, "compute job")
+            }
+            "jobs.list" => {
+                let input: ListJobsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid jobs.list params: {err}"))
+                })?;
+                let (project_id, limit) = jobs::validate_list(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(&ListJobsResult::default(), "compute jobs");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let jobs = jobs::list_jobs(&conn, &project_id, limit)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&ListJobsResult { jobs }, "compute jobs")
+            }
+            "jobs.get" => {
+                let input: GetJobParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid jobs.get params: {err}"))
+                })?;
+                let (project_id, job_id) = jobs::validate_get(input)?;
+                if !self.paths.db_path.exists() {
+                    return Err(CoreError::not_found(format!("job not found: {job_id}")));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let job = jobs::get_job(&conn, &project_id, &job_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                match job {
+                    Some(job) => to_value(&JobEnvelope { job }, "compute job"),
+                    None => Err(CoreError::not_found(format!("job not found: {job_id}"))),
+                }
+            }
+            "jobs.update" => {
+                let input: UpdateJobParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid jobs.update params: {err}"))
+                })?;
+                let (project_id, job_id, patch) = jobs::validate_update(input)?;
+                if !self.paths.db_path.exists() {
+                    return Err(CoreError::not_found(format!("job not found: {job_id}")));
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let job = jobs::update_job(&conn, &project_id, &job_id, patch)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&JobEnvelope { job }, "compute job")
+            }
+            "jobs.clear" => {
+                let input: ClearJobsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid jobs.clear params: {err}"))
+                })?;
+                let (project_id, job_ids) = jobs::validate_clear(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(&ClearJobsResult::default(), "cleared compute jobs");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let removed = jobs::clear_jobs(&conn, &project_id, job_ids.as_deref())
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&ClearJobsResult { removed }, "cleared compute jobs")
+            }
+            "jobs.reconcileInterrupted" => {
+                let input: ReconcileInterruptedParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid jobs.reconcileInterrupted params: {err}"
+                        ))
+                    })?;
+                let project_id = jobs::validate_reconcile(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(
+                        &ReconcileInterruptedResult::default(),
+                        "reconciled compute jobs",
+                    );
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let interrupted = jobs::reconcile_interrupted(&conn, &project_id)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(
+                    &ReconcileInterruptedResult { interrupted },
+                    "reconciled compute jobs",
+                )
             }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"
