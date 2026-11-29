@@ -61,7 +61,8 @@ mod tests {
 
     use crate::backend::{
         CitationNode, CoreClient, CreateProjectInput, DraftSaveInput, DraftSection, JobArtifact,
-        JobInput, JobPatch, LiteratureRecord, CONTRACT_VERSION,
+        JobInput, JobPatch, LanImportGrant, LanPeer, LanPeerAccount, LiteratureRecord,
+        CONTRACT_VERSION, LAN_ROLE_OWNER, LAN_ROLE_PARTICIPANT,
     };
     /// 端到端校验：客户端序列化 → core 方法表 → SQLite → 读取。
     #[test]
@@ -889,6 +890,180 @@ mod tests {
             .jobs_clear(&project.id, None)
             .expect("jobs.clear terminal interrupted");
         assert_eq!(removed, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// M4.3：真实 core 0.14.0 的 `lan.*` 往返——身份/账号、邀请码、
+    /// 授权账本、撤销幂等、所有权转移与审计。配对密钥只留在文件层，
+    /// 这条测试只验证 core 侧记录。
+    #[test]
+    fn native_core_round_trips_lan_collaboration() {
+        let dir = std::env::temp_dir().join(format!("sciark-gtk-lan-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp data dir");
+
+        let core = Core::new(CorePaths::new(&dir, dir.join("sciark.db")));
+        let client = CoreClient::new(NativeTransport { core });
+
+        let project = client
+            .create_project(&CreateProjectInput {
+                title: "协作网络往返".into(),
+                field: "研究基础设施".into(),
+                question: String::new(),
+                summary: String::new(),
+                research_type: "empirical".into(),
+                stage: "writing".into(),
+            })
+            .expect("create project");
+
+        let identity = client.lan_identity().expect("lan.identity");
+        assert!(!identity.device.device_id.is_empty());
+        assert!(identity.account.is_none());
+
+        let device = client
+            .lan_save_identity("  GTK 主机  ")
+            .expect("lan.saveIdentity");
+        assert_eq!(device.name, "GTK 主机");
+        assert_eq!(device.device_id, identity.device.device_id);
+
+        let account = client
+            .lan_save_account("gtk@example.com", "GTK 用户")
+            .expect("lan.saveAccount");
+        assert_eq!(account.email, "gtk@example.com");
+        assert_eq!(account.display_name, "GTK 用户");
+        let identity = client.lan_identity().expect("lan.identity with account");
+        assert_eq!(
+            identity.account.as_ref().map(|account| account.email.as_str()),
+            Some("gtk@example.com")
+        );
+
+        // 宿主自己的 owner 行按契约只经 lan.importGrant 进入账本。
+        let owner_grant = client
+            .lan_import_grant(
+                &project.id,
+                &project.title,
+                &LanImportGrant {
+                    grant_id: "owner-grant-gtk-1".into(),
+                    project_id: project.id.clone(),
+                    role: LAN_ROLE_OWNER.into(),
+                    host_device_id: device.device_id.clone(),
+                    host_name: device.name.clone(),
+                    peer_email: None,
+                },
+            )
+            .expect("import owner grant");
+        assert_eq!(owner_grant.role, LAN_ROLE_OWNER);
+        assert!(!owner_grant.is_revoked());
+
+        let invite = client
+            .lan_create_invite(&project.id, LAN_ROLE_PARTICIPANT, Some(10))
+            .expect("lan.createInvite");
+        assert_eq!(invite.role, "participant");
+        assert_eq!(invite.code.len(), 8);
+        assert!(invite
+            .code
+            .chars()
+            .all(|ch| "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(ch)));
+        assert!(!invite.expires_at.is_empty());
+
+        let peer = LanPeer {
+            device_id: "gtk-guest-device".into(),
+            name: "访客平板".into(),
+            account: Some(LanPeerAccount {
+                email: "guest@example.com".into(),
+                display_name: "访客".into(),
+            }),
+        };
+        let redeemed = client
+            .lan_redeem_invite(
+                &invite.invite_id,
+                &format!(" {} ", invite.code.to_lowercase()),
+                &peer,
+            )
+            .expect("lan.redeemInvite normalizes the code");
+        assert_eq!(redeemed.project_id, project.id);
+        assert_eq!(redeemed.project_title, project.title);
+        assert_eq!(redeemed.grant.role, LAN_ROLE_PARTICIPANT);
+        assert_eq!(redeemed.grant.device_id, "gtk-guest-device");
+        assert_eq!(
+            redeemed.grant.account_email.as_deref(),
+            Some("guest@example.com")
+        );
+
+        let used = client
+            .lan_redeem_invite(&invite.invite_id, &invite.code, &peer)
+            .unwrap_err();
+        assert_eq!(used.code(), Some("invalid_params"));
+        assert!(
+            used.user_message().contains("already used"),
+            "unexpected message: {}",
+            used.user_message()
+        );
+
+        let grants = client.lan_grants(Some(&project.id)).expect("lan.grants");
+        assert_eq!(grants.len(), 2);
+        assert!(grants.iter().any(|grant| grant.is_owner()));
+        assert!(grants
+            .iter()
+            .any(|grant| grant.role == LAN_ROLE_PARTICIPANT && !grant.is_revoked()));
+
+        let revoked = client
+            .lan_revoke_grant(&project.id, &redeemed.grant.grant_id)
+            .expect("lan.revokeGrant");
+        assert!(revoked.is_revoked());
+        let revoked_again = client
+            .lan_revoke_grant(&project.id, &redeemed.grant.grant_id)
+            .expect("lan.revokeGrant is idempotent");
+        assert_eq!(revoked.revoked_at, revoked_again.revoked_at);
+
+        let second = client
+            .lan_create_invite(&project.id, LAN_ROLE_PARTICIPANT, Some(30))
+            .expect("second invite");
+        let second_peer = LanPeer {
+            device_id: "gtk-guest-device-2".into(),
+            name: "第二台访客".into(),
+            account: None,
+        };
+        let second_redeemed = client
+            .lan_redeem_invite(&second.invite_id, &second.code, &second_peer)
+            .expect("redeem second");
+        let transfer = client
+            .lan_transfer_ownership(
+                &project.id,
+                &second_redeemed.grant.grant_id,
+                &device.device_id,
+            )
+            .expect("lan.transferOwnership");
+        assert_eq!(transfer.owner_grant_id, second_redeemed.grant.grant_id);
+        assert_eq!(transfer.previous_owner_grant_id, owner_grant.grant_id);
+
+        let grants = client.lan_grants(Some(&project.id)).expect("grants after transfer");
+        let previous = grants
+            .iter()
+            .find(|grant| grant.grant_id == owner_grant.grant_id)
+            .expect("previous owner row");
+        assert_eq!(previous.role, LAN_ROLE_PARTICIPANT);
+        let current = grants
+            .iter()
+            .find(|grant| grant.grant_id == second_redeemed.grant.grant_id)
+            .expect("new owner row");
+        assert_eq!(current.role, LAN_ROLE_OWNER);
+
+        let audit = client
+            .lan_audit(Some(&project.id), Some(20))
+            .expect("lan.audit");
+        assert_eq!(
+            audit.len(),
+            7,
+            "import, invite x2, redeem x2, revoke, transfer"
+        );
+        assert_eq!(audit[0].event, "ownership.transferred");
+        assert!(audit.iter().any(|event| event.event == "grant.imported"));
+        assert!(audit.iter().any(|event| event.event == "grant.revoked"));
+        assert!(audit
+            .iter()
+            .all(|event| event.project_id == project.id));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

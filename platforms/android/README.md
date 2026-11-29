@@ -47,6 +47,20 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
   Bearer + JSON，60 秒超时，401/403/404/429/5xx/超时/网络异常中文映射），
   以及校园「分析页面结构」面板的「用 AI 细化」：只发送标题、地址、表单与候选容器选择器
   （≤2500 字符，不含正文），只采用探针中出现过的选择器，失败保留启发式规则。
+- **M4.3**：新增「协作」模块，只做局域网发现、加入与只读摘要。UDP 47899 每 3 秒广播
+  `sciark-lan@1` 公告（≤1200 B，只含设备名/可选账号标签/项目数，不含标题与正文），15 秒
+  未见即移除，忽略本机 deviceId；前台在协作模块内运行，离开模块或应用进入后台即停止。
+  凭 8 位加入码 `POST /sciark-lan/v1/pair`，成功后调用内核 `lan.importGrant`，32 字节配对
+  密钥只写入 Android Keystore（每授权别名 `lan-grant-<grantId>`，AES/GCM），加入码与密钥
+  都不进 SharedPreferences 明文、内核或日志。已配对项目通过
+  `GET /sciark-lan/v1/summary?projectId=` 读取标题、文献/草稿/批注/任务计数与最近草稿，
+  请求带 `X-SciArk-Grant` / `X-SciArk-Timestamp` / `X-SciArk-Signature`
+  （HMAC-SHA256，`grantId\ntimestamp\nGET\n<path>`，±300 秒；先按含 `?projectId=`
+  的请求目标签名，收到 401 再按纯 `/sciark-lan/v1/summary` 重试，兼容两种桌面端宿主）。
+  身份与账号标签走真实内核 `lan.identity` / `lan.saveIdentity` / `lan.saveAccount` /
+  `lan.clearAccount`，授权列表与审计走 `lan.grants` / `lan.revokeGrant` / `lan.audit`。
+  托管项目、生成加入码与转让所有权在界面上明确标注为桌面端专属；Android 不托管、不写入、
+  不同步文件或批注。
 
 应用优先加载随 APK 打包的 `libsciark_jni.so` 调用共享内核；原生库缺失或加载失败时自动回退到纯
 Kotlin 的 `DemoCore`，界面顶部明确标注「预览内核 DemoCore · 项目仅存于内存」。DemoCore 只实现
@@ -515,6 +529,8 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - M2.3.0（已完成）：应用内登录（隔离 WebView 窗口 + 来源白名单 + 本机会话状态/退出清除），
   只记录状态、来源与确认时间，不保存 Cookie、令牌或密码
 - M4 计算：等待共享内核对应方法
+- M4.3（已完成）：局域网发现（UDP 47899）、8 位加入码配对、Keystore 保存 32 字节密钥、
+  带 HMAC 签名的只读摘要、角色/撤销/审计展示；托管与转让仅桌面端
 - AI 与协作：等待共享设置与凭据管理方案（客户端不存密钥）
 
 ## 构建验证
@@ -1019,3 +1035,52 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   - 覆盖了仓库预置的 `jniLibs` 两个 `.so`（旧的不含 `jobs.*`），因此 M4.1 的 APK 记录
     与 0.12.0 ABI 只作历史；当前以 0.13.0 为准。
   - 未覆盖 ARM64 真机；模拟器序列号是 `emulator-5554`。
+
+### M4.3 局域网协作（2026-11-29）
+
+- 内核：JNI 重建为 core 0.14.0（`arm64-v8a` 13,353,592 字节 SHA-256
+  `FDE9002AE91DF55183B5F89526B954D69FF852987BAEE90FE1832E196120E0DD`；`x86_64`
+  13,315,896 字节 SHA-256 `6EDD1793E56D036BEFD5A2A47293F75706DB5BA1AA6D32D811C24AE1CB1CC751`），
+  设备上 `lan.identity` 返回真实 deviceId，加入时 `lan.importGrant` 写入内核授权表。
+- 新增代码：`data/LanContracts.kt`（11 个 `lan.*` 方法与 DTO）、`data/LanProtocol.kt`
+  （公告编解码、对端表、加入码归一化、HMAC 签名、原生 Socket HTTP 客户端）、
+  `data/LanDiscovery.kt`（UDP 47899 收发与 3 秒节拍）、`data/LanStorage.kt`
+  （SharedPreferences 索引 + Keystore AES/GCM 密钥库）、`data/LanServices.kt`
+  （配对与摘要服务）、`ui/workspace/LanScreen.kt`（协作页、加入与摘要对话框）；
+  `ProjectRepository`、`AppViewModel`、`App`、`WorkspaceScreen`、`WorkModules`、
+  `MainActivity` 接入。
+- 测试：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug` → **321 个 JVM 用例**、
+  29 个套件、0 failures / 0 errors（新增 30：`LanContractsTest` 8、`LanProtocolTest` 10、
+  `LanStorageTest` 6、`LanServicesTest` 6）。覆盖公告 camelCase 与 1200 字节上限、
+  HMAC 已知向量与 ±300 秒边界、加入码归一化、对端 15 秒过期、密钥库 32 字节校验、
+  配对网络路径与一次性加入码的本地预检、401/过期错误映射。
+- 产物：`app/build/outputs/apk/debug/app-debug.apk` **34,061,110 字节**，SHA-256
+  `13446d046699ed78e968255a4d15f5700962d2d46525110f27b5289483f75c33`；
+  versionCode 8 / versionName 0.7.0。
+- 设备验收（API 35 x86_64，`emulator-5554`，1080×2400；桌面端用
+  `.research/sciark-lan-stub.mjs` 模拟 UDP 公告与配对/摘要 HTTP）：
+  1. 协作页显示本机 deviceId（真实 `lan.identity`）与只读说明；发现列表出现
+     「桌面端 Stub」、账号标签、`10.0.2.2:47950`、`可加入` 标记。
+  2. 输入 8 位加入码 `7KQ2M9XA` → 配对成功，`lan.importGrant` 写入内核并在审计里出现
+     「导入了授权 / grant grant-stub-2 imported with role participant」。
+  3. 摘要对话框显示项目标题、12 文献 / 4 草稿 / 31 批注 / 2 任务与两条最近草稿；
+     桩服务端校验 `X-SciArk-Signature` 通过后才返回数据，日志记录
+     `POST /sciark-lan/v1/pair` 与带 `?projectId=p-2` 的签名 `GET /sciark-lan/v1/summary`。
+  4. 配对卡显示角色「参与者」、主机、授权时间与「最近读取 今天」；「撤销本机授权」后
+     内核审计出现「撤销了授权 / grant grant-stub-1 revoked」，卡片状态变「已撤销」，
+     本机密钥与配对记录删除。
+  5. 截图：`platforms/android/docs/screenshots/m4_3-*.png`（7 张：launch、collab、
+     join-dialog、join-code、summary、paired、revoked）。
+- 诚实边界：
+  - 局域网 HTTP 按契约是明文：加入码与摘要内容在同一网段可被观察；Android 侧用原生
+    Socket 客户端（应用级明文流量仍全局关闭），不做 TLS。
+  - 公告只含设备名、可选账号标签与项目数量；不发送项目标题、文献或正文。
+  - Android 只发现、加入、读摘要、撤销本机授权；托管项目、生成加入码、转让所有权
+    与任何写入/同步都只在桌面端。摘要不含文献全文、批注内容或文件。
+  - 桌面端宿主本轮并行落地（Windows `LanHostService`、Linux `sciark-gtk/src/app/lan/`）。
+    两端对签名原文里的“path”理解不同：Windows 按含查询串的请求目标验签，Linux 只按
+    `/sciark-lan/v1/summary` 验签，契约文本没有写死。Android 先按含查询串的目标签名，
+    收到 401 再用纯 path 重试一次（有单测覆盖），两种宿主都能联调；跨端真机联调未在本轮
+    执行，设备验收用 `.research/sciark-lan-stub.mjs`（两种变体都接受）。
+  - 模拟器无广播网卡，出站公告会提示「没有可用的广播地址」，入站经
+    `adb emu redir add udp:47899:47899` 验证；真机同网段无需该重定向。

@@ -19,6 +19,7 @@ import com.sciark.android.ui.launch.NewProjectScreen
 import com.sciark.android.ui.workspace.CampusBrowserScreen
 import com.sciark.android.ui.workspace.CampusCallbacks
 import com.sciark.android.ui.workspace.JobsCallbacks
+import com.sciark.android.ui.workspace.LanCallbacks
 import com.sciark.android.ui.workspace.PdfAnnotationCallbacks
 import com.sciark.android.ui.workspace.PdfCallbacks
 import com.sciark.android.ui.workspace.PdfShare
@@ -191,6 +192,24 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onRefresh = { viewModel.loadJobs(force = true) },
                     onToggleJob = viewModel::toggleJob,
                     onRetryJob = viewModel::retryJobDetail,
+                ),
+                lan = state.lan,
+                lanCallbacks = LanCallbacks(
+                    onLoad = { viewModel.loadLan() },
+                    onSaveIdentity = viewModel::saveLanIdentity,
+                    onSaveAccount = viewModel::saveLanAccount,
+                    onClearAccount = viewModel::clearLanAccount,
+                    onRefreshDiscovery = viewModel::refreshLanDiscovery,
+                    onStartDiscovery = viewModel::startLanDiscovery,
+                    onStopDiscovery = viewModel::stopLanDiscovery,
+                    onJoin = viewModel::openLanJoin,
+                    onCloseJoin = viewModel::closeLanJoin,
+                    onJoinCodeChange = viewModel::setLanJoinCode,
+                    onConfirmJoin = viewModel::confirmLanJoin,
+                    onOpenSummary = viewModel::openLanSummary,
+                    onCloseSummary = viewModel::closeLanSummary,
+                    onRetrySummary = viewModel::retryLanSummary,
+                    onRevoke = viewModel::revokeLanGrant,
                 ),
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,

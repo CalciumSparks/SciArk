@@ -188,7 +188,7 @@ public static class WorkspaceModules
         new("05", "图表工坊", "Atlas", "可复现的图表草稿与导出。", "M3"),
         new("06", "写作舱", "Cabin", "编辑 LaTeX 源码与结构化章节，草稿由原生 drafts 契约保存。", string.Empty),
         new("07", "知识库", "Library", "概念、笔记与引用网络。", "M4"),
-        new("08", "协作台", "Studio", "本地优先的协作、审阅与版本对照。", "M4"),
+        new("08", "协作台", "Studio", "局域网内发现同事的设备、配对授权并共享只读摘要，附审计日志。", string.Empty),
         new("09", "研究代理", "Agents", "AI 研究代理与后台任务队列。", "M4"),
         new("10", "计算任务", "Compute", "把项目里的 Python / R / Shell 脚本交给本机执行，跟踪日志与产物。", string.Empty)
     };

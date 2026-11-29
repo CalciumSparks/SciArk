@@ -38,6 +38,7 @@ import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.JobsUiState
+import com.sciark.android.ui.LanUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.WorkspaceState
@@ -88,6 +89,8 @@ fun WorkspaceScreen(
     writingCallbacks: WritingCallbacks,
     jobs: JobsUiState,
     jobsCallbacks: JobsCallbacks,
+    lan: LanUiState,
+    lanCallbacks: LanCallbacks,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -153,6 +156,8 @@ fun WorkspaceScreen(
                 writingCallbacks = writingCallbacks,
                 jobs = jobs,
                 jobsCallbacks = jobsCallbacks,
+                lan = lan,
+                lanCallbacks = lanCallbacks,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -281,6 +286,8 @@ private fun ModuleBody(
     writingCallbacks: WritingCallbacks,
     jobs: JobsUiState,
     jobsCallbacks: JobsCallbacks,
+    lan: LanUiState,
+    lanCallbacks: LanCallbacks,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -355,6 +362,12 @@ private fun ModuleBody(
             project = project,
             jobs = jobs,
             callbacks = jobsCallbacks,
+        )
+
+        WorkModules.collaboration.id -> LanScreen(
+            lan = lan,
+            coreLabel = coreLabel,
+            callbacks = lanCallbacks,
         )
 
         else -> PlannedModule(module)

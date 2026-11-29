@@ -26,6 +26,7 @@ use crate::jobs::{
     ListJobsParams, ListJobsResult, ReconcileInterruptedParams, ReconcileInterruptedResult,
     UpdateJobParams,
 };
+use crate::lan;
 use crate::latex::{self, LatexParams};
 use crate::literature::{self, parse_search_params};
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
@@ -713,6 +714,127 @@ impl Core {
                     &ReconcileInterruptedResult { interrupted },
                     "reconciled compute jobs",
                 )
+            }
+            "lan.identity" => {
+                let conn = self.open_store_with_index()?;
+                let result = lan::identity(&conn)?;
+                to_value(&result, "LAN identity")
+            }
+            "lan.saveIdentity" => {
+                let input: lan::SaveIdentityParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid lan.saveIdentity params: {err}"))
+                    })?;
+                let name = lan::validate_save_identity(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = lan::save_identity(&conn, &name)?;
+                to_value(&result, "LAN identity")
+            }
+            "lan.saveAccount" => {
+                let input: lan::SaveAccountParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid lan.saveAccount params: {err}"))
+                    })?;
+                let account = lan::validate_save_account(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = lan::save_account(&conn, &account)?;
+                to_value(&result, "LAN account")
+            }
+            "lan.clearAccount" => {
+                let conn = self.open_store_with_index()?;
+                let result = lan::clear_account(&conn)?;
+                to_value(&result, "cleared LAN account")
+            }
+            "lan.createInvite" => {
+                let input: lan::CreateInviteParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid lan.createInvite params: {err}"))
+                    })?;
+                let invite = lan::validate_create_invite(input)?;
+                let conn = self.open_store_with_index()?;
+                let existing = self.store.get_project(&conn, &invite.project_id)?;
+                if existing.is_none() {
+                    return Err(CoreError::not_found(format!(
+                        "project not found in the native database: {}",
+                        invite.project_id
+                    )));
+                }
+                let result = lan::create_invite(&conn, &invite)?;
+                to_value(&result, "LAN invite")
+            }
+            "lan.redeemInvite" => {
+                let input: lan::RedeemInviteParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid lan.redeemInvite params: {err}"))
+                    })?;
+                let redemption = lan::validate_redeem_invite(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = lan::redeem_invite(&conn, &redemption)?;
+                to_value(&result, "redeemed LAN invite")
+            }
+            "lan.importGrant" => {
+                let input: lan::ImportGrantParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid lan.importGrant params: {err}"))
+                    })?;
+                let import = lan::validate_import_grant(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = lan::import_grant(&conn, &import)?;
+                to_value(&result, "imported LAN grant")
+            }
+            "lan.grants" => {
+                let input: lan::GrantsParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid lan.grants params: {err}"))
+                })?;
+                let project_id = lan::validate_grants(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(&lan::GrantsResult::default(), "LAN grants");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = lan::list_grants(&conn, project_id.as_deref())
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "LAN grants")
+            }
+            "lan.revokeGrant" => {
+                let input: lan::RevokeGrantParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid lan.revokeGrant params: {err}"))
+                    })?;
+                let (project_id, grant_id) = lan::validate_revoke(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = lan::revoke_grant(&conn, &project_id, &grant_id)?;
+                to_value(&result, "revoked LAN grant")
+            }
+            "lan.transferOwnership" => {
+                let input: lan::TransferOwnershipParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid lan.transferOwnership params: {err}"
+                        ))
+                    })?;
+                let transfer = lan::validate_transfer_ownership(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = lan::transfer_ownership(&conn, &transfer)?;
+                to_value(&result, "LAN ownership transfer")
+            }
+            "lan.audit" => {
+                let input: lan::AuditParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid lan.audit params: {err}"))
+                })?;
+                let audit = lan::validate_audit(input)?;
+                if !self.paths.db_path.exists() {
+                    return to_value(&lan::AuditResult::default(), "LAN audit");
+                }
+                let conn = self
+                    .store
+                    .connection()
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                let result = lan::list_audit(&conn, audit.project_id.as_deref(), audit.limit)
+                    .map_err(|err| self.with_index_storage_data(err))?;
+                to_value(&result, "LAN audit")
             }
             _ => Err(CoreError::unknown_method(format!(
                 "unknown method: {method}"

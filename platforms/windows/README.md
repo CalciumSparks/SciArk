@@ -488,6 +488,65 @@ WinUI 只负责起进程、收日志、写回状态。
   「20 万字符」只在探针与单测里构造，真实任务日志都很短；`jobs.get` 未命中返回 `not_found`，
   与早期协议里的 `CORE_NOT_FOUND` 措辞不同但两者都接受。
 
+## 局域网协作（M4.3）
+
+侧栏「协作台」（08）是只读的局域网协作页：发现同网段的其他 SciArk、用 8 位配对码建立授权、
+查看已配对设备与审计日志，并通过签名请求读取对方的项目摘要。核心侧契约在
+`protocol/native-core-v1.md` 的 “M4.3 additions”（`core 0.14.0`，依旧是 contract 1）。
+
+- **本机身份**：`lan.identity` 首次调用时由核心建一条设备记录（`deviceId` / 名称 /
+  创建与更新时间），名称 1–60 字，邮箱与显示名可选（`lan.saveAccount`，邮箱
+  `^[^@\s]+@[^@\s]+\.[^@\s]+$`，≤200 字）。账号可随时清除（`lan.clearAccount`）。
+- **发现**：`LanDiscoveryService` 在 UDP 47899 上每 3 秒广播一次信标
+  （`sciark-lan@1`、设备 ID、名称、可选账号、版本、配对端口、项目数量，≤1200 B，
+  不含任何项目标题或内容），同时向 255.255.255.255 与各网卡子网定向广播；接收端忽略自己的
+  `deviceId`，15 秒没有新信标即视为离线。`LanPeerTracker` 与 socket 解耦，探针可无网络测试
+  自忽略、远端保留与 TTL 过期。
+- **配对**：主机的 `LanHostService` 监听 TCP（默认 47900，占用时自动 +1..+10），处理
+  `POST /sciark-lan/v1/pair`：把 8 位码交给 `lan.redeemInvite`（核心做常量时间比较、过期/重放
+  校验），成功后生成 32 字节随机秘钥、以 DPAPI 加密写入本机，响应
+  `{grantId,projectId,projectTitle,role,hostDevice,secret}`。访客端用 `LanGuestClient` 发起配对，
+  再 `lan.importGrant` 落本地副本。
+- **签名读取**：`GET /sciark-lan/v1/summary?projectId=…` 要求
+  `X-SciArk-Grant` / `X-SciArk-Timestamp` / `X-SciArk-Signature`，签名是对
+  `grantId + "\n" + timestamp + "\n" + method + "\n" + path(...)` 的
+  HMAC-SHA256（hex），时间戳允许 ±300 s。主机依次校验头部、时间、秘钥存在、HMAC、
+  项目归属（403）与撤销状态（401），最后返回
+  `{project, counts:{papers,drafts,annotations,jobs}, recentDrafts[≤3]}`；只读，不改任何数据。
+- **秘钥存储**：`LanSecretStore` 每个授权一个 `lan-secret-<grantId>.bin`，DPAPI
+  `CurrentUser` + 熵 `SciArk.LAN.Secret.v1`，候选目录
+  `%LOCALAPPDATA%\SciArk\lan` → 数据目录 `lan` → `%TEMP%\SciArk\lan`；撤销授权时删除对应
+  文件。秘钥不进 `settings.json`、日志、截图或探针输出。
+- **页面**：`Views/LanView.*` 包含身份编辑、附近设备列表（在线/离线 + 「配对」）、手动配对
+  （跨网段或被防火墙拦截广播时直接填地址、端口与配对码）、生成配对码（5/10/30/60 分钟，
+  只显示一次，1 秒刷新倒计时）、已配对设备（角色徽标、只读摘要、转移所有权、撤销）与审计日志。
+  主窗口切换模块走到 `OpenLanPanelAsync()`，会话在首次加载时启动、随页面存活。
+- **验证**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；
+  Probe 带 demo 数据 **276/276**、默认只读 **199/199**。新增 34 项覆盖信标序列化上限与
+  proto/app 校验、码表规范化与非法字符、发现自忽略与 15 s 过期、HMAC 篡改拒绝与
+  ±300 s 时间窗、DPAPI 往返（密文不出现明文秘钥）、真实回环 `LanHostService` 上的配对成功 /
+  错误码 400 / 错误秘钥 401 / 未知授权 401 / 过期时间戳 401 / 跨项目 403 / 未知路径 404，
+  以及核心侧 `lan.*` 的身份、命名与邮箱校验、邀请创建（8 位码、5..1440 分钟）、错误码 /
+  过期 / 重放、兑换与授权列表、非所有者转移拒绝、撤销幂等、审计事件顺序。
+- **证据**：`docs/screenshots/m4_3-pair-code.png`（配对码 + 倒计时）、`m4_3-summary.png`
+  （签名读取的只读摘要：文献 2 · 稿件 1 · 批注 2 · 任务 0）、`m4_3-grants.png`（有效授权与
+  角色徽标）、`m4_3-audit.png`（邀请 / 兑换 / 导入 / 撤销事件）。截图由
+  `artifacts/capture-m43.ps1` 生成：同一实例通过 `127.0.0.1:47900` 手动配对到自身，配对交换、
+  DPAPI 落盘与签名摘要都走真实的 `LanHostService`，不出本机。
+- **偏差**：协议写的是 `POST /sciark-lan/v1/pair` 与 `GET …/summary`，没有规定服务端实现，
+  这里用 `TcpListener` + 最小 HTTP/1.1（单请求、`Connection: close`）而不是 `HttpListener`：
+  Windows 上通配前缀 `http://+:port/` 需要管理员 URL ACL，而 `localhost` 前缀无法被局域网
+  访问；请求体同时接受 `Content-Length` 与 `Transfer-Encoding: chunked`（.NET 的
+  `JsonContent` 默认分块）。配对请求里的 `account` 形状协议未细化，客户端发送
+  `{email,displayName}` 并原样转给 `lan.redeemInvite`。摘要里的批注数按前 100 篇文献累加
+  （核心没有聚合统计方法），任务数受 `jobs.list` 200 条上限约束；只有当前窗口打开的课题
+  能返回摘要，其他授权课题返回 404（页面对应提示）。
+- **边界**：明文 HTTP，配对码与摘要内容在同网段可被抓包观察；秘钥在配对交换里交给访客，
+  安全性依赖 DPAPI 与局域网信任；信标会泄露设备名、可选账号、版本与项目数量（不含标题与
+  内容）；只做发现 / 配对 / 只读摘要，没有文件、批注或草稿同步；主机能力仅桌面端（Android
+  侧只发现、加入与读取）；Windows 主机同账号不同用户或换机后无法解密已保存的秘钥；不做
+  IPv6、TLS、二维码或跨三层网络的发现，`SCIARK_LAN_*` 未提供端口覆盖的环境变量。
+
 ## 核心缺失时的行为
 
 `sciark_core.dll` 不存在或加载失败时：

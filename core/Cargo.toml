@@ -6,7 +6,7 @@ members = ["sciark-core", "sciark-cli", "sciark-jni"]
 default-members = ["sciark-core", "sciark-cli"]
 
 [workspace.package]
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"
@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
+# M4.3 LAN invites store only the SHA-256 hex of the eight-character code.
+sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # M2 literature search. 0.11 with the `rustls-tls` backend is used deliberately:
 # reqwest 0.12+ defaults rustls to aws-lc-rs, whose C/CMake build is awkward when

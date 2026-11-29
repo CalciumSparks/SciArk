@@ -47,6 +47,10 @@ pub fn orchestrate(
         capture_jobs(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_LAN_CAPTURE").is_some() {
+        capture_lan(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -1044,6 +1048,342 @@ with open("summary.md", "w", encoding="utf-8") as handle:
 print("产物已写入 result.csv 与 summary.md", flush=True)
 "##;
 
+/// M4.3 截图：真实 core 写身份与邀请，再走一次本机回环配对，展示身份、
+/// 邀请码、授权与只读摘要。配对也经过与真实主机相同的 HTTP + HMAC 路径。
+fn capture_lan(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M4.3 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let Some(project) = m34_project(state, launch) else {
+        eprintln!("M4.3 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    // 让只读摘要里有真实内容：先入库一篇带标注的文献，再截图。
+    // 这不是伪造计数——走的是和用户一样的 papers.importPdf / papers.saveAnnotation。
+    let sample_pdf = dir.join("m4_3-协同样例.pdf");
+    if let Err(error) = write_sample_pdf_pages(&sample_pdf, 1) {
+        eprintln!("M4.3 截图：无法写出样例 PDF：{error}");
+    } else {
+        match library::import_pdf_path(state, &project.id, &sample_pdf) {
+            Ok(imported) => eprintln!(
+                "M4.3 截图：PDF 入库（papers.importPdf）标题={} · {} 字节 · duplicate={}",
+                imported.title, imported.pdf_size, imported.duplicate
+            ),
+            Err(error) => eprintln!("M4.3 截图：PDF 入库失败：{error}"),
+        }
+        let paper_id = state
+            .client
+            .list_papers(&project.id, 50, 0)
+            .ok()
+            .and_then(|list| list.papers.into_iter().find(|paper| paper.has_pdf))
+            .map(|paper| paper.id);
+        if let Some(paper_id) = paper_id {
+            m34_seed_annotations(state, &project.id, &paper_id);
+        }
+    }
+
+    let window = workspace::open(app, state, &project);
+    select_module(&window, "12");
+    let app = app.clone();
+    let state = state.clone();
+    let project_title = project.title.clone();
+    let window = window.clone();
+    let dir = dir.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 2_000), move || {
+        set_entry_text(&window, "lan-device-name", "GTK 协作主机");
+        click_button(&window, "lan-device-save");
+        set_entry_text(&window, "lan-email", "gtk-host@example.com");
+        set_entry_text(&window, "lan-display-name", "GTK 桌面");
+        click_button(&window, "lan-account-save");
+        if let Some(spin) = find_widget(window.upcast_ref(), "lan-ttl")
+            .and_then(|widget| widget.downcast::<gtk::SpinButton>().ok())
+        {
+            spin.set_value(10.0);
+        }
+        click_button(&window, "lan-invite-create");
+
+        let window = window.clone();
+        let dir = dir.clone();
+        let app = app.clone();
+        let state = state.clone();
+        let project_title = project_title.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1_200), move || {
+            scroll_lan(&window, 0.0);
+            let window = window.clone();
+            let dir = dir.clone();
+            let app = app.clone();
+            let state = state.clone();
+            let project_title = project_title.clone();
+            glib::timeout_add_local_once(Duration::from_millis(600), move || {
+                let overview = dir.join("m4_3-overview.png");
+                let window_code = window.clone();
+                let dir_code = dir.clone();
+                let app_code = app.clone();
+                let state_code = state.clone();
+                let project_code = project_title.clone();
+                lan_capture_retry(
+                    window.clone(),
+                    overview,
+                    "协作网络（身份与发现）",
+                    6,
+                    Rc::new(move || {
+                        let code = label_text(&window_code, "lan-invite-code").unwrap_or_default();
+                        let port = label_text(&window_code, "lan-host-port")
+                            .and_then(|text| text.split_whitespace().last()?.parse::<u16>().ok())
+                            .unwrap_or(0);
+                        scroll_lan(&window_code, 430.0);
+                        let window_pair = window_code.clone();
+                        let dir_pair = dir_code.clone();
+                        let app_pair = app_code.clone();
+                        let state_pair = state_code.clone();
+                        let project_pair = project_code.clone();
+                        glib::timeout_add_local_once(Duration::from_millis(600), move || {
+                            let invite = dir_pair.join("m4_3-invite.png");
+                            let window_start = window_pair.clone();
+                            let dir_start = dir_pair.clone();
+                            let app_start = app_pair.clone();
+                            let state_start = state_pair.clone();
+                            let project_start = project_pair.clone();
+                            let code = code.clone();
+                            lan_capture_retry(
+                                window_pair.clone(),
+                                invite,
+                                "协作网络（邀请码与主机端口）",
+                                6,
+                                Rc::new(move || {
+                                    if code.len() != 8 || port == 0 {
+                                        eprintln!(
+                                            "M4.3 截图：邀请码 {code:?} 或端口 {port} 不可用，跳过回环配对"
+                                        );
+                                        maybe_quit(&app_start, quit_after);
+                                        return;
+                                    }
+                                    start_loopback_pairing(
+                                        window_start.clone(),
+                                        dir_start.clone(),
+                                        app_start.clone(),
+                                        state_start.clone(),
+                                        project_start.clone(),
+                                        port,
+                                        code.clone(),
+                                        quit_after,
+                                    );
+                                }),
+                            );
+                        });
+                    }),
+                );
+            });
+        });
+    });
+}
+
+/// 截图失败时按固定间隔重试，让 GTK 在两次尝试之间正常画帧。
+fn lan_capture_retry(
+    window: gtk::ApplicationWindow,
+    path: PathBuf,
+    label: &'static str,
+    attempts_left: u32,
+    then: Rc<dyn Fn()>,
+) {
+    match capture_window(&window, &path) {
+        Ok(()) => {
+            report(label, Ok(path));
+            then();
+        }
+        Err(error) if attempts_left > 1 => {
+            eprintln!("{label}：{error}，重试");
+            glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                lan_capture_retry(window, path, label, attempts_left - 1, then);
+            });
+        }
+        Err(error) => {
+            report(label, Err(error));
+            then();
+        }
+    }
+}
+
+/// 主机把自己当访客走一次真实配对，随后截图授权与签名摘要。
+fn start_loopback_pairing(
+    window: gtk::ApplicationWindow,
+    dir: Rc<PathBuf>,
+    app: gtk::Application,
+    state: Rc<AppState>,
+    project_title: String,
+    port: u16,
+    code: String,
+    quit_after: bool,
+) {
+    let request = crate::lan::PairRequest {
+        code,
+        device: crate::lan::PairDevice {
+            device_id: format!("gtk-guest-{}", crate::lan::unix_now()),
+            name: "GTK 回环访客".into(),
+        },
+        account: Some(crate::lan::PairAccount {
+            email: "gtk-guest@example.com".into(),
+            display_name: "回环访客".into(),
+        }),
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = crate::lan::http_pair(
+            "127.0.0.1",
+            port,
+            &request,
+            crate::lan::HTTP_TIMEOUT,
+        );
+        let _ = sender.send(result);
+    });
+    let attempts = Rc::new(std::cell::Cell::new(0u32));
+    let window_poll = window.clone();
+    let dir_poll = dir.clone();
+    let app_poll = app.clone();
+    let state_poll = state.clone();
+    let project_poll = project_title.clone();
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        match receiver.try_recv() {
+            Ok(result) => {
+                match result {
+                    Ok(response) => lan_after_pair(
+                        window_poll.clone(),
+                        dir_poll.clone(),
+                        app_poll.clone(),
+                        state_poll.clone(),
+                        project_poll.clone(),
+                        port,
+                        response,
+                        quit_after,
+                    ),
+                    Err(error) => {
+                        eprintln!("M4.3 截图：回环配对失败：{error}");
+                        maybe_quit(&app_poll, quit_after);
+                    }
+                }
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let attempt = attempts.get() + 1;
+                attempts.set(attempt);
+                if attempt > 70 {
+                    eprintln!("M4.3 截图：回环配对超时");
+                    maybe_quit(&app_poll, quit_after);
+                    glib::ControlFlow::Break
+                } else {
+                    glib::ControlFlow::Continue
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                eprintln!("M4.3 截图：回环配对线程提前退出");
+                maybe_quit(&app_poll, quit_after);
+                glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn lan_after_pair(
+    window: gtk::ApplicationWindow,
+    dir: Rc<PathBuf>,
+    app: gtk::Application,
+    state: Rc<AppState>,
+    project_title: String,
+    port: u16,
+    response: crate::lan::PairResponse,
+    quit_after: bool,
+) {
+    if let Err(error) = crate::lan::save_secret(&state.data_dir, &response.grant_id, &response.secret)
+    {
+        eprintln!("M4.3 截图：密钥落盘失败：{error}");
+        maybe_quit(&app, quit_after);
+        return;
+    }
+    let _ = crate::lan::save_endpoint(
+        &state.data_dir,
+        &response.grant_id,
+        &crate::lan::PeerEndpoint { host: "127.0.0.1".into(), port },
+    );
+    let grant = crate::backend::LanImportGrant {
+        grant_id: response.grant_id.clone(),
+        project_id: response.project_id.clone(),
+        role: if response.role.is_empty() {
+            crate::backend::LAN_ROLE_PARTICIPANT.to_string()
+        } else {
+            response.role.clone()
+        },
+        host_device_id: response.host_device.device_id.clone(),
+        host_name: response.host_device.name.clone(),
+        peer_email: Some("gtk-guest@example.com".into()),
+    };
+    if let Err(error) = state
+        .client
+        .lan_import_grant(&response.project_id, &project_title, &grant)
+    {
+        eprintln!("M4.3 截图：导入访客授权失败：{}", error.user_message());
+        maybe_quit(&app, quit_after);
+        return;
+    }
+    click_button(&window, "lan-refresh");
+
+    let window = window.clone();
+    let dir = dir.clone();
+    let app = app.clone();
+    glib::timeout_add_local_once(Duration::from_millis(800), move || {
+        if let Some(list) = find_widget(window.upcast_ref(), "lan-grant-list")
+            .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+        {
+            if let Some(row) = list.row_at_index(0) {
+                list.select_row(Some(&row));
+            }
+        }
+        click_button(&window, "lan-summary-fetch");
+        let window = window.clone();
+        let dir = dir.clone();
+        let app = app.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1_600), move || {
+            scroll_lan(&window, 780.0);
+            // 滚动之后要等一帧真正画完，否则快照为空。
+            let window = window.clone();
+            let dir = dir.clone();
+            let app = app.clone();
+            glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                let path = dir.join("m4_3-grants-summary.png");
+                report(
+                    "协作网络（授权与只读摘要）",
+                    capture_window(&window, &path).map(|()| path),
+                );
+                maybe_quit(&app, quit_after);
+            });
+        });
+    });
+}
+
+fn scroll_lan(window: &gtk::ApplicationWindow, value: f64) {
+    if let Some(scroll) = find_widget(window.upcast_ref(), "module-scroll-12")
+        .and_then(|widget| widget.downcast::<gtk::ScrolledWindow>().ok())
+    {
+        scroll.vadjustment().set_value(value);
+    }
+}
+
+fn label_text(window: &gtk::ApplicationWindow, name: &str) -> Option<String> {
+    find_widget(window.upcast_ref(), name)
+        .and_then(|widget| widget.downcast::<gtk::Label>().ok())
+        .map(|label| label.text().to_string())
+}
+
 /// 给 M3.4 截图准备引用账本：[P1] 与 [P3] 指向同一篇已入库文献，
 /// 参考文献随后应把两个标记合并为一条（[P3] 进别名），重新编号把 [P3] 收到 [P2]。
 fn m34_seed_citations(state: &Rc<AppState>, project_id: &str) {
@@ -2015,3 +2355,5 @@ fn capture_window<W: IsA<gtk::Window> + IsA<gtk::Widget>>(
         .save_to_png(path)
         .map_err(|error| format!("写入 PNG 失败：{error}"))
 }
+
+

@@ -1591,6 +1591,243 @@ pub struct JobReconcileResult {
     pub interrupted: u32,
 }
 
+// ---------------------------------------------------------------------------
+// M4.3 LAN 协作：core 只保存非密钥记录（身份、邀请哈希、授权、审计），
+// 配对密钥与发现广播由客户端自己处理（见 crate::lan）。
+// ---------------------------------------------------------------------------
+
+pub const LAN_ROLE_OWNER: &str = "owner";
+pub const LAN_ROLE_PARTICIPANT: &str = "participant";
+pub const LAN_INVITE_DEFAULT_TTL_MINUTES: u32 = 10;
+pub const LAN_INVITE_MIN_TTL_MINUTES: u32 = 5;
+pub const LAN_INVITE_MAX_TTL_MINUTES: u32 = 1_440;
+pub const LAN_AUDIT_DEFAULT_LIMIT: u32 = 50;
+pub const LAN_AUDIT_MAX_LIMIT: u32 = 200;
+
+/// 本机设备身份。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanDevice {
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// 账号标签（只在本机存，不随 core 外发）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanAccount {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanIdentity {
+    #[serde(default)]
+    pub device: LanDevice,
+    #[serde(default)]
+    pub account: Option<LanAccount>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanDeviceEnvelope {
+    #[serde(default)]
+    pub device: LanDevice,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanAccountEnvelope {
+    #[serde(default)]
+    pub account: Option<LanAccount>,
+}
+
+/// 邀请码只在创建时返回一次，core 只存 SHA-256。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanInvite {
+    #[serde(default)]
+    pub invite_id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanCreateInviteResult {
+    #[serde(default)]
+    pub invite: LanInvite,
+}
+
+/// `lan.redeemInvite` 里的 peer.account。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanPeerAccount {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanPeer {
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<LanPeerAccount>,
+}
+
+/// core 里的授权记录。`revokedAt` / `lastSeenAt` 允许为空。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanGrant {
+    #[serde(default)]
+    pub grant_id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub project_title: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub device_name: String,
+    #[serde(default)]
+    pub account_email: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub revoked_at: Option<String>,
+    #[serde(default)]
+    pub last_seen_at: Option<String>,
+}
+
+impl LanGrant {
+    pub fn is_revoked(&self) -> bool {
+        self.revoked_at.is_some()
+    }
+
+    pub fn is_owner(&self) -> bool {
+        self.role == LAN_ROLE_OWNER
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanGrantEnvelope {
+    #[serde(default)]
+    pub grant: LanGrant,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanRedeemResult {
+    #[serde(default)]
+    pub grant: LanGrant,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub project_title: String,
+}
+
+/// 访客本地保存的“加入关系”：主机设备而不是本机设备写入 `deviceId`。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanImportGrant {
+    pub grant_id: String,
+    pub project_id: String,
+    pub role: String,
+    pub host_device_id: String,
+    pub host_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_email: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanGrantsResult {
+    #[serde(default)]
+    pub grants: Vec<LanGrant>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanTransferResult {
+    #[serde(default)]
+    pub owner_grant_id: String,
+    #[serde(default)]
+    pub previous_owner_grant_id: String,
+}
+
+/// 审计事件；`detail` 的形态由 core 决定（字符串或对象），界面按文本渲染。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanAuditEvent {
+    #[serde(default)]
+    pub event_id: String,
+    #[serde(default)]
+    pub at: String,
+    #[serde(default)]
+    pub event: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub detail: Value,
+}
+
+impl LanAuditEvent {
+    /// 事件中文名。
+    pub fn label(&self) -> &'static str {
+        match self.event.as_str() {
+            "invite.created" => "邀请已创建",
+            "invite.redeemed" => "邀请已兑换",
+            "grant.imported" => "访客已导入授权",
+            "grant.revoked" => "授权已撤销",
+            "ownership.transferred" => "所有权已转移",
+            _ => "协作事件",
+        }
+    }
+
+    /// `detail` 为字符串时直接取，为对象时压成紧凑 JSON。
+    pub fn detail_text(&self) -> String {
+        match &self.detail {
+            Value::String(text) => text.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanAuditResult {
+    #[serde(default)]
+    pub events: Vec<LanAuditEvent>,
+}
+
 /// `Settings`（只保留启动器需要的字段）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2271,6 +2508,141 @@ impl<T: Transport> CoreClient<T> {
             json!({ "projectId": project_id }),
         )?)?;
         Ok(result.interrupted)
+    }
+
+    // ---- M4.3 LAN 协作记录 ----
+
+    /// 读取本机身份；首次调用时 core 会创建设备行。
+    pub fn lan_identity(&self) -> Result<LanIdentity, CoreError> {
+        decode(self.call("lan.identity", json!({}))?)
+    }
+
+    /// 保存设备名（trim 后 1..60）。
+    pub fn lan_save_identity(&self, name: &str) -> Result<LanDevice, CoreError> {
+        let result: LanDeviceEnvelope =
+            decode(self.call("lan.saveIdentity", json!({ "name": name }))?)?;
+        Ok(result.device)
+    }
+
+    /// 保存账号标签；displayName 允许为空。
+    pub fn lan_save_account(&self, email: &str, display_name: &str) -> Result<LanAccount, CoreError> {
+        let result: LanAccountEnvelope = decode(self.call(
+            "lan.saveAccount",
+            json!({ "email": email, "displayName": display_name }),
+        )?)?;
+        result
+            .account
+            .ok_or_else(|| CoreError::Decode("saveAccount 未返回 account".into()))
+    }
+
+    /// 清空账号标签。
+    pub fn lan_clear_account(&self) -> Result<Option<LanAccount>, CoreError> {
+        let result: LanAccountEnvelope = decode(self.call("lan.clearAccount", json!({}))?)?;
+        Ok(result.account)
+    }
+
+    /// 创建邀请（role 只允许 `participant`，ttlMinutes 5..1440，默认 10）。
+    pub fn lan_create_invite(
+        &self,
+        project_id: &str,
+        role: &str,
+        ttl_minutes: Option<u32>,
+    ) -> Result<LanInvite, CoreError> {
+        let mut params = json!({ "projectId": project_id, "role": role });
+        if let Some(ttl) = ttl_minutes {
+            params["ttlMinutes"] = json!(ttl);
+        }
+        let result: LanCreateInviteResult =
+            decode(self.call("lan.createInvite", params)?)?;
+        Ok(result.invite)
+    }
+
+    /// 兑换邀请；成功后返回访客授权与项目标题。
+    pub fn lan_redeem_invite(
+        &self,
+        invite_id: &str,
+        code: &str,
+        peer: &LanPeer,
+    ) -> Result<LanRedeemResult, CoreError> {
+        decode(self.call(
+            "lan.redeemInvite",
+            json!({ "inviteId": invite_id, "code": code, "peer": peer }),
+        )?)
+    }
+
+    /// 访客保存本地授权副本。
+    pub fn lan_import_grant(
+        &self,
+        project_id: &str,
+        project_title: &str,
+        grant: &LanImportGrant,
+    ) -> Result<LanGrant, CoreError> {
+        let result: LanGrantEnvelope = decode(self.call(
+            "lan.importGrant",
+            json!({
+                "projectId": project_id,
+                "projectTitle": project_title,
+                "grant": grant,
+            }),
+        )?)?;
+        Ok(result.grant)
+    }
+
+    /// 列出授权，新到旧；project_id 为空时列全部。
+    pub fn lan_grants(&self, project_id: Option<&str>) -> Result<Vec<LanGrant>, CoreError> {
+        let params = match project_id {
+            Some(id) => json!({ "projectId": id }),
+            None => json!({}),
+        };
+        let result: LanGrantsResult = decode(self.call("lan.grants", params)?)?;
+        Ok(result.grants)
+    }
+
+    /// 撤销授权，幂等。
+    pub fn lan_revoke_grant(
+        &self,
+        project_id: &str,
+        grant_id: &str,
+    ) -> Result<LanGrant, CoreError> {
+        let result: LanGrantEnvelope = decode(self.call(
+            "lan.revokeGrant",
+            json!({ "projectId": project_id, "grantId": grant_id }),
+        )?)?;
+        Ok(result.grant)
+    }
+
+    /// 转移所有权；actor 必须是当前 owner。
+    pub fn lan_transfer_ownership(
+        &self,
+        project_id: &str,
+        to_grant_id: &str,
+        actor_device_id: &str,
+    ) -> Result<LanTransferResult, CoreError> {
+        decode(self.call(
+            "lan.transferOwnership",
+            json!({
+                "projectId": project_id,
+                "toGrantId": to_grant_id,
+                "actorDeviceId": actor_device_id,
+            }),
+        )?)
+    }
+
+    /// 审计事件，新到旧；limit 默认 50、上限 200。
+    pub fn lan_audit(
+        &self,
+        project_id: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<Vec<LanAuditEvent>, CoreError> {
+        let mut params = json!({});
+        if let Some(id) = project_id {
+            params["projectId"] = json!(id);
+        }
+        if let Some(limit) = limit {
+            params["limit"] = json!(limit);
+        }
+        let result: LanAuditResult = decode(self.call("lan.audit", params)?)?;
+        Ok(result.events)
     }
 }
 

@@ -1009,3 +1009,69 @@ rather than a core setting; the log pipe is async on the GTK main loop instead o
 thread; artifacts live under `<project>/jobs/<unix-millis>/` because `jobs.create` accepts
 no id and `jobs.update` has no `artifactsDir` patch (Electron uses `compute/<id>`); args
 parsing is intentionally minimal (no pipes/redirection/expansion).
+
+## M4.3 LAN collaboration (GTK)
+
+Native core 0.14.0 adds the `lan.*` family while the envelope contract stays `1`. Core keeps
+only non-secret collaboration records: `lan.identity`, `lan.saveIdentity`, `lan.saveAccount`,
+`lan.clearAccount`, `lan.createInvite`, `lan.redeemInvite`, `lan.importGrant`, `lan.grants`,
+`lan.revokeGrant`, `lan.transferOwnership` and `lan.audit`. Invite codes are eight characters
+from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, stored as SHA-256 with a 5–1440 minute TTL, and
+redemption answers `invite code expired`, `invite code does not match` or
+`invite code already used` before a grant exists. Core never sees the pairing secret; each
+client stores it in its own key store (GTK: `<data dir>/lan/<grantId>.key`, mode 0600).
+
+GTK implementation (`src/lan.rs`, `src/app/lan/{mod,host,discovery}.rs`, module 08 协作台):
+
+- `discovery.rs` broadcasts `{"proto":"sciark-lan@1",deviceId,name,account?,app,version,pairPort,projectCount}`
+  over UDP 47899 every 3 s, expires peers after 15 s, and never includes project content.
+- `host.rs` runs the small pairing/summary HTTP server on the chosen port (soup3,
+  `TcpListener`-backed). `POST /sciark-lan/v1/pair` verifies the code through core and
+  returns the 32-byte base64 secret plus the grant; `GET /sciark-lan/v1/summary?projectId=`
+  requires `X-SciArk-Grant`, `X-SciArk-Timestamp` and
+  `X-SciArk-Signature = hex(HMAC-SHA256(secret, grantId + "\n" + timestamp + "\n" + method + "\n" + path))`,
+  where **path includes the query string** — the protocol was clarified after Windows and
+  GTK disagreed here. The response is only the project title, four counts and recent drafts;
+  a revoked grant fails the lookup, never a signature check.
+- `lan.rs` implements HMAC-SHA256 (RFC 2104, cross-checked against RFC 4231 vectors), random
+  secrets, constant-time comparison, the 0600 key file, `http_pair`/`http_fetch_summary`
+  clients, and the grant id/`projectId` query encoding.
+- The page covers device identity, account email, invite creation with TTL, host port,
+  joining with a code, the grant list (select → revoke → transfer ownership), the signed
+  read-only summary and the audit log. `转移所有权` requires the actor to be the current
+  owner; core demotes the previous owner to participant.
+
+Verification (native core 0.14.0, offline, WSL Fedora 43, GTK 4.22):
+
+```text
+cargo test --offline   # 223 passed; 0 failed; 0 ignored
+cargo build --offline  # Finished `dev` profile, 0 warnings
+```
+
+The 16 new tests are 6 `CoreClient` RPC-shape tests in `backend/mod.rs`, 8 pure-logic tests in
+`lan.rs` (HMAC vectors, record shape, query encoding, key file mode), one fixture test in
+`backend/fixture.rs` (the eleven `lan.*` calls stay `unavailable`) and
+`backend/native::tests::native_core_round_trips_lan_collaboration`, which runs the full
+identity → invite → redeem → import grant → signed summary → revoke path against the real
+core over loopback.
+
+Screenshots were produced by the host pairing with itself over `127.0.0.1`, with one real
+paper and four annotations seeded through `papers.importPdf` / `papers.saveAnnotation`:
+
+```bash
+SCIARK_LAN_CAPTURE=1 SCIARK_DATA_DIR=.research/gtk-lan-data DISPLAY=:0 \
+  ./target/debug/sciark-gtk --capture .research/gtk-m43-shots --capture-delay 1200
+```
+
+| identity + discovery | invite code + host port | grants + signed summary + audit |
+| --- | --- | --- |
+| ![协作台](screenshots/m4_3-overview.png) | ![邀请码](screenshots/m4_3-invite.png) | ![授权与摘要](screenshots/m4_3-grants-summary.png) |
+
+The captured summary reads 论文 1 · 草稿 1 · 批注 4 · 任务 0 with three audit rows
+(invite created, invite redeemed, grant imported).
+
+Limits/deviation notes: pairing and summaries are plain HTTP on the LAN — the protocol says
+so explicitly and the UI shows 「主机监听 … · 配对与摘要均为明文 HTTP」; the beacon leaks the
+device name, the optional account email and the project count to the same subnet; GTK hosts
+only the project open in the current window; there is no file or annotation sync yet.
+

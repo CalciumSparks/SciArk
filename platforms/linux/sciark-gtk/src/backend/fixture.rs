@@ -255,6 +255,12 @@ impl FixtureTransport {
                 "unavailable",
                 "样例后端没有计算任务账本：运行与记录任务需要 native core 0.13.0+（去掉 --fixture 启动）。",
             ),
+            // M4.3 协作记录同样落在 core 的 SQLite；样例后端不伪造设备、邀请或授权。
+            method if method.starts_with("lan.") => envelope::response_error(
+                &id,
+                "unavailable",
+                "样例后端没有协作记录：发现、配对与授权列表需要 native core 0.14.0+（去掉 --fixture 启动）。",
+            ),
             other => envelope::response_error(
                 &id,
                 "method_not_found",

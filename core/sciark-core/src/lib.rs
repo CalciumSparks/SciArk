@@ -27,6 +27,7 @@ pub mod error;
 pub mod ffi;
 pub mod index;
 pub mod jobs;
+pub mod lan;
 pub mod latex;
 pub mod literature;
 pub mod model;
@@ -63,6 +64,14 @@ pub use jobs::{
     ClearJobsParams, ClearJobsResult, ComputeJob, CreateJobParams, GetJobParams, JobArtifact,
     JobEnvelope, JobKind, JobPatch, JobStatus, ListJobsParams, ListJobsResult,
     ReconcileInterruptedParams, ReconcileInterruptedResult, UpdateJobParams,
+};
+pub use lan::{
+    AuditParams, AuditResult, ClearAccountResult, CreateInviteParams, CreateInviteResult,
+    GrantsParams, GrantsResult, IdentityResult, ImportGrantParams, ImportGrantResult,
+    ImportedGrantInput, LanAccount, LanAuditEvent, LanDevice, LanGrant, LanInvite,
+    PeerAccountInput, PeerAccountLabel, PeerDeviceInput, RedeemInviteParams, RedeemInviteResult,
+    RevokeGrantParams, RevokeGrantResult, SaveAccountParams, SaveAccountResult, SaveIdentityParams,
+    SaveIdentityResult, TransferOwnershipParams, TransferOwnershipResult,
 };
 pub use latex::{LatexCompileError, LatexCompileResult, LatexParams, LatexStatus};
 pub use literature::sources as literature_sources;

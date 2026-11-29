@@ -26,6 +26,12 @@ serde_json = "1.0"
 # 依赖不会引入新的 crate，`cargo build --offline` 可以直接解析）。同步 API 在
 # worker 线程里调用，界面线程只轮询结果，与文献检索/LaTeX 编译的线程模型一致。
 soup = { package = "soup3", version = "0.9" }
+# M4.3 协作网络：UDP 发现需要 SO_REUSEADDR / SO_BROADCAST / getifaddrs（libc），
+# 配对密钥与摘要签名需要 HMAC-SHA256（sha2）与 base64。三者都已经在
+# Cargo.lock 的 soup3/WebKitGTK 依赖树里，作为直接依赖不引入新的下载。
+sha2 = "0.10"
+base64 = "0.21"
+libc = "0.2"
 
 [features]
 # Native core is the real backend: the shared Rust crate in core/sciark-core,

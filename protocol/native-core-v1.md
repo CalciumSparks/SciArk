@@ -1380,3 +1380,77 @@ manual paths from settings), run at most one job per project at a time, stream o
 `jobs.update.logChunk` in batches of at most 4 Hz, enforce `timeoutSeconds` by terminating the child,
 and scan `artifactsDir` for `{name, bytes}` after the process ends. Android lists and shows records
 read-only: creating, running and cancelling stay desktop-only and the UI says so.
+
+## M4.3 additions (LAN collaboration records, contract still 1)
+
+M4.3 keeps the core offline: it owns the durable **non-secret** collaboration records (device
+identity, account label, invites as hashes, grants, audit), while discovery, pairing transport and
+the read-only summary endpoint live in each client. Secrets never reach the core or SQLite.
+
+### Wire shapes
+
+- `lan.identity {}` → `{ device, account }`. Creates the device row on first call:
+  `device: { deviceId, name, createdAt, updatedAt }`, `account: { email, displayName, updatedAt } | null`.
+- `lan.saveIdentity { name }` → `{ device }`; `name` 1..60 chars after trim.
+- `lan.saveAccount { email, displayName }` → `{ account }`; `email` ≤200 and must match
+  `^[^@\s]+@[^@\s]+\.[^@\s]+$`, `displayName` ≤60 (may be empty). The core stores this only because
+  clients need a stable label for roles; it is never sent anywhere by the core.
+- `lan.clearAccount {}` → `{ account: null }`.
+- `lan.createInvite { projectId, role, ttlMinutes? }` → `{ invite }`:
+  `invite: { inviteId, projectId, role, code, expiresAt }`. `role` must be `"participant"` (one
+  owner only); `ttlMinutes` 5..1440, default 10. `code` is eight characters from the alphabet
+  `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no `I`, `O`, `0`, `1`), returned **once**; the core stores only
+  its SHA-256 hex. Unknown project → `not_found`.
+- `lan.redeemInvite { inviteId, code, peer: { deviceId, name, account? } }` → `{ grant, projectId,
+  projectTitle }`. Codes compare in constant time after normalisation (upper-case, strip spaces and
+  dashes); expired → `invalid_params` with `invite code expired`; wrong code → `invalid_params` with
+  `invite code does not match`; already used → `invalid_params` with `invite code already used`.
+  On success the invite is marked used and a grant row is created with role `participant`.
+- `lan.importGrant { projectId, projectTitle, grant: { grantId, projectId, role, hostDeviceId,
+  hostName, peerEmail? } }` → `{ grant }`: the guest's local copy after a successful pairing, so both
+  sides can list the relationship. `role` is the guest's role on the host.
+- `lan.grants { projectId? }` → `{ grants }`: newest first; each
+  `{ grantId, projectId, projectTitle, role, deviceId, deviceName, accountEmail, createdAt,
+  revokedAt, lastSeenAt }`.
+- `lan.revokeGrant { projectId, grantId }` → `{ grant }`: sets `revokedAt`, idempotent.
+- `lan.transferOwnership { projectId, toGrantId, actorDeviceId }` → `{ ownerGrantId, previousOwnerGrantId }`.
+  The actor must be the current owner; the target grant must be active and in the same project; the
+  previous owner becomes `participant`. Failures: `not_found`, `invalid_params` with
+  `actor is not the owner` / `target grant is revoked`.
+- `lan.audit { projectId?, limit? }` → `{ events }`: newest first, `limit` default 50 / max 200;
+  `event: { eventId, at, event, projectId, deviceId, detail }`, with events
+  `invite.created`, `invite.redeemed`, `grant.imported`, `grant.revoked`, `ownership.transferred`.
+
+### Tables (additive)
+
+`lan_identity(device_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at, updated_at)`,
+`lan_account(email TEXT NOT NULL, display_name TEXT, updated_at)` (single row),
+`lan_invites(id, project_id, role, code_hash, created_at, expires_at, used_at)`,
+`lan_grants(id, project_id, project_title, role, device_id, device_name, account_email, created_at,
+revoked_at, last_seen_at)`, `lan_audit(id, at, event, project_id, device_id, detail)`.
+
+### Client-side discovery and pairing
+
+- Discovery: UDP port **47899**, broadcast to `255.255.255.255` and the interface subnet every 3 s,
+  packet `{ "proto": "sciark-lan@1", "deviceId", "name", "account"?, "app": "SciArk", "version",
+  "pairPort", "projectCount" }` ≤1200 bytes; receivers ignore their own `deviceId` and drop peers
+  unseen for 15 s. No project titles or content in the beacon.
+- Pairing: the host shows the eight-character code from `lan.createInvite` for its `pairPort`;
+  the guest sends `POST /sciark-lan/v1/pair` `{ code, device: { deviceId, name }, account? }`.
+  The host validates through `lan.redeemInvite`, then answers
+  `{ grantId, projectId, projectTitle, role, hostDevice: { deviceId, name }, secret }` with a random
+  32-byte base64 secret. Both sides store the secret in their OS keystore
+  (WinUI DPAPI, Android Keystore, GTK 0600 file); the core never sees it.
+- Signed reads: `GET /sciark-lan/v1/summary?projectId=<id>` with headers `X-SciArk-Grant`,
+  `X-SciArk-Timestamp` (unix seconds) and `X-SciArk-Signature` =
+  `hex(HMAC-SHA256(secret, grantId + "\n" + timestamp + "\n" + method + "\n" + path))`, where `path` is the request target exactly as sent, including the query string (`/sciark-lan/v1/summary?projectId=<id>`). The host
+  rejects timestamps outside ±300 s, unknown/revoked grants, and projects without a grant. Response:
+  `{ project: { id, title, updatedAt }, counts: { papers, drafts, annotations, jobs },
+  recentDrafts: [{ title, updatedAt }] }`. Read-only: no PDF bytes, no annotations, no writes.
+
+### Honest boundaries
+
+LAN transport is plain HTTP on the local network: pairing codes and summary responses can be observed
+by a hostile device on the same segment, and the secret is handed over inside that exchange. The
+beacon leaks a device name, an optional account label and a project count. Android only discovers,
+joins and reads the summary; hosting stays desktop-only. No file or annotation sync yet.

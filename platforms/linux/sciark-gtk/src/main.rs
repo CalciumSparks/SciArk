@@ -6,6 +6,7 @@
 mod app;
 mod backend;
 mod format;
+mod lan;
 mod theme;
 
 fn main() -> gtk::glib::ExitCode {

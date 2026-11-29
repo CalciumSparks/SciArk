@@ -59,6 +59,28 @@ import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectRepository
+import com.sciark.android.BuildConfig
+import com.sciark.android.data.LanAndroidStores
+import com.sciark.android.data.LanAuditEvent
+import com.sciark.android.data.LanBeacon
+import com.sciark.android.data.LanContract
+import com.sciark.android.data.LanDiscoveryController
+import com.sciark.android.data.LanGrant
+import com.sciark.android.data.LanGrantView
+import com.sciark.android.data.LanLocalIdentity
+import com.sciark.android.data.LanPairAccount
+import com.sciark.android.data.LanPairing
+import com.sciark.android.data.LanPairingService
+import com.sciark.android.data.LanPeer
+import com.sciark.android.data.LanPeerClient
+import com.sciark.android.data.LanPeerException
+import com.sciark.android.data.LanPeerRegistry
+import com.sciark.android.data.LanStorageException
+import com.sciark.android.data.LanSummary
+import com.sciark.android.data.LanSummaryService
+import com.sciark.android.data.LanUdpTransport
+import com.sciark.android.data.LanVaultException
+import com.sciark.android.data.AndroidLanUdpTransport
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisFiles
 import com.sciark.android.data.RisImportOutcome
@@ -97,6 +119,9 @@ private const val CAMPUS_SEARCH_DEBOUNCE_MS: Long = 350L
 private const val AI_KEY_UNAVAILABLE =
     "系统密钥库（Android Keystore）不可用，无法安全保存 AI 密钥；为避免泄露，不会改用明文保存。"
 
+/** M4.3 账号标签邮箱：与 `lan.saveAccount` 的校验规则一致。 */
+private val EMAIL_PATTERN = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+
 /**
  * 启动 → 新建 → 工作区 三段式导航。
  * 状态全部在这里聚合并以单一 StateFlow 暴露，Compose 只做无状态渲染。
@@ -109,6 +134,10 @@ class AppViewModel(
     private val aiKeyStore: AiKeyStore? = null,
     /** M4.1 OpenAI 兼容客户端；可注入以便测试。 */
     private val aiClient: AiClient = AiClient(),
+    /** M4.3 局域网协作：本地身份缓存、配对元数据与 Keystore 保管；为空时（预览）只展示空状态。 */
+    private val lanStores: LanAndroidStores? = null,
+    private val lanClient: LanPeerClient = LanPeerClient(),
+    private val lanTransport: LanUdpTransport = AndroidLanUdpTransport(),
 ) : ViewModel() {
 
     /**
@@ -183,7 +212,19 @@ class AppViewModel(
     /** M4.2：计算任务列表的加载令牌，避免换项目后旧响应覆盖新项目。 */
     private var jobsToken: Int = 0
 
+    /** M4.3：协作页列表与摘要的响应令牌。 */
+    private var lanLoadToken: Int = 0
+    private var lanSummaryToken: Int = 0
+
+    /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
+    private val lanPeerRegistry = LanPeerRegistry()
+    private var lanDiscovery: LanDiscoveryController? = null
+
+    /** 本机身份的本地缓存；广播需要同步读取，不能等内核返回。 */
+    private var lanLocalIdentity: LanLocalIdentity = LanLocalIdentity()
+
     init {
+        lanLocalIdentity = lanStores?.identity?.load() ?: LanLocalIdentity()
         refresh()
         loadAiSettings()
     }
@@ -4180,6 +4221,390 @@ class AppViewModel(
         )
     }
 
+    // ── M4.3 局域网协作（Android 只读：发现、加入、读摘要） ─────────────────────
+
+    private fun updateLan(transform: (LanUiState) -> LanUiState) {
+        _state.value = _state.value.copy(lan = transform(_state.value.lan))
+    }
+
+    /** 内核 0.13.0 还没有 `lan.*`：界面降级为本地缓存，不把它当成普通故障。 */
+    private fun isMissingLanSupport(failure: Throwable): Boolean =
+        failure is CoreException && (failure.code == "unknown_method" || failure.code == "unsupported")
+
+    private fun lanFailure(failure: Throwable): String = when (failure) {
+        is LanPeerException -> failure.message ?: "局域网操作失败"
+        is LanVaultException -> failure.message ?: "配对密钥保存失败"
+        is LanStorageException -> failure.message ?: "局域网本地数据写入失败"
+        else -> describe(failure)
+    }
+
+    private fun lanGrantViews(grants: List<LanGrant>, pairs: List<LanPairing>): List<LanGrantView> {
+        val vault = lanStores?.vault
+        return grants.map { grant ->
+            val pairing = pairs.firstOrNull { it.grantId == grant.grantId }
+            val secret = runCatching { vault?.has(grant.grantId) == true }.getOrDefault(false)
+            LanGrantView(grant = grant, pairing = pairing, secretAvailable = secret)
+        }
+    }
+
+    private fun refreshLanIdentityCache(identity: LanLocalIdentity) {
+        lanLocalIdentity = identity
+        runCatching { lanStores?.identity?.save(identity) }
+    }
+
+    /**
+     * 读取本机身份、授权列表与审计。
+     *
+     * `lan.identity` 失败但缓存可用时照常显示身份（0.13.0 内核降级路径）；
+     * 加入/摘要仍然需要 0.14.0 的 `lan.importGrant`。
+     */
+    fun loadLan(force: Boolean = false) {
+        val current = _state.value.lan
+        if (current.loading) return
+        if (!force && current.loaded) return
+        val token = ++lanLoadToken
+        updateLan { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            val identityResult = runCatching {
+                withContext(Dispatchers.IO) { repository.lanIdentity() }
+            }
+            val grantsResult = runCatching {
+                withContext(Dispatchers.IO) { repository.lanGrants() }
+            }
+            val auditResult = runCatching {
+                withContext(Dispatchers.IO) { repository.lanAudit(limit = 50) }
+            }
+            if (token != lanLoadToken) return@launch
+
+            val identity = identityResult.getOrNull()?.let { result ->
+                LanLocalIdentity(
+                    deviceId = result.device.deviceId,
+                    name = result.device.name,
+                    accountEmail = result.account?.email.orEmpty(),
+                    accountDisplayName = result.account?.displayName.orEmpty(),
+                    updatedAt = result.device.updatedAt,
+                )
+            } ?: lanStores?.identity?.load() ?: lanLocalIdentity
+            if (identity.deviceId.isNotBlank()) refreshLanIdentityCache(identity)
+
+            val pairs = runCatching { lanStores?.pairs?.all() ?: emptyList() }.getOrDefault(emptyList())
+            val grants = grantsResult.getOrDefault(emptyList())
+            val coreSupportsLan = identityResult.isSuccess || grantsResult.isSuccess
+            val identityError = identityResult.exceptionOrNull()?.let { failure ->
+                if (isMissingLanSupport(failure)) null else "本机身份读取失败：${describe(failure)}"
+            }
+            val grantsError = grantsResult.exceptionOrNull()?.let { failure ->
+                when {
+                    isMissingLanSupport(failure) -> "共享内核还没有 lan.* 接口，暂不能读取授权列表；升级内核后自动恢复。"
+                    else -> "授权列表读取失败：${describe(failure)}"
+                }
+            }
+            val auditError = auditResult.exceptionOrNull()?.let { failure ->
+                if (isMissingLanSupport(failure)) null else "审计记录读取失败：${describe(failure)}"
+            }
+            updateLan {
+                it.copy(
+                    loaded = true,
+                    loading = false,
+                    error = if (identityResult.isFailure && grantsResult.isFailure && !coreSupportsLan) {
+                        "共享内核仍是 0.13.0：LAN 身份用本机缓存，加入与摘要需要 0.14.0。"
+                    } else {
+                        null
+                    },
+                    identity = identity,
+                    identityError = identityError,
+                    coreSupportsLan = coreSupportsLan,
+                    grants = grants,
+                    grantViews = lanGrantViews(grants, pairs),
+                    grantsError = grantsError,
+                    pairs = pairs,
+                    audit = auditResult.getOrDefault(emptyList()),
+                    auditError = auditError,
+                )
+            }
+        }
+    }
+
+    fun saveLanIdentity(rawName: String) {
+        val name = rawName.trim()
+        if (name.isEmpty() || name.length > 60) {
+            updateLan { it.copy(identityError = "设备名需为 1..60 个字符。") }
+            return
+        }
+        updateLan { it.copy(identitySaving = true, identityError = null) }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.lanSaveIdentity(name) }
+            }.onSuccess { device ->
+                val identity = lanLocalIdentity.copy(
+                    deviceId = device.deviceId.ifBlank { lanLocalIdentity.deviceId },
+                    name = device.name.ifBlank { name },
+                    updatedAt = device.updatedAt,
+                )
+                refreshLanIdentityCache(identity)
+                updateLan { it.copy(identitySaving = false, identity = identity, identityError = null) }
+                showNotice("设备名已保存。")
+            }.onFailure { failure ->
+                if (isMissingLanSupport(failure)) {
+                    val identity = lanLocalIdentity.copy(name = name)
+                    refreshLanIdentityCache(identity)
+                    updateLan { it.copy(identitySaving = false, identity = identity, identityError = null) }
+                    showNotice("已保存到本机；共享内核升级到 0.14.0 后会写入内核记录。")
+                } else {
+                    updateLan { it.copy(identitySaving = false, identityError = "设备名保存失败：${describe(failure)}") }
+                }
+            }
+        }
+    }
+
+    fun saveLanAccount(rawEmail: String, rawDisplayName: String) {
+        val email = rawEmail.trim()
+        val displayName = rawDisplayName.trim()
+        if (!EMAIL_PATTERN.matches(email)) {
+            updateLan { it.copy(identityError = "邮箱格式不正确。") }
+            return
+        }
+        if (displayName.length > 60) {
+            updateLan { it.copy(identityError = "显示名最多 60 个字符。") }
+            return
+        }
+        updateLan { it.copy(accountSaving = true, identityError = null) }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.lanSaveAccount(email, displayName) }
+            }.onSuccess { account ->
+                val identity = lanLocalIdentity.copy(
+                    accountEmail = account?.email ?: email,
+                    accountDisplayName = account?.displayName ?: displayName,
+                )
+                refreshLanIdentityCache(identity)
+                updateLan { it.copy(accountSaving = false, identity = identity, identityError = null) }
+                showNotice("账号标签已保存；发现广播会显示这个标签。")
+            }.onFailure { failure ->
+                if (isMissingLanSupport(failure)) {
+                    val identity = lanLocalIdentity.copy(accountEmail = email, accountDisplayName = displayName)
+                    refreshLanIdentityCache(identity)
+                    updateLan { it.copy(accountSaving = false, identity = identity, identityError = null) }
+                    showNotice("已保存到本机；共享内核升级到 0.14.0 后会写入内核记录。")
+                } else {
+                    updateLan { it.copy(accountSaving = false, identityError = "账号标签保存失败：${describe(failure)}") }
+                }
+            }
+        }
+    }
+
+    fun clearLanAccount() {
+        updateLan { it.copy(accountSaving = true, identityError = null) }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.lanClearAccount() }
+            }.onSuccess {
+                val identity = lanLocalIdentity.copy(accountEmail = "", accountDisplayName = "")
+                refreshLanIdentityCache(identity)
+                updateLan { it.copy(accountSaving = false, identity = identity, identityError = null) }
+                showNotice("已清除账号标签。")
+            }.onFailure { failure ->
+                if (isMissingLanSupport(failure)) {
+                    val identity = lanLocalIdentity.copy(accountEmail = "", accountDisplayName = "")
+                    refreshLanIdentityCache(identity)
+                    updateLan { it.copy(accountSaving = false, identity = identity, identityError = null) }
+                    showNotice("已清除本机缓存；升级内核后再同步清空内核记录。")
+                } else {
+                    updateLan { it.copy(accountSaving = false, identityError = "清除失败：${describe(failure)}") }
+                }
+            }
+        }
+    }
+
+    private fun buildLanDiscovery(): LanDiscoveryController = LanDiscoveryController(
+        scope = viewModelScope,
+        registry = lanPeerRegistry,
+        beaconProvider = { currentLanBeacon() },
+        onPeers = { peers -> updateLan { it.copy(peers = peers) } },
+        onWarning = { warning -> updateLan { it.copy(discoveryWarning = warning) } },
+        transport = lanTransport,
+    )
+
+    private fun currentLanBeacon(): LanBeacon? {
+        val identity = lanLocalIdentity
+        if (identity.deviceId.isBlank() || identity.name.isBlank()) return null
+        return LanBeacon(
+            proto = LanContract.PROTO,
+            deviceId = identity.deviceId,
+            name = identity.name,
+            account = identity.accountEmail.takeIf { it.isNotBlank() },
+            app = LanContract.APP_NAME,
+            version = BuildConfig.VERSION_NAME,
+            // Android 不托管任何项目；0 让桌面端明确忽略为可加入对象。
+            pairPort = 0,
+            projectCount = 0,
+        )
+    }
+
+    /** 进入协作页时调用；重复调用幂等。 */
+    fun startLanDiscovery() {
+        if (lanStores == null) {
+            updateLan { it.copy(discoveryWarning = "预览环境没有本机存储，发现与配对不可用。") }
+            return
+        }
+        if (lanLocalIdentity.deviceId.isBlank()) {
+            lanLocalIdentity = lanStores.identity.load()
+        }
+        lanPeerRegistry.setSelfDeviceId(lanLocalIdentity.deviceId)
+        val controller = lanDiscovery ?: buildLanDiscovery().also { lanDiscovery = it }
+        if (controller.isRunning) {
+            updateLan { it.copy(discovering = true) }
+            return
+        }
+        val started = controller.start()
+        updateLan { state ->
+            state.copy(
+                discovering = started,
+                discoveryWarning = if (started) {
+                    null
+                } else {
+                    state.discoveryWarning ?: "无法在本机打开 UDP ${LanContract.DISCOVERY_PORT}，局域网发现不可用。"
+                },
+            )
+        }
+        if (started) controller.tick()
+    }
+
+    /** 离开协作页时调用：停发广播、停收报文。 */
+    fun stopLanDiscovery() {
+        lanDiscovery?.stop()
+        updateLan { it.copy(discovering = false) }
+    }
+
+    /** 应用回到前台：只有协作页仍然可见时才恢复监听，避免后台常驻广播。 */
+    fun onAppForeground() {
+        if (_state.value.workspace?.moduleId == WorkModules.collaboration.id) {
+            startLanDiscovery()
+        }
+    }
+
+    /** 应用进入后台：立即停掉 UDP 广播与监听。 */
+    fun onAppBackground() {
+        stopLanDiscovery()
+    }
+
+    fun refreshLanDiscovery() {
+        lanDiscovery?.refreshNow()
+        updateLan { it.copy(peers = lanPeerRegistry.snapshot(System.currentTimeMillis())) }
+    }
+
+    fun openLanJoin(peer: LanPeer) {
+        updateLan { it.copy(joinPeer = peer, joinCode = "", joinError = null) }
+    }
+
+    fun closeLanJoin() {
+        updateLan { it.copy(joinPeer = null, joinCode = "", joinError = null) }
+    }
+
+    fun setLanJoinCode(value: String) {
+        updateLan { it.copy(joinCode = value, joinError = null) }
+    }
+
+    fun confirmLanJoin() {
+        val lan = _state.value.lan
+        val peer = lan.joinPeer ?: return
+        val service = lanStores?.let { stores ->
+            LanPairingService(
+                client = lanClient,
+                vault = stores.vault,
+                pairs = stores.pairs,
+                importGrant = { params -> repository.lanImportGrant(params) },
+            )
+        }
+        if (service == null) {
+            updateLan { it.copy(joinError = "预览环境没有本机存储，无法保存配对密钥。") }
+            return
+        }
+        if (lan.joining) return
+        updateLan { it.copy(joining = true, joinError = null) }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    service.pair(peer = peer, rawCode = lan.joinCode, identity = lanLocalIdentity)
+                }
+            }.onSuccess { pairing ->
+                updateLan { it.copy(joining = false, joinPeer = null, joinCode = "") }
+                showNotice("已加入《${pairing.projectTitle}》；这是只读授权。")
+                loadLan(force = true)
+                openLanSummary(pairing.grantId)
+            }.onFailure { failure ->
+                updateLan { it.copy(joining = false, joinError = lanFailure(failure)) }
+            }
+        }
+    }
+
+    fun openLanSummary(grantId: String) {
+        val service = lanStores?.let { stores ->
+            LanSummaryService(client = lanClient, vault = stores.vault, pairs = stores.pairs)
+        }
+        val token = ++lanSummaryToken
+        if (service == null) {
+            updateLan { it.copy(summaryGrantId = grantId, summaryError = "预览环境没有本机存储，无法读取摘要。") }
+            return
+        }
+        updateLan {
+            it.copy(summaryGrantId = grantId, summary = null, summaryLoading = true, summaryError = null)
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { service.load(grantId) }
+            }.onSuccess { summary ->
+                if (token != lanSummaryToken) return@onSuccess
+                val pairs = lanStores?.let { stores ->
+                    runCatching { withContext(Dispatchers.IO) { stores.pairs.all() } }.getOrNull()
+                }
+                updateLan { current ->
+                    val refreshed = pairs ?: current.pairs
+                    current.copy(
+                        summary = summary,
+                        summaryLoading = false,
+                        summaryError = null,
+                        pairs = refreshed,
+                        grantViews = lanGrantViews(current.grants, refreshed),
+                    )
+                }
+            }.onFailure { failure ->
+                if (token != lanSummaryToken) return@onFailure
+                updateLan { it.copy(summaryLoading = false, summaryError = lanFailure(failure)) }
+            }
+        }
+    }
+
+    fun retryLanSummary() {
+        _state.value.lan.summaryGrantId?.let(::openLanSummary)
+    }
+
+    fun closeLanSummary() {
+        lanSummaryToken++
+        updateLan { it.copy(summaryGrantId = null, summary = null, summaryLoading = false, summaryError = null) }
+    }
+
+    fun revokeLanGrant(grantId: String) {
+        val grant = _state.value.lan.grants.firstOrNull { it.grantId == grantId } ?: return
+        if (grant.revoked || _state.value.lan.revokingGrantId != null) return
+        updateLan { it.copy(revokingGrantId = grantId, grantsError = null) }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.lanRevokeGrant(grant.projectId, grantId) }
+            }.onSuccess {
+                runCatching { lanStores?.vault?.delete(grantId) }
+                runCatching { lanStores?.pairs?.delete(grantId) }
+                updateLan { it.copy(revokingGrantId = null) }
+                showNotice("已撤销《${grant.projectTitle}》的授权；本机密钥已删除。")
+                loadLan(force = true)
+            }.onFailure { failure ->
+                updateLan {
+                    it.copy(revokingGrantId = null, grantsError = "撤销失败：${lanFailure(failure)}")
+                }
+            }
+        }
+    }
+
     private fun describe(failure: Throwable): String = when (failure) {
         is CoreException -> {
             val base = if (failure.code.isBlank()) {
@@ -4237,6 +4662,8 @@ data class AppUiState(
     val ai: AiUiState = AiUiState(),
     /** M4.2：计算任务（只读）列表与展开的日志详情。 */
     val jobs: JobsUiState = JobsUiState(),
+    /** M4.3：局域网协作页（发现、加入、只读摘要）；托管与转让仍是桌面端专属。 */
+    val lan: LanUiState = LanUiState(),
 )
 
 data class LaunchUiState(
@@ -4303,6 +4730,50 @@ data class JobsUiState(
     /** 展开卡片展示的记录：优先取 `jobs.get` 的最新结果，否则退回列表项。 */
     fun record(id: String): ComputeJob? =
         detail?.takeIf { it.id == id } ?: items.firstOrNull { it.id == id }
+}
+
+/**
+ * M4.3 局域网协作的界面状态。
+ *
+ * Android 只做三件事：发现同一网段的桌面端、凭 8 位加入码换取只读授权、用
+ * HMAC 签名读取项目摘要。托管、邀请生成、所有权转让全部留在桌面端。
+ * 配对密钥只写 Android Keystore，这里只有布尔值 [LanGrantView.secretAvailable]。
+ */
+data class LanUiState(
+    val loaded: Boolean = false,
+    val loading: Boolean = false,
+    val error: String? = null,
+    /** 本机身份：设备名与可选账号标签。 */
+    val identity: LanLocalIdentity = LanLocalIdentity(),
+    val identityError: String? = null,
+    val identitySaving: Boolean = false,
+    val accountSaving: Boolean = false,
+    /** 共享内核是否带 `lan.*`；0.13.0 时为 false，只显示本机缓存并禁用加入。 */
+    val coreSupportsLan: Boolean = true,
+    val grants: List<LanGrant> = emptyList(),
+    val grantViews: List<LanGrantView> = emptyList(),
+    val grantsError: String? = null,
+    val pairs: List<LanPairing> = emptyList(),
+    val audit: List<LanAuditEvent> = emptyList(),
+    val auditError: String? = null,
+    val discovering: Boolean = false,
+    val peers: List<LanPeer> = emptyList(),
+    val discoveryWarning: String? = null,
+    val joining: Boolean = false,
+    val joinPeer: LanPeer? = null,
+    val joinCode: String = "",
+    val joinError: String? = null,
+    val revokingGrantId: String? = null,
+    val summaryGrantId: String? = null,
+    val summary: LanSummary? = null,
+    val summaryLoading: Boolean = false,
+    val summaryError: String? = null,
+) {
+    /** 未撤销的只读授权数量。 */
+    val activeGrantCount: Int get() = grants.count { !it.revoked }
+
+    /** 已经配对的设备数量（含已撤销，用于展示历史）。 */
+    val pairedCount: Int get() = grants.size
 }
 
 /**

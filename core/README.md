@@ -733,6 +733,53 @@ Artifacts for 0.12.0: `sciark_core.dll` 17,524,421 B SHA256
 JNI arm64 12,957,160 B / x86_64 12,855,008 B. No new C ABI export: both methods travel
 through `dispatch`.
 
+## M4.3: LAN collaboration records
+
+M4.3 shipped `core.version` `0.14.0` (contract still `1`). The core persists the durable
+half of LAN collaboration only: discovery (UDP 47899), pairing
+(`POST /sciark-lan/v1/pair`), the 32-byte pairing secret and the HMAC-signed reads stay
+client-side, and no secret ever reaches this layer.
+
+- **`lan.identity` / `lan.saveIdentity`** — `{}` → `{device, account}` creates the local
+  device row on the first call (default name `SciArk`) and returns the single account
+  label or `null`; `{name}` renames it with a `1..60` character trimmed name.
+- **`lan.saveAccount` / `lan.clearAccount`** — the single `{email, displayName}` label
+  (`email` must match `^[^@\s]+@[^@\s]+\.[^@\s]+$` and be ≤200 chars, `displayName` may
+  be empty and is ≤60); clearing and re-saving are both idempotent.
+- **`lan.createInvite`** — `{projectId, role, ttlMinutes?}` → `{invite}`. Only
+  `role:"participant"` is accepted (one owner), the TTL is `5..1440` minutes (default
+  `10`) and the eight-character code is drawn from
+  `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, returned exactly once: the table stores only the
+  SHA-256 hex of the normalised code.
+- **`lan.redeemInvite`** — `{inviteId, code, peer:{deviceId, name, account?}}` →
+  `{grant, projectId, projectTitle}`. Codes are upper-cased and stripped of spaces and
+  dashes before a constant-time comparison; expired, wrong and already-used codes are
+  `invalid_params` with `invite code expired` / `invite code does not match` /
+  `invite code already used`, in that order. A successful redemption marks the invite
+  used, inserts the `participant` grant and appends `invite.redeemed` in one transaction.
+- **`lan.importGrant` / `lan.grants`** — the guest's local copy of a host grant; a
+  re-import refreshes the project/title/role/device fields but keeps `createdAt`,
+  `revokedAt` and `lastSeenAt`. `lan.grants` is newest first and optionally scoped to one
+  project.
+- **`lan.revokeGrant` / `lan.transferOwnership`** — revocation stamps `revokedAt` once
+  and is idempotent. A transfer must be requested by the project's current owner for an
+  active grant in the same project; the target becomes `owner`, every other owner row
+  becomes `participant`, and `{ownerGrantId, previousOwnerGrantId}` is returned.
+- **`lan.audit`** — newest first, `limit` default `50` / max `200`. Events are
+  `invite.created`, `invite.redeemed`, `grant.imported`, `grant.revoked` and
+  `ownership.transferred`; details name ids and roles only, never codes or hashes.
+
+Five additive tables carry the records: `lan_identity`, `lan_account` (one row),
+`lan_invites`, `lan_grants` and `lan_audit`, created lazily by the write paths like the
+other milestones. `lastSeenAt` stays `null` in M4.3 because no heartbeat RPC exists yet.
+
+Verification: `cargo test --offline` **344 passed** (97 lib + 14 contract + 7 ffi +
+9/9/8/10/9/7/5/8 per contract mate + 5/13/19/23/14/34/13/40 per milestone suite);
+`cargo fmt --all --check` and `cargo clippy --offline --all-targets -- -D warnings`
+clean; `tests/m4_3.rs` (40 checks) and
+`platforms/shared/native-m4_3.sample.json` pin the wire shapes. The only new crate is
+`sha2 0.10` (already in the lockfile) for the invite-code hash; the C ABI is unchanged.
+
 ### Environment caveat
 
 On this development machine the local security software (Huorong HipsTray and

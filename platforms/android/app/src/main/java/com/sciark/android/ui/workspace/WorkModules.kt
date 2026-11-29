@@ -70,8 +70,8 @@ object WorkModules {
         code = "CO",
         title = "协作与审阅",
         shortTitle = "协作",
-        description = "批注、审阅与项目共享",
-        status = ModuleStatus.PLANNED,
+        description = "局域网发现、凭加入码换取只读授权并查看项目摘要；托管与转让仅在桌面端",
+        status = ModuleStatus.M4_ACTIVE,
     )
 
     val settings = WorkModule(

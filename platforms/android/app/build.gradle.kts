@@ -15,8 +15,8 @@ android {
         applicationId = "com.sciark.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.7.0"
     }
 
     buildTypes {
@@ -36,6 +36,8 @@ android {
 
     buildFeatures {
         compose = true
+        // M4.3：局域网公告里的版本号取 BuildConfig.VERSION_NAME。
+        buildConfig = true
     }
 
     packaging {

@@ -205,12 +205,14 @@ public sealed partial class WorkspacePage : Page
         var isWorkbench = module.Number == "00";
         var isLiterature = module.Number == "02";
         var isWriting = module.Number == "06";
+        var isLan = module.Number == "08";
         var isCompute = module.Number == "10";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
+        LanPanel.Visibility = isLan ? Visibility.Visible : Visibility.Collapsed;
         ComputeJobsPanel.Visibility = isCompute ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isCompute
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -243,7 +245,12 @@ public sealed partial class WorkspacePage : Page
             _ = OpenComputePanelAsync();
         }
 
-        if (!isWorkbench && !isLiterature && !isWriting)
+        if (isLan)
+        {
+            _ = OpenLanPanelAsync();
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -275,6 +282,24 @@ public sealed partial class WorkspacePage : Page
         catch (Exception ex)
         {
             ComputeJobsPanel.ShowPanelError($"计算任务面板加载失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>Opens the LAN collaboration panel; pairing/identity failures surface inside it.</summary>
+    private async Task OpenLanPanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await LanPanel.OpenProjectAsync(_args.Project, _dataDir);
+        }
+        catch (Exception ex)
+        {
+            LanPanel.ShowPanelError($"局域网协作面板加载失败：{ex.Message}");
         }
     }
 
@@ -383,6 +408,11 @@ public sealed partial class WorkspacePage : Page
         if (ComputeJobsPanel.Visibility == Visibility.Visible)
         {
             await OpenComputePanelAsync();
+        }
+
+        if (LanPanel.Visibility == Visibility.Visible)
+        {
+            await OpenLanPanelAsync();
         }
     }
 

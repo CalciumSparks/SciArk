@@ -1,0 +1,287 @@
+{
+  "contract": 1,
+  "version": "0.14.0",
+  "note": "M4.3 LAN collaboration records. The core stores the local device identity, the account label, invite hashes, the grant ledger and the audit trail. Discovery, pairing, the 32-byte pairing secret and the HMAC-signed reads are client-side (UDP 47899, POST /sciark-lan/v1/pair); the core never sees a secret. Invite codes are returned once by lan.createInvite and only their SHA-256 hex is stored. This file is illustrative, not executable: all ids, codes and timestamps are examples.",
+  "requests": [
+    {
+      "id": "version",
+      "method": "core.version",
+      "params": {}
+    },
+    {
+      "id": "identity",
+      "method": "lan.identity",
+      "params": {}
+    },
+    {
+      "id": "rename",
+      "method": "lan.saveIdentity",
+      "params": {
+        "name": "Field Mac"
+      }
+    },
+    {
+      "id": "account",
+      "method": "lan.saveAccount",
+      "params": {
+        "email": "ada@example.org",
+        "displayName": "Ada"
+      }
+    },
+    {
+      "id": "clear-account",
+      "method": "lan.clearAccount",
+      "params": {}
+    },
+    {
+      "id": "invite",
+      "method": "lan.createInvite",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "role": "participant",
+        "ttlMinutes": 10
+      }
+    },
+    {
+      "id": "redeem",
+      "method": "lan.redeemInvite",
+      "params": {
+        "inviteId": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "code": "K7HM-2QXP",
+        "peer": {
+          "deviceId": "b7d4e2f0-2a19-4c6e-8f31-9d5a0c3e7b22",
+          "name": "Guest Laptop",
+          "account": "guest@example.org"
+        }
+      }
+    },
+    {
+      "id": "import",
+      "method": "lan.importGrant",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "projectTitle": "Dose-response study",
+        "grant": {
+          "grantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+          "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+          "role": "participant",
+          "hostDeviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77",
+          "hostName": "Lab Workstation",
+          "peerEmail": "ada@example.org"
+        }
+      }
+    },
+    {
+      "id": "grants",
+      "method": "lan.grants",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11"
+      }
+    },
+    {
+      "id": "revoke",
+      "method": "lan.revokeGrant",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "grantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55"
+      }
+    },
+    {
+      "id": "transfer",
+      "method": "lan.transferOwnership",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "toGrantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+        "actorDeviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77"
+      }
+    },
+    {
+      "id": "audit",
+      "method": "lan.audit",
+      "params": {
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "limit": 50
+      }
+    }
+  ],
+  "examples": {
+    "version": {
+      "version": "0.14.0",
+      "contract": 1
+    },
+    "identity": {
+      "device": {
+        "deviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77",
+        "name": "SciArk",
+        "createdAt": "2026-11-29T09:12:00.104Z",
+        "updatedAt": "2026-11-29T09:12:00.104Z"
+      },
+      "account": null
+    },
+    "identity_renamed": {
+      "device": {
+        "deviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77",
+        "name": "Field Mac",
+        "createdAt": "2026-11-29T09:12:00.104Z",
+        "updatedAt": "2026-11-29T09:13:41.220Z"
+      }
+    },
+    "account_saved": {
+      "account": {
+        "email": "ada@example.org",
+        "displayName": "Ada",
+        "updatedAt": "2026-11-29T09:14:02.781Z"
+      }
+    },
+    "account_cleared": {
+      "account": null
+    },
+    "invite_created": {
+      "invite": {
+        "inviteId": "6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "role": "participant",
+        "code": "K7HM2QXP",
+        "expiresAt": "2026-11-29T09:24:05.310Z"
+      }
+    },
+    "invite_redeemed": {
+      "grant": {
+        "grantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "projectTitle": "Dose-response study",
+        "role": "participant",
+        "deviceId": "b7d4e2f0-2a19-4c6e-8f31-9d5a0c3e7b22",
+        "deviceName": "Guest Laptop",
+        "accountEmail": "guest@example.org",
+        "createdAt": "2026-11-29T09:16:44.913Z",
+        "revokedAt": null,
+        "lastSeenAt": null
+      },
+      "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+      "projectTitle": "Dose-response study"
+    },
+    "grant_imported": {
+      "grant": {
+        "grantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "projectTitle": "Dose-response study",
+        "role": "participant",
+        "deviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77",
+        "deviceName": "Lab Workstation",
+        "accountEmail": "ada@example.org",
+        "createdAt": "2026-11-29T09:18:07.402Z",
+        "revokedAt": null,
+        "lastSeenAt": null
+      }
+    },
+    "grants_list": {
+      "grants": [
+        {
+          "grantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+          "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+          "projectTitle": "Dose-response study",
+          "role": "participant",
+          "deviceId": "b7d4e2f0-2a19-4c6e-8f31-9d5a0c3e7b22",
+          "deviceName": "Guest Laptop",
+          "accountEmail": "guest@example.org",
+          "createdAt": "2026-11-29T09:16:44.913Z",
+          "revokedAt": null,
+          "lastSeenAt": null
+        }
+      ]
+    },
+    "grant_revoked": {
+      "grant": {
+        "grantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+        "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+        "projectTitle": "Dose-response study",
+        "role": "participant",
+        "deviceId": "b7d4e2f0-2a19-4c6e-8f31-9d5a0c3e7b22",
+        "deviceName": "Guest Laptop",
+        "accountEmail": "guest@example.org",
+        "createdAt": "2026-11-29T09:16:44.913Z",
+        "revokedAt": "2026-11-29T09:20:35.118Z",
+        "lastSeenAt": null
+      }
+    },
+    "ownership_transferred": {
+      "ownerGrantId": "f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55",
+      "previousOwnerGrantId": "owner-grant-id"
+    },
+    "audit_events": {
+      "events": [
+        {
+          "eventId": "9a7e4c21-3f0b-4d8a-b6e2-1c5d7f9a0b33",
+          "at": "2026-11-29T09:21:10.004Z",
+          "event": "ownership.transferred",
+          "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+          "deviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77",
+          "detail": "ownership transferred from grant owner-grant-id to grant f3a1c9d8-5b2e-4a7c-9e10-6c4d2b8f1a55"
+        },
+        {
+          "eventId": "4b2d8e60-1c9a-4f3e-8d75-0e6a2c4b8f11",
+          "at": "2026-11-29T09:16:44.913Z",
+          "event": "invite.redeemed",
+          "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+          "deviceId": "b7d4e2f0-2a19-4c6e-8f31-9d5a0c3e7b22",
+          "detail": "invite 6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33 redeemed by device b7d4e2f0-2a19-4c6e-8f31-9d5a0c3e7b22"
+        },
+        {
+          "eventId": "d5c0a7b3-6e4f-4a19-9c28-7b3e1f5d0a66",
+          "at": "2026-11-29T09:14:05.310Z",
+          "event": "invite.created",
+          "projectId": "0ac4b1f0-0e2f-4f5e-9d3a-6b0d5f4c1a11",
+          "deviceId": "c1e9f4a2-7d3b-4f8e-a5c6-2b0d9e1f3a77",
+          "detail": "invite 6f0c2a54-6a18-4b1e-9c9f-0a4b7c5d2e33 created with role participant"
+        }
+      ]
+    }
+  },
+  "errors": {
+    "invalid_role": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "params.role must be \"participant\": one owner only"
+    },
+    "invalid_ttl": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "params.ttlMinutes must be an integer between 5 and 1440"
+    },
+    "unknown_project": {
+      "code": "CORE_NOT_FOUND",
+      "message": "project not found in the native database: 00000000-0000-4000-8000-000000000000"
+    },
+    "unknown_invite": {
+      "code": "CORE_NOT_FOUND",
+      "message": "invite not found: 00000000-0000-4000-8000-000000000000"
+    },
+    "expired_code": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "invite code expired"
+    },
+    "wrong_code": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "invite code does not match"
+    },
+    "used_code": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "invite code already used"
+    },
+    "not_the_owner": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "actor is not the owner"
+    },
+    "revoked_target": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "target grant is revoked"
+    },
+    "unknown_grant": {
+      "code": "CORE_NOT_FOUND",
+      "message": "grant not found: 00000000-0000-4000-8000-000000000000"
+    },
+    "invalid_audit_limit": {
+      "code": "CORE_INVALID_PARAMS",
+      "message": "params.limit must be an integer between 1 and 200"
+    }
+  }
+}

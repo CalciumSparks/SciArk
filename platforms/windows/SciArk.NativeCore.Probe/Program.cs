@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using SciArk.NativeCore;
@@ -39,6 +40,42 @@ static bool Throws<TException>(Action action)
     catch
     {
         return false;
+    }
+}
+
+// Returns the core error code of a failing lan.* call, or null when the call succeeded.
+static string? LanErrorCode(Action action)
+{
+    try
+    {
+        action();
+        return null;
+    }
+    catch (NativeCoreException ex)
+    {
+        return ex.Code;
+    }
+    catch (Exception)
+    {
+        return "exception";
+    }
+}
+
+// Returns the core error message of a failing lan.* call, or null when the call succeeded.
+static string? LanErrorMessage(Action action)
+{
+    try
+    {
+        action();
+        return null;
+    }
+    catch (NativeCoreException ex)
+    {
+        return ex.Message;
+    }
+    catch (Exception ex)
+    {
+        return ex.Message;
     }
 }
 
@@ -3293,6 +3330,499 @@ if (status.IsReady)
             Check("jobs.* RPCs are implemented (core >= 0.13.0)", false,
                 $"code={ex.Code} message={ex.Message}");
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// M4.3 LAN collaboration: beacon budget, discovery TTL, HMAC signing, invite board, DPAPI grant
+// secrets, and a full loopback pair + signed summary run against LanHostService.
+// The lan.* RPC checks below need core >= 0.14.0; older cores announce a SKIP instead of failing.
+// ---------------------------------------------------------------------------------------------
+
+var beaconSample = new LanBeacon
+{
+    DeviceId = "probe-device-01",
+    Name = "探针工作站",
+    Account = "probe@example.org",
+    Version = "0.1.0",
+    PairPort = 47900,
+    ProjectCount = 2
+};
+
+var beaconSerialized = LanBeaconCodec.TrySerialize(beaconSample, out var beaconJson, out var beaconSerializeError);
+var beaconBytes = beaconJson is null ? 0 : Encoding.UTF8.GetByteCount(beaconJson);
+Check("lan beacon serializes within the 1200-byte budget",
+    beaconSerialized && beaconBytes is > 0 and <= LanBeaconCodec.MaxBytes,
+    beaconSerializeError ?? $"bytes={beaconBytes}");
+
+LanBeacon? parsedBeacon = null;
+var beaconRoundTrip = beaconSerialized
+    && LanBeaconCodec.TryParse(beaconJson, out parsedBeacon, out _)
+    && parsedBeacon is not null;
+Check("lan beacon round-trips proto/app/device/port",
+    beaconRoundTrip
+    && parsedBeacon!.Proto == LanBeaconCodec.Protocol
+    && parsedBeacon.App == LanBeaconCodec.AppName
+    && parsedBeacon.DeviceId == beaconSample.DeviceId
+    && parsedBeacon.PairPort == 47900,
+    beaconRoundTrip ? null : "beacon.parse failed");
+
+var foreignBeaconJson = beaconJson?.Replace(LanBeaconCodec.Protocol, "sciark-lan@2", StringComparison.Ordinal);
+Check("lan beacon rejects a foreign protocol version",
+    foreignBeaconJson is not null && !LanBeaconCodec.TryParse(foreignBeaconJson, out _, out _));
+
+var oversizedBeacon = new LanBeacon { DeviceId = "probe-device-02", Name = new string('长', 700), PairPort = 47901 };
+Check("lan beacon rejects a payload beyond 1200 bytes",
+    !LanBeaconCodec.TrySerialize(oversizedBeacon, out _, out _));
+
+Check("lan codes normalize separators and reject ambiguous glyphs",
+    LanCodes.Normalize(" abcd-2345 ") == "ABCD2345"
+    && LanCodes.IsWellFormed("ABCD2345")
+    && !LanCodes.IsWellFormed("ABCDI23O")
+    && LanCodes.Format("ABCD2345") == "ABCD-2345");
+
+var peerTracker = new LanPeerTracker();
+var trackerNow = DateTimeOffset.UtcNow;
+var trackerTtl = TimeSpan.FromSeconds(15);
+var sawOwnBeacon = peerTracker.Observe(
+    beaconSample,
+    new IPEndPoint(IPAddress.Loopback, LanBeaconCodec.DiscoveryPort),
+    trackerNow,
+    beaconSample.DeviceId,
+    trackerTtl);
+var remoteBeacon = new LanBeacon
+{
+    DeviceId = "probe-peer-device",
+    Name = "隔壁的机器",
+    App = LanBeaconCodec.AppName,
+    Proto = LanBeaconCodec.Protocol,
+    Version = "0.1.0",
+    PairPort = 47901,
+    ProjectCount = 1
+};
+var sawRemoteBeacon = peerTracker.Observe(
+    remoteBeacon,
+    new IPEndPoint(IPAddress.Parse("192.168.1.20"), LanBeaconCodec.DiscoveryPort),
+    trackerNow,
+    beaconSample.DeviceId,
+    trackerTtl);
+Check("lan discovery ignores the local device and keeps a remote peer",
+    !sawOwnBeacon && sawRemoteBeacon && peerTracker.Count == 1,
+    $"own={sawOwnBeacon} remote={sawRemoteBeacon} count={peerTracker.Count}");
+
+var peersNow = peerTracker.Snapshot(trackerNow, trackerTtl).Count;
+var peersAfterTtl = peerTracker.Snapshot(trackerNow.AddSeconds(16), trackerTtl).Count;
+Check("lan discovery expires peers seen more than 15 s ago",
+    peersNow == 1 && peersAfterTtl == 0,
+    $"now={peersNow} after16s={peersAfterTtl}");
+
+var signingTimestamp = LanSigning.NowUnix().ToString(CultureInfo.InvariantCulture);
+var signingPath = "/sciark-lan/v1/summary?projectId=probe-project";
+var signingSecret = LanSecrets.Create();
+var signingGrant = "probe-grant-signing";
+var signingHex = LanSigning.ComputeHex(signingSecret, signingGrant, signingTimestamp, "GET", signingPath);
+Check("lan summary HMAC verifies the signed target and rejects a tampered path",
+    LanSigning.VerifyHex(signingSecret, signingGrant, signingTimestamp, "GET", signingPath, signingHex)
+    && !LanSigning.VerifyHex(signingSecret, signingGrant, signingTimestamp, "GET", signingPath + "&peer=1", signingHex));
+
+var staleTimestamp = (LanSigning.NowUnix() - 400).ToString(CultureInfo.InvariantCulture);
+Check("lan timestamps outside ±300 s count as stale",
+    LanSigning.IsTimestampFresh(signingTimestamp, LanSigning.NowUnix())
+    && !LanSigning.IsTimestampFresh(staleTimestamp, LanSigning.NowUnix()));
+
+Check("lan grant secrets are 32 bytes of base64 and malformed values are refused",
+    LanSecrets.IsWellFormed(LanSecrets.Create()) && !LanSecrets.IsWellFormed("not-base64"));
+
+var inviteBoard = new LanInviteBoard();
+var boardNow = DateTimeOffset.UtcNow;
+inviteBoard.Track(
+    new LanInvite
+    {
+        InviteId = "probe-invite-board",
+        ProjectId = "probe-project-board",
+        Role = LanRoles.Participant,
+        Code = "PRBE2345",
+        ExpiresAt = boardNow.AddMinutes(10).ToString("O")
+    },
+    "Board project",
+    boardNow);
+var boardResolved = inviteBoard.TryResolve("prbe 2345", boardNow, out var boardEntry, out var boardResolveError);
+var boardMismatch = inviteBoard.TryResolve("ZZZZ2345", boardNow, out _, out var boardMismatchError);
+Check("invite board resolves a spaced/lowercase code and reports a mismatch",
+    boardResolved && boardResolveError == LanInviteError.None && boardEntry?.InviteId == "probe-invite-board"
+    && !boardMismatch && boardMismatchError == LanInviteError.Unknown,
+    $"resolved={boardResolved} mismatch={boardMismatchError}");
+
+inviteBoard.Track(
+    new LanInvite
+    {
+        InviteId = "probe-invite-expired",
+        ProjectId = "probe-project-board",
+        Role = LanRoles.Participant,
+        Code = "ZZZZ2345",
+        ExpiresAt = boardNow.AddMinutes(-1).ToString("O")
+    },
+    now: boardNow);
+var boardExpired = inviteBoard.TryResolve("ZZZZ2345", boardNow, out _, out var boardExpiredError);
+Check("invite board reports an expired code", !boardExpired && boardExpiredError == LanInviteError.Expired, boardExpiredError.ToString());
+
+// The DPAPI fixture lives under the probe data dir (or the working directory) so the check also
+// runs in a sandboxed CI process that cannot create directories under %TEMP%.
+var secretProbeRoot = Environment.GetEnvironmentVariable("SCIARK_DATA_DIR");
+if (string.IsNullOrWhiteSpace(secretProbeRoot))
+{
+    secretProbeRoot = Directory.GetCurrentDirectory();
+}
+
+var secretProbeDir = Path.Combine(secretProbeRoot, "probe-lan", Guid.NewGuid().ToString("N")[..8]);
+Directory.CreateDirectory(secretProbeDir);
+var dpapiGrantId = "probe-grant-" + Guid.NewGuid().ToString("N")[..10];
+var dpapiSecretValue = LanSecrets.Create();
+var dpapiPath = Path.Combine(secretProbeDir, LanSecretStore.FileNameFor(dpapiGrantId));
+var dpapiSaved = LanSecretStore.TrySave(dpapiGrantId, dpapiSecretValue, out var dpapiSaveError, dpapiPath);
+string? dpapiRoundTrip = null;
+var dpapiLoaded = dpapiSaved && LanSecretStore.TryLoad(dpapiGrantId, out dpapiRoundTrip, out _, dpapiPath);
+var dpapiPlaintextVisible = dpapiLoaded
+    && Encoding.ASCII.GetString(File.ReadAllBytes(dpapiPath)).Contains(dpapiSecretValue, StringComparison.Ordinal);
+var dpapiDeleted = dpapiSaved && LanSecretStore.TryDeleteFile(dpapiPath, out _) && !File.Exists(dpapiPath);
+try
+{
+    if (Directory.Exists(secretProbeDir))
+    {
+        Directory.Delete(secretProbeDir, recursive: true);
+    }
+}
+catch (IOException)
+{
+}
+catch (UnauthorizedAccessException)
+{
+}
+
+Check("lan grant secrets survive a DPAPI round-trip without plaintext on disk",
+    dpapiSaved && dpapiLoaded && dpapiRoundTrip == dpapiSecretValue && !dpapiPlaintextVisible && dpapiDeleted,
+    dpapiSaveError ?? "dpapi round-trip failed");
+
+// Loopback end-to-end: fake pairing/summary backend so the check runs without lan.* support, then
+// the guest client is exercised against the real HTTP endpoint (headers, signatures, timestamps).
+var hostPortProbe = new TcpListener(IPAddress.Loopback, 0);
+hostPortProbe.Start();
+var lanHostPort = ((IPEndPoint)hostPortProbe.LocalEndpoint).Port;
+hostPortProbe.Stop();
+
+var lanHostGrant = "probe-grant-" + Guid.NewGuid().ToString("N")[..12];
+var lanHostSecret = LanSecrets.Create();
+var lanHostProject = "probe-lan-project";
+var lanUpdatedAt = DateTimeOffset.UtcNow.ToString("O");
+var lanHostSummary = new LanSummaryResponse
+{
+    Project = new LanSummaryProject { Id = lanHostProject, Title = "探针协作课题", UpdatedAt = lanUpdatedAt },
+    Counts = new LanSummaryCounts { Papers = 2, Drafts = 1, Annotations = 3, Jobs = 0 },
+    RecentDrafts = [new LanSummaryDraft { Title = "Probe draft", UpdatedAt = lanUpdatedAt }]
+};
+
+using var lanHost = new LanHostService(new LanHostOptions
+{
+    PairHandler = request =>
+    {
+        if (LanCodes.Normalize(request.Code) != "PRBE2345")
+        {
+            throw new LanHostException(HttpStatusCode.BadRequest, "invite code does not match");
+        }
+
+        return new LanPairResponse
+        {
+            GrantId = lanHostGrant,
+            ProjectId = lanHostProject,
+            ProjectTitle = "探针协作课题",
+            Role = LanRoles.Participant,
+            HostDevice = new LanPairHostDevice { DeviceId = "probe-host-device", Name = "探针主机" },
+            Secret = lanHostSecret
+        };
+    },
+    SecretLookup = grant => string.Equals(grant, lanHostGrant, StringComparison.Ordinal) ? lanHostSecret : null,
+    GrantProjectLookup = grant => string.Equals(grant, lanHostGrant, StringComparison.Ordinal) ? lanHostProject : null,
+    IsGrantRevoked = _ => false,
+    SummaryBuilder = projectId => string.Equals(projectId, lanHostProject, StringComparison.Ordinal) ? lanHostSummary : null,
+    Port = lanHostPort
+});
+var lanHostStarted = lanHost.Start();
+var lanHostPortActual = lanHost.Port;
+
+using var lanGuest = new LanGuestClient { Timeout = TimeSpan.FromSeconds(10) };
+
+LanPairResponse? lanPairResponse = null;
+string? lanPairFailure = null;
+try
+{
+    lanPairResponse = await lanGuest.PairAsync(
+        "127.0.0.1",
+        lanHostPortActual,
+        "prbe-2345",
+        new LanPairDevice { DeviceId = "probe-guest-device", Name = "探针访客" },
+        new LanPeerAccount { Email = "guest@example.org", DisplayName = "访客" });
+}
+catch (Exception ex)
+{
+    lanPairFailure = ex.Message;
+}
+
+Check("pair endpoint hands the guest its grant secret",
+    lanHostStarted && lanPairResponse is not null
+    && lanPairResponse.Secret == lanHostSecret
+    && lanPairResponse.Role == LanRoles.Participant
+    && LanSecrets.IsWellFormed(lanPairResponse.Secret),
+    lanPairFailure ?? $"host={lanHostStarted}");
+
+LanSummaryResponse? lanSummaryResponse = null;
+string? lanSummaryFailure = null;
+try
+{
+    lanSummaryResponse = await lanGuest.FetchSummaryAsync(
+        "127.0.0.1", lanHostPortActual, lanHostGrant, lanHostSecret, lanHostProject);
+}
+catch (Exception ex)
+{
+    lanSummaryFailure = ex.Message;
+}
+
+Check("signed summary read returns counts and recent drafts",
+    lanSummaryResponse is not null
+    && lanSummaryResponse.Project.Id == lanHostProject
+    && lanSummaryResponse.Counts.Papers == 2
+    && lanSummaryResponse.Counts.Annotations == 3
+    && lanSummaryResponse.RecentDrafts.Count == 1
+    && lanSummaryResponse.RecentDrafts[0].Title == "Probe draft",
+    lanSummaryFailure);
+
+HttpStatusCode lanWrongSecretStatus = 0;
+try
+{
+    await lanGuest.FetchSummaryAsync("127.0.0.1", lanHostPortActual, lanHostGrant, LanSecrets.Create(), lanHostProject);
+}
+catch (LanClientException ex)
+{
+    lanWrongSecretStatus = ex.Status ?? 0;
+}
+
+Check("signed summary read rejects a wrong secret with 401",
+    lanWrongSecretStatus == HttpStatusCode.Unauthorized, $"status={(int)lanWrongSecretStatus}");
+
+HttpStatusCode lanUnknownGrantStatus = 0;
+try
+{
+    await lanGuest.FetchSummaryAsync("127.0.0.1", lanHostPortActual, "probe-grant-unknown", LanSecrets.Create(), lanHostProject);
+}
+catch (LanClientException ex)
+{
+    lanUnknownGrantStatus = ex.Status ?? 0;
+}
+
+Check("signed summary read rejects an unknown grant with 401",
+    lanUnknownGrantStatus == HttpStatusCode.Unauthorized, $"status={(int)lanUnknownGrantStatus}");
+
+HttpStatusCode lanStaleStatus = 0;
+using (var lanRawHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) })
+{
+    var lanStaleTimestamp = (LanSigning.NowUnix() - 1200).ToString(CultureInfo.InvariantCulture);
+    var lanRawTarget = $"/sciark-lan/v1/summary?projectId={Uri.EscapeDataString(lanHostProject)}";
+    using var lanStaleRequest = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{lanHostPortActual}{lanRawTarget}");
+    lanStaleRequest.Headers.Add("X-SciArk-Grant", lanHostGrant);
+    lanStaleRequest.Headers.Add("X-SciArk-Timestamp", lanStaleTimestamp);
+    lanStaleRequest.Headers.Add("X-SciArk-Signature",
+        LanSigning.ComputeHex(lanHostSecret, lanHostGrant, lanStaleTimestamp, "GET", lanRawTarget));
+    using var lanStaleResponse = await lanRawHttp.SendAsync(lanStaleRequest);
+    lanStaleStatus = lanStaleResponse.StatusCode;
+}
+
+Check("signed summary read rejects a timestamp outside ±300 s with 401",
+    lanStaleStatus == HttpStatusCode.Unauthorized, $"status={(int)lanStaleStatus}");
+
+HttpStatusCode lanWrongProjectStatus = 0;
+try
+{
+    await lanGuest.FetchSummaryAsync("127.0.0.1", lanHostPortActual, lanHostGrant, lanHostSecret, "another-project");
+}
+catch (LanClientException ex)
+{
+    lanWrongProjectStatus = ex.Status ?? 0;
+}
+
+Check("signed summary read rejects a project outside the grant with 403",
+    lanWrongProjectStatus == HttpStatusCode.Forbidden, $"status={(int)lanWrongProjectStatus}");
+
+HttpStatusCode lanBadCodeStatus = 0;
+string? lanBadCodeError = null;
+try
+{
+    await lanGuest.PairAsync(
+        "127.0.0.1",
+        lanHostPortActual,
+        "ZZZZ2345",
+        new LanPairDevice { DeviceId = "probe-guest-device", Name = "探针访客" });
+}
+catch (LanClientException ex)
+{
+    lanBadCodeStatus = ex.Status ?? 0;
+    lanBadCodeError = ex.RemoteError;
+}
+
+Check("pair endpoint rejects an unknown code with 400 and the contract text",
+    lanBadCodeStatus == HttpStatusCode.BadRequest
+    && lanBadCodeError is not null
+    && lanBadCodeError.Contains("does not match", StringComparison.Ordinal),
+    $"status={(int)lanBadCodeStatus} error={lanBadCodeError}");
+
+HttpStatusCode lanUnknownRouteStatus = 0;
+using (var lanRouteHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) })
+{
+    using var lanRouteResponse = await lanRouteHttp.GetAsync($"http://127.0.0.1:{lanHostPortActual}/sciark-lan/v1/nope");
+    lanUnknownRouteStatus = lanRouteResponse.StatusCode;
+}
+
+Check("pair endpoint answers unknown paths with 404", lanUnknownRouteStatus == HttpStatusCode.NotFound, $"status={(int)lanUnknownRouteStatus}");
+
+lanHost.Stop();
+
+// Core-gated lan.* RPCs.
+LanIdentityResult? lanIdentity = null;
+string? lanCoreSkip = null;
+try
+{
+    lanIdentity = client.LanIdentity();
+}
+catch (NativeCoreException ex)
+{
+    lanCoreSkip = $"code={ex.Code} message={ex.Message}";
+}
+
+if (lanIdentity is null || string.IsNullOrWhiteSpace(lanIdentity.Device.DeviceId))
+{
+    Console.WriteLine($"  SKIP  lan.* RPC checks (core < 0.14.0: {lanCoreSkip ?? "no device"})");
+}
+else
+{
+    try
+    {
+        Check("lan.identity creates a device on first call",
+            !string.IsNullOrWhiteSpace(lanIdentity.Device.DeviceId)
+            && !string.IsNullOrWhiteSpace(lanIdentity.Device.Name)
+            && !string.IsNullOrWhiteSpace(lanIdentity.Device.CreatedAt),
+            $"id={lanIdentity.Device.DeviceId} name={lanIdentity.Device.Name}");
+
+        var lanRenamed = client.LanSaveIdentity("  探针主机  ");
+        Check("lan.saveIdentity trims and persists the device name",
+            lanRenamed.Device.Name == "探针主机",
+            $"name={lanRenamed.Device.Name}");
+
+        var longNameCode = LanErrorCode(() => client.LanSaveIdentity(new string('x', 61)));
+        Check("lan.saveIdentity rejects a 61-character name", longNameCode is "invalid_params", $"code={longNameCode}");
+
+        var badEmailCode = LanErrorCode(() => client.LanSaveAccount("not-an-email", "访客"));
+        Check("lan.saveAccount rejects a malformed email", badEmailCode is "invalid_params", $"code={badEmailCode}");
+
+        var savedAccount = client.LanSaveAccount("probe@example.org", "探针访客");
+        Check("lan.saveAccount stores a valid account",
+            savedAccount.Account is not null
+            && savedAccount.Account.Email == "probe@example.org"
+            && savedAccount.Account.DisplayName == "探针访客",
+            $"email={savedAccount.Account?.Email}");
+
+        var clearedAccount = client.LanClearAccount();
+        Check("lan.clearAccount removes the stored account", clearedAccount.Account is null);
+
+        var lanProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = $"Probe LAN {Guid.NewGuid():N}",
+            Field = "Probe",
+            Question = "lan.* collaboration round-trip",
+            Summary = "Disposable project created by SciArk.NativeCore.Probe."
+        });
+
+        var lanInviteCreated = client.LanCreateInvite(lanProject.Id, 10);
+        var lanInviteExpires = DateTimeOffset.TryParse(
+            lanInviteCreated.Invite.ExpiresAt,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var lanInviteExpiry);
+        var lanInviteWindow = lanInviteExpires
+            ? lanInviteExpiry - DateTimeOffset.UtcNow
+            : TimeSpan.Zero;
+        Check("lan.createInvite returns an 8-character code bound to the project",
+            lanInviteCreated.Invite.ProjectId == lanProject.Id
+            && lanInviteCreated.Invite.Role == LanRoles.Participant
+            && LanCodes.IsWellFormed(lanInviteCreated.Invite.Code)
+            && lanInviteWindow > TimeSpan.FromMinutes(9)
+            && lanInviteWindow < TimeSpan.FromMinutes(11),
+            $"code={lanInviteCreated.Invite.Code} window={lanInviteWindow.TotalMinutes:F1}m");
+
+        var shortTtlCode = LanErrorCode(() => client.LanCreateInvite(lanProject.Id, 4));
+        Check("lan.createInvite rejects a ttl below 5 minutes", shortTtlCode is "invalid_params", $"code={shortTtlCode}");
+
+        var lanPeer = new LanPeerRef
+        {
+            DeviceId = "probe-peer-device",
+            Name = "探针访客",
+            Account = new LanPeerAccount { Email = "guest@example.org", DisplayName = "访客" }
+        };
+
+        var wrongCodeName = LanErrorMessage(() =>
+            client.LanRedeemInvite(lanInviteCreated.Invite.InviteId, "ZZZZ2345", lanPeer));
+        Check("lan.redeemInvite rejects a wrong code with the contract message",
+            wrongCodeName is not null && wrongCodeName.Contains("does not match", StringComparison.Ordinal),
+            wrongCodeName ?? "redeem unexpectedly succeeded");
+
+        var lanRedeemed = client.LanRedeemInvite(
+            lanInviteCreated.Invite.InviteId,
+            lanInviteCreated.Invite.Code,
+            lanPeer);
+        Check("lan.redeemInvite creates a participant grant for the peer",
+            lanRedeemed.Grant.Role == LanRoles.Participant
+            && lanRedeemed.Grant.DeviceId == "probe-peer-device"
+            && lanRedeemed.ProjectId == lanProject.Id
+            && lanRedeemed.ProjectTitle == lanProject.Title,
+            $"grant={lanRedeemed.Grant.GrantId} role={lanRedeemed.Grant.Role}");
+
+        var replayName = LanErrorMessage(() =>
+            client.LanRedeemInvite(lanInviteCreated.Invite.InviteId, lanInviteCreated.Invite.Code, lanPeer));
+        Check("lan.redeemInvite rejects a replayed code",
+            replayName is not null && replayName.Contains("already used", StringComparison.Ordinal),
+            replayName ?? "replay unexpectedly succeeded");
+
+        var lanGrants = client.LanGrants(lanProject.Id);
+        var lanParticipantGrant = lanGrants.FirstOrDefault(grant => grant.GrantId == lanRedeemed.Grant.GrantId);
+        Check("lan.grants lists the active participant grant",
+            lanParticipantGrant is not null
+            && lanParticipantGrant.DeviceName == "探针访客"
+            && string.IsNullOrEmpty(lanParticipantGrant.RevokedAt),
+            $"count={lanGrants.Count}");
+
+        var lanTransferCode = LanErrorCode(() =>
+            client.LanTransferOwnership(lanProject.Id, lanRedeemed.Grant.GrantId, "probe-peer-device"));
+        Check("lan.transferOwnership rejects an actor that is not the owner",
+            lanTransferCode is "not_found" or "invalid_params",
+            $"code={lanTransferCode}");
+
+        var lanRevoked = client.LanRevokeGrant(lanProject.Id, lanRedeemed.Grant.GrantId);
+        var lanRevokedAgain = client.LanRevokeGrant(lanProject.Id, lanRedeemed.Grant.GrantId);
+        Check("lan.revokeGrant stamps the grant and is idempotent",
+            !string.IsNullOrEmpty(lanRevoked.Grant.RevokedAt)
+            && !string.IsNullOrEmpty(lanRevokedAgain.Grant.RevokedAt),
+            $"first={lanRevoked.Grant.RevokedAt} second={lanRevokedAgain.Grant.RevokedAt}");
+
+        var lanAudit = client.LanAudit(lanProject.Id, 50);
+        var lanAuditEvents = lanAudit.Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
+        Check("lan.audit records invite and revoke events newest first",
+            lanAudit.Count >= 3
+            && lanAuditEvents.Contains(LanEvents.InviteCreated)
+            && lanAuditEvents.Contains(LanEvents.InviteRedeemed)
+            && lanAuditEvents.Contains(LanEvents.GrantRevoked)
+            && lanAudit[0].Event == LanEvents.GrantRevoked,
+            $"count={lanAudit.Count} first={lanAudit.FirstOrDefault()?.Event}");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("lan.* RPCs are implemented (core >= 0.14.0)", false, $"code={ex.Code} message={ex.Message}");
     }
 }
 

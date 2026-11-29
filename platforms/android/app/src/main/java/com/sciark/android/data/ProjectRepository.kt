@@ -375,6 +375,91 @@ class ProjectRepository(
         serializer = JobRecordResult.serializer(),
     ).job
 
+    // ── M4.3：局域网协作的非机密记录（Android 只读；密钥不进内核） ──────────────
+
+    /** M4.3：本机设备身份与可选账号标签；首次调用由内核创建设备行。 */
+    fun lanIdentity(): LanIdentityResult = call(
+        method = "lan.identity",
+        serializer = LanIdentityResult.serializer(),
+    )
+
+    /** M4.3：修改本机设备名（1..60 字符，内核去空白）。 */
+    fun lanSaveIdentity(name: String): LanDevice = call(
+        method = "lan.saveIdentity",
+        params = LanParams.saveIdentity(name),
+        serializer = LanDeviceResult.serializer(),
+    ).device
+
+    /** M4.3：设置账号标签（邮箱 + 显示名）；只存非机密标签，密码/令牌从不经过这里。 */
+    fun lanSaveAccount(email: String, displayName: String = ""): LanAccount? = call(
+        method = "lan.saveAccount",
+        params = LanParams.saveAccount(email, displayName),
+        serializer = LanAccountResult.serializer(),
+    ).account
+
+    /** M4.3：清除账号标签。 */
+    fun lanClearAccount(): LanAccount? = call(
+        method = "lan.clearAccount",
+        serializer = LanAccountResult.serializer(),
+    ).account
+
+    /** M4.3：生成邀请码（桌面端专属）。Android 保留方法只为契约完整，UI 不调用。 */
+    fun lanCreateInvite(
+        projectId: String,
+        role: String = LanContract.ROLE_PARTICIPANT,
+        ttlMinutes: Int = 10,
+    ): LanInvite = call(
+        method = "lan.createInvite",
+        params = LanParams.createInvite(projectId, role, ttlMinutes),
+        serializer = LanInviteResult.serializer(),
+    ).invite
+
+    /** M4.3：兑换邀请码（宿主侧行为；Android 不调用）。 */
+    fun lanRedeemInvite(inviteId: String, code: String, peer: LanRedeemPeer): LanRedeemInviteResult = call(
+        method = "lan.redeemInvite",
+        params = LanParams.redeemInvite(inviteId, code, peer),
+        serializer = LanRedeemInviteResult.serializer(),
+    )
+
+    /** M4.3：加入成功后把主机授予的授权记录写入本机内核。 */
+    fun lanImportGrant(params: LanImportGrantParams): LanGrant = call(
+        method = "lan.importGrant",
+        params = LanParams.importGrant(params),
+        serializer = LanGrantResult.serializer(),
+    ).grant
+
+    /** M4.3：本机授权列表，newest first；不传 projectId 表示全部项目。 */
+    fun lanGrants(projectId: String? = null): List<LanGrant> = call(
+        method = "lan.grants",
+        params = LanParams.grants(projectId),
+        serializer = LanGrantsResult.serializer(),
+    ).grants
+
+    /** M4.3：撤销本机的一条授权（幂等）。 */
+    fun lanRevokeGrant(projectId: String, grantId: String): LanGrant = call(
+        method = "lan.revokeGrant",
+        params = LanParams.revokeGrant(projectId, grantId),
+        serializer = LanGrantResult.serializer(),
+    ).grant
+
+    /** M4.3：转让所有权（桌面端专属；Android 不调用，保留以对齐契约）。 */
+    fun lanTransferOwnership(
+        projectId: String,
+        toGrantId: String,
+        actorDeviceId: String,
+    ): LanTransferOwnershipResult = call(
+        method = "lan.transferOwnership",
+        params = LanParams.transferOwnership(projectId, toGrantId, actorDeviceId),
+        serializer = LanTransferOwnershipResult.serializer(),
+    )
+
+    /** M4.3：协作审计事件，newest first；limit 1..200。 */
+    fun lanAudit(projectId: String? = null, limit: Int = 50): List<LanAuditEvent> = call(
+        method = "lan.audit",
+        params = LanParams.audit(projectId, limit),
+        serializer = LanAuditResult.serializer(),
+    ).events
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

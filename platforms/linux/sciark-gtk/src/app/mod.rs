@@ -8,6 +8,7 @@ mod launch;
 mod library;
 mod literature;
 mod jobs;
+mod lan;
 mod pdf_reader;
 mod settings;
 mod storage;
