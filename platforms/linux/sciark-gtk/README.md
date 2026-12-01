@@ -1075,3 +1075,31 @@ so explicitly and the UI shows 「主机监听 … · 配对与摘要均为明�
 device name, the optional account email and the project count to the same subnet; GTK hosts
 only the project open in the current window; there is no file or annotation sync yet.
 
+## M5.1 read-only update check (GTK)
+
+`core.version` is 0.15.0. The settings module now has a third page, 「更新」, which stores an
+optional `update.manifestUrl` in `settings.json` through `app.saveUpdateSettings`, calls
+`app.checkUpdate` and renders 当前版本 / 最新版本 / 通道 / 资产 / 大小 / sha256 / 检查时间,
+or a mapped error (`network_error`, `invalid_params`). Nothing is downloaded, installed or
+started, and the page repeats 「检查只读发布清单：不下载、不安装」.
+
+- Backend: `backend/mod.rs` exposes the three methods with `UpdateSettings`/`UpdateCheck`
+  models; `native.rs` round-trips a real local manifest through the real core.
+- UI: `app/settings.rs` owns `update-manifest-url`, `update-save`, `update-check`,
+  `update-result` and `update-detail`; `SCIARK_UPDATE_CAPTURE=1` can write
+  `m5_1-update-check.png` from a capture run.
+- Verification: `cargo test --offline` **227 passed** (4 new: update defaults/save,
+  wrong-scheme rejection, platform asset mapping, missing manifest), `cargo build --release`
+  0 warnings, and `sciark-gtk --version` prints `0.15.0`.
+- Limits: no signing certificate is available, so the Linux tarball is unsigned; there is no
+  installer, auto-update or delta path; a file-based manifest is only as trustworthy as
+  whoever writes it.
+
+## Packaging (M5)
+
+`pwsh -File scripts/package-native.ps1 -Platform linux` builds the release binary in
+WSL Fedora 43 and writes `release/SciArk-<version>-linux-x64.tar.gz` (binary,
+`sciark-gtk.desktop`, README). The version comes from `release/version.json`; the
+required GTK 4.22 / WebKitGTK 6.0 / libsoup3 system packages are not bundled. See
+`docs/platform-migration/M5-RELEASE.md` for signing status and manifest generation.
+

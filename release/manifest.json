@@ -1,0 +1,24 @@
+{
+  "schema": "sciark-release@1",
+  "version": "0.15.0",
+  "channel": "stable",
+  "generatedAt": "2026-12-01T13:37:53Z",
+  "notes": "SciArk 0.15.0（M5.1）发布说明\n\n本版把三端打包与更新检查接到同一条链路上：release/version.json 是唯一版本源，\nscripts/package-native.ps1 负责 Windows / Linux / Android 原生包，\nscripts/release-manifest.mjs 生成更新检查使用的 sciark-release@1 清单与校验和。\n\n- 核心 0.15.0：app.updateSettings / app.saveUpdateSettings / app.checkUpdate，\n  只读更新检查，不下载、不安装、不启动任何程序。\n- WinUI / GTK / Android：设置页新增“更新”卡片，可保存清单地址并检查当前与最新版本。\n- 包默认未签名；Windows 仅在提供 SCIARK_SIGNTOOL / SCIARK_SIGN_PFX 且传入 -Sign 时签名。\n- 本版不含安装器、公证或自动更新；Apple 平台不在 M5 范围内。",
+  "assets": {
+    "windows": {
+      "file": "SciArk-0.15.0-win-x64.zip",
+      "bytes": 95730614,
+      "sha256": "c9d3132a9d3fde7bab58a1e51d9f7bb7865c40dade6faf5b841002d540c2df83"
+    },
+    "linux": {
+      "file": "SciArk-0.15.0-linux-x64.tar.gz",
+      "bytes": 6101839,
+      "sha256": "71a9c4a41cc1c4e004b37b123fb23495f510dbc1d2d570779668afbeb91e3d79"
+    },
+    "android": {
+      "file": "SciArk-0.15.0-android.apk",
+      "bytes": 29612829,
+      "sha256": "80a5ecd817f636e95547563bd7c6af48b0ab9bc69670bc061dba6cab3693a3a8"
+    }
+  }
+}

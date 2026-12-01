@@ -24,6 +24,8 @@ pub enum ErrorCode {
     EngineUnavailable,
     /// M3.1: a Tectonic compilation exceeded the 75 second contract limit.
     CompileTimeout,
+    /// M5.1: an update manifest request failed (transport error or non-2xx status).
+    NetworkError,
 }
 
 impl ErrorCode {
@@ -38,6 +40,7 @@ impl ErrorCode {
             ErrorCode::InternalError => "internal_error",
             ErrorCode::EngineUnavailable => "engine_unavailable",
             ErrorCode::CompileTimeout => "compile_timeout",
+            ErrorCode::NetworkError => "network_error",
         }
     }
 }
@@ -101,6 +104,10 @@ impl CoreError {
 
     pub fn compile_timeout(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::CompileTimeout, message)
+    }
+
+    pub fn network(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NetworkError, message)
     }
 
     /// Attach structured transport data (`storage_error`, `engine_unavailable`).

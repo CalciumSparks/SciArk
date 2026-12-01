@@ -1,9 +1,11 @@
-//! 设置窗口：M4.1 新增「AI」页签。
+//! 设置窗口：M4.1 新增「AI」页签，M5.1 新增「更新」页签。
 //!
-//! 设置本身走 core 的 `ai.settings` / `ai.saveSettings`（设置只含 provider、
-//! baseUrl、model、temperature、maxTokens、enabled）；密钥完全留在本机，写入
+//! AI 设置走 core 的 `ai.settings` / `ai.saveSettings`；密钥完全留在本机，写入
 //! 数据目录下的 `ai-key`（0600 文件），不进入 core，也不进入任何 RPC。
 //! 「测试连接」在后台线程用 soup3 发一次真实请求，60 秒超时，主线程只负责渲染。
+//!
+//! 更新页走 `app.updateSettings` / `app.saveUpdateSettings` / `app.checkUpdate`：
+//! 只用清单读版本与 Linux 资产信息，不下载、不安装，检查和网络都在后台线程。
 
 use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
@@ -14,7 +16,7 @@ use gtk::glib;
 
 use super::AppState;
 use crate::backend::ai::{self, AiError, AiSettings};
-use crate::backend::CoreError;
+use crate::backend::{CoreError, UpdateCheck, UPDATE_MANIFEST_URL_MAX};
 
 /// provider → (baseUrl, model) 的界面默认值；custom 不覆盖用户输入。
 const PROVIDER_DEFAULTS: [(&str, &str, &str); 3] = [
@@ -54,6 +56,9 @@ pub fn open(state: &Rc<AppState>, parent: &gtk::ApplicationWindow) -> gtk::Appli
     let ai_state = build_ai_page(state);
     notebook.append_page(&ai_state.page, Some(&gtk::Label::new(Some("AI"))));
 
+    let update_state = build_update_page(state);
+    notebook.append_page(&update_state.page, Some(&gtk::Label::new(Some("更新"))));
+
     let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
     root.set_margin_top(14);
     root.set_margin_bottom(14);
@@ -74,8 +79,9 @@ pub fn open(state: &Rc<AppState>, parent: &gtk::ApplicationWindow) -> gtk::Appli
 
     window.set_child(Some(&root));
 
-    // 载入存放在 AI 页的构建函数里完成（窗口已存在时也能复用）。
+    // 载入存放在各页的构建函数里完成（窗口已存在时也能复用）。
     ai_state.load();
+    update_state.load();
     window.present();
     window
 }
@@ -644,6 +650,261 @@ impl AiPage {
             key_path: self.key_path.clone(),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 更新页（M5.1）
+// ---------------------------------------------------------------------------
+
+/// 「更新」页的控件集合。检查只读：不下载资产、不写盘、不启动安装。
+struct UpdatePage {
+    page: gtk::Box,
+    url: gtk::Entry,
+    save_status: gtk::Label,
+    result: gtk::Label,
+    detail: gtk::Label,
+    save_button: gtk::Button,
+    check_button: gtk::Button,
+    state: Rc<AppState>,
+}
+
+impl UpdatePage {
+    fn clone_ref(&self) -> Self {
+        Self {
+            page: self.page.clone(),
+            url: self.url.clone(),
+            save_status: self.save_status.clone(),
+            result: self.result.clone(),
+            detail: self.detail.clone(),
+            save_button: self.save_button.clone(),
+            check_button: self.check_button.clone(),
+            state: self.state.clone(),
+        }
+    }
+
+    fn set_save_status(&self, text: &str, is_error: bool) {
+        set_status(&self.save_status, text, is_error);
+    }
+
+    /// 读取已保存的清单地址；字段为空表示未配置。
+    fn load(&self) {
+        match self.state.client.update_settings() {
+            Ok(settings) => {
+                self.url.set_text(&settings.manifest_url);
+                if settings.manifest_url.is_empty() {
+                    self.set_save_status("当前未配置发布清单地址。", false);
+                } else {
+                    self.set_save_status(
+                        &format!("已载入保存的地址：{}", settings.manifest_url),
+                        false,
+                    );
+                }
+            }
+            Err(error) => {
+                self.url.set_text("");
+                self.set_save_status(&core_hint(&error, "sciark-core 0.15.0"), true);
+            }
+        }
+        self.result.set_text("尚未检查。");
+        self.detail.set_text("");
+    }
+
+    fn render(&self, check: &UpdateCheck) {
+        let headline = if check.available {
+            format!("有新版本：{}（当前 {}）", check.latest, check.current)
+        } else {
+            format!("已是最新：{}", check.current)
+        };
+        self.result.set_text(&headline);
+
+        let mut lines = vec![
+            format!("当前版本：{}", or_dash(&check.current)),
+            format!("清单版本：{}", or_dash(&check.latest)),
+            format!("通道：{}", or_dash(&check.channel)),
+            format!("检查时间：{}", or_dash(&check.checked_at)),
+        ];
+        match &check.asset {
+            Some(asset) => {
+                lines.push(format!("Linux 资产：{}", or_dash(&asset.file)));
+                lines.push(format!("资产大小：{} 字节", asset.bytes));
+                lines.push(format!("SHA-256：{}", or_dash(&asset.sha256)));
+            }
+            None => lines.push("Linux 资产：清单没有 linux 条目。".to_string()),
+        }
+        if !check.notes.trim().is_empty() {
+            lines.push(String::new());
+            lines.push("发布说明：".to_string());
+            lines.push(check.notes.clone());
+        }
+        self.detail.set_text(&lines.join("\n"));
+    }
+}
+
+fn build_update_page(state: &Rc<AppState>) -> UpdatePage {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    page.set_margin_top(16);
+    page.set_margin_bottom(16);
+    page.set_margin_start(16);
+    page.set_margin_end(16);
+
+    let heading = gtk::Label::new(Some("更新检查（M5.1）"));
+    heading.add_css_class("card-title");
+    heading.set_halign(gtk::Align::Start);
+    page.append(&heading);
+
+    let intro = gtk::Label::new(Some(
+        "从发布清单读取最新版本与 Linux 资产信息。检查是只读的：不下载资产、不校验签名、不安装。",
+    ));
+    intro.add_css_class("muted");
+    intro.set_wrap(true);
+    intro.set_xalign(0.0);
+    page.append(&intro);
+
+    let url = gtk::Entry::builder()
+        .placeholder_text("https://…/sciark-release.json 或本机绝对路径")
+        .hexpand(true)
+        .build();
+    url.set_widget_name("update-manifest-url");
+    page.append(&entry_row("清单地址", &url));
+
+    let url_note = gtk::Label::new(Some(&format!(
+        "支持 http(s) URL 或本机绝对路径，最多 {UPDATE_MANIFEST_URL_MAX} 个字符；留空表示未配置。",
+    )));
+    url_note.add_css_class("faint");
+    url_note.set_wrap(true);
+    url_note.set_xalign(0.0);
+    page.append(&url_note);
+
+    let save_button = gtk::Button::with_label("保存地址");
+    save_button.set_widget_name("update-save");
+    save_button.add_css_class("primary");
+
+    let check_button = gtk::Button::with_label("检查更新");
+    check_button.set_widget_name("update-check");
+    check_button.add_css_class("suggested-action");
+
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.append(&save_button);
+    buttons.append(&check_button);
+    page.append(&buttons);
+
+    let save_status = gtk::Label::new(None);
+    save_status.add_css_class("library-status");
+    save_status.set_wrap(true);
+    save_status.set_xalign(0.0);
+    save_status.set_widget_name("update-save-status");
+    page.append(&save_status);
+
+    let hairline = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    hairline.add_css_class("hairline");
+    hairline.set_margin_top(6);
+    hairline.set_margin_bottom(6);
+    page.append(&hairline);
+
+    let result_heading = gtk::Label::new(Some("检查结果"));
+    result_heading.add_css_class("library-title");
+    result_heading.set_halign(gtk::Align::Start);
+    page.append(&result_heading);
+
+    let result = gtk::Label::new(Some("尚未检查。"));
+    result.add_css_class("library-title");
+    result.set_wrap(true);
+    result.set_xalign(0.0);
+    result.set_widget_name("update-result");
+    page.append(&result);
+
+    let detail = gtk::Label::new(None);
+    detail.add_css_class("library-meta");
+    detail.set_wrap(true);
+    detail.set_xalign(0.0);
+    detail.set_selectable(true);
+    detail.set_widget_name("update-detail");
+    page.append(&detail);
+
+    let readonly_note = gtk::Label::new(Some(
+        "检查只读：不会下载资产、不会写入磁盘、不会启动安装。安装请按发布说明手动完成。",
+    ));
+    readonly_note.add_css_class("faint");
+    readonly_note.set_wrap(true);
+    readonly_note.set_xalign(0.0);
+    page.append(&readonly_note);
+
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&page)
+        .build();
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    outer.append(&scrolled);
+
+    let update_page = UpdatePage {
+        page: outer,
+        url: url.clone(),
+        save_status: save_status.clone(),
+        result: result.clone(),
+        detail: detail.clone(),
+        save_button: save_button.clone(),
+        check_button: check_button.clone(),
+        state: state.clone(),
+    };
+
+    update_page.save_button.connect_clicked({
+        let update_page = update_page.clone_ref();
+        move |_| {
+            let url = update_page.url.text().trim().to_string();
+            if url.chars().count() > UPDATE_MANIFEST_URL_MAX {
+                update_page.set_save_status(
+                    &format!("清单地址过长：最多 {UPDATE_MANIFEST_URL_MAX} 个字符。"),
+                    true,
+                );
+                return;
+            }
+            // 协议与路径的规范化由 core 负责，界面只负责长度与展示。
+            match update_page.state.client.save_update_settings(&url) {
+                Ok(saved) => {
+                    update_page.url.set_text(&saved.manifest_url);
+                    if saved.manifest_url.is_empty() {
+                        update_page.set_save_status("已保存：清单地址为空（未配置）。", false);
+                    } else {
+                        update_page.set_save_status(
+                            &format!("已保存：{}", saved.manifest_url),
+                            false,
+                        );
+                    }
+                }
+                Err(error) => update_page
+                    .set_save_status(&core_hint(&error, "sciark-core 0.15.0"), true),
+            }
+        }
+    });
+
+    update_page.check_button.connect_clicked({
+        let update_page = update_page.clone_ref();
+        move |_| {
+            // 空输入交给 core 的「单次参数否则已保存地址」规则处理。
+            let url = update_page.url.text().trim().to_string();
+            update_page.check_button.set_sensitive(false);
+            update_page.result.set_text("正在检查…");
+            update_page.detail.set_text("");
+            let done_page = update_page.clone_ref();
+            super::check_update(&update_page.state, Some(url), move |result| {
+                done_page.check_button.set_sensitive(true);
+                match result {
+                    Ok(check) => done_page.render(&check),
+                    Err(error) => {
+                        done_page
+                            .result
+                            .set_text(&format!("检查失败：{}", error.user_message()));
+                        done_page
+                            .detail
+                            .set_text(&core_hint(&error, "sciark-core 0.15.0"));
+                    }
+                }
+            });
+        }
+    });
+
+    update_page
 }
 
 fn entry_row(label_text: &str, entry: &gtk::Entry) -> gtk::Box {

@@ -38,6 +38,7 @@ pub mod settings;
 pub mod storage;
 pub mod store;
 pub mod templates;
+pub mod update;
 pub mod versions;
 
 pub use annotated_pdf::{
@@ -103,6 +104,13 @@ pub use settings::{
 pub use storage::{probe_writable, StorageKind};
 pub use store::Store;
 pub use templates::{DraftTemplate, TemplatesResult};
+pub use update::{
+    check_update, load_update_settings, parse_manifest, save_update_settings,
+    validate_manifest_url, validate_save_update_settings, CheckUpdateParams, CheckUpdateResult,
+    ReleaseManifest, ReleaseVersion, SaveUpdateSettingsParams, UpdateAsset, UpdateSettings,
+    ASSET_PLATFORMS, CURRENT_VERSION, MANIFEST_SCHEMA, MANIFEST_TIMEOUT, MAX_ASSET_BYTES,
+    MAX_ASSET_FILE_CHARS, MAX_MANIFEST_BYTES, MAX_MANIFEST_URL_CHARS, MAX_NOTES_CHARS,
+};
 pub use versions::{
     DraftVersionSummary, ListVersionsParams, ListVersionsResult, RestoreParams, RestoreResult,
     SnapshotParams, SnapshotResult,

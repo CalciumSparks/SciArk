@@ -2,7 +2,12 @@
 node_modules/
 out/
 dist/
-release/
+# Release build outputs stay local; the manifest and the version it pins do not.
+release/*
+!release/version.json
+!release/manifest.json
+!release/CHECKSUMS.txt
+!release/notes.md
 .oil-ui/
 /screenshots/
 *.local

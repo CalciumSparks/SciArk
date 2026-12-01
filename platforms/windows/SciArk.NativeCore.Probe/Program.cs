@@ -365,6 +365,55 @@ Check("PaperSummary tolerates omitted optional fields",
 var minimalList = JsonSerializer.Deserialize<PaperListResult>("""{"total":0,"papers":[]}""");
 Check("PaperListResult parses an empty page", minimalList is { Total: 0 } && minimalList.Papers.Count == 0);
 
+Console.WriteLine();
+Console.WriteLine("M5.1 update contracts");
+
+var updateSettingsWire = JsonSerializer.Deserialize<UpdateSettings>(
+    """{"manifestUrl":"  https://example.org/sciark-release.json  "}""", UpdateJson.Options);
+Check("UpdateSettings trims manifestUrl for display and save",
+    updateSettingsWire?.NormalizedManifestUrl == "https://example.org/sciark-release.json"
+    && UpdateSettings.CreateDefault().NormalizedManifestUrl.Length == 0,
+    $"url='{updateSettingsWire?.NormalizedManifestUrl}'");
+
+var updateEnvelope = JsonSerializer.Deserialize<UpdateSettingsResult>(
+    """{"settings":{"manifestUrl":""}}""", UpdateJson.Options);
+Check("app.updateSettings envelope tolerates an unconfigured source",
+    updateEnvelope?.Settings is { } emptyUpdateSettings && emptyUpdateSettings.NormalizedManifestUrl.Length == 0);
+
+var updateCheck = JsonSerializer.Deserialize<UpdateCheckResult>(
+    """
+    {"current":"0.14.0","latest":"0.15.0","available":true,"channel":"stable",
+     "notes":"更新检查首航","checkedAt":"2026-12-01T12:00:00Z",
+     "asset":{"file":"SciArk-0.15.0-win-x64.zip","bytes":5242880,
+              "sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+    """, UpdateJson.Options);
+Check("app.checkUpdate maps the windows asset file/bytes/sha256",
+    updateCheck is { Available: true, Channel: "stable", Asset: { Bytes: 5242880 } }
+    && updateCheck.Asset.File == "SciArk-0.15.0-win-x64.zip"
+    && updateCheck.Asset.Sha256?.Length == 64
+    && updateCheck.Asset.SizeLabel == "5.0 MB",
+    $"{updateCheck?.VersionLine} size={updateCheck?.Asset?.SizeLabel} notes='{updateCheck?.Notes}'");
+
+var serverGivenUpdate = JsonSerializer.Deserialize<UpdateCheckResult>(
+    """{"current":"0.15.0","latest":"0.15.0","available":true,"asset":null}""", UpdateJson.Options);
+Check("available is server-given and never recomputed from the version pair",
+    serverGivenUpdate is { Available: true }
+    && serverGivenUpdate.VersionLine.StartsWith("有新版本", StringComparison.Ordinal),
+    serverGivenUpdate?.VersionLine);
+
+var noAssetUpdate = JsonSerializer.Deserialize<UpdateCheckResult>(
+    """{"current":"0.15.0","latest":"0.15.0","available":false}""", UpdateJson.Options);
+Check("app.checkUpdate without a platform asset is tolerated",
+    noAssetUpdate is { Available: false, Asset: null, Channel: null }
+    && noAssetUpdate.VersionLine == "已是最新：当前 0.15.0 · 清单 0.15.0",
+    noAssetUpdate?.VersionLine);
+
+var overlongUpdateUrl = new string('a', UpdateSettings.MaxManifestUrlLength + 1);
+var overlongUrlRejected = Throws<ArgumentException>(() => client.SaveUpdateSettings(overlongUpdateUrl));
+Check("saveUpdateSettings rejects a manifestUrl over 500 characters",
+    overlongUrlRejected && Throws<ArgumentException>(() => client.CheckUpdate(overlongUpdateUrl)),
+    overlongUrlRejected ? null : "no exception");
+
 var preferenceRoot = Path.Combine(AppContext.BaseDirectory, "probe-preference");
 Directory.CreateDirectory(preferenceRoot);
 var savedDataDir = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
@@ -3843,6 +3892,143 @@ if (status.IsReady)
     {
         Check("live catalogue can be turned into an allowlist", false, $"code={ex.Code} message={ex.Message}");
     }
+}
+
+if (status.IsReady)
+{
+    Console.WriteLine();
+    Console.WriteLine("M5.1 update RPCs (core >= 0.15.0)");
+
+    var runningCoreVersion = status.Version?.Version ?? string.Empty;
+    var previousUpdateUrl = string.Empty;
+    var updateSettingsReadable = false;
+
+    try
+    {
+        previousUpdateUrl = client.GetUpdateSettings().NormalizedManifestUrl;
+        updateSettingsReadable = true;
+        Check("app.updateSettings returns a stored update source",
+            previousUpdateUrl.Length <= UpdateSettings.MaxManifestUrlLength,
+            $"url='{previousUpdateUrl}'");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("app.updateSettings degrades to a JSON error, not a crash",
+            NativeCoreClient.IsOlderCore(ex), $"code={ex.Code} message={ex.Message}");
+    }
+
+    // 端到端只用本地文件清单，不引入网络：写进数据目录，测完删掉，最后把原来的更新源写回去。
+    var probeDataDir = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
+    if (string.IsNullOrWhiteSpace(probeDataDir))
+    {
+        try
+        {
+            probeDataDir = client.Bootstrap().DataDir;
+        }
+        catch (NativeCoreException ex)
+        {
+            probeDataDir = null;
+            Console.WriteLine($"  NOTE  update round trip skipped, data directory unavailable: {ex.Code} {ex.Message}");
+        }
+    }
+
+    // 数据目录不可写时只跳过，不把环境问题算成产品失败（默认目录在受控机器上可能是只读的）。
+    if (!string.IsNullOrWhiteSpace(probeDataDir)
+        && !DataDirectoryPreference.TryValidateWritable(probeDataDir, out var updateDirError))
+    {
+        Console.WriteLine($"  NOTE  update round trip skipped, data directory is not writable: {updateDirError}");
+        probeDataDir = null;
+    }
+
+    if (updateSettingsReadable && !string.IsNullOrWhiteSpace(runningCoreVersion)
+        && !string.IsNullOrWhiteSpace(probeDataDir))
+    {
+        var bumpedVersion = BumpPatch(runningCoreVersion);
+        const string assetSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var assetFile = $"SciArk-{bumpedVersion}-win-x64.zip";
+        var manifestPath = Path.Combine(probeDataDir, "probe-release-manifest.json");
+        var missingPath = Path.Combine(probeDataDir, "probe-release-missing.json");
+        var manifest = $$"""
+            {
+              "schema": "sciark-release@1",
+              "version": "{{bumpedVersion}}",
+              "channel": "beta",
+              "generatedAt": "{{DateTimeOffset.UtcNow:O}}",
+              "notes": "probe end-to-end manifest",
+              "assets": {
+                "windows": { "file": "{{assetFile}}", "bytes": 4096, "sha256": "{{assetSha}}" }
+              }
+            }
+            """;
+
+        try
+        {
+            File.WriteAllText(manifestPath, manifest);
+            File.Delete(missingPath);
+
+            var savedUpdate = client.SaveUpdateSettings(manifestPath);
+            Check("app.saveUpdateSettings returns the manifest path it stored",
+                savedUpdate.NormalizedManifestUrl == manifestPath, savedUpdate.NormalizedManifestUrl);
+
+            var liveUpdate = client.CheckUpdate(string.Empty, "windows");
+            Check("app.checkUpdate reads the saved manifest end to end",
+                liveUpdate.Available && liveUpdate.Current == runningCoreVersion && liveUpdate.Latest == bumpedVersion,
+                $"{liveUpdate.VersionLine} available={liveUpdate.Available} channel={liveUpdate.Channel}");
+            Check("app.checkUpdate maps the manifest asset for the windows platform",
+                liveUpdate.Asset?.File == assetFile && liveUpdate.Asset?.Bytes == 4096,
+                $"{liveUpdate.Asset?.File} {liveUpdate.Asset?.SizeLabel}");
+            Check("app.checkUpdate keeps the manifest sha256 verbatim",
+                liveUpdate.Asset?.Sha256 == assetSha, liveUpdate.Asset?.Sha256);
+
+            try
+            {
+                client.CheckUpdate(missingPath, "windows");
+                Check("app.checkUpdate reports not_found for a missing manifest", false, "no exception");
+            }
+            catch (NativeCoreException ex)
+            {
+                Check("app.checkUpdate reports not_found for a missing manifest",
+                    ex.Code == "not_found", $"code={ex.Code} message={ex.Message}");
+            }
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("app.saveUpdateSettings/checkUpdate complete the manifest round trip",
+                NativeCoreClient.IsOlderCore(ex), $"code={ex.Code} message={ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(manifestPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 清理失败不影响结论：文件在数据目录里，下次运行会覆盖。
+            }
+
+            if (updateSettingsReadable)
+            {
+                try
+                {
+                    client.SaveUpdateSettings(previousUpdateUrl);
+                }
+                catch (NativeCoreException ex)
+                {
+                    Console.WriteLine($"  NOTE  could not restore the stored update source: {ex.Code} {ex.Message}");
+                }
+            }
+        }
+    }
+}
+
+static string BumpPatch(string version)
+{
+    var numeric = version.Split('-')[0];
+    var parts = numeric.Split('.');
+    return parts.Length == 3 && int.TryParse(parts[2], out var patch)
+        ? $"{parts[0]}.{parts[1]}.{patch + 1}"
+        : version + ".1";
 }
 
 Console.WriteLine();

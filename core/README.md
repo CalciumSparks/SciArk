@@ -780,6 +780,49 @@ clean; `tests/m4_3.rs` (40 checks) and
 `platforms/shared/native-m4_3.sample.json` pin the wire shapes. The only new crate is
 `sha2 0.10` (already in the lockfile) for the invite-code hash; the C ABI is unchanged.
 
+## M5.1: read-only release manifest and update check
+
+M5.1 shipped `core.version` `0.15.0` (contract still `1`). The core owns exactly one
+persisted update setting and one read-only check; it never downloads, installs or starts
+anything.
+
+- **`app.updateSettings`** — returns `{"settings":{"manifestUrl":"…"}}`; a project without
+  the key reports an empty string, and a malformed row degrades to the same JSON shape
+  instead of failing the caller.
+- **`app.saveUpdateSettings`** — `{manifestUrl}` (empty or missing clears it) trims the
+  value, requires an existing absolute local path or an `http(s)` URL of ≤500 characters,
+  stores it under `update.manifestUrl` and rewrites no other settings key. It replies with
+  `{settings:{manifestUrl}}` holding the value it actually stored.
+- **`app.checkUpdate`** — `{manifestUrl?, platform?}` reads the saved URL when the argument
+  is absent, accepts a bare local absolute path or `http(s)://…`, caps the manifest at
+  `65536` bytes and parses a strict `sciark-release@1` record (`version`, `channel`,
+  `assets[platform] = {file, bytes, sha256}`). Versions are compared numerically segment by
+  segment, so `0.15.10` > `0.15.9`, and one trailing `.0` does not fabricate an upgrade.
+  The result is `{available, current, latest, channel, notes, checkedAt, asset|nil}` with the asset's
+  `file`/`bytes`/`sha256` passed through verbatim; `platform` accepts `windows`, `linux` and
+  `android` (a manifest without that asset still answers with `asset:null`).
+- **Errors** — an unknown platform is `invalid_params` naming the three allowed values; a
+  missing local manifest is `not_found`, while an unreadable body, a non-2xx response, a
+  DNS/TLS failure or the 10 s timeout map to `network_error` with a Chinese, user-facing
+  message.
+
+The ledger is a single `update.manifestUrl` string inside the existing `settings.json`
+(no new table). `platforms/shared/native-m5_1.sample.json` pins the request/response
+shapes and `tests/m5_1.rs` (21 checks) covers defaults, clear/replace, local file reads,
+version ordering, platform mapping, size cap, bad schema and a missing manifest.
+
+Verification: `cargo test --offline` **368 passed** (100 lib + 14 contract + 7 ffi +
+9/9/8/10/9/7/5/8 per contract mate + 5/13/19/23/14/34/40/13 per milestone suite + 21
+M5.1); `cargo fmt --all --check` and `cargo clippy --offline --all-targets -- -D warnings`
+clean. Artifacts: `sciark_core.dll` 18,048,954 B SHA256
+`edb3ca106a493a96bcc2bbeee3a3b2b0163465a7fb05f1d92de47f6fa283a9dc`, CLI 18,121,769 B
+SHA256 `186e67d6a3296d6ba979dd33afadb88fc56835d65e57a13f269ec71d271a1198`,
+JNI arm64 13,410,824 B SHA256
+`8f8536986e414a1e8921d7443ac5a23ce56f5aac6f507ec5da215c39b9be31af` and x86_64
+13,375,248 B SHA256
+`a4c58f91116aef69859cae74427444fcefddb3820e8d778749948d0fe06aa628`. The C ABI is
+unchanged; the three methods travel through `dispatch`.
+
 ### Environment caveat
 
 On this development machine the local security software (Huorong HipsTray and

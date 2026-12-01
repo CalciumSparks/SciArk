@@ -59,6 +59,7 @@ import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectRepository
+import com.sciark.android.data.UpdateRules
 import com.sciark.android.BuildConfig
 import com.sciark.android.data.LanAndroidStores
 import com.sciark.android.data.LanAuditEvent
@@ -227,6 +228,7 @@ class AppViewModel(
         lanLocalIdentity = lanStores?.identity?.load() ?: LanLocalIdentity()
         refresh()
         loadAiSettings()
+        loadUpdateSettings()
     }
 
     fun refresh() {
@@ -1318,6 +1320,143 @@ class AppViewModel(
                         testing = false,
                         test = null,
                         testError = "连接测试失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    // ---- M5.1 更新检查：只读发布清单，不下载、不安装 ----
+
+    fun loadUpdateSettings() {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(
+                loading = true,
+                loadError = null,
+                missingCore = false,
+                saveError = null,
+                saveNotice = null,
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.updateSettings() }
+            }.onSuccess { settings ->
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        loading = false,
+                        storedUrl = settings.manifestUrl,
+                        draft = settings.manifestUrl,
+                        loadError = null,
+                        missingCore = false,
+                    ),
+                )
+            }.onFailure { failure ->
+                val missing = (failure as? CoreException)
+                    ?.let { CoreAvailability.isMissing(it.code) }
+                    ?: false
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        loading = false,
+                        missingCore = missing,
+                        loadError = if (missing) null else "读取更新设置失败：${describe(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun editUpdateUrl(value: String) {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(
+                draft = value,
+                saveError = null,
+                saveNotice = null,
+                checkError = null,
+            ),
+        )
+    }
+
+    fun saveUpdateSettings() {
+        val update = _state.value.update
+        if (update.saving) return
+        val problem = UpdateRules.validateManifestUrl(update.draft)
+        if (problem != null) {
+            _state.value = _state.value.copy(
+                update = update.copy(saveError = problem, saveNotice = null),
+            )
+            return
+        }
+        val url = UpdateRules.normalizeManifestUrl(update.draft)
+        _state.value = _state.value.copy(
+            update = update.copy(saving = true, saveError = null, saveNotice = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.saveUpdateSettings(url) }
+            }.onSuccess { saved ->
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        saving = false,
+                        storedUrl = saved.manifestUrl,
+                        draft = saved.manifestUrl,
+                        saveNotice = if (saved.manifestUrl.isBlank()) {
+                            "已清除发布清单地址。"
+                        } else {
+                            "已保存发布清单地址。"
+                        },
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        saving = false,
+                        saveError = UpdateRules.describeFailure("保存发布清单地址", failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * 检查更新。地址优先用输入框里的（未保存也能检查），否则用已保存地址；
+     * 两者都为空时只在本地提示，不发起调用。
+     */
+    fun checkUpdate() {
+        val update = _state.value.update
+        if (update.checking) return
+        val typed = UpdateRules.normalizeManifestUrl(update.draft)
+        val url = typed.ifEmpty { UpdateRules.normalizeManifestUrl(update.storedUrl) }
+        if (url.isEmpty()) {
+            _state.value = _state.value.copy(
+                update = update.copy(checkError = "先填写发布清单地址，或先保存一个地址。"),
+            )
+            return
+        }
+        val problem = UpdateRules.validateManifestUrl(url)
+        if (problem != null) {
+            _state.value = _state.value.copy(update = update.copy(checkError = problem))
+            return
+        }
+        _state.value = _state.value.copy(
+            update = update.copy(checking = true, checkError = null),
+        )
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { repository.checkUpdate(url) }
+            }.onSuccess { result ->
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        checking = false,
+                        result = result,
+                        checkError = null,
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        checking = false,
+                        checkError = UpdateRules.describeFailure("检查更新", failure),
                     ),
                 )
             }
@@ -4660,6 +4799,8 @@ data class AppUiState(
     val campusSession: CampusSessionUiState = CampusSessionUiState(),
     /** M4.1：AI 设置与密钥状态；密钥本身不进入这里。 */
     val ai: AiUiState = AiUiState(),
+    /** M5.1：发布清单地址与只读检查结果。 */
+    val update: UpdateUiState = UpdateUiState(),
     /** M4.2：计算任务（只读）列表与展开的日志详情。 */
     val jobs: JobsUiState = JobsUiState(),
     /** M4.3：局域网协作页（发现、加入、只读摘要）；托管与转让仍是桌面端专属。 */

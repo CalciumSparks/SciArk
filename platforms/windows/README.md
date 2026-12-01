@@ -839,3 +839,18 @@ Release 构建不包含这些分支。
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储
 - 不做 SQLite 直连、不缓存凭据、不写 Electron/Android/Linux 源码
+
+## 更新检查（M5.1）
+
+工作台（00）新增一张「更新」卡片：地址输入框、保存地址、检查更新、结果块与固定说明「不会自动下载、安装或启动任何文件」。内核升级到 0.15.0，`SciArk.NativeCore/UpdateContracts.cs` 与 `NativeCoreClient.Update.cs` 封装 `app.updateSettings` / `app.saveUpdateSettings` / `app.checkUpdate`；清单可来自本地绝对路径或 `http(s)`，上限 64 KiB，结果只渲染当前/最新/通道/资产/大小/sha256/检查时间，失败显示中文的 `not_found` / `network_error` 或字段级 `invalid_params`。
+
+- Probe 用真实文件清单做端到端：写临时清单 → 保存地址 → 检查并断言 available/current/latest/asset → 不存在的路径断言 `not_found` → 清理并还原 settings。demo **288/288**（默认 **212/212**，library-only **283/283**）。
+- 版本：`AssemblyVersion` / `FileVersion` 均为 0.15.0；自包含 x64 包与 `release/SciArk-0.15.0-win-x64.zip`（95,730,614 B，SHA256 `c9d3132a…`）由 `scripts/package-native.ps1` 产出。
+- 诚实边界：产物未签名；无安装器、公证或自动更新；清单地址由用户提供，「有新版本」只说明存在更新，不代表已下载或安装。
+
+## 打包（M5）
+
+`pwsh -File scripts\package-native.ps1 -Platform windows` 生成
+`release/SciArk-<version>-win-x64.zip`（默认未签名；`-Sign` 加 `SCIARK_SIGNTOOL` /
+`SCIARK_SIGN_PFX` 才签名）。版本以 `release/version.json` 为准，完整流程见
+`docs/platform-migration/M5-RELEASE.md`。

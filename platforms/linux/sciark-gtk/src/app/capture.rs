@@ -51,6 +51,10 @@ pub fn orchestrate(
         capture_lan(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_UPDATE_CAPTURE").is_some() {
+        capture_update(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -943,6 +947,88 @@ fn capture_ai(
                 capture_window(&window_for_test, &test_path).map(|()| test_path),
             );
             window_for_test.close();
+            maybe_quit(&app, quit_after);
+        });
+    });
+}
+
+/// M5.1 截图：打开「更新」页，把清单地址指向截图目录里的本地发布清单，
+/// 真实走一次 `app.saveUpdateSettings` + `app.checkUpdate`（不联网、不下载），
+/// 截下版本对比与 Linux 资产行。清单版本取运行中的 GTK 版本 patch + 1，
+/// 保证 `available` 为真。
+fn capture_update(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M5.1 更新截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let app = app.clone();
+
+    let mut parts = env!("CARGO_PKG_VERSION").split('.');
+    let major = parts.next().unwrap_or("0");
+    let minor = parts.next().unwrap_or("0");
+    let patch: u64 = parts
+        .next()
+        .and_then(|part| part.split('-').next())
+        .and_then(|part| part.parse().ok())
+        .unwrap_or(0);
+    let latest = format!("{major}.{minor}.{}", patch + 1);
+    let manifest = serde_json::json!({
+        "schema": "sciark-release@1",
+        "version": latest,
+        "channel": "stable",
+        "generatedAt": "2026-12-01T00:00:00Z",
+        "notes": "M5.1 GTK 更新检查截图清单（本机文件，不联网）",
+        "assets": {
+            "linux": {
+                "file": format!("sciark-gtk-{latest}-linux-x86_64.tar.gz"),
+                "bytes": 42_123_456u64,
+                "sha256": "b".repeat(64)
+            }
+        }
+    });
+    let manifest_path = dir.join("sciark-release-capture.json");
+    if let Err(error) = std::fs::write(&manifest_path, manifest.to_string()) {
+        eprintln!("M5.1 截图：写本地清单失败：{error}");
+        maybe_quit(&app, quit_after);
+        return;
+    }
+    eprintln!(
+        "M5.1 截图：本地清单 {}（版本 {latest}，不联网）",
+        manifest_path.display()
+    );
+
+    let window = super::settings::open(state, launch);
+    if let Some(notebook) = find_widget(window.upcast_ref(), "settings-notebook")
+        .and_then(|widget| widget.downcast::<gtk::Notebook>().ok())
+    {
+        // 页签顺序：通用 0、AI 1、更新 2。
+        notebook.set_current_page(Some(2));
+    }
+    set_entry_text(
+        &window,
+        "update-manifest-url",
+        &manifest_path.display().to_string(),
+    );
+    click_button(&window, "update-save");
+
+    glib::timeout_add_local_once(Duration::from_millis(600), move || {
+        click_button(&window, "update-check");
+        let dir_shot = dir.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1_500), move || {
+            let path = dir_shot.join("m5_1-update-check.png");
+            report(
+                "更新检查（本地发布清单）",
+                capture_window(&window, &path).map(|()| path),
+            );
+            window.close();
             maybe_quit(&app, quit_after);
         });
     });

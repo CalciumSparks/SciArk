@@ -1084,3 +1084,22 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
     执行，设备验收用 `.research/sciark-lan-stub.mjs`（两种变体都接受）。
   - 模拟器无广播网卡，出站公告会提示「没有可用的广播地址」，入站经
     `adb emu redir add udp:47899:47899` 验证；真机同网段无需该重定向。
+
+## 更新检查（M5.1）
+
+- 内核升级到 **0.15.0**（`arm64-v8a` 13,410,824 字节 SHA-256 `8F8536986E414A1E8921D7443AC5A23CE56F5AAC6F507EC5DA215C39B9BE31AF`；`x86_64` 13,375,248 字节 SHA-256 `A4C58F91116AEF69859CAE74427444FCEFDDB3820E8D778749948D0FE06AA628`），新增 `app.updateSettings` / `app.saveUpdateSettings` / `app.checkUpdate` 三个只读方法。
+- 新增 `data/UpdateContracts.kt`（清单 DTO 与 `UpdateRules`：URL/本地路径校验、点分版本比较、平台资产映射）、`ui/UpdateUiState.kt`、`ui/workspace/UpdateSettingsSection.kt`；`ProjectRepository`、`AppViewModel`、`CoreContract` 同步接线。设置页的「更新」卡片提供地址输入、保存地址、检查更新与结果块（当前/最新/通道/资产/大小/sha256/检查时间），并固定写明「检查只读发布清单：不下载、不安装」。`About` 改用 `BuildConfig.VERSION_NAME`。
+- 测试：30 个套件 / **333** 个 JVM 用例、0 失败（新增 11：`UpdateContractsTest`）。`versionCode 9`、`versionName 0.15.0`；release 签名从 `SCIARK_KEYSTORE_PATH` 等环境变量读取，缺省保持 unsigned。
+- 设备验收（`emulator-5554`，`run-as` 写入本地种子清单 `/data/data/com.sciark.android/files/core/manifest.json`，声明 0.15.1 与 28.2 MB 的 android 资产）：
+  1. 设置 →「更新」显示已保存地址；点「检查更新」后显示「有新版本 · 当前 0.15.0 · 最新 0.15.1 · stable · Android 资产 SciArk-0.15.1-android.apk · 28.2 MB」，以及 sha256、检查时间与发布说明。
+  2. 截图 `docs/screenshots/m5_1-update-check.png`。
+- 本轮修掉一个真实 UI 缺陷：`PrimaryActionButton` 内部写死 `fillMaxWidth()`，放进 `Row` 后会把「检查更新」挤出屏幕；按钮行改为 `Box(Modifier.weight(1f))` + `OutlinedButton(Modifier.weight(1f))`，两个按钮都完整可见。
+- 诚实边界：没有 keystore，release APK 是 unsigned；检查只读清单，不下载/安装/启动；清单上限 64 KiB、超时 10 秒，本地路径与 http(s) 均可。M4.3 小节里的 0.14.0 / versionCode 8 / 34 MB 是当时的记录，当前版本以上面为准。
+
+## 打包（M5）
+
+`pwsh -File scripts/package-native.ps1 -Platform android` 执行 `gradlew assembleRelease`
+并把 APK 复制为 `release/SciArk-<version>-android.apk`。未配置 `SCIARK_KEYSTORE_PATH` /
+`SCIARK_KEYSTORE_PASSWORD` / `SCIARK_KEY_ALIAS` / `SCIARK_KEY_PASSWORD` 时产物是
+unsigned release；只有 release 构建整体失败才回退 debug。版本以 `release/version.json`
+为准，详见 `docs/platform-migration/M5-RELEASE.md`。

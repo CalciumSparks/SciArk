@@ -15,13 +15,39 @@ android {
         applicationId = "com.sciark.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.15.0"
+    }
+
+    // M5.1：发布签名信息只从环境变量读取；四个变量缺一不可，缺任何一个 release
+    // 保持未签名（签名文件与口令不进入仓库）。
+    val releaseKeystorePath = System.getenv("SCIARK_KEYSTORE_PATH")?.trim().orEmpty()
+    val releaseKeystorePassword = System.getenv("SCIARK_KEYSTORE_PASSWORD")?.trim().orEmpty()
+    val releaseKeyAlias = System.getenv("SCIARK_KEY_ALIAS")?.trim().orEmpty()
+    val releaseKeyPassword = System.getenv("SCIARK_KEY_PASSWORD")?.trim().orEmpty()
+    val releaseSigningReady = listOf(
+        releaseKeystorePath,
+        releaseKeystorePassword,
+        releaseKeyAlias,
+        releaseKeyPassword,
+    ).all { it.isNotEmpty() }
+
+    signingConfigs {
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 未配置上面的环境变量时这里为 null，assembleRelease 仍是未签名构建。
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

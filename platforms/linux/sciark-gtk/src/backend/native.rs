@@ -1067,4 +1067,140 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// M5.1：真实 core 的 `app.updateSettings` / `app.saveUpdateSettings` /
+    /// `app.checkUpdate` 往返。清单走本地文件，全程离线；检查只读，不下载
+    /// 资产、不写磁盘。
+    ///
+    /// core 的更新方法由 M5.1 并行落地；旧 core 返回 method_not_found 时
+    /// 打印一行并跳过，而不是伪装通过。
+    #[test]
+    fn native_core_round_trips_update_check() {
+        let dir =
+            std::env::temp_dir().join(format!("sciark-gtk-update-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp data dir");
+
+        let core = Core::new(CorePaths::new(&dir, dir.join("sciark.db")));
+        let client = CoreClient::new(NativeTransport { core });
+
+        let defaults = match client.update_settings() {
+            Ok(settings) => settings,
+            Err(error) if error.code() == Some("method_not_found") => {
+                eprintln!(
+                    "sciark-core 尚未实现 app.updateSettings（需要 0.15.0）：{}",
+                    error.user_message()
+                );
+                let _ = std::fs::remove_dir_all(&dir);
+                return;
+            }
+            Err(error) => panic!("app.updateSettings 失败：{error:?}"),
+        };
+        assert_eq!(defaults.manifest_url, "", "新数据库的清单地址应为空");
+
+        let manifest_path = dir.join("sciark-release.json");
+        let manifest_url = manifest_path.to_string_lossy().into_owned();
+        let saved = client
+            .save_update_settings(&format!(" {manifest_url} "))
+            .expect("app.saveUpdateSettings");
+        assert_eq!(saved.manifest_url, manifest_url, "core 应 trim 清单地址");
+
+        let read_back = client.update_settings().expect("app.updateSettings after save");
+        assert_eq!(read_back, saved, "保存后再读必须拿到同一份设置");
+
+        let bad = client
+            .save_update_settings("ftp://example.com/sciark-release.json")
+            .expect_err("非法协议应被 core 拒绝");
+        assert_eq!(bad.code(), Some("invalid_params"));
+        assert!(
+            bad.user_message().contains("manifestUrl"),
+            "错误应点名字段：{}",
+            bad.user_message()
+        );
+
+        // 清单版本必须比运行中的 GTK 版本新，否则 available 取决于 core 版本。
+        let mut parts = env!("CARGO_PKG_VERSION").split('.');
+        let major: u64 = parts.next().expect("major").parse().expect("major is a number");
+        let minor: u64 = parts.next().expect("minor").parse().expect("minor is a number");
+        let patch: u64 = parts
+            .next()
+            .expect("patch")
+            .split('-')
+            .next()
+            .expect("patch without suffix")
+            .parse()
+            .expect("patch is a number");
+        let latest = format!("{major}.{minor}.{}", patch + 1);
+
+        let manifest = json!({
+            "schema": "sciark-release@1",
+            "version": latest,
+            "channel": "stable",
+            "generatedAt": "2026-12-01T00:00:00Z",
+            "notes": "本地清单往返\n第二行说明",
+            "assets": {
+                "linux": {
+                    "file": "sciark-gtk-linux-x86_64.tar.gz",
+                    "bytes": 42_123_456,
+                    "sha256": "b".repeat(64)
+                }
+            }
+        });
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_vec_pretty(&manifest).expect("serialize manifest"),
+        )
+        .expect("write manifest");
+
+        let check = client
+            .check_update(None)
+            .expect("app.checkUpdate 应读取已保存的清单地址");
+        assert_eq!(check.current, sciark_core::VERSION, "current 必须是运行中的 core 版本");
+        assert_eq!(check.latest, latest);
+        assert!(check.available, "更新版本应判定为有新版本");
+        assert_eq!(check.channel, "stable");
+        assert!(check.notes.contains("本地清单往返"), "notes 应保留：{}", check.notes);
+        assert!(!check.checked_at.is_empty(), "core 必须写 checkedAt");
+        let asset = check.asset.as_ref().expect("linux 资产应保留");
+        assert_eq!(asset.file, "sciark-gtk-linux-x86_64.tar.gz");
+        assert_eq!(asset.bytes, 42_123_456);
+        assert_eq!(asset.sha256, "b".repeat(64));
+
+        // 单次参数优先于已保存地址；没有 linux 条目时 asset 必须是 null。
+        let older_path = dir.join("sciark-release-old.json");
+        let older_url = older_path.to_string_lossy().into_owned();
+        let older = json!({
+            "schema": "sciark-release@1",
+            "version": "0.0.1",
+            "channel": "stable",
+            "generatedAt": "2026-12-01T00:00:00Z",
+            "notes": "",
+            "assets": {
+                "windows": {
+                    "file": "sciark-windows-x86_64.zip",
+                    "bytes": 1024,
+                    "sha256": "c".repeat(64)
+                }
+            }
+        });
+        std::fs::write(
+            &older_path,
+            serde_json::to_vec_pretty(&older).expect("serialize older manifest"),
+        )
+        .expect("write older manifest");
+
+        let older_check = client
+            .check_update(Some(&older_url))
+            .expect("app.checkUpdate 单次地址");
+        assert_eq!(older_check.latest, "0.0.1");
+        assert!(!older_check.available, "旧版本不应判定为有新版本");
+        assert_eq!(older_check.asset, None, "没有 linux 条目时资产应为 null");
+        assert_eq!(
+            client.update_settings().expect("settings unchanged").manifest_url,
+            manifest_url,
+            "单次检查不能改动已保存的地址"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -40,6 +40,7 @@ use crate::settings::{
 use crate::storage::attach_storage_data;
 use crate::store::Store;
 use crate::templates;
+use crate::update;
 use crate::versions::{self, ListVersionsParams, RestoreParams, SnapshotParams};
 
 /// Crate version reported by `core.version` and `sciark_core_version()`.
@@ -189,6 +190,29 @@ impl Core {
                 let settings = validate_save_ai_settings(input)?;
                 let saved = save_ai_settings(&self.paths.data_dir, &settings)?;
                 Ok(json!({ "settings": saved }))
+            }
+            "app.updateSettings" => {
+                let settings = update::load_update_settings(&self.paths.data_dir);
+                Ok(json!({ "settings": settings }))
+            }
+            "app.saveUpdateSettings" => {
+                let input: update::SaveUpdateSettingsParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid app.saveUpdateSettings params: {err}"
+                        ))
+                    })?;
+                let manifest_url = update::validate_save_update_settings(input)?;
+                let saved = update::save_update_settings(&self.paths.data_dir, &manifest_url)?;
+                Ok(json!({ "settings": saved }))
+            }
+            "app.checkUpdate" => {
+                let input: update::CheckUpdateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid app.checkUpdate params: {err}"))
+                    })?;
+                let result = update::check_update(&self.paths.data_dir, input)?;
+                to_value(&result, "update check result")
             }
             "latex.status" => {
                 let status = latex::status(&self.paths.data_dir);

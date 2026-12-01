@@ -399,10 +399,10 @@ fn project_id_is_validated_when_present_but_optional_and_global() {
 #[test]
 fn core_version_reports_the_current_release() {
     let tc = TestCore::new();
-    assert_eq!(VERSION, "0.14.0");
+    assert_eq!(VERSION, "0.15.0");
     assert_eq!(CONTRACT_VERSION, 1);
 
     let result = tc.ok("core.version", json!({}));
-    assert_eq!(result["version"], "0.14.0");
+    assert_eq!(result["version"], "0.15.0");
     assert_eq!(result["contract"], 1);
 }

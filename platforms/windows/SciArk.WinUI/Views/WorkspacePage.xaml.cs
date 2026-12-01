@@ -28,6 +28,7 @@ public sealed partial class WorkspacePage : Page
     private bool _literatureBusy;
     private bool _sourcesLoaded;
     private bool _aiBusy;
+    private bool _updateBusy;
 
     // M4.2 compute: the panel resolves project folders against the data dir the core reported.
     private string? _dataDir;
@@ -102,6 +103,7 @@ public sealed partial class WorkspacePage : Page
 
         await LoadCoreDetailsAsync();
         await LoadAiSettingsAsync();
+        await LoadUpdateSettingsAsync();
 
         // Reload the project's stored library on every open; it is independent of the active module.
         await LoadStoredPapersAsync();
@@ -720,6 +722,157 @@ public sealed partial class WorkspacePage : Page
         var singleLine = (text ?? string.Empty).Trim().Replace('\r', ' ').Replace('\n', ' ');
         return singleLine.Length <= max ? singleLine : singleLine[..max] + "…";
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Update check (M5.1): the core parses the release manifest and compares versions; the
+    // panel only stores the URL and renders what the core reports. Nothing is downloaded.
+    // ---------------------------------------------------------------------------------------
+
+    private const string OlderCoreUpdateHint = "原生内核尚未包含更新检查（需要 0.15.0）。";
+
+    private async Task LoadUpdateSettingsAsync()
+    {
+        try
+        {
+            var settings = await App.Core.GetUpdateSettingsAsync();
+            UpdateManifestUrlBox.Text = settings.NormalizedManifestUrl;
+            ShowUpdateStatus(string.Empty, error: false);
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            UpdateManifestUrlBox.Text = string.Empty;
+            ShowUpdateStatus(OlderCoreUpdateHint, error: true);
+            UpdateSaveButton.IsEnabled = false;
+            UpdateCheckButton.IsEnabled = false;
+        }
+        catch (Exception ex)
+        {
+            UpdateManifestUrlBox.Text = string.Empty;
+            ShowUpdateStatus("无法读取更新源：" + ex.Message, error: true);
+            UpdateSaveButton.IsEnabled = false;
+            UpdateCheckButton.IsEnabled = false;
+        }
+    }
+
+    private async void OnUpdateSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_updateBusy)
+        {
+            return;
+        }
+
+        _updateBusy = true;
+        UpdateSaveButton.IsEnabled = false;
+        UpdateCheckButton.IsEnabled = false;
+        try
+        {
+            var saved = await App.Core.SaveUpdateSettingsAsync(UpdateManifestUrlBox.Text);
+            UpdateManifestUrlBox.Text = saved.NormalizedManifestUrl;
+            ShowUpdateStatus(
+                saved.NormalizedManifestUrl.Length == 0
+                    ? "已清除更新源；随后检查更新会提示先填写清单地址。"
+                    : "更新源已保存。",
+                error: false);
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            ShowUpdateStatus(OlderCoreUpdateHint, error: true);
+        }
+        catch (Exception ex)
+        {
+            ShowUpdateStatus("保存失败：" + ex.Message, error: true);
+        }
+        finally
+        {
+            _updateBusy = false;
+            UpdateSaveButton.IsEnabled = true;
+            UpdateCheckButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnUpdateCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (_updateBusy)
+        {
+            return;
+        }
+
+        _updateBusy = true;
+        UpdateSaveButton.IsEnabled = false;
+        UpdateCheckButton.IsEnabled = false;
+        UpdateResultPanel.Visibility = Visibility.Collapsed;
+        ShowUpdateStatus("正在读取发布清单…", error: false);
+        try
+        {
+            var result = await App.Core.CheckUpdateAsync(UpdateManifestUrlBox.Text, "windows");
+            ShowUpdateResult(result);
+            ShowUpdateStatus(string.Empty, error: false);
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            ShowUpdateStatus(OlderCoreUpdateHint, error: true);
+        }
+        catch (NativeCoreException ex) when (ex.Code == "invalid_params"
+                                                    && ex.Message.Contains("manifestUrl", StringComparison.Ordinal))
+        {
+            ShowUpdateStatus("清单地址为空：请先填写发布清单地址并保存。", error: true);
+        }
+        catch (Exception ex)
+        {
+            ShowUpdateStatus("检查失败：" + ex.Message, error: true);
+        }
+        finally
+        {
+            _updateBusy = false;
+            UpdateSaveButton.IsEnabled = true;
+            UpdateCheckButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowUpdateResult(UpdateCheckResult result)
+    {
+        UpdateVersionText.Text = result.VersionLine;
+        UpdateVersionText.Foreground = ResourceBrush(result.Available ? "PineDeepBrush" : "InkBrush");
+
+        var meta = new List<string>();
+        if (!string.IsNullOrWhiteSpace(result.Channel))
+        {
+            meta.Add("通道 " + result.Channel.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.CheckedAt))
+        {
+            meta.Add("检查于 " + result.CheckedAt.Trim());
+        }
+
+        UpdateChannelText.Text = meta.Count == 0 ? "清单未提供通道与检查时间。" : string.Join(" · ", meta);
+
+        var notes = (result.Notes ?? string.Empty).Trim();
+        UpdateNotesText.Text = notes.Length == 0 ? "清单没有附加说明。" : notes;
+
+        UpdateAssetText.Text = result.Asset is { } asset
+            ? $"Windows 产物 {NullDash(asset.File)} · {asset.SizeLabel} · SHA-256 {NullDash(asset.Sha256)}"
+            : "该清单没有提供 Windows 产物。";
+
+        UpdateResultPanel.Visibility = Visibility.Visible;
+    }
+
+    private void ShowUpdateStatus(string message, bool error)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            UpdateStatusText.Text = string.Empty;
+            UpdateStatusText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        UpdateStatusText.Text = message;
+        UpdateStatusText.Foreground = ResourceBrush(error ? "RedBrush" : "MutedBrush");
+        UpdateStatusText.Visibility = Visibility.Visible;
+    }
+
+    private static string NullDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
 
     // ---------------------------------------------------------------------------------------
     // Literature radar (module 02)

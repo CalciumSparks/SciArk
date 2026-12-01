@@ -1,6 +1,6 @@
 [package]
 name = "sciark-gtk"
-version = "0.1.0"
+version = "0.15.0"
 edition = "2021"
 rust-version = "1.92"
 description = "SciArk native Linux client (GTK 4, WebKitGTK 6.0 campus browser)"

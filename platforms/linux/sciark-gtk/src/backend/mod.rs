@@ -35,6 +35,11 @@ pub const STAGES: [&str; 6] = [
     "done",
 ];
 
+/// M5.1：`manifestUrl` 的字符上限（与 core `app.saveUpdateSettings` 一致）。
+pub const UPDATE_MANIFEST_URL_MAX: usize = 500;
+/// M5.1：GTK 客户端固定检查的发布平台。
+pub const UPDATE_PLATFORM: &str = "linux";
+
 fn default_research_type() -> String {
     "empirical".into()
 }
@@ -1862,6 +1867,57 @@ pub struct Bootstrap {
     pub data_dir: String,
 }
 
+/// M5.1：`app.updateSettings` / `app.saveUpdateSettings` 的设置体。
+///
+/// `manifestUrl` 为空串表示未配置；否则是 http(s) URL 或本机绝对路径。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSettings {
+    #[serde(default)]
+    pub manifest_url: String,
+}
+
+/// 两个更新设置 RPC 共用的返回体：`{ "settings": UpdateSettings }`。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSettingsResult {
+    #[serde(default)]
+    pub settings: UpdateSettings,
+}
+
+/// 发布清单里当前平台的资产（`app.checkUpdate.asset`）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAsset {
+    #[serde(default)]
+    pub file: String,
+    #[serde(default, deserialize_with = "deserialize_u64")]
+    pub bytes: u64,
+    #[serde(default)]
+    pub sha256: String,
+}
+
+/// `app.checkUpdate` 的返回体。只读结果：不含下载进度或安装状态。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheck {
+    #[serde(default)]
+    pub current: String,
+    #[serde(default)]
+    pub latest: String,
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub available: bool,
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub notes: String,
+    /// `platform` 省略/为空、或清单里没有该平台条目时为 `None`。
+    #[serde(default)]
+    pub asset: Option<UpdateAsset>,
+    #[serde(default)]
+    pub checked_at: String,
+}
+
 /// `projects.create` 的参数。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2029,6 +2085,34 @@ impl<T: Transport> CoreClient<T> {
         let result: AiSettingsResult =
             decode(self.call("ai.saveSettings", json!({ "settings": settings }))?)?;
         Ok(result.settings)
+    }
+
+    /// M5.1：读取已保存的发布清单地址（空串 = 未配置）。
+    pub fn update_settings(&self) -> Result<UpdateSettings, CoreError> {
+        let result: UpdateSettingsResult = decode(self.call("app.updateSettings", json!({}))?)?;
+        Ok(result.settings)
+    }
+
+    /// M5.1：保存清单地址。core 负责校验与规范化（trim、长度、协议），返回值
+    /// 是保存后的设置。
+    pub fn save_update_settings(&self, manifest_url: &str) -> Result<UpdateSettings, CoreError> {
+        let result: UpdateSettingsResult = decode(
+            self.call(
+                "app.saveUpdateSettings",
+                json!({ "manifestUrl": manifest_url }),
+            )?,
+        )?;
+        Ok(result.settings)
+    }
+
+    /// M5.1：只读检查发布清单。平台固定为 `linux`；`manifest_url` 为 `None`
+    /// 或空串时使用已保存的地址（core 契约：单次参数优先，不落盘）。
+    pub fn check_update(&self, manifest_url: Option<&str>) -> Result<UpdateCheck, CoreError> {
+        let mut params = json!({ "platform": UPDATE_PLATFORM });
+        if let Some(url) = manifest_url.filter(|url| !url.trim().is_empty()) {
+            params["manifestUrl"] = json!(url.trim());
+        }
+        decode(self.call("app.checkUpdate", params)?)
     }
 
     /// M2：可用文献来源（Crossref / OpenAlex；校园源在 native M2 不可用）。
@@ -4047,6 +4131,103 @@ mod tests {
         // 密钥字段绝不进入 core 请求。
         assert!(sent["params"]["settings"].get("apiKey").is_none());
         assert!(sent["params"]["settings"].get("key").is_none());
+    }
+
+    #[test]
+    fn update_settings_rpc_parses_camel_case_and_sends_empty_params() {
+        let (client, request) = capturing_client(json!({
+            "settings": { "manifestUrl": "https://releases.example.com/sciark-release.json" }
+        }));
+        let settings = client.update_settings().expect("应解析更新设置");
+        assert_eq!(
+            settings.manifest_url,
+            "https://releases.example.com/sciark-release.json"
+        );
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "app.updateSettings");
+        assert_eq!(sent["params"], json!({}));
+
+        // 缺省字段是空地址（= 未配置），不是解析失败。
+        let (client, _) = capturing_client(json!({ "settings": {} }));
+        assert_eq!(
+            client.update_settings().expect("空设置应回落默认值"),
+            UpdateSettings::default()
+        );
+    }
+
+    #[test]
+    fn save_update_settings_rpc_sends_manifest_url_and_parses_reply() {
+        let url = "https://releases.example.com/sciark-release.json";
+        let (client, request) = capturing_client(json!({
+            "settings": { "manifestUrl": url }
+        }));
+        let saved = client.save_update_settings(url).expect("应解析保存结果");
+        assert_eq!(saved.manifest_url, url);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "app.saveUpdateSettings");
+        assert_eq!(sent["params"], json!({ "manifestUrl": url }));
+    }
+
+    #[test]
+    fn check_update_rpc_serializes_linux_platform_and_parses_result() {
+        let sha = "a".repeat(64);
+        let (client, request) = capturing_client(json!({
+            "current": "0.14.0",
+            "latest": "0.15.0",
+            "available": true,
+            "channel": "stable",
+            "notes": "GTK 更新检查往返",
+            "asset": {
+                "file": "sciark-gtk-0.15.0-linux-x86_64.tar.gz",
+                "bytes": 123_456_789,
+                "sha256": sha
+            },
+            "checkedAt": "2026-12-01T00:00:00Z"
+        }));
+        let check = client
+            .check_update(Some(" https://releases.example.com/sciark-release.json "))
+            .expect("应解析检查结果");
+        assert_eq!(check.current, "0.14.0");
+        assert_eq!(check.latest, "0.15.0");
+        assert!(check.available);
+        assert_eq!(check.channel, "stable");
+        assert_eq!(check.notes, "GTK 更新检查往返");
+        assert_eq!(check.checked_at, "2026-12-01T00:00:00Z");
+        let asset = check.asset.as_ref().expect("linux 资产应保留");
+        assert_eq!(asset.file, "sciark-gtk-0.15.0-linux-x86_64.tar.gz");
+        assert_eq!(asset.bytes, 123_456_789);
+        assert_eq!(asset.sha256, sha);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "app.checkUpdate");
+        assert_eq!(sent["params"]["platform"], "linux");
+        assert_eq!(
+            sent["params"]["manifestUrl"],
+            "https://releases.example.com/sciark-release.json"
+        );
+
+        // 未传单次地址时只带 platform，由 core 读已保存的 manifestUrl；
+        // asset 省略/为 null 都表示当前平台没有发布条目。
+        let (client, request) = capturing_client(json!({
+            "current": "0.15.0",
+            "latest": "0.15.0",
+            "available": false,
+            "channel": "stable",
+            "checkedAt": "2026-12-01T00:00:01Z",
+            "asset": null
+        }));
+        let check = client.check_update(None).expect("应解析无资产结果");
+        assert!(!check.available);
+        assert_eq!(check.asset, None);
+        assert_eq!(check.notes, "");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"], json!({ "platform": "linux" }));
+
+        // 序列化也必须使用 camelCase 与 null asset，供界面与测试共用。
+        let rendered = serde_json::to_value(&check).expect("应序列化检查结果");
+        assert_eq!(rendered["checkedAt"], "2026-12-01T00:00:01Z");
+        assert!(rendered["asset"].is_null());
+        assert_eq!(rendered["available"], false);
     }
 
     #[test]

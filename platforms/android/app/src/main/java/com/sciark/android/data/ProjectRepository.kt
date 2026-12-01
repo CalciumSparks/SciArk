@@ -355,6 +355,36 @@ class ProjectRepository(
         serializer = AiSettingsResult.serializer(),
     ).settings
 
+    // ── M5.1：发布清单与更新检查（只读；不下载、不安装） ──────────────────────
+
+    /** M5.1：读取已保存的发布清单地址；空串表示未配置。 */
+    fun updateSettings(): UpdateSettings = call(
+        method = "app.updateSettings",
+        serializer = UpdateSettingsResult.serializer(),
+    ).settings
+
+    /** M5.1：保存发布清单地址；空串表示清除。 */
+    fun saveUpdateSettings(manifestUrl: String): UpdateSettings = call(
+        method = "app.saveUpdateSettings",
+        params = CoreContract.saveUpdateSettingsParams(manifestUrl),
+        serializer = UpdateSettingsResult.serializer(),
+    ).settings
+
+    /**
+     * M5.1：读取发布清单并与当前版本比较。
+     *
+     * Android 强制带上 `platform=android`，否则内核不返回资产条目。
+     * 这里不传 currentVersion：当前版本由内核决定，客户端不伪造。
+     */
+    fun checkUpdate(
+        manifestUrl: String,
+        platform: String = UpdateRules.PLATFORM_ANDROID,
+    ): UpdateCheckResult = call(
+        method = "app.checkUpdate",
+        params = CoreContract.checkUpdateParams(manifestUrl, platform),
+        serializer = UpdateCheckResult.serializer(),
+    )
+
     /**
      * M4.2：当前项目的计算任务记录（newest first）。
      * Android 只读：只列出桌面端运行后同步过来的记录，不创建、不运行、不取消。

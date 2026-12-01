@@ -126,6 +126,7 @@ credentials).
 | `not_found` | The requested project, draft, draft version or paper does not exist. |
 | `storage_error` | The SQLite database could not be opened, migrated, or queried. |
 | `engine_unavailable` | `latex.compile` was called but no usable Tectonic binary was found. |
+| `network_error` | `app.checkUpdate` could not reach an `http(s)` manifest (transport failure, non-2xx status, or a response over 65536 bytes). |
 | `compile_timeout` | `latex.compile` exceeded its 75-second limit. |
 | `internal_error` | Unexpected core failure; also used when a panic crosses the C ABI. |
 
@@ -1454,3 +1455,61 @@ LAN transport is plain HTTP on the local network: pairing codes and summary resp
 by a hostile device on the same segment, and the secret is handed over inside that exchange. The
 beacon leaks a device name, an optional account label and a project count. Android only discovers,
 joins and reads the summary; hosting stays desktop-only. No file or annotation sync yet.
+
+## M5 additions (release manifest and update checks, contract still 1)
+
+M5 is about shipping: repeatable packages, honest signing status and a read-only update check. The
+core owns manifest parsing and version comparison so the three clients do not grow three different
+semver parsers; it never downloads, installs or launches anything.
+
+### Release manifest (`sciark-release@1`)
+
+```json
+{
+  "schema": "sciark-release@1",
+  "version": "0.15.0",
+  "channel": "stable",
+  "generatedAt": "2026-12-01T12:00:00Z",
+  "notes": "short release notes, at most 2000 characters",
+  "assets": {
+    "windows": { "file": "SciArk-0.15.0-win-x64.zip", "bytes": 123, "sha256": "64 hex characters" },
+    "linux":   { "file": "SciArk-0.15.0-linux-x64.tar.gz", "bytes": 456, "sha256": "..." },
+    "android": { "file": "SciArk-0.15.0-android.apk", "bytes": 789, "sha256": "..." }
+  }
+}
+```
+
+- `version` is `MAJOR.MINOR.PATCH` with an optional `-suffix`; comparison is numeric on the three
+  parts, and the suffix only breaks ties (`0.15.0` is newer than `0.15.0-rc1`).
+- `assets` is optional per platform; unknown platform keys are ignored. `file` is 1..200 characters
+  (no path separators), `bytes` is 0..1000000000000, `sha256` is 64 lowercase/uppercase hex.
+- The manifest is at most 65536 bytes.
+
+### RPCs
+
+```
+app.updateSettings                       -> { settings: { manifestUrl } }
+app.saveUpdateSettings { manifestUrl }   -> { settings: { manifestUrl } }
+app.checkUpdate { manifestUrl?, platform? } -> { current, latest, available, channel, notes, asset, checkedAt }
+```
+
+- `manifestUrl` may be empty (no configured source), an `http(s)` URL, or an absolute file path.
+  It is at most 500 characters; empty is allowed and means "not configured".
+- `app.checkUpdate` uses `manifestUrl` when non-empty, otherwise the stored value; when both are
+  empty it fails with `invalid_params` and the message
+  `params.manifestUrl must be set or configured through app.saveUpdateSettings`.
+- `http(s)` sources get 10 s to respond and at most 65536 bytes; a non-2xx response or transport
+  failure is `network_error`. A missing local file is `not_found`. Malformed JSON, a wrong schema,
+  a bad version or a bad asset entry is `invalid_params` with a message naming the field.
+- `platform` is `"windows" | "linux" | "android"`; when omitted or empty, `asset` is `null`.
+  Otherwise `asset` is the manifest entry for that platform, or `null` when the manifest has none.
+- `current` is the running core version, `latest` is the manifest version, `available` is
+  `latest > current`, `checkedAt` is the moment the check finished. The call is read-only: it never
+  writes the manifest to disk, never downloads an asset and never starts an installer.
+
+### Clients
+
+Each platform shows the stored URL, lets the user save it, runs a check and displays latest/current
+plus the notes and the asset name, size and SHA-256. No automatic download or silent install: the
+release notes and the checksum are the deliverable, installing stays a manual step. Android is the
+same read-only check; it does not install APKs.

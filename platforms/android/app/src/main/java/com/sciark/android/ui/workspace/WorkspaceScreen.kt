@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciark.android.BuildConfig
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectMetadata
@@ -41,6 +42,7 @@ import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LanUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
+import com.sciark.android.ui.UpdateUiState
 import com.sciark.android.ui.WorkspaceState
 import com.sciark.android.data.WritingUiState
 import com.sciark.android.ui.components.BackButton
@@ -114,6 +116,11 @@ fun WorkspaceScreen(
     onAiSaveKey: () -> Unit,
     onAiClearKey: () -> Unit,
     onAiTest: () -> Unit,
+    update: UpdateUiState,
+    onUpdateDraftChange: (String) -> Unit,
+    onUpdateSave: () -> Unit,
+    onUpdateCheck: () -> Unit,
+    onUpdateReload: () -> Unit,
 ) {
     val project = workspace.project
     val module = WorkModules.find(workspace.moduleId)
@@ -179,6 +186,11 @@ fun WorkspaceScreen(
                 onAiSaveKey = onAiSaveKey,
                 onAiClearKey = onAiClearKey,
                 onAiTest = onAiTest,
+                update = update,
+                onUpdateDraftChange = onUpdateDraftChange,
+                onUpdateSave = onUpdateSave,
+                onUpdateCheck = onUpdateCheck,
+                onUpdateReload = onUpdateReload,
             )
         }
     }
@@ -309,6 +321,11 @@ private fun ModuleBody(
     onAiSaveKey: () -> Unit,
     onAiClearKey: () -> Unit,
     onAiTest: () -> Unit,
+    update: UpdateUiState,
+    onUpdateDraftChange: (String) -> Unit,
+    onUpdateSave: () -> Unit,
+    onUpdateCheck: () -> Unit,
+    onUpdateReload: () -> Unit,
 ) {
     when (module.id) {
         WorkModules.overview.id -> OverviewModule(project, coreLabel)
@@ -325,6 +342,11 @@ private fun ModuleBody(
             onAiSaveKey = onAiSaveKey,
             onAiClearKey = onAiClearKey,
             onAiTest = onAiTest,
+            update = update,
+            onUpdateDraftChange = onUpdateDraftChange,
+            onUpdateSave = onUpdateSave,
+            onUpdateCheck = onUpdateCheck,
+            onUpdateReload = onUpdateReload,
         )
         WorkModules.literature.id -> LiteratureRadarScreen(
             project = project,
@@ -497,6 +519,11 @@ private fun SettingsModule(
     onAiSaveKey: () -> Unit,
     onAiClearKey: () -> Unit,
     onAiTest: () -> Unit,
+    update: UpdateUiState,
+    onUpdateDraftChange: (String) -> Unit,
+    onUpdateSave: () -> Unit,
+    onUpdateCheck: () -> Unit,
+    onUpdateReload: () -> Unit,
 ) {
     SectionHeader(
         index = "M1",
@@ -532,18 +559,28 @@ private fun SettingsModule(
     )
 
     Spacer(Modifier.height(16.dp))
+    UpdateSettingsSection(
+        update = update,
+        onDraftChange = onUpdateDraftChange,
+        onSave = onUpdateSave,
+        onCheck = onUpdateCheck,
+        onReload = onUpdateReload,
+    )
+
+    Spacer(Modifier.height(16.dp))
     SectionCard {
         Text("关于本版本", style = MaterialTheme.typography.titleMedium, color = Ink)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "SciArk Android 0.6.0 · M4.2 里程碑",
+            text = "SciArk Android ${BuildConfig.VERSION_NAME} · M5.1 里程碑",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = "内核级设置仍为只读展示；M4.1 的 AI 设置可编辑，API Key 只保存在本机 Keystore。" +
-                "M4.2 的计算任务只读：任务由桌面端运行。",
+                "M4.2 的计算任务只读：任务由桌面端运行。" +
+                "M5.1 的更新检查只读发布清单，不下载、不安装。",
             style = MaterialTheme.typography.bodySmall,
             color = InkFaint,
         )

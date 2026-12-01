@@ -31,7 +31,7 @@ use crate::backend::fixture::FixtureTransport;
 use crate::backend::native::NativeTransport;
 use crate::backend::{
     Bootstrap, CoreClient, CoreError, CoreVersion, LatexCompileResult, LiteratureSearch,
-    ProjectSummary, Settings, Transport,
+    ProjectSummary, Settings, Transport, UpdateCheck,
 };
 use crate::theme;
 
@@ -415,6 +415,58 @@ pub fn compile_latex(
     }
 
     done(state.client.latex_compile(&source, document_id.as_deref()));
+}
+
+/// 在后台线程调用 `app.checkUpdate`（http 清单最长 10 秒），避免冻结 GTK 主循环。
+///
+/// 与文献检索相同：native 后端在工作线程新建一条 core 连接，样例后端直接同步
+/// 返回（fixture 没有更新方法，会得到可展示的 method_not_found）。检查本身只读，
+/// 不下载资产、不写磁盘。
+pub fn check_update(
+    state: &Rc<AppState>,
+    manifest_url: Option<String>,
+    done: impl FnOnce(Result<UpdateCheck, CoreError>) + 'static,
+) {
+    #[cfg(feature = "native-core")]
+    let native = matches!(state.client.transport(), Backend::Native(_));
+    #[cfg(not(feature = "native-core"))]
+    let native = false;
+    #[cfg(not(feature = "native-core"))]
+    let _ = native;
+
+    #[cfg(feature = "native-core")]
+    if native {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let transport = NativeTransport::from_env();
+            let client = CoreClient::new(transport);
+            let _ = sender.send(client.check_update(manifest_url.as_deref()));
+        });
+
+        let done = Rc::new(RefCell::new(Some(done)));
+        glib::timeout_add_local(Duration::from_millis(50), move || {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if let Some(done) = done.borrow_mut().take() {
+                        done(result);
+                    }
+                    glib::ControlFlow::Break
+                }
+                Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(done) = done.borrow_mut().take() {
+                        done(Err(CoreError::Transport(
+                            "更新检查线程意外结束，请重试。".to_string(),
+                        )));
+                    }
+                    glib::ControlFlow::Break
+                }
+            }
+        });
+        return;
+    }
+
+    done(state.client.check_update(manifest_url.as_deref()));
 }
 
 /// 后端起不来时的兜底窗口：说明原因并允许退出。

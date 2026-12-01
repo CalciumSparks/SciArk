@@ -860,6 +860,37 @@ object CoreContract {
             ),
         ).jsonObject
 
+    /** M5.1 `app.updateSettings` 参数：无入参，显式空对象而不是缺省。 */
+    fun updateSettingsParams(): JsonObject = JsonObject(emptyMap())
+
+    /** M5.1 `app.saveUpdateSettings` 参数；manifestUrl 允许空串，表示未配置。 */
+    fun saveUpdateSettingsParams(manifestUrl: String): JsonObject =
+        json.encodeToJsonElement(
+            SaveUpdateSettingsParams.serializer(),
+            SaveUpdateSettingsParams(
+                manifestUrl = UpdateRules.normalizeManifestUrl(manifestUrl),
+            ),
+        ).jsonObject
+
+    /**
+     * M5.1 `app.checkUpdate` 参数：空的 manifestUrl / platform 不发送，交给内核
+     * 使用已保存的地址或缺省行为（asset 为 null）。
+     */
+    fun checkUpdateParams(
+        manifestUrl: String,
+        platform: String = UpdateRules.PLATFORM_ANDROID,
+    ): JsonObject {
+        val url = UpdateRules.normalizeManifestUrl(manifestUrl)
+        val target = UpdateRules.normalizePlatform(platform)
+        return json.encodeToJsonElement(
+            CheckUpdateParams.serializer(),
+            CheckUpdateParams(
+                manifestUrl = url.takeIf { it.isNotEmpty() },
+                platform = target.takeIf { it.isNotEmpty() },
+            ),
+        ).jsonObject
+    }
+
     const val MAX_BIBTEX_IDS: Int = 200
 }
 

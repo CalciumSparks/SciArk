@@ -1,0 +1,112 @@
+{
+  "contract": 1,
+  "version": "0.15.0",
+  "note": "Reference payloads for M5.1 release manifests and update checks (`app.updateSettings`, `app.saveUpdateSettings`, `app.checkUpdate`). The stored source lives in `settings.json` → `update.manifestUrl` and, like the M4.1 `ai` block, is never part of `settings.get`. `manifestUrl` is empty (not configured), an http(s) URL, or an absolute local path; the 500 character cap applies after trimming. `app.checkUpdate` is read-only: it fetches at most 65536 bytes with a 10 second timeout, or reads a local file, validates the `sciark-release@1` manifest and compares its `version` with the running core version. Unknown manifest keys and unknown platform asset keys are ignored. The comparison is numeric on MAJOR.MINOR.PATCH; `-suffix` only breaks ties and a plain release is newer than the same version with a suffix, while two different suffixes compare equal. `asset` is the requested platform entry or null. A missing local manifest is `not_found`, a transport error or non-2xx response is `network_error`, and every manifest/schema/version/asset problem is `invalid_params` naming the field (some messages are longer than shown here; the `not_found` message also embeds the OS error).",
+  "requests": [
+    {
+      "id": "update-settings-1",
+      "method": "app.updateSettings",
+      "params": {}
+    },
+    {
+      "id": "update-save-settings-1",
+      "method": "app.saveUpdateSettings",
+      "params": {
+        "manifestUrl": "https://releases.sciark.app/sciark-release.json"
+      }
+    },
+    {
+      "id": "update-check-1",
+      "method": "app.checkUpdate",
+      "params": {
+        "manifestUrl": "https://releases.sciark.app/sciark-release.json",
+        "platform": "windows"
+      }
+    },
+    {
+      "id": "update-check-stored-1",
+      "method": "app.checkUpdate",
+      "params": {}
+    }
+  ],
+  "examples": {
+    "app.updateSettings.defaults": {
+      "settings": {
+        "manifestUrl": ""
+      }
+    },
+    "app.saveUpdateSettings.saved": {
+      "settings": {
+        "manifestUrl": "https://releases.sciark.app/sciark-release.json"
+      }
+    },
+    "manifest.sciark-release@1": {
+      "schema": "sciark-release@1",
+      "version": "0.16.0",
+      "channel": "stable",
+      "generatedAt": "2026-11-30T12:00:00.000Z",
+      "notes": "Faster literature imports; fixes campus search on Android.",
+      "assets": {
+        "windows": {
+          "file": "sciark-0.16.0-windows-x64.zip",
+          "bytes": 42000000,
+          "sha256": "3f0c0f6f7d8a4a1e9b2c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2"
+        },
+        "linux": {
+          "file": "sciark-0.16.0-linux-x64.tar.gz",
+          "bytes": 40000000,
+          "sha256": "9a8b7c6d5e4f3021a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718"
+        },
+        "android": {
+          "file": "sciark-0.16.0-android.apk",
+          "bytes": 26000000,
+          "sha256": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+        }
+      }
+    },
+    "app.checkUpdate.available": {
+      "current": "0.15.0",
+      "latest": "0.16.0",
+      "available": true,
+      "channel": "stable",
+      "notes": "Faster literature imports; fixes campus search on Android.",
+      "asset": {
+        "file": "sciark-0.16.0-windows-x64.zip",
+        "bytes": 42000000,
+        "sha256": "3f0c0f6f7d8a4a1e9b2c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2"
+      },
+      "checkedAt": "2026-11-30T12:00:00.000Z"
+    },
+    "app.checkUpdate.upToDate": {
+      "current": "0.15.0",
+      "latest": "0.15.0",
+      "available": false,
+      "channel": "stable",
+      "notes": "Faster literature imports; fixes campus search on Android.",
+      "asset": null,
+      "checkedAt": "2026-11-30T12:00:00.000Z"
+    }
+  },
+  "errors": {
+    "app.checkUpdate.unsetSource": {
+      "code": "invalid_params",
+      "message": "params.manifestUrl must be set or configured through app.saveUpdateSettings"
+    },
+    "app.saveUpdateSettings.invalidSource": {
+      "code": "invalid_params",
+      "message": "params.manifestUrl must be an http(s) URL or an absolute path"
+    },
+    "app.checkUpdate.badSchema": {
+      "code": "invalid_params",
+      "message": "manifest.schema must be \"sciark-release@1\""
+    },
+    "app.checkUpdate.missingManifest": {
+      "code": "not_found",
+      "message": "update manifest not found at /home/user/.local/share/sciark/release.json: No such file or directory (os error 2)"
+    },
+    "app.checkUpdate.httpError": {
+      "code": "network_error",
+      "message": "manifest request returned HTTP 500 Internal Server Error"
+    }
+  }
+}

@@ -245,6 +245,11 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onAiSaveKey = viewModel::saveAiKey,
                 onAiClearKey = viewModel::clearAiKey,
                 onAiTest = viewModel::testAiConnection,
+                update = state.update,
+                onUpdateDraftChange = viewModel::editUpdateUrl,
+                onUpdateSave = viewModel::saveUpdateSettings,
+                onUpdateCheck = viewModel::checkUpdate,
+                onUpdateReload = viewModel::loadUpdateSettings,
             )
 
             else -> LaunchScreen(
