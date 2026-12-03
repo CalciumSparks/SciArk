@@ -196,6 +196,17 @@ export interface AddPaperOptions {
   projectId: string
 }
 
+/** One audited version-control action (init, commit, restore) for a project. */
+export interface VcsEventRecord {
+  id: string
+  projectId: string
+  kind: string
+  hash: string | null
+  message: string
+  payload: string
+  createdAt: string
+}
+
 export class SciArkDB {
   private db: DatabaseSync
   readonly path: string
@@ -374,6 +385,17 @@ export class SciArkDB {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_activities_project ON activities(project_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS vcs_events (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        hash TEXT,
+        message TEXT NOT NULL DEFAULT '',
+        payload TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_vcs_events_project ON vcs_events(project_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS workflow_runs (
         id TEXT PRIMARY KEY,
@@ -1437,6 +1459,46 @@ export class SciArkDB {
     return this.queryAll('SELECT * FROM activities WHERE project_id = ? ORDER BY created_at DESC LIMIT ?', projectId, limit).map(
       (row) => this.mapActivity(row)
     )
+  }
+
+  recordVcsEvent(projectId: string, kind: string, hash: string | null, message: string, payload = ''): VcsEventRecord {
+    const record: VcsEventRecord = {
+      id: randomUUID(),
+      projectId,
+      kind,
+      hash,
+      message,
+      payload,
+      createdAt: now()
+    }
+    this.exec(
+      'INSERT INTO vcs_events (id, project_id, kind, hash, message, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      record.id,
+      record.projectId,
+      record.kind,
+      record.hash,
+      record.message,
+      record.payload,
+      record.createdAt
+    )
+    return record
+  }
+
+  listVcsEvents(projectId: string, limit = 30): VcsEventRecord[] {
+    const rows = this.queryAll(
+      'SELECT * FROM vcs_events WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',
+      projectId,
+      limit
+    )
+    return rows.map((row) => ({
+      id: String(row.id),
+      projectId: String(row.project_id),
+      kind: String(row.kind),
+      hash: row.hash == null ? null : String(row.hash),
+      message: String(row.message ?? ''),
+      payload: String(row.payload ?? ''),
+      createdAt: String(row.created_at)
+    }))
   }
 
   listWorkflows(projectId: string): WorkflowRun[] {

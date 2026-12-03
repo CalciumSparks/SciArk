@@ -54,6 +54,14 @@ import type { ComputeJob, JobEvent, JobInput, RuntimeInfo } from '../shared/jobs
 import type { RagAskResult, RagSearchResult, RagStatus } from '../shared/ragApi'
 import type { RunFrame } from '../shared/runProtocol'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from '../shared/runs'
+import type {
+  VcsCommitResult,
+  VcsCommitSummary,
+  VcsDiff,
+  VcsEventSummary,
+  VcsRestoreResult,
+  VcsStatus
+} from '../shared/vcs'
 import type { ClusterResult, ManuscriptResult, ResearchCapability, ResearchInvokeResult } from '../shared/research'
 import type {
   ZoteroCollection,
@@ -91,6 +99,8 @@ const IPC = {
   statsVerify: 'stats:verify',
   commitsList: 'commits:list', commitsCreate: 'commits:create', commitsExport: 'commits:export',
   commitsImport: 'commits:import', commitsLatest: 'commits:latest',
+  vcsStatus: 'vcs:status', vcsInit: 'vcs:init', vcsCommit: 'vcs:commit', vcsLog: 'vcs:log',
+  vcsDiff: 'vcs:diff', vcsRestore: 'vcs:restore', vcsEvents: 'vcs:events',
   lanStart: 'lan:start', lanStop: 'lan:stop', lanStatus: 'lan:status',
   lanDiscover: 'lan:discover', lanPeers: 'lan:peers', lanStopDiscovery: 'lan:stop-discovery', lanTransferOwner: 'lan:transfer-owner',
   lanGroupCreate: 'lan:group-create', lanDeviceAssign: 'lan:device-assign', lanDeviceRemove: 'lan:device-remove',
@@ -249,6 +259,15 @@ const api: SciArkAPI = {
     exportFile: (projectId, commitId, filePath) => invoke<{ canceled: boolean; path?: string } | null>(IPC.commitsExport, projectId, commitId, filePath),
     importFile: (filePath) => invoke<SnapshotImportResult | null>(IPC.commitsImport, filePath),
     latest: (projectId) => invoke<{ commit: ProjectCommit; snapshot: unknown } | null>(IPC.commitsLatest, projectId)
+  },
+  vcs: {
+    status: (projectId) => invoke<VcsStatus>(IPC.vcsStatus, projectId),
+    init: (projectId) => invoke<{ status: VcsStatus; commit: VcsCommitSummary }>(IPC.vcsInit, projectId),
+    commit: (projectId, message) => invoke<VcsCommitResult>(IPC.vcsCommit, projectId, message),
+    log: (projectId, limit) => invoke<VcsCommitSummary[]>(IPC.vcsLog, projectId, limit),
+    diff: (projectId, hash) => invoke<VcsDiff>(IPC.vcsDiff, projectId, hash),
+    restore: (projectId, hash) => invoke<VcsRestoreResult>(IPC.vcsRestore, projectId, hash),
+    events: (projectId, limit) => invoke<VcsEventSummary[]>(IPC.vcsEvents, projectId, limit)
   },
   lan: {
     start: (projectId, email) => invoke<LanSessionInfo>(IPC.lanStart, projectId, email),

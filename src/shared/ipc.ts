@@ -9,6 +9,14 @@ import type { EsterImportResult, PapilotExportResult, PapilotImportResult } from
 import type { LongformAuditResult, LongformChapterResult, LongformPlanInput, LongformStatus } from './longform'
 import type { LatexCompileRequest, LatexCompileResult } from './latexPreview'
 import type { RunFrame } from './runProtocol'
+import type {
+  VcsCommitResult,
+  VcsCommitSummary,
+  VcsDiff,
+  VcsEventSummary,
+  VcsRestoreResult,
+  VcsStatus
+} from './vcs'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
 import type {
   ZoteroCollection,
@@ -297,6 +305,15 @@ export interface SciArkAPI {
     importFile(filePath?: string): Promise<SnapshotImportResult | null>
     latest(projectId: string): Promise<{ commit: ProjectCommit; snapshot: unknown } | null>
   }
+  vcs: {
+    status(projectId: string): Promise<VcsStatus>
+    init(projectId: string): Promise<{ status: VcsStatus; commit: VcsCommitSummary }>
+    commit(projectId: string, message: string): Promise<VcsCommitResult>
+    log(projectId: string, limit?: number): Promise<VcsCommitSummary[]>
+    diff(projectId: string, hash?: string | null): Promise<VcsDiff>
+    restore(projectId: string, hash: string): Promise<VcsRestoreResult>
+    events(projectId: string, limit?: number): Promise<VcsEventSummary[]>
+  }
   lan: LanAPI
   activities: {
     list(projectId: string, limit?: number): Promise<Activity[]>
@@ -479,6 +496,13 @@ export const IPC = {
   commitsExport: 'commits:export',
   commitsImport: 'commits:import',
   commitsLatest: 'commits:latest',
+  vcsStatus: 'vcs:status',
+  vcsInit: 'vcs:init',
+  vcsCommit: 'vcs:commit',
+  vcsLog: 'vcs:log',
+  vcsDiff: 'vcs:diff',
+  vcsRestore: 'vcs:restore',
+  vcsEvents: 'vcs:events',
   lanStart: 'lan:start',
   lanStop: 'lan:stop',
   lanStatus: 'lan:status',

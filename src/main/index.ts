@@ -451,11 +451,12 @@ app.whenReady().then(() => {
     app.exit(0)
     return
   }
-  const userData = app.getPath('userData')
+  // SCIARK_USER_DATA is the same test/CI override the headless server honours.
+  const userData = process.env.SCIARK_USER_DATA?.trim() || app.getPath('userData')
   let db
   try {
     projectStore = new ProjectStore({
-      userData: app.getPath('userData'),
+      userData,
       projectsDir: process.env.SCIARK_PROJECTS_DIR?.trim() || join(app.getPath('documents'), 'SciArk Projects')
     })
     db = projectStore.db
@@ -467,7 +468,7 @@ app.whenReady().then(() => {
     app.quit()
     return
   }
-  settingsStore = new SettingsStore({ dataDir: app.getPath('userData') })
+  settingsStore = new SettingsStore({ dataDir: userData })
   const usageLedger = new UsageLedger(db, settingsStore)
   aiService = new AIService(settingsStore, usageLedger, () => projectStore?.currentProject()?.id ?? null)
   campusSearch = new CampusSearchService(settingsStore, aiService)
@@ -550,7 +551,7 @@ app.whenReady().then(() => {
     manuscript,
     getMainWindow: () => mainWindow,
     preloadPath,
-    dataDir: app.getPath('userData'),
+    dataDir: userData,
     appVersion: app.getVersion()
   })
   writeStartupLog('ipc registered')

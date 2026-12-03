@@ -3,7 +3,7 @@ import { electronApi } from './electronFacade'
 import { approximateLocation } from './location'
 import { resolveDocumentsDir } from './paths'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { IPC, type ChartInput, type DatasetInput, type SettingsPatch, type StatsVerifyInput } from '../shared/ipc'
 import type {
@@ -21,6 +21,7 @@ import type {
   PaperTemplate,
   Project,
   ProjectCommit,
+  ProjectSnapshotData,
   RawSearchResult,
   SaveAsRequest,
   SearchRequest,
@@ -67,6 +68,7 @@ import { searchKnowledge } from './knowledge'
 import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
 import { LanService } from './lan'
+import { VcsError, VcsService } from './vcs'
 import { extractPdf, guessPdfMetadata } from './pdf'
 import { PROJECT_FILE_EXTENSION, readProjectFile, slugifyProjectTitle, writeProjectFile } from './projectFiles'
 import { verifyAnalysis } from './statsVerify'
@@ -255,6 +257,21 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
   }
   activeTransport = transport
   const snapshots = new SnapshotStore(ctx.dataDir)
+  const vcs = new VcsService({
+    repoRoot: (projectId) => {
+      const project = db.getProject(projectId)
+      if (!project?.filePath) throw new VcsError('not_found', '课题还没有本地文件夹，无法使用版本库。')
+      return dirname(project.filePath)
+    },
+    exportState: async (projectId) => db.snapshotData(projectId),
+    restoreState: async (projectId, state) => {
+      const data = state as ProjectSnapshotData
+      if (!data || data.schema !== 1 || data.project?.id !== projectId) {
+        throw new VcsError('restore_failed', '该提交的课题快照与当前课题不一致。')
+      }
+      for (const draft of data.drafts ?? []) db.saveDraft(projectId, draft)
+    }
+  })
   if (!lanService) lanService = new LanService({ db, snapshots, dataDir: ctx.dataDir })
 
   handle(IPC.appBootstrap, (): AppBootstrap => {
@@ -950,6 +967,48 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
       throw new Error('快照文件不是有效 JSON。')
     }
     return snapshots.importEnvelope(db, parsed)
+  })
+
+  handle(IPC.vcsStatus, (projectId) => vcs.status(asProject(projectId)))
+  handle(IPC.vcsInit, async (projectId) => {
+    const pid = asProject(projectId)
+    const result = await vcs.init(pid)
+    db.recordVcsEvent(pid, 'init', result.commit.hash, result.commit.subject)
+    return result
+  })
+  handle(IPC.vcsCommit, async (projectId, message) => {
+    const pid = asProject(projectId)
+    const text = asString(message, 300) || '版本快照'
+    const result = await vcs.commit(pid, { message: text, author: settings.getAll().profile.name || '研究者' })
+    if (result.created && result.commit) {
+      db.recordVcsEvent(pid, 'commit', result.commit.hash, result.commit.subject)
+    }
+    return result
+  })
+  handle(IPC.vcsLog, (projectId, limit) => {
+    const n = Number(limit)
+    return vcs.log(asProject(projectId), Number.isFinite(n) && n > 0 ? n : undefined)
+  })
+  handle(IPC.vcsDiff, (projectId, hash) => vcs.diff(asProject(projectId), asString(hash, 80) || null))
+  handle(IPC.vcsRestore, async (projectId, hash) => {
+    const pid = asProject(projectId)
+    const target = asString(hash, 80)
+    if (!target) throw new VcsError('not_found', '没有指定要恢复的提交。')
+    const result = await vcs.restore(pid, target, { confirm: true })
+    db.recordVcsEvent(pid, 'restore', result.restoredFrom.hash, `恢复到 ${result.restoredFrom.shortHash}`)
+    return result
+  })
+  handle(IPC.vcsEvents, (projectId, limit) => {
+    const n = Number(limit)
+    return db
+      .listVcsEvents(asProject(projectId), Number.isFinite(n) && n > 0 ? n : 30)
+      .map((event) => ({
+        id: event.id,
+        kind: event.kind,
+        hash: event.hash,
+        message: event.message,
+        createdAt: event.createdAt
+      }))
   })
 
   handle(IPC.lanStart, (projectId, email) =>

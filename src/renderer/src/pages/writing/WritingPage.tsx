@@ -40,6 +40,7 @@ import { ManuscriptReview } from '@/components/writing/ManuscriptReview'
 import { LongformStudio } from '@/components/writing/LongformStudio'
 import { LatexPreview } from '@/components/writing/LatexPreview'
 import { FlowingAssistant } from '@/components/writing/FlowingAssistant'
+import { VcsPanel } from '@/components/writing/VcsPanel'
 import { citationsToReferenceNumbers, normalizeSectionCitations, stripAbstractCitations } from '@shared/citations'
 import { enforceTemplateSectionOutput as enforceTemplateOutput, figurePlaceholder, templateSectionContext } from '@shared/templatePlan'
 import { defaultLatexSource, latexTemplateById, latexToSections } from '@shared/latexTemplates'
@@ -1795,6 +1796,7 @@ export function WritingPage(): React.JSX.Element {
         ) : (
           <EmptyState compact title="还没有快照" description="每次应用 AI 修订前会建立自动快照。也可以现在建立第一个版本。" />
         )}
+        <VcsPanel projectId={project.id} />
       </Modal>
     </div>
   )

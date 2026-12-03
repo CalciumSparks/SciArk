@@ -350,3 +350,33 @@
 }
 .writing-layout.is-typeset { grid-template-columns: minmax(0, 1fr); }
 .writing-layout.is-typeset .draft-outline, .writing-layout.is-typeset .writing-assistant { display: none; }
+
+/* project version control (GV-1) */
+.vcs-panel { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 9px; }
+.vcs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.vcs-head b { font-size: 12px; font-weight: 600; display: block; }
+.vcs-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.vcs-commit-row { display: flex; gap: 8px; align-items: center; }
+.vcs-message {
+  flex: 1; min-width: 0; height: 30px; padding: 0 9px; font: inherit; font-size: 11px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(255,253,247,.7); color: var(--ink);
+}
+.vcs-message:focus { outline: none; border-color: var(--pine); }
+.vcs-log { display: flex; flex-direction: column; }
+.vcs-row { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+.vcs-hash { font-family: var(--font-mono); font-size: 11px; color: var(--pine); background: var(--pine-soft); border-radius: 3px; padding: 1px 5px; flex: 0 0 auto; }
+.vcs-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.vcs-row__main b { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcs-row__main span { font-size: 11px; color: var(--muted); }
+.vcs-row__actions { display: flex; gap: 2px; flex: 0 0 auto; }
+.vcs-diff { border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(255,253,247,.6); }
+.vcs-diff__head { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-bottom: 1px solid var(--line-soft); font-size: 11px; color: var(--ink-soft); }
+.vcs-diff__head em { font-style: normal; color: var(--muted); }
+.vcs-diff summary, .vcs-diff__head .vcs-link { margin-left: auto; }
+.vcs-link { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--pine); cursor: pointer; }
+.vcs-diff pre { margin: 0; padding: 8px 9px; max-height: 220px; overflow: auto; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; color: var(--ink-soft); white-space: pre-wrap; word-break: break-word; }
+.vcs-audit { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+.vcs-audit > span { color: var(--ink-soft); }
+.vcs-audit em { font-style: normal; color: var(--muted); }
+.vcs-note { margin: 0; font-size: 11px; line-height: 1.55; color: var(--muted); }
+.vcs-note code { font-family: var(--font-mono); font-size: 10.5px; background: var(--pine-soft); border-radius: 3px; padding: 0 3px; }
