@@ -22,7 +22,7 @@
  * 绝对地址、作者去空去重。
  *
  * 逐来源夹具在 `platforms/shared/campus-fixtures/`，可重复检查命令：
- * `pnpm campus:check`（scripts/check-campus-page.mjs，Electron 隐藏窗口）。
+ * 夹具检查器曾由 Electron 隐藏窗口驱动，已随旧客户端退役。
  *
  * Rules: only read structure; never submit forms, never read cookies, never
  * touch password values. Inputs of type `password` are reported as type only.

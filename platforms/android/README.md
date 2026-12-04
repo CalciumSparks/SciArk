@@ -844,7 +844,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   输出固定 7 字段（`title/authors/year/venue/doi/abstract/url`），作者去重上限 50、年份
   只接受 1000–2999（`2024年` → 2024）、DOI 去前缀/小写/去尾标点、URL 只留绝对 http(s)；
   新增 Wiley 与 CQVIP 适配器。`assets/campus-page.js` 与 shared 副本逐字节一致
-  （SHA-256 前 16 位 `6C860C5EAD928DFE`）。`pnpm campus:check` 用 8 份脏夹具在隐藏
+  （SHA-256 前 16 位 `6C860C5EAD928DFE`）。Electron 时代的 `campus:check` 曾用 8 份脏夹具在隐藏
   BrowserWindow 里跑通 **8/8 PASS**；WinUI 嵌入同一文件，改桥后需 `-t:Rebuild`。
 
 - 诚实边界：
