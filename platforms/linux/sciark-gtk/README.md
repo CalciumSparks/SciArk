@@ -1095,6 +1095,31 @@ started, and the page repeats 「检查只读发布清单：不下载、不安�
   installer, auto-update or delta path; a file-based manifest is only as trustworthy as
   whoever writes it.
 
+## M6 connector registry and run traces (GTK)
+
+Module `13` 「连接器与轨迹」 is a read-only view of two M6 contract calls: `connector.registry`
+(the 14-entry `sciark-connectors@1` catalogue compiled into core) and `trace.timeline` (runs
+and connector events for the current project, newest first). Each connector card shows its
+id, line tags, mode (只读 / 外部打开 / 需确认 / 确认后上传 / 本机), confirmation and account
+requirements, and the boundary sentence; each timeline row shows title, status, type, time
+and a shortened id. GTK has no record, run or confirmation button — those writes belong to the
+workflow that actually triggers an operation.
+
+- Backend: `ConnectorSpec`/`ConnectorRegistryResult`/`TraceEntry`/`TraceTimelineResult` in
+  `backend/mod.rs`; `connector_registry()` and `trace_timeline(projectId, limit)` decode the
+  real payloads.
+- UI: `app/trace.rs` with `trace-counts`, `trace-refresh`, `trace-connector-list`,
+  `trace-timeline-list`; wired as workspace module `13`.
+- Capture: `SCIARK_TRACE_CAPTURE=1 sciark-gtk --capture <dir>` seeds one real `run.start` /
+  `run.frame` / `run.finish` plus one `connector.record` (catalyzex, skipped) through the core,
+  opens module 13 and writes `m6-trace.png` without contacting any external tool.
+- Verification: `cargo test --offline` **231 passed** (4 new: mode/status labels, timeline meta
+  formatting, registry and timeline decoding, real-core update version floor), `cargo build`
+  0 warnings.
+- Limits: the page never calls or opens a connector; `connector.record` and run frames are
+  written by other workflows; the timeline is capped at 50 entries in this view (the contract
+  allows 1–100).
+
 ## Packaging (M5)
 
 `pwsh -File scripts/package-native.ps1 -Platform linux` builds the release binary in

@@ -289,6 +289,8 @@ fn module_page(
         super::jobs::build(state, project, window, &inner);
     } else if info.code == "12" {
         super::lan::build(state, project, &inner);
+    } else if info.code == "13" {
+        super::trace::build(state, project, &inner);
     } else if info.live {
         build_workbench(state, project, window, &inner);
     } else {

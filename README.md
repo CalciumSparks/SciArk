@@ -74,14 +74,14 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
 | M4.2 | 计算任务账本；桌面端执行 Python/R/Shell，Android 只读 | WinUI/GTK 真实脚本与超时/取消路径 |
 | M4.3 | 局域网协作记录、UDP 发现、配对、HMAC 签名的只读摘要 | 三端；GTK/WinUI 回环配对，Android 加入读取 |
 | M5.1 | 打包、版本门禁、发布清单、只读更新检查 | Windows zip、GTK tar.gz、未签名 APK；三端检查更新 |
-| M6 | 连接器注册表、外部工具审计事件、运行轨迹（内核 + WinUI 只读页） | core 14 项测试；Probe 298/298；`winui-trace-m6.png` |
+| M6 | 连接器注册表、外部工具审计事件、运行轨迹（内核 + WinUI/GTK 只读页） | core 14 项测试；Probe 298/298；GTK 231；`winui-trace-m6.png` / `m6-trace.png` |
 
 **当前验证基线**：
 
 - core `0.16.0`：`cargo test --offline` **384 passed**（含 M6 连接器/轨迹 14 项），`fmt`/`clippy` 干净。
 - Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` **0 警告 0 错误**；
   Probe **298/298**（demo）、**283/283**（library-only）。
-- Linux：`cargo test --offline` **227 passed**，`cargo build` 0 警告。
+- Linux：`cargo test --offline` **231 passed**（M6 新增 4 项），`cargo build` 0 警告。
 - Android：**333 JVM tests**，APK 29,612,829 B（未签名，SHA256 `80A5ECD8…3A3A8`）。
 
 ## 仓库结构
@@ -182,9 +182,10 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 <p align="center"><sub>局域网协作：邀请码配对与签名只读摘要（Windows / GTK）</sub></p>
 
 <p>
-  <img src="docs/screenshots/native/winui-trace-m6.png" width="80%" alt="WinUI 连接器与轨迹">
+  <img src="docs/screenshots/native/winui-trace-m6.png" width="49%" alt="WinUI 连接器与轨迹">
+  <img src="platforms/linux/sciark-gtk/screenshots/m6-trace.png" width="49%" alt="GTK 连接器与轨迹">
 </p>
-<p align="center"><sub>M6：14 个内置连接器与课题操作时间线（只读）</sub></p>
+<p align="center"><sub>M6：14 个内置连接器与课题操作时间线（只读，Windows / GTK）</sub></p>
 
 ## 文档
 

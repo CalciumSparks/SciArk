@@ -1130,7 +1130,28 @@ mod tests {
             .expect("patch without suffix")
             .parse()
             .expect("patch is a number");
-        let latest = format!("{major}.{minor}.{}", patch + 1);
+        // 清单版本必须比运行中的 core 版本新；core 的版本可能比 GTK 包版本高
+        // （例如 M6 已把 core 升到 0.16.0，而 GTK 仍是 0.15.0），所以取两者较大者。
+        let core_version = client.version().expect("core.version").version;
+        let mut core_parts = core_version.split('.');
+        let core_major: u64 = core_parts
+            .next()
+            .and_then(|part| part.parse().ok())
+            .unwrap_or(0);
+        let core_minor: u64 = core_parts
+            .next()
+            .and_then(|part| part.parse().ok())
+            .unwrap_or(0);
+        let core_patch: u64 = core_parts
+            .next()
+            .and_then(|part| part.split('-').next())
+            .and_then(|part| part.parse().ok())
+            .unwrap_or(0);
+        let latest = if (core_major, core_minor, core_patch) > (major, minor, patch) {
+            format!("{core_major}.{core_minor}.{}", core_patch + 1)
+        } else {
+            format!("{major}.{minor}.{}", patch + 1)
+        };
 
         let manifest = json!({
             "schema": "sciark-release@1",

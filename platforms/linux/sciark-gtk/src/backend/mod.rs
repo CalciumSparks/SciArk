@@ -1918,6 +1918,60 @@ pub struct UpdateCheck {
     pub checked_at: String,
 }
 
+/// M6：`connector.registry` 的一个连接器条目（`sciark-connectors@1`）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectorSpec {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub requires_confirmation: bool,
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub requires_account: bool,
+    #[serde(default)]
+    pub lines: Vec<String>,
+    #[serde(default)]
+    pub boundary: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectorRegistryResult {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub connectors: Vec<ConnectorSpec>,
+}
+
+/// M6：`trace.timeline` 的一条记录，`entryType` 是 `run` 或 `connector`。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceEntry {
+    #[serde(default)]
+    pub entry_type: String,
+    #[serde(default)]
+    pub at: String,
+    #[serde(default)]
+    pub ref_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceTimelineResult {
+    #[serde(default)]
+    pub entries: Vec<TraceEntry>,
+}
+
 /// `projects.create` 的参数。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2113,6 +2167,23 @@ impl<T: Transport> CoreClient<T> {
             params["manifestUrl"] = json!(url.trim());
         }
         decode(self.call("app.checkUpdate", params)?)
+    }
+
+    /// M6：内核内置的外部工具连接器目录。静态数据，只读。
+    pub fn connector_registry(&self) -> Result<ConnectorRegistryResult, CoreError> {
+        decode(self.call("connector.registry", json!({}))?)
+    }
+
+    /// M6：课题的合并时间线（运行轨迹与连接器事件，新到旧）。
+    pub fn trace_timeline(
+        &self,
+        project_id: &str,
+        limit: u32,
+    ) -> Result<TraceTimelineResult, CoreError> {
+        decode(self.call(
+            "trace.timeline",
+            json!({ "projectId": project_id, "limit": limit }),
+        )?)
     }
 
     /// M2：可用文献来源（Crossref / OpenAlex；校园源在 native M2 不可用）。
@@ -2923,7 +2994,10 @@ mod tests {
     #[test]
     fn ris_import_serializes_campus_source_and_tags() {
         let (client, request) = capturing_client(json!({ "imported": 2, "duplicates": 1 }));
-        let ris = "TY  - JOUR\r\nTI  - A paper\r\nER  - \r\n";
+        let ris = "TY  - JOUR
+TI  - A paper
+ER  - 
+";
         let summary = client
             .import_ris("p1", ris, Some("campus"), &["Campus".to_string()])
             .expect("应解析 RIS 导入结果");
@@ -2942,7 +3016,9 @@ mod tests {
     fn ris_import_omits_blank_source_and_tags() {
         let (client, request) = capturing_client(json!({ "imported": 0, "duplicates": 0 }));
         let summary = client
-            .import_ris("p1", "TY  - JOUR\r\nER  - \r\n", None, &[])
+            .import_ris("p1", "TY  - JOUR
+ER  - 
+", None, &[])
             .expect("应解析空结果");
         assert_eq!(summary, RisImport::default());
 

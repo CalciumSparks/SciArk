@@ -12,6 +12,7 @@ mod lan;
 mod pdf_reader;
 mod settings;
 mod storage;
+mod trace;
 mod workspace;
 mod writing;
 
