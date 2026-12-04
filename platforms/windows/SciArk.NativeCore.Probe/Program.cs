@@ -4031,6 +4031,165 @@ static string BumpPatch(string version)
         : version + ".1";
 }
 
+// ---------------------------------------------------------------------------
+// M6: connector registry, connector audit events and run traces.
+// ---------------------------------------------------------------------------
+var demoMode = Environment.GetEnvironmentVariable("SCIARK_PROBE_DEMO") == "1";
+if (demoMode && status.IsReady)
+{
+    try
+    {
+        var m6Project = client.CreateProject(new CreateProjectRequest
+        {
+            Title = "M6 连接器与轨迹演示",
+            Field = "科研工程",
+            Question = "验证外部工具审计与运行轨迹契约",
+        });
+
+        var registry = client.ConnectorRegistry();
+        Check("connector.registry returns sciark-connectors@1",
+            registry.Schema == "sciark-connectors@1", registry.Schema);
+        Check("connector.registry lists the read-only discovery connectors",
+            registry.Connectors.Count >= 10, $"{registry.Connectors.Count} connectors");
+        Check("connector.registry marks tools that need an account",
+            registry.Connectors.Any(spec => spec.RequiresAccount),
+            string.Join(",", registry.Connectors.Where(spec => spec.RequiresAccount).Select(spec => spec.Id)));
+
+        var recorded = client.Invoke("connector.record", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["connectorId"] = "oalib",
+            ["action"] = "discover",
+            ["target"] = "https://www.oalib.com/search?q=microplastics",
+            ["paramsSummary"] = "query=microplastics&limit=20",
+            ["status"] = "ok",
+            ["userConfirmed"] = false,
+        });
+        var recordedEvent = recorded.GetProperty("event");
+        var recordedEventId = recordedEvent.GetProperty("eventId").GetString();
+        Check("connector.record appends an ok event with its target",
+            recordedEvent.GetProperty("status").GetString() == "ok"
+                && recordedEvent.GetProperty("target").GetString()?.Contains("oalib.com") == true,
+            $"{recordedEventId}");
+
+        try
+        {
+            client.Invoke("connector.record", new Dictionary<string, object?>
+            {
+                ["projectId"] = m6Project.Id,
+                ["connectorId"] = "imagetwin",
+                ["action"] = "upload",
+                ["status"] = "ok",
+            });
+            Check("connector.record enforces confirmation for upload tools", false, "no exception");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("connector.record enforces confirmation for upload tools",
+                ex.Code == "invalid_params", $"code={ex.Code}");
+        }
+
+        try
+        {
+            client.Invoke("connector.record", new Dictionary<string, object?>
+            {
+                ["projectId"] = m6Project.Id,
+                ["connectorId"] = "not-a-connector",
+                ["action"] = "discover",
+                ["status"] = "ok",
+            });
+            Check("connector.record rejects an unknown connector", false, "no exception");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("connector.record rejects an unknown connector",
+                ex.Code == "invalid_params", $"code={ex.Code}");
+        }
+
+        var started = client.Invoke("run.start", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["kind"] = "fulltext",
+            ["title"] = "M6 轨迹样例",
+        });
+        var runId = started.GetProperty("run").GetProperty("runId").GetString();
+        Check("run.start opens a running trace",
+            started.GetProperty("run").GetProperty("status").GetString() == "running", $"{runId}");
+
+        client.Invoke("run.frame", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["runId"] = runId,
+            ["kind"] = "input",
+            ["title"] = "读取题录",
+            ["payload"] = "DOI 10.1000/m6-demo",
+        });
+        client.Invoke("run.frame", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["runId"] = runId,
+            ["kind"] = "tool",
+            ["title"] = "OALib 发现",
+            ["payload"] = "3 个候选链接",
+        });
+
+        var frames = client.Invoke("run.frames", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["runId"] = runId,
+        });
+        var frameArray = frames.GetProperty("frames");
+        Check("run.frames returns frames ordered by seq",
+            frameArray.GetArrayLength() == 2
+                && frameArray[0].GetProperty("seq").GetInt64() == 1
+                && frameArray[1].GetProperty("seq").GetInt64() == 2,
+            $"{frameArray.GetArrayLength()} frames");
+
+        var finished = client.Invoke("run.finish", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["runId"] = runId,
+            ["status"] = "succeeded",
+            ["summary"] = "两个帧，未调用任何第三方服务",
+        });
+        Check("run.finish closes the trace with a finish time",
+            finished.GetProperty("run").GetProperty("status").GetString() == "succeeded"
+                && finished.GetProperty("run").GetProperty("finishedAt").ValueKind != JsonValueKind.Null,
+            $"{runId}");
+
+        var timeline = client.Invoke("trace.timeline", new Dictionary<string, object?>
+        {
+            ["projectId"] = m6Project.Id,
+            ["limit"] = 20,
+        });
+        var entries = timeline.GetProperty("entries");
+        var hasConnector = false;
+        var hasRun = false;
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (entry.GetProperty("entryType").GetString() == "connector"
+                && entry.GetProperty("refId").GetString() == recordedEventId)
+            {
+                hasConnector = true;
+            }
+
+            if (entry.GetProperty("entryType").GetString() == "run"
+                && entry.GetProperty("refId").GetString() == runId)
+            {
+                hasRun = true;
+            }
+        }
+
+        Check("trace.timeline merges connector events and runs", hasConnector && hasRun,
+            $"entries={entries.GetArrayLength()}");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("M6 connector/trace APIs are available", NativeCoreClient.IsOlderCore(ex),
+            $"code={ex.Code} message={ex.Message}");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 
@@ -4197,3 +4356,4 @@ internal sealed class ProbeJobGateway : IComputeJobGateway
         _jobs.FirstOrDefault(job => job.ProjectId == projectId && job.Id == jobId)
         ?? throw new InvalidOperationException($"probe job {jobId} is missing");
 }
+

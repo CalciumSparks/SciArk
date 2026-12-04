@@ -3,7 +3,7 @@
 **从问题到成稿，把散落的研究工作收束成一条可回看的航线。**
 
 <p>
-  <strong>0.15.0</strong> · Windows / Linux / Android 三端原生客户端 ·
+  <strong>0.16.0</strong> · Windows / Linux / Android 三端原生客户端 ·
   Rust 共享内核 · 本地优先 · 证据可追溯
 </p>
 
@@ -16,7 +16,7 @@
 
 > **单栈说明（2026-12-04）**：项目已整体迁移到三端原生客户端，旧 Electron 客户端（2.10.0）
 > 已从仓库移除，其最终状态保存在本地分支 `archive/electron-final`。当前发布版本为
-> `0.15.0`，共享内核 `core 0.15.0 / contract 1`。原生迁移的逐项台账见
+> `0.16.0`，共享内核 `core 0.16.0 / contract 1`。原生迁移的逐项台账见
 > [`docs/platform-migration/PARITY.md`](docs/platform-migration/PARITY.md)。
 
 ---
@@ -74,12 +74,13 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
 | M4.2 | 计算任务账本；桌面端执行 Python/R/Shell，Android 只读 | WinUI/GTK 真实脚本与超时/取消路径 |
 | M4.3 | 局域网协作记录、UDP 发现、配对、HMAC 签名的只读摘要 | 三端；GTK/WinUI 回环配对，Android 加入读取 |
 | M5.1 | 打包、版本门禁、发布清单、只读更新检查 | Windows zip、GTK tar.gz、未签名 APK；三端检查更新 |
+| M6 | 连接器注册表、外部工具审计事件、运行轨迹（内核 + WinUI 只读页） | core 14 项测试；Probe 298/298；`winui-trace-m6.png` |
 
 **当前验证基线**：
 
-- core `0.15.0`：`cargo test --offline` **368 passed**，`fmt`/`clippy` 干净。
+- core `0.16.0`：`cargo test --offline` **384 passed**（含 M6 连接器/轨迹 14 项），`fmt`/`clippy` 干净。
 - Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` **0 警告 0 错误**；
-  Probe **288/288**（demo）、**212/212**（默认）、**283/283**（library-only）。
+  Probe **298/298**（demo）、**283/283**（library-only）。
 - Linux：`cargo test --offline` **227 passed**，`cargo build` 0 警告。
 - Android：**333 JVM tests**，APK 29,612,829 B（未签名，SHA256 `80A5ECD8…3A3A8`）。
 
@@ -180,8 +181,14 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 </p>
 <p align="center"><sub>局域网协作：邀请码配对与签名只读摘要（Windows / GTK）</sub></p>
 
+<p>
+  <img src="docs/screenshots/native/winui-trace-m6.png" width="80%" alt="WinUI 连接器与轨迹">
+</p>
+<p align="center"><sub>M6：14 个内置连接器与课题操作时间线（只读）</sub></p>
+
 ## 文档
 
+- 路线图与近期/中期/远期拆分：[`docs/ROADMAP-VNEXT.md`](docs/ROADMAP-VNEXT.md)
 - 原生迁移与逐项证据：[`docs/platform-migration/PARITY.md`](docs/platform-migration/PARITY.md)
 - 架构：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 契约：[`protocol/native-core-v1.md`](protocol/native-core-v1.md)
@@ -196,7 +203,7 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 
 RoadMap vNext 的六条能力线（FT 全文、AN 分类分析、ED 人机共改、GV 版本控制、LG 长文、
 BL 双语）是**原生客户端之后**的开发计划，而不是既有功能的宣传口径。当前原生客户端完成到
-M5.1；路线图中的能力会在 `core` 新增 `vcs/longform/bilingual/editor` 域并保持 v1 兼容后逐条落地。
+M5.1，并在 M6 落下“连接器 + 轨迹”的第一段内核基座；其余路线图能力会在 `core` 新增 `vcs/longform/bilingual/editor` 域并保持 v1 兼容后逐条落地。
 Electron 时期验证过的 FT-1/GV-1/AN-1 原型已随旧客户端退役，仅保留在归档分支，不再作为产品功能。
 
 ## 许可

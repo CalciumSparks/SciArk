@@ -849,6 +849,9 @@
                         <!-- ============================================ LAN collaboration -->
                         <views:LanView x:Name="LanPanel" Visibility="Collapsed" />
 
+                        <!-- ============================================ connectors & trace -->
+                        <views:TraceView x:Name="TracePanel" Visibility="Collapsed" />
+
                         <!-- ============================================ placeholder -->
                         <StackPanel x:Name="PlaceholderPanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="6">

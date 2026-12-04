@@ -209,12 +209,14 @@ public sealed partial class WorkspacePage : Page
         var isWriting = module.Number == "06";
         var isLan = module.Number == "08";
         var isCompute = module.Number == "10";
+        var isTrace = module.Number == "11";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
         LanPanel.Visibility = isLan ? Visibility.Visible : Visibility.Collapsed;
         ComputeJobsPanel.Visibility = isCompute ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute
+        TracePanel.Visibility = isTrace ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -252,7 +254,12 @@ public sealed partial class WorkspacePage : Page
             _ = OpenLanPanelAsync();
         }
 
-        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute)
+        if (isTrace)
+        {
+            _ = OpenTracePanelAsync();
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -302,6 +309,23 @@ public sealed partial class WorkspacePage : Page
         catch (Exception ex)
         {
             LanPanel.ShowPanelError($"局域网协作面板加载失败：{ex.Message}");
+        }
+    }
+
+    private async Task OpenTracePanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await TracePanel.OpenProjectAsync(_args.Project);
+        }
+        catch (Exception ex)
+        {
+            TracePanel.ShowPanelError($"连接器与轨迹面板加载失败：{ex.Message}");
         }
     }
 

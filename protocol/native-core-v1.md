@@ -1513,3 +1513,83 @@ Each platform shows the stored URL, lets the user save it, runs a check and disp
 plus the notes and the asset name, size and SHA-256. No automatic download or silent install: the
 release notes and the checksum are the deliverable, installing stays a manual step. Android is the
 same read-only check; it does not install APKs.
+
+## M6 additions (connector registry, audit trail and run traces, contract still 1)
+
+M6 adds the RoadMap vNext audit layer. The core never calls a third-party service: a client performs
+the call (or opens a browser), then records what happened. This keeps credentials, article text and
+PDF bytes out of the core database, and lets GTK/Android read the same trail without network code.
+
+### Connector registry
+
+`connector.registry` is static data compiled into the core (`sciark-connectors@1`). Each entry has
+`id`, `name`, `kind`, `mode`, `requiresConfirmation`, `requiresAccount`, `lines` and `boundary`.
+
+- `mode` is one of `read_only`, `external_open`, `external_manual`, `user_confirmed`,
+  `user_confirmed_upload`, `local`.
+- `requiresConfirmation: true` means a recorded `ok` event must carry `userConfirmed: true`
+  (a `skipped` event is allowed without it).
+- `lines` names the RoadMap lines (`ft`, `an`, `ed`, `gv`, `lg`, `bl`).
+- The registry is not editable at runtime: adding a connector is a core release.
+
+### RPCs
+
+```
+connector.registry                        -> { schema, connectors[] }
+connector.record { projectId, connectorId, action, target?, paramsSummary?, status, userConfirmed?, resultPath?, errorCode? }
+                                          -> { event }
+connector.events { projectId, limit? }    -> { events[] }
+
+run.start  { projectId, kind, title }                        -> { run }
+run.frame  { projectId, runId, seq?, kind, title, payload? }  -> { frame }
+run.finish { projectId, runId, status, summary?, error? }     -> { run }
+run.list   { projectId, limit? }                              -> { runs[] }
+run.frames { projectId, runId }                               -> { frames[] }
+
+trace.timeline { projectId, limit? }                          -> { entries[] }
+```
+
+- Every method here is project-scoped; an unknown project is `not_found`, an empty `projectId` is
+  `invalid_params`.
+- `connector.record`: `connectorId` must exist in the registry; `action` is 1..40 characters;
+  `target` is at most 500; `paramsSummary` at most 400; `status` is `ok | failed | skipped`;
+  `resultPath` at most 500; `errorCode` at most 40. Unknown fields are ignored.
+- `connector.events`: newest first, `limit` 1..100 (default 50). A project that has never recorded
+  an event returns an empty list, not an error.
+- `kind` for `run.start` is one of `fulltext`, `analysis`, `editor`, `vcs`, `longform`, `bilingual`,
+  `connector`, `generic`; `title` is 1..200 characters. The run starts in `running`.
+- `run.frame`: `kind` is one of `input`, `tool`, `retrieval`, `output`, `failure`, `note`;
+  `title` 1..200; `payload` at most 4000 characters (a human-readable summary, not a log dump).
+  `seq` is optional; when omitted the next integer is used. An explicit `seq` must be a positive
+  integer and unique within the run (`invalid_params`). Frames cannot be appended after the run
+  finishes. `frameCount` is incremented atomically with the insert.
+- `run.finish`: `status` is `succeeded | failed | cancelled`; `summary` and `error` are at most 2000.
+  Finishing an already terminal run with the same status returns the run unchanged; a different
+  status is `invalid_params`.
+- `trace.timeline` merges runs and connector events for one project, newest first by `at`, and
+  truncates to `limit` (1..100, default 50). Each entry is
+  `{ entryType: "run" | "connector", at, refId, title, status }`.
+
+### Tables (additive)
+
+```
+connector_events(event_id PK, project_id, connector_id, action, target, params_summary,
+                 status, user_confirmed, result_path, error_code, created_at)
+workflow_runs(run_id PK, project_id, kind, title, status, started_at, finished_at,
+              summary, error, frame_count)
+run_frames(frame_id PK, run_id, project_id, seq, kind, title, payload, created_at,
+           UNIQUE(run_id, seq))
+```
+
+All three are created lazily on the first write; reads on a project without them return empty
+collections, so a read never mutates a database. Timestamps are ISO-8601 UTC strings.
+
+### Honest boundaries
+
+- The audit row stores what the client says it did; the core cannot verify a third-party response.
+- `connector_events` is not a replay engine: it stores targets and summaries, never full article
+  text, PDF bytes, API keys or account cookies.
+- The registry marks tools that need an account (`requiresAccount`) so clients can gate them; the
+  core stores no credentials.
+- Runs are bookkeeping, not scheduling: starting a run does not execute work, and finishing it does
+  not retry anything.

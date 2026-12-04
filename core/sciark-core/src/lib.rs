@@ -21,6 +21,7 @@ pub mod annotations;
 pub mod bibtex;
 pub mod campus;
 pub mod citations;
+pub mod connectors;
 pub mod dispatch;
 pub mod drafts;
 pub mod error;
@@ -54,6 +55,7 @@ pub use citations::{
     CitationNode, CitationsParams, CitationsResult, DeleteCitationParams, DeleteCitationResult,
     SaveCitationParams, SaveCitationResult,
 };
+pub use connectors::{ConnectorSpec, RegistryResult};
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
 pub use drafts::{
     DraftDocument, DraftSection, DraftSummary, GetDraftParams, ListDraftsParams, ListDraftsResult,

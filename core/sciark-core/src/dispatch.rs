@@ -18,6 +18,7 @@ use crate::citations::{
     self, CitationsParams, CitationsResult, DeleteCitationParams, DeleteCitationResult,
     SaveCitationParams,
 };
+use crate::connectors;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
@@ -739,6 +740,102 @@ impl Core {
                     "reconciled compute jobs",
                 )
             }
+            "connector.registry" => {
+                let result = connectors::registry();
+                to_value(&result, "connector registry")
+            }
+            "connector.record" => {
+                let input: connectors::RecordConnectorParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid connector.record params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let event = connectors::record(&conn, input)?;
+                let result = connectors::RecordConnectorResult { event };
+                to_value(&result, "recorded connector event")
+            }
+            "connector.events" => {
+                let input: connectors::ConnectorEventsParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid connector.events params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = connectors::events(&conn, input)?;
+                to_value(&result, "connector events")
+            }
+            "run.start" => {
+                let input: connectors::StartRunParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid run.start params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let run = connectors::start(&conn, input)?;
+                let result = connectors::StartRunResult { run };
+                to_value(&result, "started workflow run")
+            }
+            "run.frame" => {
+                let input: connectors::AppendFrameParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid run.frame params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let frame = connectors::frame(&conn, input)?;
+                let result = connectors::AppendFrameResult { frame };
+                to_value(&result, "appended run frame")
+            }
+            "run.finish" => {
+                let input: connectors::FinishRunParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid run.finish params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let run = connectors::finish(&conn, input)?;
+                let result = connectors::FinishRunResult { run };
+                to_value(&result, "finished workflow run")
+            }
+            "run.list" => {
+                let input: connectors::ListRunsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid run.list params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = connectors::list(&conn, input)?;
+                to_value(&result, "workflow runs")
+            }
+            "run.frames" => {
+                let input: connectors::FramesParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid run.frames params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = connectors::frames(&conn, input)?;
+                to_value(&result, "workflow run frames")
+            }
+            "trace.timeline" => {
+                let input: connectors::TimelineParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid trace.timeline params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = connectors::timeline(&conn, input)?;
+                to_value(&result, "project trace timeline")
+            }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;
                 let result = lan::identity(&conn)?;
@@ -1005,6 +1102,22 @@ pub fn error_body_with_code(id: Value, code: ErrorCode, message: &str) -> String
 
 fn ok_body(id: Value, result: Value) -> String {
     json!({ "id": id, "ok": true, "result": result }).to_string()
+}
+
+fn require_project(
+    core: &Core,
+    conn: &rusqlite::Connection,
+    project_id: &str,
+) -> Result<(), CoreError> {
+    if project_id.trim().is_empty() {
+        return Err(CoreError::invalid_params("params.projectId is required"));
+    }
+    if core.store.get_project(conn, project_id)?.is_none() {
+        return Err(CoreError::not_found(format!(
+            "project not found in the native database: {project_id}"
+        )));
+    }
+    Ok(())
 }
 
 fn to_value<T: serde::Serialize>(value: &T, what: &str) -> Result<Value, CoreError> {

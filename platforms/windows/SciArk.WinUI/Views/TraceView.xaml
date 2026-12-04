@@ -1,0 +1,105 @@
+<UserControl
+    x:Class="SciArk.WinUI.Views.TraceView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:SciArk.WinUI.Models">
+
+    <StackPanel Spacing="18">
+        <!-- ================================================================ header -->
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="6">
+                <TextBlock Text="连接器与审计轨迹" Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock Style="{StaticResource CaptionTextStyle}"
+                           TextWrapping="Wrap"
+                           Text="只读视图：列出内核内置的外部工具连接器，以及本课题已记录的操作时间线。核心不访问第三方服务，事件由客户端在用户操作后记录；这里不展示正文、密钥或账号。" />
+            </StackPanel>
+            <Button x:Name="RefreshButton"
+                    Grid.Column="1"
+                    Content="刷新"
+                    VerticalAlignment="Top"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Click="OnRefreshClick" />
+        </Grid>
+
+        <TextBlock x:Name="TraceStatusText"
+                   Style="{StaticResource CaptionTextStyle}"
+                   TextWrapping="Wrap"
+                   Text="正在读取连接器注册表…" />
+
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="2*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ============================================================ connectors -->
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="连接器注册表" Style="{StaticResource SectionTitleTextStyle}" />
+                    <TextBlock x:Name="RegistryMetaText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
+                               Text="sciark-connectors@1" />
+                    <ListView x:Name="ConnectorList"
+                              SelectionMode="None"
+                              IsItemClickEnabled="False"
+                              MaxHeight="620">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:ConnectorItem">
+                                <StackPanel Spacing="3" Padding="0,8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Bind Id}" Style="{StaticResource MonoTextStyle}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{x:Bind SummaryText}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind Boundary}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Opacity="0.8" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+
+            <!-- ============================================================ timeline -->
+            <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="操作时间线" Style="{StaticResource SectionTitleTextStyle}" />
+                    <TextBlock x:Name="TimelineMetaText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
+                               Text="最近 50 条，最新在上。" />
+                    <ListView x:Name="TimelineList"
+                              SelectionMode="None"
+                              MaxHeight="620">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:TimelineRowItem">
+                                <StackPanel Spacing="3" Padding="0,8">
+                                    <TextBlock Text="{x:Bind Title}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind StatusLineText}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock x:Name="TimelineEmptyText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed"
+                               Text="这个课题还没有记录任何运行或连接器事件。" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </StackPanel>
+</UserControl>
