@@ -852,6 +852,9 @@
                         <!-- ============================================ connectors & trace -->
                         <views:TraceView x:Name="TracePanel" Visibility="Collapsed" />
 
+                        <!-- ============================================ full text (M7) -->
+                        <views:FullTextView x:Name="FullTextPanel" Visibility="Collapsed" />
+
                         <!-- ============================================ placeholder -->
                         <StackPanel x:Name="PlaceholderPanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="6">

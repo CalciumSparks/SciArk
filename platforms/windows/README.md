@@ -854,3 +854,20 @@ Release 构建不包含这些分支。
 `release/SciArk-<version>-win-x64.zip`（默认未签名；`-Sign` 加 `SCIARK_SIGNTOOL` /
 `SCIARK_SIGN_PFX` 才签名）。版本以 `release/version.json` 为准，完整流程见
 `docs/platform-migration/M5-RELEASE.md`。
+
+## 全文获取（M7）
+
+工作区新增模块 `12`「全文获取」：`SciArk.NativeCore/FullTextContracts.cs` 与
+`NativeCoreClient.FullText.cs` 封装 `fulltext.capabilities` / `fulltext.list` /
+`fulltext.get` / `fulltext.attempts`；`Views/FullTextView.xaml` 只读展示 12 个来源的访问级别与
+获取方式，以及当前课题的全文记录（页数、字符数、尝试次数、SHA-256 前 8 位、错误码与说明）
+和逐次抓取尝试。选中记录会自动读取 attempts；页面不发起下载、不写库、不访问第三方服务。
+
+- 验证：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；
+  core 0.17.0（18,366,741 B，SHA256 `765315E5…240701`）载入后，用真实 core 写入的演示课题
+  「全文获取验证项目」跑通页面，截图 `docs/screenshots/native/winui-fulltext-m7.png`（12 个来源：开放全文 1 · 混合 2 · 仅题录 9；记录 `fe024294`
+  已入库，15 页 / 887 字 / 尝试 2 次，尝试包含 1 次 HTTP 503 失败与 1 次成功）。
+- Probe 仍为 298/298（demo）、283/283（library-only），未新增 M7 probe 检查；本页的端到端证据是
+  上面两张真实 core 截图。
+- 边界：只读；下载、校验与归档由桌面工作流完成，WinUI 的抓取入口尚未实现；不展示全文正文，
+  也不把摘要冒充全文。

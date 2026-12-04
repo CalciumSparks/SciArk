@@ -83,6 +83,9 @@ import com.sciark.android.data.LanUdpTransport
 import com.sciark.android.data.LanVaultException
 import com.sciark.android.data.AndroidLanUdpTransport
 import com.sciark.android.data.ConnectorSpec
+import com.sciark.android.data.FullTextAttempt
+import com.sciark.android.data.FullTextRecord
+import com.sciark.android.data.FullTextSourceCapability
 import com.sciark.android.data.TraceEntry
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisFiles
@@ -103,6 +106,8 @@ import com.sciark.android.typeset.TypesetOptions
 import com.sciark.android.ui.workspace.WorkModules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -218,6 +223,9 @@ class AppViewModel(
     /** M4.3：协作页列表与摘要的响应令牌。 */
     private var lanLoadToken: Int = 0
     private var traceLoadToken: Int = 0
+
+    /** M7：全文能力与记录的加载令牌，避免换项目后旧响应覆盖新项目。 */
+    private var fullTextLoadToken: Int = 0
     private var lanSummaryToken: Int = 0
 
     /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
@@ -281,6 +289,8 @@ class AppViewModel(
             campusBrowser = null,
             // M4.2：任务记录按项目隔离；换项目立即清空，进入模块时再向内核读取。
             jobs = JobsUiState(projectId = project.id),
+            // M7：全文记录同样按项目隔离，换项目清空，进入模块时再读取。
+            fullText = FullTextUiState(projectId = project.id),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -424,6 +434,10 @@ class AppViewModel(
             // M6：连接器目录与时间线只读；Android 既不记录事件，也不发起外部调用。
             loadTrace()
         }
+        if (moduleId == WorkModules.fullText.id) {
+            // M7：全文能力与记录只读；抓取、校验与归档由桌面端完成。
+            loadFullText()
+        }
     }
 
     /** M6：读取连接器目录与本课题时间线；失败只展示原因，不伪造记录。 */
@@ -467,6 +481,139 @@ class AppViewModel(
                 )
             }
         }
+    }
+
+    /**
+     * M7：读取全文来源能力矩阵与本课题已有记录（只读）。
+     *
+     * capabilities 与 list 并发请求；随后为第一条有记录的文献（或上次选中的文献）取
+     * `fulltext.get` 与 `fulltext.attempts`。没有任何记录时跳过详情请求。
+     * Android 不调用 `fulltext.begin` / `fulltext.finish`，也不触发下载。
+     */
+    fun loadFullText(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.fullText
+        if (current.loading && !force) return
+        if (!force && current.loaded && current.projectId == projectId) return
+        fullTextLoadToken += 1
+        val token = fullTextLoadToken
+        _state.value = _state.value.copy(
+            fullText = current.copy(projectId = projectId, loading = true, error = null),
+        )
+        val preferredPaperId = current.selectedPaperId
+            .takeIf { current.projectId == projectId }
+            .orEmpty()
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { loadFullTextBundle(projectId, preferredPaperId) }
+            }
+            if (token != fullTextLoadToken) return@launch
+            result.onSuccess { bundle ->
+                _state.value = _state.value.copy(
+                    fullText = FullTextUiState(
+                        projectId = projectId,
+                        schema = bundle.schema,
+                        minChars = bundle.minChars,
+                        sources = bundle.sources,
+                        records = bundle.records,
+                        selectedPaperId = bundle.selectedPaperId,
+                        selectedRecord = bundle.selectedRecord,
+                        attempts = bundle.attempts,
+                        loaded = true,
+                    ),
+                )
+            }.onFailure { failure ->
+                // 失败时保留空状态并如实展示原因，绝不伪造记录。
+                _state.value = _state.value.copy(
+                    fullText = FullTextUiState(
+                        projectId = projectId,
+                        loaded = false,
+                        error = describe(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** M7：展开某篇文献的全文记录与尝试；没有记录时 selectedRecord 为 null。 */
+    fun selectFullTextPaper(paperId: String) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val id = paperId.trim()
+        if (projectId.isBlank() || id.isBlank()) return
+        fullTextLoadToken += 1
+        val token = fullTextLoadToken
+        val current = _state.value.fullText
+        _state.value = _state.value.copy(
+            fullText = current.copy(
+                projectId = projectId,
+                selectedPaperId = id,
+                selectedRecord = current.records.firstOrNull { it.paperId == id },
+                attempts = emptyList(),
+                error = null,
+            ),
+        )
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val record = async { repository.fulltextGet(projectId, id) }
+                        val attempts = async { repository.fulltextAttempts(projectId, id) }
+                        record.await() to attempts.await().attempts
+                    }
+                }
+            }
+            if (token != fullTextLoadToken) return@launch
+            result.onSuccess { (record, attempts) ->
+                val state = _state.value.fullText
+                _state.value = _state.value.copy(
+                    fullText = state.copy(
+                        selectedRecord = record ?: state.selectedRecord,
+                        attempts = attempts,
+                        error = null,
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    fullText = _state.value.fullText.copy(error = describe(failure)),
+                )
+            }
+        }
+    }
+
+    /** M7：并发取 capabilities + list，再取选中文献的 get + attempts。 */
+    private suspend fun loadFullTextBundle(
+        projectId: String,
+        preferredPaperId: String,
+    ): FullTextBundle = coroutineScope {
+        val capabilities = async { repository.fulltextCapabilities() }
+        val list = async { repository.fulltextList(projectId, limit = CoreContract.MAX_FULLTEXT_LIMIT) }
+        val caps = capabilities.await()
+        val records = list.await().records
+        val selectedPaperId = preferredPaperId
+            .takeIf { id -> records.any { it.paperId == id } }
+            ?: records.firstOrNull()?.paperId
+            .orEmpty()
+        if (selectedPaperId.isEmpty()) {
+            return@coroutineScope FullTextBundle(
+                schema = caps.schema,
+                minChars = caps.minChars,
+                sources = caps.sources,
+                records = records,
+            )
+        }
+        val record = async { repository.fulltextGet(projectId, selectedPaperId) }
+        val attempts = async { repository.fulltextAttempts(projectId, selectedPaperId) }
+        FullTextBundle(
+            schema = caps.schema,
+            minChars = caps.minChars,
+            sources = caps.sources,
+            records = records,
+            selectedPaperId = selectedPaperId,
+            selectedRecord = record.await() ?: records.firstOrNull { it.paperId == selectedPaperId },
+            attempts = attempts.await().attempts,
+        )
     }
 
     /**
@@ -4857,6 +5004,8 @@ data class AppUiState(
     val lan: LanUiState = LanUiState(),
     /** M6：连接器目录与课题时间线（只读）。 */
     val trace: TraceUiState = TraceUiState(),
+    /** M7：全文来源能力矩阵与本课题记录（只读）。 */
+    val fullText: FullTextUiState = FullTextUiState(),
 )
 
 data class LaunchUiState(
@@ -4992,6 +5141,38 @@ data class TraceUiState(
             return "${connectors.size} 个连接器 · $schemaLabel · 时间线 ${entries.size} 条"
         }
 }
+
+/**
+ * M7 全文获取的界面状态。
+ *
+ * [sources] 来自 `fulltext.capabilities`（静态能力矩阵），[records] 来自 `fulltext.list`；
+ * [selectedPaperId] / [selectedRecord] / [attempts] 来自 `fulltext.get` 与
+ * `fulltext.attempts`。Android 只读：不抓取、不校验、不归档，也不写尝试记录。
+ */
+data class FullTextUiState(
+    val projectId: String = "",
+    val schema: String = "",
+    val minChars: Int = 0,
+    val sources: List<FullTextSourceCapability> = emptyList(),
+    val records: List<FullTextRecord> = emptyList(),
+    val selectedPaperId: String = "",
+    val selectedRecord: FullTextRecord? = null,
+    val attempts: List<FullTextAttempt> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+)
+
+/** M7：一次加载的结果包，只用于把 IO 结果送回主线程组装状态。 */
+private data class FullTextBundle(
+    val schema: String,
+    val minChars: Int,
+    val sources: List<FullTextSourceCapability>,
+    val records: List<FullTextRecord>,
+    val selectedPaperId: String = "",
+    val selectedRecord: FullTextRecord? = null,
+    val attempts: List<FullTextAttempt> = emptyList(),
+)
 
 /**
  * M2.4 校园学校选择状态：检索结果、已应用的学校，以及“清除”的两步确认。

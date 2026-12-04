@@ -16,6 +16,7 @@ enum class ModuleStatus(val label: String) {
     M3_ACTIVE("M3 可用"),
     M4_ACTIVE("M4 可用"),
     M6_ACTIVE("M6 可用"),
+    M7_ACTIVE("M7 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -84,6 +85,15 @@ object WorkModules {
         status = ModuleStatus.M6_ACTIVE,
     )
 
+    val fullText = WorkModule(
+        id = "fullText",
+        code = "M7",
+        title = "全文获取",
+        shortTitle = "全文",
+        description = "内核登记的全文来源能力矩阵与本课题已有抓取记录；只读，抓取、校验与归档在桌面端完成",
+        status = ModuleStatus.M7_ACTIVE,
+    )
+
     val settings = WorkModule(
         id = "settings",
         code = "M1",
@@ -101,6 +111,7 @@ object WorkModules {
         assistant,
         collaboration,
         trace,
+        fullText,
         settings,
     )
 

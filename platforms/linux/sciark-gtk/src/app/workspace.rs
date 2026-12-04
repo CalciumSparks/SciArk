@@ -291,6 +291,8 @@ fn module_page(
         super::lan::build(state, project, &inner);
     } else if info.code == "13" {
         super::trace::build(state, project, &inner);
+    } else if info.code == "14" {
+        super::ft::build(state, project, &inner);
     } else if info.live {
         build_workbench(state, project, window, &inner);
     } else {

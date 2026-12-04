@@ -505,6 +505,43 @@ class ProjectRepository(
         serializer = TraceTimelineResult.serializer(),
     )
 
+    // ── M7：全文能力矩阵与已有记录（只读；抓取/校验/归档在桌面端） ─────────────
+
+    /** M7：内核登记的全文来源矩阵与正文长度门槛（`fulltext.capabilities`）。 */
+    fun fulltextCapabilities(): FullTextCapabilities = call(
+        method = "fulltext.capabilities",
+        serializer = FullTextCapabilities.serializer(),
+    )
+
+    /** M7：本课题的全文记录，按 updatedAt 倒序；state 为空串表示不过滤。 */
+    fun fulltextList(
+        projectId: String,
+        state: String = "",
+        limit: Int = CoreContract.DEFAULT_FULLTEXT_LIMIT,
+    ): FullTextListResult = call(
+        method = "fulltext.list",
+        params = CoreContract.fulltextListParams(projectId, state, limit),
+        serializer = FullTextListResult.serializer(),
+    )
+
+    /** M7：单篇文献的全文记录；内核返回 `{record: null}` 表示还没有记录。 */
+    fun fulltextGet(projectId: String, paperId: String): FullTextRecord? = call(
+        method = "fulltext.get",
+        params = CoreContract.fulltextGetParams(projectId, paperId),
+        serializer = FullTextRecordResult.serializer(),
+    ).record
+
+    /** M7：单篇文献的抓取尝试，最新在前。 */
+    fun fulltextAttempts(
+        projectId: String,
+        paperId: String,
+        limit: Int = CoreContract.DEFAULT_FULLTEXT_ATTEMPTS_LIMIT,
+    ): FullTextAttemptsResult = call(
+        method = "fulltext.attempts",
+        params = CoreContract.fulltextAttemptsParams(projectId, paperId, limit),
+        serializer = FullTextAttemptsResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

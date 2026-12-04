@@ -1112,3 +1112,21 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 `SCIARK_KEYSTORE_PASSWORD` / `SCIARK_KEY_ALIAS` / `SCIARK_KEY_PASSWORD` 时产物是
 unsigned release；只有 release 构建整体失败才回退 debug。版本以 `release/version.json`
 为准，详见 `docs/platform-migration/M5-RELEASE.md`。
+
+## 全文获取（M7）
+
+工作区新增 `M7 全文` 模块（只读）：`data/FullTextContracts.kt` 解码能力矩阵与记录，
+`ProjectRepository` 封装 `fulltext.capabilities` / `list` / `get` / `attempts`，
+`ui/workspace/FullTextScreen.kt` 展示来源能力矩阵（开放全文 / 混合 / 仅题录、获取方式、校园源
+标记）与当前课题的全文记录、逐次抓取尝试，首条记录自动选中。页面不触发下载、不写校验结果、
+不归档全文。
+
+- 验证：`gradlew testDebugUnitTest assembleDebug` 成功，**32 套件 / 342 用例 / 0 失败**
+  （新增 `FullTextContractsTest` 5 项）；调试 APK 44,709,381 B，
+  SHA256 `9FBD76A5816833C12F12817ECD1558BEBB35A02E48A9DADBA5380AE059B0E152`；JNI 重建为
+  core 0.17.0（arm64 13,736,696 B、x86_64 13,692,032 B）。
+- 设备证据：模拟器 API 35，向演示课题写入一条真实全文记录后，页面显示「开放全文 1 · 混合 2 ·
+  仅题录 9 · 至少 200 字」以及记录 `43f339bd`（12 页 / 986 字符 / 1 次尝试）与两条尝试；
+  截图 `docs/screenshots/m7-fulltext.png`、`m7-fulltext-record.png`。
+- 边界：Android 不下载也不归档，全文只能由桌面端抓取后随数据库同步；校园来源标记为人工，
+  不保存账号或 cookie。

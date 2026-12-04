@@ -3,7 +3,7 @@
 **从问题到成稿，把散落的研究工作收束成一条可回看的航线。**
 
 <p>
-  <strong>0.16.0</strong> · Windows / Linux / Android 三端原生客户端 ·
+  <strong>0.17.0</strong> · Windows / Linux / Android 三端原生客户端 ·
   Rust 共享内核 · 本地优先 · 证据可追溯
 </p>
 
@@ -16,7 +16,7 @@
 
 > **单栈说明（2026-12-04）**：项目已整体迁移到三端原生客户端，旧 Electron 客户端（2.10.0）
 > 已从仓库移除，其最终状态保存在本地分支 `archive/electron-final`。当前发布版本为
-> `0.16.0`，共享内核 `core 0.16.0 / contract 1`。原生迁移的逐项台账见
+> `0.17.0`，共享内核 `core 0.17.0 / contract 1`。原生迁移的逐项台账见
 > [`docs/platform-migration/PARITY.md`](docs/platform-migration/PARITY.md)。
 
 ---
@@ -75,14 +75,15 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
 | M4.3 | 局域网协作记录、UDP 发现、配对、HMAC 签名的只读摘要 | 三端；GTK/WinUI 回环配对，Android 加入读取 |
 | M5.1 | 打包、版本门禁、发布清单、只读更新检查 | Windows zip、GTK tar.gz、未签名 APK；三端检查更新 |
 | M6 | 连接器注册表、外部工具审计事件、运行轨迹（内核 + WinUI/GTK/Android 只读页） | core 14 项测试；Probe 298/298；GTK 231；Android 337；`winui-trace-m6.png` / `m6-trace.png` / `m6-trace-timeline.png` |
+| M7 | 全文能力矩阵、抓取账本与尝试记录；GTK 端到端开放获取下载、PDF 校验与文本提取 | core 10 项测试；GTK 237；Android 342；WinUI/GTK/Android 只读页；`winui-fulltext-m7.png` / `m7-fulltext.png` / `m7-fulltext-record.png` |
 
 **当前验证基线**：
 
-- core `0.16.0`：`cargo test --offline` **384 passed**（含 M6 连接器/轨迹 14 项），`fmt`/`clippy` 干净。
+- core `0.17.0`：`cargo test --offline` **402 passed**（含 M7 全文账本 10 项），`fmt`/`clippy` 干净。
 - Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` **0 警告 0 错误**；
   Probe **298/298**（demo）、**283/283**（library-only）。
-- Linux：`cargo test --offline` **231 passed**（M6 新增 4 项），`cargo build` 0 警告。
-- Android：**337 JVM tests**，调试 APK 44,613,109 B（SHA256 `9A2A9589…0D369`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
+- Linux：`cargo test --offline` **237 passed**（M7 新增 6 项），`cargo build` 0 警告。
+- Android：**342 JVM tests**，调试 APK 44,709,381 B（SHA256 `9FBD76A5…B0E152`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
 
 ## 仓库结构
 
@@ -190,6 +191,16 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
   <img src="platforms/android/docs/screenshots/m6-trace-timeline.png" width="24%" alt="Android 课题时间线">
 </p>
 <p align="center"><sub>M6：14 个内置连接器与课题操作时间线（只读，Windows / GTK / Android）</sub></p>
+
+<p>
+  <img src="docs/screenshots/native/winui-fulltext-m7.png" width="49%" alt="WinUI 全文获取">
+  <img src="platforms/linux/sciark-gtk/screenshots/m7-fulltext.png" width="49%" alt="GTK 全文获取">
+</p>
+<p align="center">
+  <img src="platforms/android/docs/screenshots/m7-fulltext.png" width="24%" alt="Android 全文能力矩阵">
+  <img src="platforms/android/docs/screenshots/m7-fulltext-record.png" width="24%" alt="Android 全文记录与尝试">
+</p>
+<p align="center"><sub>M7：来源能力矩阵、全文记录与抓取尝试（Windows / GTK / Android）</sub></p>
 
 ## 文档
 

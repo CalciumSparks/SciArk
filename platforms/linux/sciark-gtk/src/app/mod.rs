@@ -4,6 +4,7 @@ mod campus;
 mod campus_browser;
 mod capture;
 mod create_dialog;
+mod ft;
 mod launch;
 mod library;
 mod literature;

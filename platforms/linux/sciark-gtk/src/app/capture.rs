@@ -59,6 +59,10 @@ pub fn orchestrate(
         capture_trace(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_FT_CAPTURE").is_some() {
+        capture_ft(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -1128,6 +1132,48 @@ fn capture_trace(
             window_for_shot,
             path,
             "连接器与轨迹（只读）",
+            5,
+            Rc::new(move || {
+                window_done.close();
+                maybe_quit(&app_done, quit_after);
+            }),
+        );
+    });
+}
+
+/// M7 截图：数据目录里预先用 CLI 写入课题、文献与一条全文记录，这里只打开只读页。
+fn capture_ft(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M7 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let Some(project) = m34_project(state, launch) else {
+        eprintln!("M7 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    let window = workspace::open(app, state, &project);
+    select_module(&window, "14");
+    let app = app.clone();
+    let window_for_shot = window.clone();
+    let dir_for_shot = dir.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 900), move || {
+        let path = dir_for_shot.join("m7-fulltext.png");
+        let app_done = app.clone();
+        let window_done = window_for_shot.clone();
+        lan_capture_retry(
+            window_for_shot,
+            path,
+            "全文获取与校验（只读）",
             5,
             Rc::new(move || {
                 window_done.close();

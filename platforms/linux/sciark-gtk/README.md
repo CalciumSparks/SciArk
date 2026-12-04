@@ -1128,3 +1128,35 @@ WSL Fedora 43 and writes `release/SciArk-<version>-linux-x64.tar.gz` (binary,
 required GTK 4.22 / WebKitGTK 6.0 / libsoup3 system packages are not bundled. See
 `docs/platform-migration/M5-RELEASE.md` for signing status and manifest generation.
 
+
+## M7 full-text acquisition (GTK)
+
+Module `14` 「全文获取」 is the first full-text workflow in a native client. It reads the
+`fulltext.capabilities` matrix (12 sources: access level and acquisition mode, campus sources
+marked 人工) and the project ledger (`fulltext.list`), then lets the operator fetch one paper
+or register a local PDF.
+
+- Fetch: only papers with a DOI are enabled. arXiv DOIs (`10.48550/arXiv.<id>`) become
+  `https://arxiv.org/pdf/<id>`; other DOI sources are resolved through the Europe PMC REST API
+  (`resultType=core`, first link whose `documentStyle` mentions pdf and `availability`
+  mentions open/free). No DOI or no link ends as `needs_manual` / `no_open_access`.
+- Validation: 30 s timeout, 40 MB cap, `%PDF-` magic check, `pdfinfo` page count, `pdftotext`
+  text extraction, lowercase SHA-256; the PDF is archived under
+  `<data_dir>/fulltext/<project_id>/<paper_id>.pdf` and the record is written with
+  `fulltext.finish` (state `parsed`, pages, chars, bytes, sha256, httpStatus 200).
+- Honesty path: HTTP/network failures are recorded as `failed` (`http_error` / `network_error`),
+  non-PDF or unreadable bodies as `needs_manual`, and short text as `failed` / `empty_text`
+  with the real char count kept.
+- UI: `app/ft.rs` with `ft-counts`, `ft-paper-list`, `ft-detail`, `ft-attempt-list`,
+  `ft-download`, `ft-import`; workspace module `14`. Downloads run on a worker thread with
+  their own libsoup session; results return through `MainContext::invoke` and the widgets are
+  updated on the GTK thread.
+- Verification: `cargo test --offline` **237 passed** (6 new: state labels, arXiv DOI mapping,
+  Europe PMC URL encoding and first-open-link selection, PDF magic/text bounds, SHA-256 form),
+  `cargo build` 0 warnings. Capture: `SCIARK_FT_CAPTURE=1 sciark-gtk --capture <dir>` opens
+  module 14 over a CLI-seeded ledger and writes `m7-fulltext.png`.
+- Limits: this WSL image has no outbound network, so no real arXiv/Europe PMC download was
+  exercised; the URL resolution and parsing pipeline are covered by unit tests, the local file
+  registration path still needs a GUI run. The page downloads only what the source capability
+  matrix marks as open access; campus subscriptions stay manual and no account or cookie is
+  stored.

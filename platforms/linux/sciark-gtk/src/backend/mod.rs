@@ -1423,10 +1423,53 @@ where
     })
 }
 
+/// M7 的无符号计数（`minChars`/`maxChars`）：缺字段按 0。
+fn deserialize_u32<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => number.as_u64().unwrap_or(0).min(u64::from(u32::MAX)) as u32,
+        Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
+        Some(_) => 0,
+    })
+}
+
+/// M7 的有符号计数（页数 / 字节 / 字符）：缺字段按 0。
+fn deserialize_i64<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => 0,
+        Some(Value::Number(number)) => number.as_i64().unwrap_or(0),
+        Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
+        Some(_) => 0,
+    })
+}
+
+/// M7 的可选整数（HTTP 状态码）：缺字段 / null 表示未收到响应。
+fn deserialize_optional_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => number.as_i64(),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        Some(_) => None,
+    })
+}
+
 /// `ProjectSummary`（契约 v1）。字段默认值让旧 core 的缺字段也能显示。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSummary {
+
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -1972,6 +2015,165 @@ pub struct TraceTimelineResult {
     pub entries: Vec<TraceEntry>,
 }
 
+/// `fulltext.capabilities` 中一个文献来源的抓取能力（M7，core 0.17.0 起）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextSourceCapability {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "deserialize_bool")]
+    pub campus: bool,
+    /// `full`、`hybrid` 或 `metadata`。
+    #[serde(default)]
+    pub access: String,
+    /// `direct_pdf`、`oa_lookup`、`landing` 或 `manual`。
+    #[serde(default)]
+    pub acquisition: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// `fulltext.capabilities` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextCapabilities {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub min_chars: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub max_chars: u32,
+    #[serde(default)]
+    pub sources: Vec<FullTextSourceCapability>,
+}
+
+/// 一篇文献的全文账本记录（不含正文，M7）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextRecord {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub paper_id: String,
+    /// `queued`、`fetching`、`parsed`、`needs_manual`、`failed` 或 `cancelled`。
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub acquisition: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub bytes: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub pages: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub chars: i64,
+    #[serde(default)]
+    pub error_code: String,
+    #[serde(default)]
+    pub error_message: String,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub attempts: i64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_string"
+    )]
+    pub fetched_at: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// `fulltext.get` 的返回体；没有记录时 `record` 为 `None`。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextRecordResult {
+    #[serde(default)]
+    pub record: Option<FullTextRecord>,
+}
+
+/// `fulltext.list` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextListResult {
+    #[serde(default)]
+    pub records: Vec<FullTextRecord>,
+}
+
+/// 一次抓取尝试（M7）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextAttempt {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub paper_id: String,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub attempt: i64,
+    #[serde(default)]
+    pub outcome: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_i64"
+    )]
+    pub http_status: Option<i64>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub error_code: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// `fulltext.attempts` 的返回体，新到旧。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextAttemptsResult {
+    #[serde(default)]
+    pub attempts: Vec<FullTextAttempt>,
+}
+
+/// `fulltext.begin` 的输入（M7）。
+#[derive(Debug, Clone, Copy)]
+pub struct FullTextBeginInput<'a> {
+    pub project_id: &'a str,
+    pub paper_id: &'a str,
+    pub acquisition: &'a str,
+    pub source: &'a str,
+    pub url: &'a str,
+}
+
+/// `fulltext.finish` 的输入（M7）；`parsed` 需要 `sha256`、`bytes`、`pages`、`text`。
+#[derive(Debug, Clone, Copy)]
+pub struct FullTextFinishInput<'a> {
+    pub project_id: &'a str,
+    pub paper_id: &'a str,
+    pub state: &'a str,
+    pub acquisition: &'a str,
+    pub source: &'a str,
+    pub url: &'a str,
+    pub sha256: &'a str,
+    pub bytes: i64,
+    pub pages: i64,
+    pub text: &'a str,
+    pub error_code: &'a str,
+    pub error_message: &'a str,
+    pub http_status: Option<i64>,
+}
+
 /// `projects.create` 的参数。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2183,6 +2385,92 @@ impl<T: Transport> CoreClient<T> {
         decode(self.call(
             "trace.timeline",
             json!({ "projectId": project_id, "limit": limit }),
+        )?)
+    }
+
+    /// M7：每个文献来源的全文获取能力（只登记，不发起请求）。
+    pub fn fulltext_capabilities(&self) -> Result<FullTextCapabilities, CoreError> {
+        decode(self.call("fulltext.capabilities", json!({}))?)
+    }
+
+    /// M7：课题已有全文记录，新到旧；`state` 为空表示不过滤。
+    pub fn fulltext_list(
+        &self,
+        project_id: &str,
+        state: &str,
+        limit: u32,
+    ) -> Result<FullTextListResult, CoreError> {
+        let mut params = json!({ "projectId": project_id, "limit": limit });
+        if !state.trim().is_empty() {
+            params["state"] = json!(state.trim());
+        }
+        decode(self.call("fulltext.list", params)?)
+    }
+
+    /// M7：单篇文献的全文记录；没有记录时 `record` 为 `None`。
+    pub fn fulltext_get(
+        &self,
+        project_id: &str,
+        paper_id: &str,
+    ) -> Result<FullTextRecordResult, CoreError> {
+        decode(self.call(
+            "fulltext.get",
+            json!({ "projectId": project_id, "paperId": paper_id }),
+        )?)
+    }
+
+    /// M7：开始一次抓取（递增尝试次数并写 started 记录）。
+    pub fn fulltext_begin(
+        &self,
+        input: FullTextBeginInput<'_>,
+    ) -> Result<FullTextRecordResult, CoreError> {
+        decode(self.call(
+            "fulltext.begin",
+            json!({
+                "projectId": input.project_id,
+                "paperId": input.paper_id,
+                "acquisition": input.acquisition,
+                "source": input.source,
+                "url": input.url,
+            }),
+        )?)
+    }
+
+    /// M7：结束一次抓取；`parsed` 需要 sha256、字节数、页数与正文。
+    pub fn fulltext_finish(
+        &self,
+        input: FullTextFinishInput<'_>,
+    ) -> Result<FullTextRecordResult, CoreError> {
+        decode(self.call(
+            "fulltext.finish",
+            json!({
+                "projectId": input.project_id,
+                "paperId": input.paper_id,
+                "state": input.state,
+                "acquisition": input.acquisition,
+                "source": input.source,
+                "url": input.url,
+                "sha256": input.sha256,
+                "bytes": input.bytes,
+                "pages": input.pages,
+                "text": input.text,
+                "errorCode": input.error_code,
+                "errorMessage": input.error_message,
+                "httpStatus": input.http_status,
+            }),
+        )?)
+    }
+
+    /// M7：一篇文献的抓取尝试，新到旧。
+    pub fn fulltext_attempts(
+        &self,
+        project_id: &str,
+        paper_id: &str,
+        limit: u32,
+    ) -> Result<FullTextAttemptsResult, CoreError> {
+        decode(self.call(
+            "fulltext.attempts",
+            json!({ "projectId": project_id, "paperId": paper_id, "limit": limit }),
         )?)
     }
 

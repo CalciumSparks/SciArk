@@ -191,6 +191,7 @@ public static class WorkspaceModules
         new("08", "协作台", "Studio", "局域网内发现同事的设备、配对授权并共享只读摘要，附审计日志。", string.Empty),
         new("09", "研究代理", "Agents", "AI 研究代理与后台任务队列。", "M4"),
         new("10", "计算任务", "Compute", "把项目里的 Python / R / Shell 脚本交给本机执行，跟踪日志与产物。", string.Empty),
-        new("11", "连接器与轨迹", "Trace", "只读查看内核内置的外部工具连接器，以及本课题的操作与运行时间线。", string.Empty)
+        new("11", "连接器与轨迹", "Trace", "只读查看内核内置的外部工具连接器，以及本课题的操作与运行时间线。", string.Empty),
+        new("12", "全文获取", "Full text", "按来源查看开放获取能力，以及本课题的全文记录与抓取尝试（只读）。", string.Empty)
     };
 }

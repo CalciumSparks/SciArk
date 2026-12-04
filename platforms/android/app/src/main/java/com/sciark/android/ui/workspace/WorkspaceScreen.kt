@@ -38,6 +38,7 @@ import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
+import com.sciark.android.ui.FullTextUiState
 import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LanUiState
 import com.sciark.android.ui.TraceUiState
@@ -96,6 +97,9 @@ fun WorkspaceScreen(
     lanCallbacks: LanCallbacks,
     trace: TraceUiState,
     onTraceRefresh: () -> Unit,
+    fullText: FullTextUiState,
+    onFullTextRefresh: () -> Unit,
+    onFullTextSelect: (String) -> Unit,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -170,6 +174,9 @@ fun WorkspaceScreen(
                 lanCallbacks = lanCallbacks,
                 trace = trace,
                 onTraceRefresh = onTraceRefresh,
+                fullText = fullText,
+                onFullTextRefresh = onFullTextRefresh,
+                onFullTextSelect = onFullTextSelect,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -307,6 +314,9 @@ private fun ModuleBody(
     lanCallbacks: LanCallbacks,
     trace: TraceUiState,
     onTraceRefresh: () -> Unit,
+    fullText: FullTextUiState,
+    onFullTextRefresh: () -> Unit,
+    onFullTextSelect: (String) -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -402,6 +412,12 @@ private fun ModuleBody(
         WorkModules.trace.id -> TraceScreen(
             trace = trace,
             onRefresh = onTraceRefresh,
+        )
+
+        WorkModules.fullText.id -> FullTextScreen(
+            state = fullText,
+            onRefresh = onFullTextRefresh,
+            onSelectPaper = onFullTextSelect,
         )
 
         else -> PlannedModule(module)
@@ -515,6 +531,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.assistant.id -> "研究助理尚未接入；模型密钥可在「设置 → AI」配置，只保存在本机 Android Keystore。"
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
     WorkModules.trace.id -> "M6 只读展示 connector.registry 与 trace.timeline：不启动运行、不记录事件、不打开外部工具。"
+    WorkModules.fullText.id -> "M7 只读展示 fulltext.capabilities / list / get / attempts：抓取、校验与归档在桌面端完成。"
     else -> "该模块将在后续里程碑接入。"
 }
 

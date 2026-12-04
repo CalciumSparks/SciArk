@@ -897,7 +897,45 @@ object CoreContract {
         ).jsonObject
     }
 
+    /** M7 `fulltext.capabilities` 参数：无入参，显式空对象而不是缺省。 */
+    fun fulltextCapabilitiesParams(): JsonObject = JsonObject(emptyMap())
+
+    /** M7 `fulltext.list` 参数：state 为空串表示不过滤；limit 夹取到 1..100。 */
+    fun fulltextListParams(
+        projectId: String,
+        state: String = "",
+        limit: Int = DEFAULT_FULLTEXT_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("state", state.trim())
+        put("limit", limit.coerceIn(1, MAX_FULLTEXT_LIMIT))
+    }
+
+    /** M7 `fulltext.get` 参数；未知 paperId 由内核返回 `{record: null}` 而不是错误。 */
+    fun fulltextGetParams(projectId: String, paperId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("paperId", paperId.trim())
+    }
+
+    /** M7 `fulltext.attempts` 参数：newest first，limit 夹取到 1..100。 */
+    fun fulltextAttemptsParams(
+        projectId: String,
+        paperId: String,
+        limit: Int = DEFAULT_FULLTEXT_ATTEMPTS_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("paperId", paperId.trim())
+        put("limit", limit.coerceIn(1, MAX_FULLTEXT_LIMIT))
+    }
+
     const val MAX_BIBTEX_IDS: Int = 200
+
+    /** M7：`fulltext.list` 默认条数与内核上限（超出内核返回 invalid_params）。 */
+    const val DEFAULT_FULLTEXT_LIMIT: Int = 50
+    const val MAX_FULLTEXT_LIMIT: Int = 100
+
+    /** M7：`fulltext.attempts` 默认条数。 */
+    const val DEFAULT_FULLTEXT_ATTEMPTS_LIMIT: Int = 20
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */
