@@ -19,6 +19,7 @@ use crate::citations::{
     SaveCitationParams,
 };
 use crate::connectors;
+use crate::fulltext;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
@@ -835,6 +836,78 @@ impl Core {
                 require_project(self, &conn, &project_id)?;
                 let result = connectors::timeline(&conn, input)?;
                 to_value(&result, "project trace timeline")
+            }
+            "fulltext.capabilities" => {
+                let result = fulltext::capabilities();
+                to_value(&result, "full-text capabilities")
+            }
+            "fulltext.get" => {
+                let input: fulltext::PaperParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid fulltext.get params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = fulltext::get(&conn, input)?;
+                to_value(&result, "full-text record")
+            }
+            "fulltext.read" => {
+                let input: fulltext::PaperParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid fulltext.read params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = fulltext::read(&conn, input)?;
+                to_value(&result, "full-text record and text")
+            }
+            "fulltext.list" => {
+                let input: fulltext::ListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid fulltext.list params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = fulltext::list(&conn, input)?;
+                to_value(&result, "full-text records")
+            }
+            "fulltext.begin" => {
+                let input: fulltext::BeginParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid fulltext.begin params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = fulltext::begin(&conn, input)?;
+                to_value(&result, "started full-text fetch")
+            }
+            "fulltext.finish" => {
+                let input: fulltext::FinishParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid fulltext.finish params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = fulltext::finish(&conn, input)?;
+                to_value(&result, "finished full-text fetch")
+            }
+            "fulltext.attempts" => {
+                let input: fulltext::AttemptsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid fulltext.attempts params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = fulltext::attempts(&conn, input)?;
+                to_value(&result, "full-text attempts")
             }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;

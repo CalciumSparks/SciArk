@@ -26,6 +26,7 @@ pub mod dispatch;
 pub mod drafts;
 pub mod error;
 pub mod ffi;
+pub mod fulltext;
 pub mod index;
 pub mod jobs;
 pub mod lan;
@@ -56,6 +57,9 @@ pub use citations::{
     SaveCitationParams, SaveCitationResult,
 };
 pub use connectors::{ConnectorSpec, RegistryResult};
+pub use fulltext::{
+    CapabilitiesResult, FullTextAttempt, FullTextRecord, SourceCapability, CAPABILITIES_SCHEMA,
+};
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
 pub use drafts::{
     DraftDocument, DraftSection, DraftSummary, GetDraftParams, ListDraftsParams, ListDraftsResult,

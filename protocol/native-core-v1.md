@@ -1593,3 +1593,61 @@ collections, so a read never mutates a database. Timestamps are ISO-8601 UTC str
   core stores no credentials.
 - Runs are bookkeeping, not scheduling: starting a run does not execute work, and finishing it does
   not retry anything.
+
+## M7 additions (full-text acquisition ledger, contract still 1)
+
+Core `0.17.0` adds the FT-1 ledger. The core performs **no network I/O**: a client resolves a
+candidate URL, fetches and validates the bytes, extracts text, then reports the outcome. The
+leadership answer ("what do we have, where did it come from, what failed and why") lives in SQLite.
+
+### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `fulltext.capabilities` | `{}` | `{schema, minChars, maxChars, sources}` |
+| `fulltext.get` | `{projectId, paperId}` | `{record}` (null before the first attempt) |
+| `fulltext.read` | `{projectId, paperId}` | `{record, text}` |
+| `fulltext.list` | `{projectId, state?, limit?}` | `{records}` newest update first |
+| `fulltext.begin` | `{projectId, paperId, acquisition, source?, url?}` | `{record}` in `fetching` |
+| `fulltext.finish` | terminal payload (below) | `{record}` |
+| `fulltext.attempts` | `{projectId, paperId, limit?}` | `{attempts}` newest first |
+
+### Semantics
+
+- `capabilities` maps every literature source to `access` (`full | hybrid | metadata`) and
+  `acquisition` (`direct_pdf | oa_lookup | landing | manual`). arXiv is `direct_pdf`; Europe PMC,
+  PubMed, OpenAlex and DOAJ are `oa_lookup` (only links marked open/free); all campus subscription
+  sources are `manual` — the app never drives a campus login or stores credentials for fetching.
+- `begin` requires an existing project and paper. It creates or reuses the row, sets
+  `state = "fetching"`, increments `attempts`, clears the previous error and appends a
+  `started` attempt row. Re-calling it is the retry path.
+- `finish` accepts `parsed | needs_manual | failed | cancelled` and requires the row to be in
+  `fetching`, so a stale client cannot overwrite a terminal state. A `parsed` record needs
+  `bytes > 0`, `pages > 0`, a 64-character lowercase hex `sha256` and at least 200 characters of
+  extracted text (at most 2,000,000 characters stored). `failed` and `needs_manual` need an
+  `errorCode`; `httpStatus`, when present, is 100..599. Each finish appends one attempt row with
+  `outcome = ok | failed | needs_manual | cancelled` — the reason travels with the status.
+- `get`/`list` return the record without text so lists stay small; `read` returns the text for the
+  analysis and RAG stages. Records for unknown papers or projects are `not_found`.
+
+### Tables (additive)
+
+```
+fulltext_records(project_id, paper_id, state, acquisition, source, url, sha256, bytes, pages,
+                 chars, text, error_code, error_message, attempts, fetched_at, created_at,
+                 updated_at, PRIMARY KEY(project_id, paper_id))
+fulltext_attempts(id PK, project_id, paper_id, attempt, outcome, http_status, url, error_code,
+                  note, created_at)
+```
+
+Both are created lazily on the first read or write; timestamps are ISO-8601 UTC strings.
+
+### Honest boundaries
+
+- The ledger stores what the client fetched; the core cannot prove the bytes came from the URL.
+- No paywall bypass, no campus SSO, no cookies or API keys in the core. `manual` records are
+  user-supplied downloads.
+- `chars` is the extracted-text count, not a claim that the PDF is complete; a truncated or
+  failed extraction must be reported as `failed`/`empty_text` by the client rather than
+  backfilled from the abstract.
+- Text is stored for local analysis only and is not sent anywhere by the core.
