@@ -69,6 +69,7 @@ import { createDemoProject } from './seed'
 import { SnapshotStore, type SnapshotEnvelope } from './snapshots'
 import { LanService } from './lan'
 import { VcsError, VcsService } from './vcs'
+import { FullTextService } from './fulltext'
 import { extractPdf, guessPdfMetadata } from './pdf'
 import { PROJECT_FILE_EXTENSION, readProjectFile, slugifyProjectTitle, writeProjectFile } from './projectFiles'
 import { verifyAnalysis } from './statsVerify'
@@ -270,6 +271,12 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
         throw new VcsError('restore_failed', '该提交的课题快照与当前课题不一致。')
       }
       for (const draft of data.drafts ?? []) db.saveDraft(projectId, draft)
+    }
+  })
+  const fulltext = new FullTextService(db, {
+    folderOf: (projectId) => {
+      const project = db.getProject(projectId)
+      return project?.filePath ? dirname(project.filePath) : null
     }
   })
   if (!lanService) lanService = new LanService({ db, snapshots, dataDir: ctx.dataDir })
@@ -1010,6 +1017,24 @@ export function registerIpc(ctx: IpcContext, transport: IpcTransport = electronT
         createdAt: event.createdAt
       }))
   })
+
+  handle(IPC.fulltextMatrix, () => fulltext.matrix())
+  handle(IPC.fulltextList, (projectId) => fulltext.list(asProject(projectId)))
+  handle(IPC.fulltextGet, (projectId, paperId) =>
+    fulltext.get(asProject(projectId), asString(paperId, 120))
+  )
+  handle(IPC.fulltextEnqueue, (projectId, paperId) =>
+    fulltext.enqueue(asProject(projectId), asString(paperId, 120))
+  )
+  handle(IPC.fulltextRun, (projectId, paperId) =>
+    fulltext.run(asProject(projectId), asString(paperId, 120))
+  )
+  handle(IPC.fulltextRetry, (projectId, paperId) =>
+    fulltext.retry(asProject(projectId), asString(paperId, 120))
+  )
+  handle(IPC.fulltextCancel, (projectId, paperId) =>
+    fulltext.cancel(asProject(projectId), asString(paperId, 120))
+  )
 
   handle(IPC.lanStart, (projectId, email) =>
     lanService!.start(asProject(projectId), email ? asString(email, 120) : '')

@@ -17,6 +17,7 @@ import type {
   VcsRestoreResult,
   VcsStatus
 } from './vcs'
+import type { FullTextEnqueueResult, FullTextJob, FullTextSourceCapability } from './fulltext'
 import type { RunDetail, RunEvent, RunStartInput, RunSummary } from './runs'
 import type {
   ZoteroCollection,
@@ -315,6 +316,15 @@ export interface SciArkAPI {
     events(projectId: string, limit?: number): Promise<VcsEventSummary[]>
   }
   lan: LanAPI
+  fulltext: {
+    matrix(): Promise<FullTextSourceCapability[]>
+    list(projectId: string): Promise<FullTextJob[]>
+    get(projectId: string, paperId: string): Promise<FullTextJob | null>
+    enqueue(projectId: string, paperId: string): Promise<FullTextEnqueueResult>
+    run(projectId: string, paperId: string): Promise<FullTextJob>
+    retry(projectId: string, paperId: string): Promise<FullTextJob>
+    cancel(projectId: string, paperId: string): Promise<FullTextJob>
+  }
   activities: {
     list(projectId: string, limit?: number): Promise<Activity[]>
   }
@@ -503,6 +513,13 @@ export const IPC = {
   vcsDiff: 'vcs:diff',
   vcsRestore: 'vcs:restore',
   vcsEvents: 'vcs:events',
+  fulltextMatrix: 'fulltext:matrix',
+  fulltextList: 'fulltext:list',
+  fulltextGet: 'fulltext:get',
+  fulltextEnqueue: 'fulltext:enqueue',
+  fulltextRun: 'fulltext:run',
+  fulltextRetry: 'fulltext:retry',
+  fulltextCancel: 'fulltext:cancel',
   lanStart: 'lan:start',
   lanStop: 'lan:stop',
   lanStatus: 'lan:status',

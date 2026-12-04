@@ -51,6 +51,7 @@ import type {
   UsageSummary
 } from '../shared/usage'
 import type { RunFrame, RunState, RunStatus, RunUsage } from '../shared/runProtocol'
+import type { FullTextJob } from '../shared/fulltext'
 import { isTerminal } from '../shared/runProtocol'
 import type { RunSummary } from '../shared/runs'
 import { defaultSkippedStages, normalizeSkippedStages } from '../shared/researchRoute'
@@ -396,6 +397,24 @@ export class SciArkDB {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_vcs_events_project ON vcs_events(project_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS fulltext_jobs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        paper_id TEXT NOT NULL,
+        paper_title TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL,
+        url TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        error_code TEXT,
+        error_message TEXT NOT NULL DEFAULT '',
+        pages INTEGER NOT NULL DEFAULT 0,
+        chars INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_fulltext_jobs_project ON fulltext_jobs(project_id, created_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_fulltext_jobs_paper ON fulltext_jobs(project_id, paper_id);
 
       CREATE TABLE IF NOT EXISTS workflow_runs (
         id TEXT PRIMARY KEY,
@@ -1501,6 +1520,47 @@ export class SciArkDB {
     }))
   }
 
+  saveFullTextJob(job: FullTextJob): FullTextJob {
+    this.exec(
+      `INSERT INTO fulltext_jobs (id, project_id, paper_id, paper_title, state, url, attempts, error_code, error_message, pages, chars, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET state=excluded.state, url=excluded.url, attempts=excluded.attempts,
+         error_code=excluded.error_code, error_message=excluded.error_message, pages=excluded.pages,
+         chars=excluded.chars, updated_at=excluded.updated_at`,
+      job.id,
+      job.projectId,
+      job.paperId,
+      job.paperTitle,
+      job.state,
+      job.url,
+      job.attempts,
+      job.errorCode,
+      job.errorMessage,
+      job.pages,
+      job.chars,
+      job.createdAt,
+      job.updatedAt
+    )
+    return job
+  }
+
+  getFullTextJob(projectId: string, paperId: string): FullTextJob | null {
+    const row = this.queryOne(
+      'SELECT * FROM fulltext_jobs WHERE project_id = ? AND paper_id = ?',
+      projectId,
+      paperId
+    )
+    return row ? mapFullTextJob(row) : null
+  }
+
+  listFullTextJobs(projectId: string, limit = 50): FullTextJob[] {
+    return this.queryAll(
+      'SELECT * FROM fulltext_jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',
+      projectId,
+      limit
+    ).map(mapFullTextJob)
+  }
+
   listWorkflows(projectId: string): WorkflowRun[] {
     return this.queryAll('SELECT * FROM workflow_runs WHERE project_id = ? ORDER BY created_at DESC', projectId).map((row) =>
       this.mapWorkflow(row)
@@ -2602,6 +2662,24 @@ export class SciArkDB {
       all.workflows.push(...this.listWorkflows(project.id))
     }
     return all
+  }
+}
+
+function mapFullTextJob(row: Record<string, unknown>): FullTextJob {
+  return {
+    id: String(row.id),
+    projectId: String(row.project_id),
+    paperId: String(row.paper_id),
+    paperTitle: String(row.paper_title ?? ''),
+    state: String(row.state) as FullTextJob['state'],
+    url: String(row.url ?? ''),
+    attempts: Number(row.attempts ?? 0),
+    errorCode: row.error_code == null ? null : (String(row.error_code) as FullTextJob['errorCode']),
+    errorMessage: String(row.error_message ?? ''),
+    pages: Number(row.pages ?? 0),
+    chars: Number(row.chars ?? 0),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at)
   }
 }
 

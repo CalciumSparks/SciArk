@@ -23,6 +23,7 @@ import { EmptyState } from '@/components/ui/Field'
 import { Segmented } from '@/components/ui/Tabs'
 import { cx, formatDate, splitAuthors } from '@/lib/format'
 import { ZoteroImportDialog } from './ZoteroImportDialog'
+import { FullTextPanel } from '@/components/literature/FullTextPanel'
 
 const PaperReader = lazy(() => import('./PaperReader'))
 
@@ -432,6 +433,8 @@ export function LibraryView({
                   : '绑定后可在应用内阅读、四色高亮，并按页向 AI 提问。'}
               </span>
             </div>
+
+            <FullTextPanel projectId={active.projectId} paperId={active.id} />
 
             <section className="library-section">
               <h3 className="library-section__title">摘要</h3>

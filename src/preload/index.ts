@@ -62,6 +62,7 @@ import type {
   VcsRestoreResult,
   VcsStatus
 } from '../shared/vcs'
+import type { FullTextEnqueueResult, FullTextJob, FullTextSourceCapability } from '../shared/fulltext'
 import type { ClusterResult, ManuscriptResult, ResearchCapability, ResearchInvokeResult } from '../shared/research'
 import type {
   ZoteroCollection,
@@ -101,6 +102,9 @@ const IPC = {
   commitsImport: 'commits:import', commitsLatest: 'commits:latest',
   vcsStatus: 'vcs:status', vcsInit: 'vcs:init', vcsCommit: 'vcs:commit', vcsLog: 'vcs:log',
   vcsDiff: 'vcs:diff', vcsRestore: 'vcs:restore', vcsEvents: 'vcs:events',
+  fulltextMatrix: 'fulltext:matrix', fulltextList: 'fulltext:list', fulltextGet: 'fulltext:get',
+  fulltextEnqueue: 'fulltext:enqueue', fulltextRun: 'fulltext:run', fulltextRetry: 'fulltext:retry',
+  fulltextCancel: 'fulltext:cancel',
   lanStart: 'lan:start', lanStop: 'lan:stop', lanStatus: 'lan:status',
   lanDiscover: 'lan:discover', lanPeers: 'lan:peers', lanStopDiscovery: 'lan:stop-discovery', lanTransferOwner: 'lan:transfer-owner',
   lanGroupCreate: 'lan:group-create', lanDeviceAssign: 'lan:device-assign', lanDeviceRemove: 'lan:device-remove',
@@ -268,6 +272,15 @@ const api: SciArkAPI = {
     diff: (projectId, hash) => invoke<VcsDiff>(IPC.vcsDiff, projectId, hash),
     restore: (projectId, hash) => invoke<VcsRestoreResult>(IPC.vcsRestore, projectId, hash),
     events: (projectId, limit) => invoke<VcsEventSummary[]>(IPC.vcsEvents, projectId, limit)
+  },
+  fulltext: {
+    matrix: () => invoke<FullTextSourceCapability[]>(IPC.fulltextMatrix),
+    list: (projectId) => invoke<FullTextJob[]>(IPC.fulltextList, projectId),
+    get: (projectId, paperId) => invoke<FullTextJob | null>(IPC.fulltextGet, projectId, paperId),
+    enqueue: (projectId, paperId) => invoke<FullTextEnqueueResult>(IPC.fulltextEnqueue, projectId, paperId),
+    run: (projectId, paperId) => invoke<FullTextJob>(IPC.fulltextRun, projectId, paperId),
+    retry: (projectId, paperId) => invoke<FullTextJob>(IPC.fulltextRetry, projectId, paperId),
+    cancel: (projectId, paperId) => invoke<FullTextJob>(IPC.fulltextCancel, projectId, paperId)
   },
   lan: {
     start: (projectId, email) => invoke<LanSessionInfo>(IPC.lanStart, projectId, email),

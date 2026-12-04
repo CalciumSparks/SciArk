@@ -534,6 +534,17 @@ SciArk 不把 Ester 或 Papilot 的代码打包进来，而是通过稳定的文
 - 边界：提交是显式动作，AI 不能自行提交；没有自动推送、远端仓库与冲突合并；恢复只覆盖草稿，其他数据保持现状。仓库本身用普通 `git`，可以随时用命令行接管。
 - 验证：`tests/vcs.test.ts` 13 项（初始化忽略规则、只提交状态文件、空提交、提交信息截断、差异截断、恢复需确认、安全提交、未知哈希、git 缺失等）；全量 372 项通过。
 
+### 25 · 全文获取队列与校验（FT-1）
+
+文献库的每篇文献下方新增全文获取面板。它把“从来源页拿全文”拆成可检查的队列：先按来源给出能力矩阵，再解析开放获取直链，下载后依次核对状态码、体积、`%PDF` 文件头与文本层，通过后才写回题录并把原始 PDF 归档到课题的 `attachments/`。任何一步不过，任务就停在明确状态并说明原因，而不是把网页或错误页当成全文。
+
+- 能力矩阵：arXiv 视为直链；Europe PMC、PubMed、OpenAlex、DOAJ 走 DOI 查询找开放获取版本；校园订阅库只提供人工入口，不自动抓取；其余来源标记“需人工打开来源页”。
+- 状态机：`queued → fetching → parsed`，失败分为 `needs_manual`（无开放获取、登录墙、返回网页）与 `failed`（网络、超时、体积、解析、文本层为空）；`attempts` 上限 3，可取消、可重试。
+- 校验：单文件上限 40 MB、请求 30 秒超时、文本层少于 200 字视为空文；成功时写入 `metadata.pdfFile / pdfPages / fullTextFetchedAt / fullTextSource`，原始文件落到 `attachments/<paperId>.pdf`。
+- 通道：`fulltext:matrix`、`fulltext:list`、`fulltext:get`、`fulltext:enqueue`、`fulltext:run`、`fulltext:retry`、`fulltext:cancel`；任务持久化在每课题数据库的 `fulltext_jobs`，跨重启可见。
+- 边界：只获取开放获取版本，不绕过付费墙与订阅鉴权，不保存校园账号；抓取失败不写入任何正文；已有人工 PDF 或全文的文献不会被覆盖。
+- 验证：`tests/fulltext.test.ts` 14 项（矩阵、复用、无链接、403、网页冒充 PDF、超限、超时、成功归档、DOI 解析、空文本、重试上限、取消）；全量 386 项通过。
+
 ## 多智能体与工作流编排
 
 | 角色 | 职责 | 关键边界 |
