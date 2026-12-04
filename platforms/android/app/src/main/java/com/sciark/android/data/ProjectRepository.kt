@@ -490,6 +490,21 @@ class ProjectRepository(
         serializer = LanAuditResult.serializer(),
     ).events
 
+    // ── M6：连接器目录与运行/事件时间线（只读，Android 不发起任何外部调用） ─────
+
+    /** M6：内核内置的外部工具连接器目录（14 项，含模式、确认要求与边界）。 */
+    fun connectorRegistry(): ConnectorRegistryResult = call(
+        method = "connector.registry",
+        serializer = ConnectorRegistryResult.serializer(),
+    )
+
+    /** M6：本课题的运行与连接器事件时间线，最新在前。 */
+    fun traceTimeline(projectId: String, limit: Int = 50): TraceTimelineResult = call(
+        method = "trace.timeline",
+        params = CoreContract.traceTimelineParams(projectId, limit),
+        serializer = TraceTimelineResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

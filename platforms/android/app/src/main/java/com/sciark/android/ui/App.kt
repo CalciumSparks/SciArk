@@ -211,6 +211,8 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                     onRetrySummary = viewModel::retryLanSummary,
                     onRevoke = viewModel::revokeLanGrant,
                 ),
+                trace = state.trace,
+                onTraceRefresh = { viewModel.loadTrace(force = true) },
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,
                 onLiteratureQueryChange = viewModel::setLiteratureQuery,

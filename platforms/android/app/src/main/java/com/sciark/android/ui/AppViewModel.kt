@@ -82,6 +82,8 @@ import com.sciark.android.data.LanSummaryService
 import com.sciark.android.data.LanUdpTransport
 import com.sciark.android.data.LanVaultException
 import com.sciark.android.data.AndroidLanUdpTransport
+import com.sciark.android.data.ConnectorSpec
+import com.sciark.android.data.TraceEntry
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisFiles
 import com.sciark.android.data.RisImportOutcome
@@ -215,6 +217,7 @@ class AppViewModel(
 
     /** M4.3：协作页列表与摘要的响应令牌。 */
     private var lanLoadToken: Int = 0
+    private var traceLoadToken: Int = 0
     private var lanSummaryToken: Int = 0
 
     /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
@@ -415,6 +418,53 @@ class AppViewModel(
             val jobs = _state.value.jobs
             if (!jobs.loading && (!jobs.loaded || jobs.projectId != workspace.project.id)) {
                 loadJobs()
+            }
+        }
+        if (moduleId == WorkModules.trace.id) {
+            // M6：连接器目录与时间线只读；Android 既不记录事件，也不发起外部调用。
+            loadTrace()
+        }
+    }
+
+    /** M6：读取连接器目录与本课题时间线；失败只展示原因，不伪造记录。 */
+    fun loadTrace(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.trace
+        if (current.loading && !force) return
+        if (!force && current.loaded && current.projectId == projectId) return
+        traceLoadToken += 1
+        val token = traceLoadToken
+        _state.value = _state.value.copy(
+            trace = current.copy(projectId = projectId, loading = true, error = null),
+        )
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val registry = repository.connectorRegistry()
+                    val timeline = repository.traceTimeline(projectId)
+                    registry to timeline
+                }
+            }
+            if (token != traceLoadToken) return@launch
+            result.onSuccess { (registry, timeline) ->
+                _state.value = _state.value.copy(
+                    trace = TraceUiState(
+                        projectId = projectId,
+                        schema = registry.schema,
+                        connectors = registry.connectors,
+                        entries = timeline.entries,
+                        loaded = true,
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    trace = TraceUiState(
+                        projectId = projectId,
+                        loaded = false,
+                        error = describe(failure),
+                    ),
+                )
             }
         }
     }
@@ -4805,6 +4855,8 @@ data class AppUiState(
     val jobs: JobsUiState = JobsUiState(),
     /** M4.3：局域网协作页（发现、加入、只读摘要）；托管与转让仍是桌面端专属。 */
     val lan: LanUiState = LanUiState(),
+    /** M6：连接器目录与课题时间线（只读）。 */
+    val trace: TraceUiState = TraceUiState(),
 )
 
 data class LaunchUiState(
@@ -4915,6 +4967,30 @@ data class LanUiState(
 
     /** 已经配对的设备数量（含已撤销，用于展示历史）。 */
     val pairedCount: Int get() = grants.size
+}
+
+/**
+ * M6 连接器与轨迹的界面状态。
+ *
+ * [connectors] 来自 `connector.registry`（静态目录，不代表已联网），[entries] 来自
+ * `trace.timeline`（运行与连接器事件合并、最新在前）。Android 只读：不记录事件、
+ * 不启动运行、不打开任何外部工具。
+ */
+data class TraceUiState(
+    val projectId: String = "",
+    val schema: String = "",
+    val connectors: List<ConnectorSpec> = emptyList(),
+    val entries: List<TraceEntry> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+) {
+    /** 顶部计数行：`14 个连接器 · sciark-connectors@1 · 时间线 2 条`。 */
+    val countsLabel: String
+        get() {
+            val schemaLabel = schema.ifBlank { "未知 schema" }
+            return "${connectors.size} 个连接器 · $schemaLabel · 时间线 ${entries.size} 条"
+        }
 }
 
 /**

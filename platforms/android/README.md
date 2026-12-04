@@ -1096,6 +1096,15 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
 - 本轮修掉一个真实 UI 缺陷：`PrimaryActionButton` 内部写死 `fillMaxWidth()`，放进 `Row` 后会把「检查更新」挤出屏幕；按钮行改为 `Box(Modifier.weight(1f))` + `OutlinedButton(Modifier.weight(1f))`，两个按钮都完整可见。
 - 诚实边界：没有 keystore，release APK 是 unsigned；检查只读清单，不下载/安装/启动；清单上限 64 KiB、超时 10 秒，本地路径与 http(s) 均可。M4.3 小节里的 0.14.0 / versionCode 8 / 34 MB 是当时的记录，当前版本以上面为准。
 
+## 连接器与轨迹（M6）
+
+- 内核升级到 **0.16.0**（`arm64-v8a` 13,579,560 字节 SHA-256 `6FD7F112D9968C5F7DE0BB5BFFCC88F328CB2BA99E44C7799E6603A9E1422627`；`x86_64` 13,577,976 字节 SHA-256 `48992BA14CDBC4AB1AC5FAB8AA6886E7C20128D11844A5FD9C940578168E4438`），新增只读方法 `connector.registry` 与 `trace.timeline`。
+- 新增 `data/TraceContracts.kt`、`ui/TraceFormat.kt`、`ui/workspace/TraceScreen.kt`；`ProjectRepository`、`CoreContract`、`AppViewModel`、`WorkModules`、`WorkspaceScreen`、`App` 接线。模块 **M6「连接器」** 列出 14 个内置连接器（名称、模式、`id · lines · 需确认/需账户`、边界）与本课题的运行/连接器事件时间线，最新在前。
+- 页面只读：Android 不创建运行、不记录连接器事件、不打开外部工具、不上传文件；需要确认的工具只在桌面端显式授权后才可能被调用。时间线视图上限 50 条。
+- 测试：31 个套件 / **337** 个 JVM 用例、0 失败（新增 5：`TraceContractsTest` 4、`TraceViewModelTest` 1）。`gradlew assembleDebug` 产物 44,613,109 B SHA-256 `9A2A9589DD82D3D62582781A5FBC49EDBE2763C165583CEBA721A081CF70D369`。
+- 设备验收（`emulator-5554`，真实 JNI 0.16.0）：打开「计算任务验证项目」→「连接器」显示「14 个连接器 · sciark-connectors@1」；用 `sciark-cli` 在离线副本里记录一次运行（「连接器目录巡检」，两帧，succeeded）与一次 catalyzex「跳过」事件，回灌数据库后页面显示「时间线 2 条」，两条分别为 `catalyzex · registry`（跳过）与「连接器目录巡检」（成功）。截图 `docs/screenshots/m6-trace.png`、`docs/screenshots/m6-trace-timeline.png`。
+- 诚实边界：时间线内容来自内核账本，页面不解释业务含义；模拟器验证的是 x86_64 JNI，arm64 只完成构建与打包。
+
 ## 打包（M5）
 
 `pwsh -File scripts/package-native.ps1 -Platform android` 执行 `gradlew assembleRelease`

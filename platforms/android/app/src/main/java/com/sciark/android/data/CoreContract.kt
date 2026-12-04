@@ -863,6 +863,12 @@ object CoreContract {
     /** M5.1 `app.updateSettings` 参数：无入参，显式空对象而不是缺省。 */
     fun updateSettingsParams(): JsonObject = JsonObject(emptyMap())
 
+    /** M6 `trace.timeline` 参数：projectId + 条数上限（内核截到 1..500）。 */
+    fun traceTimelineParams(projectId: String, limit: Int = 50): JsonObject = buildJsonObject {
+        put("projectId", projectId)
+        put("limit", limit)
+    }
+
     /** M5.1 `app.saveUpdateSettings` 参数；manifestUrl 允许空串，表示未配置。 */
     fun saveUpdateSettingsParams(manifestUrl: String): JsonObject =
         json.encodeToJsonElement(

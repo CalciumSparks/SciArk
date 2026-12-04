@@ -40,6 +40,7 @@ import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LanUiState
+import com.sciark.android.ui.TraceUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.UpdateUiState
@@ -93,6 +94,8 @@ fun WorkspaceScreen(
     jobsCallbacks: JobsCallbacks,
     lan: LanUiState,
     lanCallbacks: LanCallbacks,
+    trace: TraceUiState,
+    onTraceRefresh: () -> Unit,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -165,6 +168,8 @@ fun WorkspaceScreen(
                 jobsCallbacks = jobsCallbacks,
                 lan = lan,
                 lanCallbacks = lanCallbacks,
+                trace = trace,
+                onTraceRefresh = onTraceRefresh,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -300,6 +305,8 @@ private fun ModuleBody(
     jobsCallbacks: JobsCallbacks,
     lan: LanUiState,
     lanCallbacks: LanCallbacks,
+    trace: TraceUiState,
+    onTraceRefresh: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -390,6 +397,11 @@ private fun ModuleBody(
             lan = lan,
             coreLabel = coreLabel,
             callbacks = lanCallbacks,
+        )
+
+        WorkModules.trace.id -> TraceScreen(
+            trace = trace,
+            onRefresh = onTraceRefresh,
         )
 
         else -> PlannedModule(module)
@@ -502,6 +514,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.compute.id -> "M4.2 只读展示 jobs.list / jobs.get：任务在桌面端运行，Android 不创建、不运行、不取消。"
     WorkModules.assistant.id -> "研究助理尚未接入；模型密钥可在「设置 → AI」配置，只保存在本机 Android Keystore。"
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
+    WorkModules.trace.id -> "M6 只读展示 connector.registry 与 trace.timeline：不启动运行、不记录事件、不打开外部工具。"
     else -> "该模块将在后续里程碑接入。"
 }
 

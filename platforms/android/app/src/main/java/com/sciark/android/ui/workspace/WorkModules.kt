@@ -15,6 +15,7 @@ enum class ModuleStatus(val label: String) {
     M2_ACTIVE("M2 可用"),
     M3_ACTIVE("M3 可用"),
     M4_ACTIVE("M4 可用"),
+    M6_ACTIVE("M6 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -74,6 +75,15 @@ object WorkModules {
         status = ModuleStatus.M4_ACTIVE,
     )
 
+    val trace = WorkModule(
+        id = "trace",
+        code = "M6",
+        title = "连接器与轨迹",
+        shortTitle = "连接器",
+        description = "内核内置的外部工具连接器目录，以及本课题的运行与连接器事件时间线；只读，不发起外部调用",
+        status = ModuleStatus.M6_ACTIVE,
+    )
+
     val settings = WorkModule(
         id = "settings",
         code = "M1",
@@ -90,6 +100,7 @@ object WorkModules {
         compute,
         assistant,
         collaboration,
+        trace,
         settings,
     )
 
