@@ -7,7 +7,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 // 标题用系统衬线（Noto Serif / 宋体），正文用无衬线，标签用等宽字体。
-// 这一组合对应 Electron 端的 --font-serif / --font-ui / --font-mono。
+// 这一组合对应 legacy desktop 端的 --font-serif / --font-ui / --font-mono。
 private val Serif = FontFamily.Serif
 private val Sans = FontFamily.SansSerif
 private val Mono = FontFamily.Monospace

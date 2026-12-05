@@ -101,7 +101,7 @@ pub fn open_campus_sources(
 
     let note = gtk::Label::new(Some(
         "入口可在应用内「校园登录」窗口打开（GTK 内嵌 WebKitGTK 6.0）：完成学校登录、检索后直接提取文献并收入当前课题。\
-         也可以用系统浏览器打开，再用 Electron 端导出的 RIS 回到「已收入文献」导入。\
+         也可以用系统浏览器打开，再用 legacy desktop 端导出的 RIS 回到「已收入文献」导入。\
          SciArk 不保存校园账号、Cookie 或 WebVPN 会话；本机只记录登录状态与时间。",
     ));
     note.set_xalign(0.0);
@@ -603,7 +603,7 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
 
     let note = gtk::Label::new(Some(
         "GTK 4 没有可用的 WebKitGTK 6.0 Rust 绑定，所以本期没有内嵌校园浏览器，也不能在应用内探测页面 DOM。\
-         规则可以手工粘贴/导入，或从 Electron 端采集的探测 fixture 生成；规则本身由 core 持久化。",
+         规则可以手工粘贴/导入，或从 legacy desktop 端采集的探测 fixture 生成；规则本身由 core 持久化。",
     ));
     note.set_xalign(0.0);
     note.set_wrap(true);
@@ -719,7 +719,7 @@ pub fn open_page_schemas(state: &Rc<AppState>, anchor: &impl IsA<gtk::Widget>) {
     probe_page.set_margin_end(10);
 
     let probe_note = gtk::Label::new(Some(
-        "探测 fixture 是 Electron 端采集的页面快照（url / forms / candidates）。\
+        "探测 fixture 是 legacy desktop 端采集的页面快照（url / forms / candidates）。\
          GTK 只把 JSON 交给 core 的启发式生成器，不在本地打开网页。",
     ));
     probe_note.set_xalign(0.0);

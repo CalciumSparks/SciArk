@@ -1,7 +1,7 @@
 # M5.1 打包、签名与发布清单
 
 M5.1 把三端原生客户端做成可重复复现的发布包，并给更新检查提供一份机器可读的清单。
-本文只覆盖原生 Windows / Linux / Android；Electron 桌面包仍走原有的 electron-builder
+本文只覆盖原生 Windows / Linux / Android；legacy desktop 桌面包仍走原有的 legacy desktop-builder
 流程，macOS 不在本轮范围内。
 
 版本唯一来源是 `release/version.json`：
@@ -129,7 +129,7 @@ release/SciArk-<version>-linux-x64.tar.gz
 release/SciArk-<version>-android.apk
 ```
 
-`release/` 里旧版本或别的命名（包括 Electron 时代的 `SciArk-2.10.0-*.zip`）会被
+`release/` 里旧版本或别的命名（包括 legacy desktop 时代的 `SciArk-2.10.0-*.zip`）会被
 打印为“忽略”，不会写进清单。清单格式与 `protocol/native-core-v1.md` 的
 `## M5 additions` 一致：
 

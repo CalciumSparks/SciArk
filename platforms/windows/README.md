@@ -1,7 +1,7 @@
 # SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.3.0 校园登录 / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱 / M3.3 标注与引用）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
-`sciark_core.dll`。当前实现对应 `docs/platform-migration/ARCHITECTURE.md` 的 M1「原生启动器」，
+`sciark_core.dll`。当前实现对应 `docs/native/migration-architecture.md` 的 M1「原生启动器」，
 并接入了 M2 的切片：**可恢复的存储错误**、**文献雷达**、**已收入文献库 / PDF 附件 / RIS 导入**、
 **应用内校园登录与校园浏览器（M2.3.0 / M2.4 / M2.5）**，以及 M3 / M3.1 / M3.2 的**写作舱草稿编辑器、本机 LaTeX
 排版预览、模板 / 自动保存 / 版本历史 / 引用插入**。
@@ -56,7 +56,7 @@ WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 
   资源管理器定位，原附件不被修改；写作舱「插入 [P#]」把 `drafts.saveCitation` 的结构化引用节点
   写进草稿，同时在光标处插入 `[P<n>]` marker，面板里可删除节点（`drafts.deleteCitation`）
 - 核心缺失 / M2 / M3.1 方法未部署 / 网络失败都有可操作的应用内提示，不崩溃、不伪造数据
-- 浅色纸感 / 松绿配色（对齐 Electron 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
+- 浅色纸感 / 松绿配色（对齐 legacy desktop 端 `base.css` 的 paper/pine 设计变量），不使用默认紫色
 
 > 平台状态：这不是功能对等版本。01 研究航图、03 方案设计仍是占位页，04–09 等 M3/M4 迁移。
 > 06 写作舱已接通 M3.2 的模板、自动保存、版本历史与本机引用插入；`.docx` 导出、协作等仍留待后续里程碑。
@@ -177,7 +177,7 @@ M2 的文献雷达和结构化 `storage_error` 需要 `core.version` 0.2.0 的 D
   导入提示变为「已收入 X 篇，重复 Y 篇；当前课题库中共 Z 篇，本次会话累计收入 W 篇。」
 - 空库显示「还没有收入文献」及下一步操作；核心未部署 / 存储不可写 / 其他错误都以红色说明，
   并保留雷达结果区域，不影响继续检索
-- 兼容老库和 Electron 表结构：`citationCount` 缺失或 NULL 时为 0，`tags` 缺失时为 `[]`，
+- 兼容老库和 legacy desktop 表结构：`citationCount` 缺失或 NULL 时为 0，`tags` 缺失时为 `[]`，
   `source` 缺失时空列按核心规则回退为 `manual`，`addedAt` 可能为空字符串
 - 未知 / 空课题按契约返回 `total=0, papers=[]`（而不是报错），所以新建课题不会出现假数据或错误弹窗
 
@@ -229,7 +229,7 @@ PDF 按钮走降级提示，文献库其余功能仍正常。
   访问控制，也不会把登录页当成检索结果
 - **提取文献**：在浮层里完成学校登录、打开检索结果页后点「提取文献」。客户端通过
   `ExecuteScriptAsync` 注入共享桥 `platforms/shared/campus-page.js`（嵌入为资源
-  `SciArk.WinUI.campus-page.js`，与 Electron 端同一份 `sciark-campus-page@1` 源码），调用
+  `SciArk.WinUI.campus-page.js`，与 legacy desktop 端同一份 `sciark-campus-page@1` 源码），调用
   `sciarkCampus.extract(50)`。桥只做只读 DOM 抽取，不读取密码框内容、不自动提交；识别到的记录
   映射为 `papers.import {projectId, records}`（`source=campus`），界面显示「当前页识别 X 条，
   导入 Y 条，重复 Z 条」与桥 / 核心返回的中文 warning 原文；登录页或未识别到条目时明确说明，
@@ -838,7 +838,7 @@ Release 构建不包含这些分支。
   截图是 1240×772；M3.4 的 2200×1400 来自 200% DPI 的另一会话，两者不可直接比较。
 - 协议 v1 没有 open-by-path：打开 `.sciarkproj` 时客户端读取描述符并以 `projects.open{id}` 打开；
   数据库不可用时核心会返回 `storage_error`，界面引导先修复存储
-- 不做 SQLite 直连、不缓存凭据、不写 Electron/Android/Linux 源码
+- 不做 SQLite 直连、不缓存凭据、不写 legacy desktop/Android/Linux 源码
 
 ## 更新检查（M5.1）
 
@@ -853,7 +853,7 @@ Release 构建不包含这些分支。
 `pwsh -File scripts\package-native.ps1 -Platform windows` 生成
 `release/SciArk-<version>-win-x64.zip`（默认未签名；`-Sign` 加 `SCIARK_SIGNTOOL` /
 `SCIARK_SIGN_PFX` 才签名）。版本以 `release/version.json` 为准，完整流程见
-`docs/platform-migration/M5-RELEASE.md`。
+`docs/native/M5-RELEASE.md`。
 
 ## 全文获取（M7）
 

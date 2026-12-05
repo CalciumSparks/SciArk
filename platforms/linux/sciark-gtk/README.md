@@ -1,10 +1,10 @@
 # SciArk GTK 4 客户端（Linux，M2.3a + M2.3.2 + M2.4 + M2.5 + M3.2 + M3.3 + M3.4 + M4.1 + M4.2）
 
 智研方舟 SciArk 的 Linux 原生客户端。纯 Rust + gtk4-rs（GTK 4.22）+ WebKitGTK 6.0
-（只有应用内「校园登录」窗口使用 WebView），没有 Electron；界面是浅色纸感的 SciArk
+（只有应用内「校园登录」窗口使用 WebView），没有 legacy desktop；界面是浅色纸感的 SciArk
 视觉，而非默认 Adwaita 紫。
 
-当前里程碑对应 `docs/platform-migration/ARCHITECTURE.md` 的 **M2.2 PDF 附件（导入 /
+当前里程碑对应 `docs/native/migration-architecture.md` 的 **M2.2 PDF 附件（导入 /
 外部打开）+ M2.3a RIS 导入 + M2.3.2 应用内校园登录（WebKitGTK 6.0）+ M2.4 校园认证源
 与学校选择 + M2.5 Gate M4 页面规则 + M3 写作舱基础 + M3.1 编译预览 + M3.2 模板 /
 自动保存 / 版本历史 / 引用 + M3.3 结构化引用与标注层 + M3.4 应用内 PDF 标注与
@@ -44,7 +44,7 @@
 - 页面规则（M2.5，Gate M4）：文献库顶部「页面规则」管理 `campus.pageSchemas`
   的结果页提取规则：已保存列表可删除；「导入 JSON」页签从文件或粘贴框读入规则，
   本地校验十项选择器、`generatedBy` 与 `confidence` 后经 `campus.savePageSchema`
-  保存；「探测生成」页签粘贴 Electron/手工采集的 probe JSON，经
+  保存；「探测生成」页签粘贴 legacy desktop/手工采集的 probe JSON，经
   `campus.proposePageSchema` 生成启发式规则、显示 confidence/notes 并可保存。
   「探测生成」页签仍接受粘贴的 probe JSON；M2.3.2 起也可以在应用内校园窗口直接
   「分析页面结构」，probe 来自同一个 `platforms/shared/campus-page.js` 桥；
@@ -576,7 +576,7 @@ M2.5 页面规则使用 `campus.pageSchemas {}`、`campus.savePageSchema {schema
 客户端本地校验十项选择器均为字符串、item/title/link 非空、`generatedBy` ∈
 `heuristic` / `ai` / `user`、`confidence` 是 0.0–1.0 的有限数、`url` 非空，并把
 选择器裁剪到 400 字符，然后才发给 core；core 仍会做自己的规范化。探测页签发的是
-Electron/手工采集的 probe JSON（`url` 必填），返回的规则 `generatedBy` 恒为
+legacy desktop/手工采集的 probe JSON（`url` 必填），返回的规则 `generatedBy` 恒为
 `heuristic`，confidence 在 0.2–0.9，界面展示 `notes` 且保存前不伪造规则。样例后端对
 M2.4/M2.5 方法返回 `unavailable`，不返回编造的学校或规则。
 
@@ -753,7 +753,7 @@ src/
   参数只做「空白拆分 + 单/双引号 + 双引号内反斜杠转义」的简单解析，不支持 shell
   管道、重定向、变量展开与嵌套引号，需要复杂命令请写成脚本。
 - 任务日志由 `gio::Subprocess` 的合并管道经 `read_async` 在主循环读取（GIO 的
-  `Subprocess`/`InputStream` 不是 `Send`，不能像 Electron 那样放进工作线程），每
+  `Subprocess`/`InputStream` 不是 `Send`，不能像 legacy desktop 那样放进工作线程），每
   250ms 最多写一块、单块 ≤60000 字符，因此界面上最多有约 250ms 延迟；`logTail`
   由 core 截断到末尾 200000 字符。
 - 同一项目同时只允许一个任务（创建前检查 queued/running）；应用退出或关闭工作区
@@ -1007,7 +1007,7 @@ shows 「已运行 1 秒 · 产物：暂无（任务结束后扫描产物目录�
 Limits/deviation notes: the compute settings file is client-local (`compute-settings.json`)
 rather than a core setting; the log pipe is async on the GTK main loop instead of a reader
 thread; artifacts live under `<project>/jobs/<unix-millis>/` because `jobs.create` accepts
-no id and `jobs.update` has no `artifactsDir` patch (Electron uses `compute/<id>`); args
+no id and `jobs.update` has no `artifactsDir` patch (legacy desktop uses `compute/<id>`); args
 parsing is intentionally minimal (no pipes/redirection/expansion).
 
 ## M4.3 LAN collaboration (GTK)
@@ -1126,7 +1126,7 @@ workflow that actually triggers an operation.
 WSL Fedora 43 and writes `release/SciArk-<version>-linux-x64.tar.gz` (binary,
 `sciark-gtk.desktop`, README). The version comes from `release/version.json`; the
 required GTK 4.22 / WebKitGTK 6.0 / libsoup3 system packages are not bundled. See
-`docs/platform-migration/M5-RELEASE.md` for signing status and manifest generation.
+`docs/native/M5-RELEASE.md` for signing status and manifest generation.
 
 
 ## M7 full-text acquisition (GTK)

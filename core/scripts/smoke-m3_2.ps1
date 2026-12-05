@@ -8,7 +8,7 @@ history (snapshot/versions/restore) and BibTeX export.
 Loads the cross-built DLL and runs, against a throwaway database next to this script:
 the reported core version, the static template catalogue, a draft save, a snapshot
 with the default label, version listing, a draft update, a restore that preserves
-createdAt and Electron-only columns, error cases, papers.import and papers.bibtex.
+createdAt and legacy desktop-only columns, error cases, papers.import and papers.bibtex.
 Exits 0 when every check passes, 1 otherwise.
 
 .EXAMPLE

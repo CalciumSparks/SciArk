@@ -47,7 +47,7 @@ private val SciArkLightColors = lightColorScheme(
     scrim = Ink,
 )
 
-// 比 Material 默认更克制的圆角：卡片 8–12dp，接近 Electron 端的 --radius。
+// 比 Material 默认更克制的圆角：卡片 8–12dp，接近 legacy desktop 端的 --radius。
 private val SciArkShapes = Shapes(
     extraSmall = RoundedCornerShape(3.dp),
     small = RoundedCornerShape(5.dp),

@@ -1,31 +1,11 @@
-# SciArk workspace
-node_modules/
-out/
-dist/
-# Release build outputs stay local; the manifest and the version it pins do not.
-release/*
-!release/version.json
-!release/manifest.json
-!release/CHECKSUMS.txt
-!release/notes.md
-.oil-ui/
-/screenshots/
-*.local
-.env
-.env.*
-!.env.example
+# Local scratch and deliverables
+.research/
+deliverables/
 *.log
-test-results/
-coverage/
 .DS_Store
 Thumbs.db
-.compat-check/
 
-.research/
-research/
-.archify/
-
-# Native workspaces (build outputs)
+# Native build outputs
 core/target/
 platforms/windows/**/bin/
 platforms/windows/**/obj/
@@ -35,3 +15,10 @@ platforms/android/local.properties
 platforms/linux/**/target/
 .native-smoke/
 platforms/windows/**/sciark_core.dll
+
+# Release artefacts stay local; the manifest, checksums and notes are tracked.
+release/*
+!release/version.json
+!release/manifest.json
+!release/CHECKSUMS.txt
+!release/notes.md

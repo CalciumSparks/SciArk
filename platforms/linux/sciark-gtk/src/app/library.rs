@@ -119,7 +119,7 @@ pub fn build(state: &Rc<AppState>, project: &ProjectSummary, parent: &gtk::Box) 
     schemas.add_css_class("flat");
     schemas.set_widget_name("papers-page-schemas");
     schemas.set_tooltip_text(Some(
-        "管理 Gate M4 的校园页面规则；可从 JSON 导入，或从 Electron 采集的探测 fixture 生成",
+        "管理 Gate M4 的校园页面规则；可从 JSON 导入，或从 legacy desktop 采集的探测 fixture 生成",
     ));
     header.append(&schemas);
     let state_for_schemas = Rc::clone(state);

@@ -30,7 +30,7 @@ use crate::backend::{
 // ---------------------------------------------------------------------------
 
 /// 计算运行时设置。契约没有 `settings.compute` RPC，GTK 先在数据目录里
-/// 保存一份本地设置（与 Electron 的 `settings.compute` 同名字段）。
+/// 保存一份本地设置（与 legacy desktop 的 `settings.compute` 同名字段）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComputeSettings {

@@ -66,8 +66,8 @@ fn search_probe() -> Value {
     })
 }
 
-/// A fully populated Electron payload with every key of `CampusPageSchema`.
-fn electron_schema(id: &str) -> Value {
+/// A fully populated legacy desktop payload with every key of `CampusPageSchema`.
+fn legacy_schema(id: &str) -> Value {
     json!({
         "id": id,
         "school": "青岛科技大学",
@@ -93,7 +93,7 @@ fn electron_schema(id: &str) -> Value {
     })
 }
 
-fn assert_electron_shape(schema: &Value) {
+fn assert_legacy_shape(schema: &Value) {
     let object = schema.as_object().expect("schema must be an object");
     assert_eq!(
         object.len(),
@@ -114,7 +114,7 @@ fn propose_derives_the_gate_m4_selectors_from_form_and_candidates() {
     );
 
     let schema = &proposed["schema"];
-    assert_electron_shape(schema);
+    assert_legacy_shape(schema);
     assert_eq!(schema["generatedBy"], "heuristic");
     assert_eq!(schema["source"], "campus-db-1");
     assert_eq!(schema["platformId"], "web_of_science");
@@ -265,7 +265,7 @@ fn page_schemas_round_trip_through_settings_json() {
     let listed = tc.ok("campus.pageSchemas", json!({}));
     assert_eq!(listed["schemas"], json!([]));
 
-    let mut schema = electron_schema("");
+    let mut schema = legacy_schema("");
     schema["id"] = json!("");
     let saved = tc.ok("campus.savePageSchema", json!({ "schema": schema }));
     let id = saved["schema"]["id"].as_str().expect("generated id");
@@ -321,12 +321,12 @@ fn page_schemas_round_trip_through_settings_json() {
 #[test]
 fn save_is_an_upsert_by_id() {
     let tc = TestCore::new();
-    let mut schema = electron_schema("page-upsert");
+    let mut schema = legacy_schema("page-upsert");
     schema["title"] = json!("First capture");
     let first = tc.ok("campus.savePageSchema", json!({ "schema": schema }));
     assert_eq!(first["schema"]["title"], "First capture");
 
-    let mut updated = electron_schema("page-upsert");
+    let mut updated = legacy_schema("page-upsert");
     updated["title"] = json!("Refined capture");
     updated["confidence"] = json!(0.5);
     let second = tc.ok("campus.savePageSchema", json!({ "schema": updated }));
@@ -336,16 +336,16 @@ fn save_is_an_upsert_by_id() {
     assert_eq!(second["schemas"][0]["title"], "Refined capture");
 
     // Unknown provenance degrades to the heuristic label instead of storing noise.
-    let mut unknown = electron_schema("page-unknown");
+    let mut unknown = legacy_schema("page-unknown");
     unknown["generatedBy"] = json!("robot");
     let saved = tc.ok("campus.savePageSchema", json!({ "schema": unknown }));
     assert_eq!(saved["schema"]["generatedBy"], "heuristic");
 }
 
 #[test]
-fn save_accepts_electron_payloads_trims_selectors_and_strips_unknown_fields() {
+fn save_accepts_legacy_payloads_trims_selectors_and_strips_unknown_fields() {
     let tc = TestCore::new();
-    let mut schema = electron_schema("page-electron");
+    let mut schema = legacy_schema("page-legacy desktop");
     schema["legacySelector"] = json!("div.legacy");
     schema["itemSelector"] = json!("i".repeat(500));
     schema["confidence"] = json!(4.2);
@@ -354,7 +354,7 @@ fn save_accepts_electron_payloads_trims_selectors_and_strips_unknown_fields() {
     let saved = tc.ok("campus.savePageSchema", json!({ "schema": schema }));
     let stored = &saved["schema"];
 
-    assert_electron_shape(stored);
+    assert_legacy_shape(stored);
     assert_eq!(
         stored["itemSelector"].as_str().expect("selector").len(),
         400
@@ -376,7 +376,7 @@ fn save_accepts_electron_payloads_trims_selectors_and_strips_unknown_fields() {
 fn page_schemas_are_capped_at_one_hundred_entries() {
     let tc = TestCore::new();
     for index in 0..101 {
-        let mut schema = electron_schema(&format!("page-{index:03}"));
+        let mut schema = legacy_schema(&format!("page-{index:03}"));
         schema["title"] = json!(format!("Capture {index}"));
         tc.ok("campus.savePageSchema", json!({ "schema": schema }));
     }
@@ -398,7 +398,7 @@ fn malformed_settings_are_not_overwritten_by_page_schemas() {
     assert_eq!(
         tc.err(
             "campus.savePageSchema",
-            json!({ "schema": electron_schema("page-broken") })
+            json!({ "schema": legacy_schema("page-broken") })
         ),
         "storage_error"
     );

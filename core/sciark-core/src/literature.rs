@@ -1,6 +1,6 @@
 //! Literature radar: `literature.sources` and `literature.search`.
 //!
-//! Two providers are implemented for M2, matching the Electron reference app's free
+//! Two providers are implemented for M2, matching the legacy desktop reference app's free
 //! sources: **Crossref** and **OpenAlex**. Requests are plain GETs with a descriptive
 //! `User-Agent`, a 15 s timeout, and **no credentials, cookies, or API keys**. The
 //! provider JSON is normalized to one record shape and de-duplicated by DOI, then by
@@ -192,8 +192,8 @@ pub struct CampusSourcesResult {
     pub sources: Vec<CampusSource>,
 }
 
-/// Static campus source definition; ids/labels keep the Electron catalog order so a
-/// native client and the Electron UI describe the same 33 sources.
+/// Static campus source definition; ids/labels keep the legacy desktop catalog order so a
+/// native client and the legacy desktop UI describe the same 33 sources.
 struct CampusDefinition {
     id: &'static str,
     label: &'static str,
@@ -260,7 +260,7 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
     },
     CampusDefinition {
         id: "campus-db-7",
-        label: "IEEE Electronic Library (IEL)",
+        label: "IEEE legacy desktopic Library (IEL)",
         group: "foreign",
         search_url: Some("https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}"),
     },
@@ -405,7 +405,7 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
 ];
 
 /// Build the campus catalogue. `manual` is derived from the URL template so a UI and the
-/// Electron catalog agree on which 13 databases require a hand-copied query.
+/// legacy desktop catalog agree on which 13 databases require a hand-copied query.
 pub fn campus_sources() -> CampusSourcesResult {
     let sources = CAMPUS_SOURCES
         .iter()
@@ -984,7 +984,7 @@ pub fn normalize_doi(value: &str) -> Option<String> {
 }
 
 /// De-duplication key for titles: markup removed, `&amp;` → `and`, lowercase, and only
-/// alphanumeric characters kept (matches the Electron `normalizeTitleKey`).
+/// alphanumeric characters kept (matches the legacy desktop `normalizeTitleKey`).
 pub fn normalize_title_key(title: &str) -> String {
     let mut cleaned = String::with_capacity(title.len());
     let mut in_tag = false;

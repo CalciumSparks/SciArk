@@ -18,7 +18,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// 发现广播使用的协议标记；旧 Electron 版本的 `sciark-lan-v1` 会被忽略。
+/// 发现广播使用的协议标记；旧 legacy desktop 版本的 `sciark-lan-v1` 会被忽略。
 pub const BEACON_PROTO: &str = "sciark-lan@1";
 /// 广播包固定应用名。
 pub const BEACON_APP: &str = "SciArk";

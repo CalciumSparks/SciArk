@@ -230,7 +230,7 @@ public sealed class CampusExtractResult
 }
 
 /// <summary>
-/// A reusable extraction rule for one campus result page. This is the Electron
+/// A reusable extraction rule for one campus result page. This is the legacy desktop
 /// <c>CampusPageSchema</c> shape, shared through core <c>settings.json</c>.
 /// </summary>
 public sealed class CampusPageSchema

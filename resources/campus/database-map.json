@@ -57,7 +57,7 @@
     },
     {
       "index": 7,
-      "database": "IEEE Electronic Library (IEL)",
+      "database": "IEEE legacy desktopic Library (IEL)",
       "platform": "ieee",
       "host": "ieeexplore.ieee.org",
       "path": "/search/searchresult.jsp",

@@ -1,7 +1,7 @@
-//! Fallback project listing from the Electron recent-projects index.
+//! Fallback project listing from the legacy desktop recent-projects index.
 //!
 //! SciArk 2.0 moved each project into its own folder (`.sciarkproj` descriptor) and the
-//! Electron app now keeps only an index at `<dataDir>/recent-projects.json`. The legacy
+//! legacy desktop app now keeps only an index at `<dataDir>/recent-projects.json`. The legacy
 //! application database is renamed to `sciark.legacy-<timestamp>.db` after that
 //! migration, so a native core that only reads the database would show an empty list.
 //!
@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use crate::model::{ProjectSummary, ResearchType, Stage};
 
-/// File name of the Electron recent-projects index, relative to the data directory.
+/// File name of the legacy desktop recent-projects index, relative to the data directory.
 pub const RECENT_FILE_NAME: &str = "recent-projects.json";
 /// Upper bound for the index file; the reference app caps it at 30 short entries.
 pub const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
@@ -167,7 +167,7 @@ fn entry_timestamp(entry: &RecentEntry) -> String {
     }
 }
 
-/// Projects recoverable from the Electron recent index. Best effort: a missing,
+/// Projects recoverable from the legacy desktop recent index. Best effort: a missing,
 /// unreadable, or malformed index yields an empty list, never an error.
 pub fn projects_from_index(data_dir: &Path) -> Vec<ProjectSummary> {
     let Some(file) = read_json::<RecentFile>(&index_path(data_dir), MAX_INDEX_BYTES) else {

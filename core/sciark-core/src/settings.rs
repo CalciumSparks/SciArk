@@ -1,4 +1,4 @@
-//! Read/write access to the `settings.json` written by the Electron reference app.
+//! Read/write access to the `settings.json` written by the legacy desktop reference app.
 //!
 //! The native launcher only needs `theme`, `locale`, `onboarded`, the M2.4 `campus`
 //! selection and the M4.1 `ai` block. Everything else in that file (campus URLs, profile
@@ -182,7 +182,7 @@ pub fn validate_save_ai_settings(params: SaveAiSettingsParams) -> Result<AiSetti
 /// Persist the AI selection under `settings.json` → `ai`, preserving every other key.
 ///
 /// The whole file is read as a JSON object first and only the six `ai` members are
-/// written, so `ui`, `campus`, Electron-only keys and even a legacy `ai.apiKey` survive.
+/// written, so `ui`, `campus`, legacy desktop-only keys and even a legacy `ai.apiKey` survive.
 /// The write itself is the same temp-file + rename used by the campus selection.
 pub fn save_ai_settings(data_dir: &Path, settings: &AiSettings) -> Result<AiSettings, CoreError> {
     let stored = validate_ai_settings(settings.clone())?;
@@ -209,7 +209,7 @@ pub fn save_ai_settings(data_dir: &Path, settings: &AiSettings) -> Result<AiSett
 
 /// Persist `campus.school` into `settings.json` without discarding unrelated fields.
 ///
-/// Existing files are read as a JSON object first, so Electron preferences such as
+/// Existing files are read as a JSON object first, so legacy desktop preferences such as
 /// `ui`, `ai` or `searchUrls` survive. A missing file starts from an empty object.
 /// Malformed or oversized files are a `storage_error` instead of being overwritten.
 pub fn save_campus_selection(

@@ -1,6 +1,6 @@
 //! M3.2 contract: templates, draft versions/snapshots and paper bibliographies.
 //!
-//! The fixtures deliberately install the Electron `papers` and `draft_versions`
+//! The fixtures deliberately install the legacy desktop `papers` and `draft_versions`
 //! schemas verbatim where the test is about migration tolerance, and minimal or
 //! native shapes where the test is about the additive fallback.
 
@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use std::thread;
 use std::time::Duration;
 
-/// Exact Electron `draft_versions` schema (`src/main/db.ts`). It has no `title`.
-const ELECTRON_DRAFT_VERSIONS_SCHEMA: &str = "\
+/// Exact legacy desktop `draft_versions` schema (`src/main/db.ts`). It has no `title`.
+const LEGACY_DRAFT_VERSIONS_SCHEMA: &str = "\
 CREATE TABLE draft_versions (
     id TEXT PRIMARY KEY,
     draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
@@ -28,8 +28,8 @@ CREATE TABLE draft_versions (
 );
 CREATE INDEX idx_draft_versions_draft ON draft_versions(draft_id, created_at DESC);";
 
-/// Exact Electron `papers` schema (`src/main/db.ts`).
-const ELECTRON_PAPERS_SCHEMA: &str = "\
+/// Exact legacy desktop `papers` schema (`src/main/db.ts`).
+const LEGACY_PAPERS_SCHEMA: &str = "\
 CREATE TABLE papers (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -376,13 +376,13 @@ fn versions_are_scoped_to_the_requested_project_and_draft() {
 }
 
 #[test]
-fn electron_draft_versions_table_is_extended_and_extra_columns_are_preserved() {
+fn legacy_draft_versions_table_is_extended_and_extra_columns_are_preserved() {
     let tc = TestCore::new();
-    let project_id = create_project(&tc, "Electron history");
+    let project_id = create_project(&tc, "legacy desktop history");
     let draft = save_test_draft(&tc, &project_id, "Native title");
     let draft_id = draft["id"].as_str().expect("draft id").to_string();
 
-    install(&tc, ELECTRON_DRAFT_VERSIONS_SCHEMA);
+    install(&tc, LEGACY_DRAFT_VERSIONS_SCHEMA);
     let conn = Connection::open(tc.db_path()).expect("open fixture db");
     conn.execute(
         "INSERT INTO draft_versions \
@@ -553,10 +553,10 @@ fn versions_list_caps_at_thirty_rows_newest_first() {
 }
 
 #[test]
-fn bibtex_uses_electron_papers_and_is_deterministic() {
+fn bibtex_uses_legacy_papers_and_is_deterministic() {
     let tc = TestCore::new();
     let project_id = create_project(&tc, "Bibliography");
-    install(&tc, ELECTRON_PAPERS_SCHEMA);
+    install(&tc, LEGACY_PAPERS_SCHEMA);
     let conn = Connection::open(tc.db_path()).expect("open fixture db");
     conn.execute(
         "INSERT INTO papers \
@@ -670,7 +670,7 @@ fn bibtex_reads_native_authors_json_and_preserves_request_order() {
 fn bibtex_rejects_bad_requests_and_reports_unknown_papers() {
     let tc = TestCore::new();
     let project_id = create_project(&tc, "Bibtex errors");
-    install(&tc, ELECTRON_PAPERS_SCHEMA);
+    install(&tc, LEGACY_PAPERS_SCHEMA);
 
     assert_eq!(
         tc.err(

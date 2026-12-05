@@ -101,7 +101,7 @@ fn invalid_search_requests_are_rejected_before_any_provider_call() {
         json!({ "query": "valid query", "sources": "crossref" }),
         json!({ "query": "valid query", "sources": ["crossref", 4] }),
         json!({ "query": "valid query", "sources": ["nope"] }),
-        // Implemented in Electron, not in native M2.
+        // Implemented in legacy desktop, not in native M2.
         json!({ "query": "valid query", "sources": ["pubmed"] }),
         json!({ "query": "valid query", "limit": 0 }),
         json!({ "query": "valid query", "limit": 51 }),
@@ -205,7 +205,7 @@ fn dedupe_fills_missing_fields_from_the_duplicate() {
 }
 
 #[test]
-fn normalization_helpers_match_the_electron_rules() {
+fn normalization_helpers_match_the_legacy_rules() {
     assert_eq!(
         normalize_doi(" https://doi.org/10.1000/ABC ").as_deref(),
         Some("10.1000/abc")

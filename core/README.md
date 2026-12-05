@@ -10,7 +10,7 @@ core/
 ├── Cargo.toml            workspace
 ├── sciark-core/          the core (rlib + cdylib)
 │   ├── src/              dispatch, store, models, paths, settings, C ABI,
-│   │                     index (Electron recent-projects fallback), papers,
+│   │                     index (legacy desktop recent-projects fallback), papers,
 │   │                     drafts, versions, templates, bibtex, latex
 │   │                     (optional Tectonic), literature (Crossref/OpenAlex),
 │   │                     annotations, citations, annotated_pdf (lopdf),
@@ -114,7 +114,7 @@ and new error detail). See `protocol/native-core-v1.md` for the exact shapes and
 payloads.
 
 - **Read-only launcher fallback.** `projects.list`/`app.bootstrap` merge the SQLite
-  `projects` table with the Electron `recent-projects.json` index and each entry's
+  `projects` table with the legacy desktop `recent-projects.json` index and each entry's
   `.sciarkproj` descriptor. Database rows win; the index fills projects whose rows are
   gone (legacy database renamed) and is never written. `projects.open` also resolves
   index-only projects by id.
@@ -127,8 +127,8 @@ payloads.
   cookies. Validation happens before any network I/O; provider failures are reported per
   source while the method still returns `ok: true`.
 - **`papers.import`.** Writes the core's own `papers` table (created additively) or an
-  existing Electron-shaped `papers` table, filling `authors_json`/`created_at` and the
-  Electron-compatible `authors`/`added_at`/`updated_at` columns when present. Dedupe is
+  existing legacy desktop-shaped `papers` table, filling `authors_json`/`created_at` and the
+  legacy desktop-compatible `authors`/`added_at`/`updated_at` columns when present. Dedupe is
   by normalized DOI, then by normalized title.
 
 The `reqwest` dependency is pinned to 0.11 with `rustls-tls` on purpose: 0.11 links
@@ -153,7 +153,7 @@ project's paper library without writing or migrating anything:
 - Ordering is stable: `added_at DESC, id ASC`; a native table without `added_at` uses
   its `created_at`. `total` comes from a count query on the same connection.
 - The read is schema-tolerant. A missing database file or missing `papers` table is an
-  empty page (`total: 0`, `papers: []`), never a schema migration. An Electron-shaped
+  empty page (`total: 0`, `papers: []`), never a schema migration. An legacy desktop-shaped
   table with extra columns is mapped without touching those columns; `authors`/`tags`
   JSON falls back to `[]`, and `citationCount` is always an integer (0 when the column
   is absent or `NULL`). A table missing `id`/`project_id`/`title` is `storage_error`.
@@ -188,16 +188,16 @@ for the native clients; every earlier payload keeps its shape:
   database is opened.
 - **Storage.** The first save creates a minimal `drafts` table additively
   (`id,project_id,title,sections,latex_source,template_id,created_at,updated_at` plus
-  `idx_sciark_drafts_project`); an existing Electron-shaped table is extended with only
-  the columns it lacks. No column or table is dropped. Electron-only
+  `idx_sciark_drafts_project`); an existing legacy desktop-shaped table is extended with only
+  the columns it lacks. No column or table is dropped. legacy desktop-only
   `template_name`/`template_plan`/`longform` are preserved untouched, and `created_at`
-  is preserved on update. Omitting `templateId` clears `template_id`, matching Electron
+  is preserved on update. Omitting `templateId` clears `template_id`, matching legacy desktop
   `saveDraft`.
 - **Word counts are computed by the core.** A CJK character counts as one, a maximal run
   of other alphanumeric characters counts as one, and whitespace/punctuation count as
   zero. Section `wordCount` counts its `content`; the summary `wordCount` is the sum over
-  sections. LaTeX source is not counted, matching the Electron writing page total. This
-  intentionally differs from Electron's renderer character count
+  sections. LaTeX source is not counted, matching the legacy desktop writing page total. This
+  intentionally differs from legacy desktop's renderer character count
   (`text.replace(/\s+/g, '').length`).
 
 `platforms/shared/native-m3.sample.json` holds reference request/response payloads, and
@@ -254,25 +254,25 @@ plus one additive table for history:
   database or file-system access; all four compile with Tectonic without external files.
 - **`drafts.versions`** — `{projectId,draftId}` → `{versions:DraftVersionSummary[]}`.
   Requires the draft to exist; a missing `draft_versions` table is an empty history.
-  Newest first, at most 30 rows, with core-recomputed `wordCount`. Older Electron rows
+  Newest first, at most 30 rows, with core-recomputed `wordCount`. Older legacy desktop rows
   (which have no `title`) fall back to the draft's current title.
 - **`drafts.snapshot`** — `{projectId,draftId,label?}` → `{version}`. Stores the current
   title, sections JSON, `latexSource` and `templateId` under a UUID v4 id. The label is
   trimmed (≤120 characters, blank → `未命名快照`). It never mutates the draft.
 - **`drafts.restore`** — `{projectId,draftId,versionId}` → `{draft}`. The version must
   belong to the draft. Restores title/sections/LaTeX/template id, recomputes section
-  word counts, preserves `createdAt` and Electron-only columns, refreshes `updatedAt`,
+  word counts, preserves `createdAt` and legacy desktop-only columns, refreshes `updatedAt`,
   and never deletes history. There is no implicit pre-restore snapshot; clients create
   one when they want an undo point.
 - **`papers.bibtex`** — `{projectId,ids}` → `{entries:[{paperId,key,bibtex}],
   thebibliography}`. Accepts 0–200 ids (trimmed, deduped, order preserved), reads the
-  existing `papers` table with Electron/native tolerance, and returns deterministic
+  existing `papers` table with legacy desktop/native tolerance, and returns deterministic
   keys (first-author surname + year + first title word, `a`/`b`/... on collision),
   complete `@article`/`@inproceedings` entries and a self-contained
   `thebibliography` block for `latex.compile`. All strings are LaTeX-escaped.
 
 Schema additions are additive: `draft_versions` gets the native `title` column when an
-older Electron table lacks it, plus an index; existing Electron columns
+older legacy desktop table lacks it, plus an index; existing legacy desktop columns
 (`template_name`, `template_plan`, `longform`) are never dropped or rewritten. Reference
 payloads are in `platforms/shared/native-m3_2.sample.json`; tests are in
 `sciark-core/tests/m3_2.rs`. A cold Tectonic bundle download can exceed the 75-second
@@ -353,12 +353,12 @@ paper docs rather than in release order:
 - **Metadata.** `papers.list` always emits 13 keys, adding `hasPdf` (bool) and `pdfSize`
   (number, `0` when absent). Both come from the stored row, not a filesystem probe.
 - **Storage.** `papers` gains `pdf_path TEXT` and `pdf_size INTEGER` additively; older
-  Electron/native tables are extended in place and every other column is preserved.
+  legacy desktop/native tables are extended in place and every other column is preserved.
   Missing `id`/`project_id`/`title` still reports `storage_error`.
 
 `platforms/shared/native-m2_2.sample.json` holds reference payloads;
 `core/scripts/smoke-m2_2.ps1` exercises import, duplicate attach, read and the 13-key list
-through the C ABI, and `sciark-core/tests/m2_2_pdf.rs` covers legacy/Electron schemas,
+through the C ABI, and `sciark-core/tests/m2_2_pdf.rs` covers legacy/legacy desktop schemas,
 invalid inputs and cleanup.
 
 ## M2.4: campus registry and WebVPN derivation
@@ -384,14 +384,14 @@ with `include_str!` and parsed once behind a `OnceLock`; no network or credentia
   new crates): `hex(key) + hex(AES-128-CFB(key=iv=key, target host))`. The key defaults to
   `wrdvpnisthebest!` and must be exactly 16 bytes.
 - **`campus.selectedSchool` / `campus.applySchool`** — the first returns the persisted
-  selection or `null`; the second derives all templates and stores the Electron
+  selection or `null`; the second derives all templates and stores the legacy desktop
   `CampusSchoolSelection` under `campus.school` in `settings.json`. Other settings keys are
   preserved and the write goes through a temporary file plus rename.
 - **`campus.pageSchemaContract`** — `{}` → the Gate M4 vocabulary: the ten selector field
   names (`queryInputSelector`, `submitSelector`, `itemSelector`, `titleSelector`,
   `linkSelector`, `authorsSelector`, `yearSelector`, `venueSelector`, `abstractSelector`,
   `nextPageSelector`), the `heuristic|ai|user` provenance enum, and the 0–1 confidence range.
-  Electron does the DOM probe/AI refinement; the core only publishes the shape.
+  legacy desktop does the DOM probe/AI refinement; the core only publishes the shape.
 
 `platforms/shared/native-m2_4.sample.json` holds reference payloads;
 `core/sciark-core/tests/m2_4.rs` covers the registry stats, the QUST templates, both token
@@ -401,7 +401,7 @@ page-schema vocabulary.
 ## M2.5: campus page schemas
 
 M2.5 adds the persistence and deterministic half of Gate M4: `core.version` was `0.9.0`
-at M2.5 and is `0.10.0` since M3.3 (contract still `1`, the M2.4 registry is unchanged). Electron still owns the DOM probe and
+at M2.5 and is `0.10.0` since M3.3 (contract still `1`, the M2.4 registry is unchanged). legacy desktop still owns the DOM probe and
 the optional AI refinement; the native core turns a probe into a heuristic schema and
 stores the result in `settings.json`.
 
@@ -419,7 +419,7 @@ stores the result in `settings.json`.
   an FNV-1a hash of the URL, so re-probing a page upserts the same row.
 - **`campus.pageSchemas` / `campus.savePageSchema` / `campus.deletePageSchema`** — read,
   upsert and delete schemas under `campus.pageSchemas` in `settings.json`, using exactly
-  the Electron `CampusPageSchema` keys. Saving strips unknown fields, trims every string,
+  the legacy desktop `CampusPageSchema` keys. Saving strips unknown fields, trims every string,
   truncates selectors to 400 characters, generates a UUID when `id` is empty, upserts by
   `id`, and keeps the newest 100 entries. The write goes through the same
   temporary-file-plus-rename as `campus.applySchool` and preserves every other key;
@@ -429,16 +429,16 @@ stores the result in `settings.json`.
 `platforms/shared/native-m2_5.sample.json` holds the probe fixture and reference payloads;
 `core/sciark-core/tests/m2_5.rs` covers the selector heuristics, the login-wall/captcha
 penalties, invalid params, persistence round-trip, upsert, the 100-entry cap, selector
-trimming and the Electron payload shape.
+trimming and the legacy desktop payload shape.
 
 ## Storage and environment
 
 Resolution order for the database:
 
 1. `SCIARK_DB_PATH` — explicit SQLite file.
-2. `SCIARK_DATA_DIR` (or the Electron-compatible alias `SCIARK_USER_DATA`) —
+2. `SCIARK_DATA_DIR` (or the legacy desktop-compatible alias `SCIARK_USER_DATA`) —
    `sciark.db` inside that directory.
-3. Platform data directory, matching the Electron client:
+3. Platform data directory, matching the legacy desktop client:
    - Windows: `%APPDATA%\SciArk`
    - macOS: `~/Library/Application Support/SciArk`
    - Linux: `$XDG_CONFIG_HOME/SciArk`, else `~/.config/SciArk`
@@ -462,8 +462,8 @@ Typesetting has its own environment, independent of the database:
 
 Schema policy (additive only):
 
-- If the database has no `projects` table, the Electron-compatible table is created.
-- If it exists, missing columns are added with the same defaults the Electron
+- If the database has no `projects` table, the legacy desktop-compatible table is created.
+- If it exists, missing columns are added with the same defaults the legacy desktop
   `SciArkDB.migrate()` uses (`ALTER TABLE ... ADD COLUMN`). Existing rows, indexes and
   other tables are never dropped, renamed or rewritten.
 - A table without `id`/`title` is reported as `storage_error` instead of being rebuilt.
@@ -471,15 +471,15 @@ Schema policy (additive only):
   with missing columns, never dropped or rewritten. A `drafts` table without
   `id`/`project_id`/`title` is `storage_error`.
 - `draft_versions` follows the same policy: created on the first snapshot, extended with
-  the native `title` column when needed, and never rebuilt. Electron-only columns
+  the native `title` column when needed, and never rebuilt. legacy desktop-only columns
   (`template_name`, `template_plan`, `longform`) are preserved. A `draft_versions` table
   without `id`/`draft_id`/`label` is `storage_error`.
 - The `papers` table follows the same policy: created on import, and extended with
   `authors_json`, `created_at`, `pdf_path`, `pdf_size` and the other shared columns when
-  an Electron table lacks them. Existing rows and Electron-only columns are never
+  a legacy desktop table lacks them. Existing rows and legacy desktop-only columns are never
   rewritten; a table without `id`/`project_id`/`title` is `storage_error`.
 - `PRAGMA journal_mode` is never changed; a 5 s busy timeout tolerates a running
-  Electron instance.
+  legacy desktop instance.
 
 ## C ABI
 

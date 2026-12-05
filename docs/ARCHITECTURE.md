@@ -1,7 +1,6 @@
 # 架构 / Architecture（原生单栈）
 
-> 本文描述 2026-12-04 之后的产品形态。旧 Electron 客户端的架构文档已随客户端退役，
-> 见 [`LEGACY-ELECTRON.md`](LEGACY-ELECTRON.md)。
+> 本文描述 2026-12-04 之后的产品形态：三端原生客户端 + 共享 Rust 内核。
 
 ## 1. 运行形态
 
@@ -59,7 +58,7 @@ SciArk 由三端原生客户端 + 一个共享 Rust 内核组成。没有云端�
 - 每个课题一个文件夹，含 `sciark.db`、`attachments/`、`snapshots/` 等。
 - 数据目录由用户选择并落地到 `native-data-dir.txt`（Windows）或等价配置；缺失时回退到默认路径。
 - 迁移只增列/增表，不删列、不重建；缺关键列报 `storage_error` 而不是“修”数据库。
-- 兼容旧 Electron 数据形状（`projects` 表、`recent-projects.json`、`.sciarkproj`），
+- 兼容旧版桌面端 数据形状（`projects` 表、`recent-projects.json`、`.sciarkproj`），
   但不创建空库来掩盖存储失败。
 
 ## 6. 安全与合规

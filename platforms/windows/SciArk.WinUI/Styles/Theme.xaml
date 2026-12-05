@@ -2,7 +2,7 @@
 <!--
   SciArk design tokens for the Windows client.
 
-  Mirrors the Electron reference theme (src/renderer/src/styles/base.css): warm paper surfaces,
+  Mirrors the legacy desktop reference theme (src/renderer/src/styles/base.css): warm paper surfaces,
   deep pine accents and a single lime "signal" used sparingly. Deliberately not the WinUI default
   violet; RequestedTheme is Light and every accent below is resolved from this dictionary.
 

@@ -2,7 +2,7 @@
 
 ## Decision
 
-SciArk is moving off Electron. The shipped clients become:
+SciArk is moving off legacy desktop. The shipped clients become:
 
 | Platform | UI stack | Core access |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ SciArk is moving off Electron. The shipped clients become:
 | Android | Kotlin + Jetpack Compose + Gradle Kotlin DSL | JNI wrapper over the same Rust core |
 | Linux | GTK 4 (`gtk4-rs`) | links the Rust core crate directly |
 
-The existing Electron app remains in the repository only as a behavioral reference and
+The existing legacy desktop app remains in the repository only as a behavioral reference and
 feature oracle until the native clients reach parity. It is no longer the target for new
 feature work.
 
@@ -23,8 +23,8 @@ platforms/windows/       SciArk.WinUI (C#)
 platforms/android/       SciArkAndroid (Kotlin)
 platforms/linux/         sciark-gtk (Rust)
 platforms/shared/        generated bindings and test fixtures
-docs/platform-migration/ decisions, parity matrix, release notes
-legacy/                  (later) frozen Electron source, not built by default
+docs/native/ decisions, parity matrix, release notes
+legacy/                  (later) frozen legacy desktop source, not built by default
 ```
 
 ## Migration gates
@@ -36,7 +36,7 @@ legacy/                  (later) frozen Electron source, not built by default
 3. **M2 — literature**: search, import, reader metadata, RIS; source matrix parity.
 4. **M3 — writing**: LaTeX typeset, draft persistence, longform, Flowing assistant.
 5. **M4 — AI/jobs/LAN**: Pi kernels, usage, compute jobs, collaboration.
-6. **M5 — release**: signing, installers (MSIX/EXE, APK/AAB, Flatpak/deb), no Electron
+6. **M5 — release**: signing, installers (MSIX/EXE, APK/AAB, Flatpak/deb), no legacy desktop
    runtime.
 
 No platform is declared migrated before M2–M4 evidence exists. M1 only proves the native

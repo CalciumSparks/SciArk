@@ -9,7 +9,7 @@ namespace SciArk.NativeCore;
 /// M2.3.0 client-local campus session state. This is deliberately NOT part of the Rust core
 /// protocol: the authenticated session lives in the client's own WebView2 profile and the most the
 /// wrapper may store is the user's explicit confirmation of it. See
-/// <c>docs/platform-migration/M2.3-AUTH-BRIDGE.md</c> (option 2, in-app window with isolated profile).
+/// <c>docs/native/M2.3-AUTH-BRIDGE.md</c> (option 2, in-app window with isolated profile).
 /// </summary>
 public enum CampusSessionState
 {

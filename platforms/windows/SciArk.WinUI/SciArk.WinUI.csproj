@@ -34,7 +34,7 @@
   </ItemGroup>
 
   <!-- M2.5 page bridge: platforms/shared/campus-page.js is embedded verbatim (single source of
-       truth shared with the Electron, Android and GTK clients; it is read with
+       truth shared with the legacy desktop, Android and GTK clients; it is read with
        Assembly.GetManifestResourceStream at run time). -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\shared\campus-page.js"

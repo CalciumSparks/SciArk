@@ -1181,7 +1181,7 @@ impl Core {
         }
     }
 
-    /// Active projects for the launcher. The database is authoritative; the Electron
+    /// Active projects for the launcher. The database is authoritative; the legacy desktop
     /// recent-projects index fills the list when the legacy database was renamed or has
     /// no rows. A database that exists but cannot be opened is a typed error, never a
     /// silent empty list.
@@ -1265,7 +1265,7 @@ impl Core {
     /// The folder that owns one project's files (annotated exports live in
     /// `<project>/exports`).
     ///
-    /// Electron-created projects record the `.sciarkproj` file path, so the folder is its
+    /// legacy desktop-created projects record the `.sciarkproj` file path, so the folder is its
     /// parent; projects created by the native core have no path and fall back to
     /// `<dataDir>/projects/<projectId>`.
     fn project_directory(&self, project: &ProjectSummary) -> Result<PathBuf, CoreError> {

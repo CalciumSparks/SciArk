@@ -4,7 +4,7 @@
 //! dropped or rewritten. Two shapes are supported because both can occur in the field:
 //!
 //! - a database created by this core (native columns: `authors_json`, `created_at`);
-//! - a database written by the Electron app, whose `papers` table uses `authors` (JSON
+//! - a database written by the legacy desktop app, whose `papers` table uses `authors` (JSON
 //!   string), `added_at`, and `updated_at` plus `NOT NULL` columns without defaults.
 //!
 //! Inserts are built from `PRAGMA table_info`, so every required column of an existing
@@ -24,7 +24,7 @@ use crate::literature::normalize_doi;
 use crate::paths::display_path;
 use crate::store::{now_iso8601, table_columns};
 
-/// Native table, compatible with the Electron `papers` table for the shared columns.
+/// Native table, compatible with the legacy desktop `papers` table for the shared columns.
 const CREATE_PAPERS_TABLE: &str = "\
 CREATE TABLE IF NOT EXISTS papers (\n\
     id TEXT PRIMARY KEY,\n\
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS papers (\n\
     created_at TEXT NOT NULL\n\
 );";
 
-/// Added to an existing `papers` table when the Electron app created it first.
+/// Added to an existing `papers` table when the legacy desktop app created it first.
 const ADDITIVE_PAPER_COLUMNS: &[(&str, &str)] = &[
     ("project_id", "TEXT NOT NULL DEFAULT ''"),
     ("title", "TEXT NOT NULL DEFAULT ''"),
@@ -205,7 +205,7 @@ pub struct ListPage {
 /// One stored paper, as exposed by `papers.list`.
 ///
 /// The shape is deliberately non-null for `citationCount`, `tags`, `institutions` and
-/// `authors`: older or Electron-shaped databases may lack the columns, and native clients
+/// `authors`: older or legacy desktop-shaped databases may lack the columns, and native clients
 /// should not have to special-case their absence. `year` and `doi` keep their natural
 /// null.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -261,7 +261,7 @@ pub fn validate_list(params: ListPapersParams) -> Result<(String, ListPage), Cor
 /// List one project's papers, newest first, with `id` as the deterministic tie-breaker.
 ///
 /// The read is schema-tolerant: an absent `papers` table is an empty library, and any
-/// subset of the native/Electron columns maps to the contract defaults. Nothing is
+/// subset of the native/legacy desktop columns maps to the contract defaults. Nothing is
 /// created or altered here; a read must never migrate a legacy database.
 pub fn list_papers(
     conn: &Connection,
@@ -287,7 +287,7 @@ pub fn list_papers(
 
     let authors = match (has("authors_json"), has("authors")) {
         // An additive migration fills a legacy `authors_json` with '[]'; an empty JSON
-        // array must not shadow real Electron authors.
+        // array must not shadow real legacy desktop authors.
         (true, true) => {
             "COALESCE(NULLIF(NULLIF(authors_json, ''), '[]'), NULLIF(authors, ''), '[]')"
         }
@@ -525,7 +525,7 @@ pub struct ValidatedRisImport {
 /// The payload may use CRLF, LF or bare CR line endings. Records are split on `ER`; a
 /// payload without an `ER` terminator still flushes its last record. Caller `source` and
 /// `tags` are preserved, and Web of Science accessions add the `WOS` tag (and, without a
-/// caller source, the `campus-db-1` source) exactly like the Electron importer.
+/// caller source, the `campus-db-1` source) exactly like the legacy desktop importer.
 pub fn validate_import_ris(params: ImportRisParams) -> Result<ValidatedRisImport, CoreError> {
     let project_id = params.project_id.trim().to_string();
     if project_id.is_empty() {
@@ -816,7 +816,7 @@ fn strip_latex_commands(text: &str) -> String {
     output
 }
 
-/// First four-digit year in the 1000..=2999 range, matching the Electron `parseYear`.
+/// First four-digit year in the 1000..=2999 range, matching the legacy desktop `parseYear`.
 fn parse_ris_year(raw: &str) -> Option<i64> {
     let digits: Vec<char> = raw.chars().filter(char::is_ascii_digit).collect();
     for window in digits.windows(4) {
@@ -1425,7 +1425,7 @@ fn attach_pdf_to_existing(
     Ok(())
 }
 
-/// Create (or extend) the `papers` table. Idempotent; safe on Electron-created tables.
+/// Create (or extend) the `papers` table. Idempotent; safe on legacy desktop-created tables.
 pub fn ensure_papers_schema(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(CREATE_PAPERS_TABLE)
         .map_err(|err| CoreError::storage(format!("cannot create papers table: {err}")))?;
@@ -1527,7 +1527,7 @@ fn import_records(
         };
 
         push("authors_json", SqlValue::Text(authors_json.clone()));
-        // Electron app column: JSON encoded authors.
+        // legacy desktop app column: JSON encoded authors.
         push("authors", SqlValue::Text(authors_json));
         push(
             "year",
@@ -1561,7 +1561,7 @@ fn import_records(
             ),
         );
 
-        // RIS metadata. Both the native (`*_json`) and Electron (bare) columns are
+        // RIS metadata. Both the native (`*_json`) and legacy desktop (bare) columns are
         // filled when present, so either reader sees the same values.
         if !entry.tags.is_empty() {
             let tags_json = serde_json::to_string(&entry.tags)
@@ -1585,7 +1585,7 @@ fn import_records(
             push("accession", SqlValue::Text(accession.clone()));
         }
         push("created_at", SqlValue::Text(now.clone()));
-        // Electron app columns: added_at/updated_at are NOT NULL without defaults.
+        // legacy desktop app columns: added_at/updated_at are NOT NULL without defaults.
         push("added_at", SqlValue::Text(now.clone()));
         push("updated_at", SqlValue::Text(now.clone()));
 
@@ -1617,7 +1617,7 @@ fn existing_keys(
     conn: &Connection,
     project_id: &str,
 ) -> Result<(HashSet<String>, HashSet<String>), CoreError> {
-    // Both native and Electron-shaped papers tables share these columns.
+    // Both native and legacy desktop-shaped papers tables share these columns.
     let mut stmt = conn
         .prepare("SELECT doi, title FROM papers WHERE project_id = ?1")
         .map_err(|err| CoreError::storage(format!("cannot query papers: {err}")))?;

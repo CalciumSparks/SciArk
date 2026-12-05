@@ -1,9 +1,9 @@
 //! Draft history for `drafts.versions`, `drafts.snapshot` and `drafts.restore`.
 //!
 //! `draft_versions` is additive. It is created on the first snapshot and existing
-//! columns are never dropped or rewritten. The Electron app already ships a
+//! columns are never dropped or rewritten. The legacy desktop app already ships a
 //! `draft_versions` table without a `title` column; that column is added on the first
-//! native snapshot, while Electron-only columns (`template_name`, `template_plan`,
+//! native snapshot, while legacy desktop-only columns (`template_name`, `template_plan`,
 //! `longform`) are preserved untouched.
 //!
 //! Reads are schema-tolerant: a missing table is an empty history, an absent optional
@@ -20,7 +20,7 @@ use crate::drafts::{
 use crate::error::CoreError;
 use crate::store::{now_iso8601, table_columns};
 
-/// Native history table. The shared columns match Electron's table; `title` is the
+/// Native history table. The shared columns match legacy desktop's table; `title` is the
 /// additive column this core adds so history rows keep their own title.
 const CREATE_DRAFT_VERSIONS_TABLE: &str = "\
 CREATE TABLE IF NOT EXISTS draft_versions (\n\
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS draft_versions (\n\
     created_at TEXT NOT NULL\n\
 );";
 
-/// Columns added to an existing `draft_versions` table. The Electron schema already
+/// Columns added to an existing `draft_versions` table. The legacy desktop schema already
 /// has `sections`, `latex_source`, `template_id` and `created_at`; `title` is native.
 const ADDITIVE_VERSION_COLUMNS: &[(&str, &str)] = &[
     ("title", "TEXT NOT NULL DEFAULT ''"),
@@ -50,7 +50,7 @@ const REQUIRED_VERSION_COLUMNS: &[&str] = &["id", "draft_id", "label"];
 pub const MAX_VERSION_LABEL_CHARS: usize = 120;
 /// Maximum length of a version id (UUIDs are 36 characters).
 pub const MAX_VERSION_ID_CHARS: usize = 80;
-/// History is returned newest first, capped like Electron's `listDraftVersions`.
+/// History is returned newest first, capped like legacy desktop's `listDraftVersions`.
 pub const MAX_LISTED_VERSIONS: i64 = 30;
 
 /// Label used when the client omits one.
@@ -189,7 +189,7 @@ pub fn validate_restore(params: RestoreParams) -> Result<(String, String, String
     Ok((project_id, draft_id, version_id))
 }
 
-/// Create (or extend) `draft_versions`. Idempotent; safe on Electron-created tables.
+/// Create (or extend) `draft_versions`. Idempotent; safe on legacy desktop-created tables.
 pub fn ensure_versions_schema(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(CREATE_DRAFT_VERSIONS_TABLE)
         .map_err(|err| CoreError::storage(format!("cannot create draft_versions table: {err}")))?;
@@ -375,7 +375,7 @@ pub fn snapshot(
 ///
 /// The version must belong to `draft_id`; a version owned by another draft is
 /// `not_found`, not a cross-draft restore. `created_at` of the draft is preserved and
-/// Electron-only columns (`template_name`, `template_plan`, `longform`) are untouched.
+/// legacy desktop-only columns (`template_name`, `template_plan`, `longform`) are untouched.
 pub fn restore(
     conn: &Connection,
     project_id: &str,
@@ -439,7 +439,7 @@ pub fn restore(
     let now = now_iso8601();
 
     // Restore is a write path, so it may add missing native columns to a legacy
-    // `drafts` table. It never drops or rewrites existing Electron columns.
+    // `drafts` table. It never drops or rewrites existing legacy desktop columns.
     drafts::ensure_drafts_schema(conn)?;
     let changed = conn
         .execute(

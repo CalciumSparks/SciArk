@@ -5,7 +5,7 @@ namespace SciArk.NativeCore;
 
 /// <summary>
 /// Portable <c>.sciarkproj</c> descriptor (format <c>sciark-project</c>, version 1), as written by
-/// the Electron reference app. The descriptor carries project identity only; working data stays in
+/// the legacy desktop reference app. The descriptor carries project identity only; working data stays in
 /// the local SQLite database owned by the core. Protocol v1 has no "open by path" method, so the
 /// Windows client reads the descriptor itself and then calls <c>projects.open</c> with its id.
 /// </summary>

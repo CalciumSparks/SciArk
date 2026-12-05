@@ -267,7 +267,7 @@ public sealed class RisImportRequest
 
 /// <summary>
 /// One stored row of a project's native <c>papers</c> table (<c>papers.list</c>, core 0.3.0).
-/// Fields that older or Electron-shaped databases cannot supply fall back to the documented
+/// Fields that older or legacy desktop-shaped databases cannot supply fall back to the documented
 /// defaults: <see cref="CitationCount"/> is 0, <see cref="Tags"/> is empty and
 /// <see cref="AddedAt"/> may be empty.
 /// </summary>

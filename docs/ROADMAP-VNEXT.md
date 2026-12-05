@@ -1,7 +1,7 @@
 # SciArk RoadMap vNext（原生阶段版）
 
-> 状态：2026-12-04。Electron 客户端已退役，本路线图只面向 `core` + WinUI 3 / GTK 4 / Android 三端原生客户端。
-> 版本基线：core `0.15.0` / contract `1`，M1–M5.1 已完成（见 `docs/platform-migration/PARITY.md`）。
+> 状态：2026-12-04。旧版桌面端 客户端已退役，本路线图只面向 `core` + WinUI 3 / GTK 4 / Android 三端原生客户端。
+> 版本基线：core `0.15.0` / contract `1`，M1–M5.1 已完成（见 `docs/native/PARITY.md`）。
 > 原则：小步、可验证、少抽象；先内核契约与测试，再接客户端；每端没做的写入 PARITY。
 
 ## 0. 阶段划分

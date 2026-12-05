@@ -1,7 +1,7 @@
 //! SciArk 的浅色纸感主题。
 //!
 //! 不用默认 Adwaita 的紫色强调色：以暖纸底色、墨绿主色和细描边构成克制的
-//! 科研工作台气质。配色取自 Electron 版 `src/renderer/src/styles/base.css`，
+//! 科研工作台气质。配色取自 legacy desktop 版 `src/renderer/src/styles/base.css`，
 //! 但在 GTK 中重新组织为控件样式（GTK CSS 不支持自定义变量）。
 
 /// 主题版本号，显示在启动器状态栏，便于核对样式来源。

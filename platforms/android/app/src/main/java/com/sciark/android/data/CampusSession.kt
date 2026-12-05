@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 /*
  * M2.3.0 应用内校园登录（客户端本地状态机，纯 Kotlin，可在 JVM 单测）。
  *
- * 安全边界（见 docs/platform-migration/M2.3-AUTH-BRIDGE.md）：
+ * 安全边界（见 docs/native/M2.3-AUTH-BRIDGE.md）：
  * - 只接受 http/https；拒绝 userinfo（防 `https://信任域@evil` 钓鱼）。
  * - 白名单按“主机或子域”匹配，来源是校园源目录 + 学校派生入口 + 学校根域。
  * - 会话记录只允许 state / origin / sourceId / lastCheckedAt 四个字段；

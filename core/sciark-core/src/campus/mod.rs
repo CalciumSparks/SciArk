@@ -457,7 +457,7 @@ pub fn page_schema_contract() -> Value {
         "fields": PAGE_FIELDS,
         "generatedBy": PAGE_GENERATED_BY,
         "confidence": { "min": 0.0, "max": 1.0 },
-        "note": "Electron performs the DOM probe and optional AI refinement; native clients must honor these field names, generatedBy values and the 0-1 confidence range.",
+        "note": "legacy desktop performs the DOM probe and optional AI refinement; native clients must honor these field names, generatedBy values and the 0-1 confidence range.",
         "sample": {
             "id": "page-qust-web-of-science",
             "school": "青岛科技大学",

@@ -1,4 +1,4 @@
-//! M2.1 contract: `papers.list` against native and Electron-shaped databases.
+//! M2.1 contract: `papers.list` against native and legacy desktop-shaped databases.
 
 mod common;
 
@@ -6,8 +6,8 @@ use common::TestCore;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-/// Exact `papers` schema created by the Electron app (`src/main/db.ts`).
-const ELECTRON_PAPERS_SCHEMA: &str = "\
+/// Exact `papers` schema created by the legacy desktop app (`src/main/db.ts`).
+const LEGACY_PAPERS_SCHEMA: &str = "\
 CREATE TABLE papers (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -32,7 +32,7 @@ CREATE TABLE papers (
     updated_at TEXT NOT NULL
 );";
 
-/// The native schema created by `papers.import` (no Electron-only columns).
+/// The native schema created by `papers.import` (no legacy desktop-only columns).
 const NATIVE_PAPERS_SCHEMA: &str = "\
 CREATE TABLE papers (
     id TEXT PRIMARY KEY,
@@ -139,7 +139,7 @@ fn rows_are_ordered_by_time_desc_then_id_asc() {
 fn pagination_keeps_project_wide_total() {
     let tc = TestCore::new();
     let project_id = create_project(&tc, "Paging");
-    install_schema(&tc, ELECTRON_PAPERS_SCHEMA);
+    install_schema(&tc, LEGACY_PAPERS_SCHEMA);
     let conn = Connection::open(tc.db_path()).expect("open db");
     for index in 0..5 {
         conn.execute(
@@ -183,10 +183,10 @@ fn pagination_keeps_project_wide_total() {
 }
 
 #[test]
-fn electron_columns_are_mapped_without_losing_extra_columns() {
+fn legacy_columns_are_mapped_without_losing_extra_columns() {
     let tc = TestCore::new();
-    let project_id = create_project(&tc, "Electron");
-    install_schema(&tc, ELECTRON_PAPERS_SCHEMA);
+    let project_id = create_project(&tc, "legacy desktop");
+    install_schema(&tc, LEGACY_PAPERS_SCHEMA);
     let conn = Connection::open(tc.db_path()).expect("open db");
     conn.execute(
         "INSERT INTO papers (
@@ -202,7 +202,7 @@ fn electron_columns_are_mapped_without_losing_extra_columns() {
          )",
         [&project_id],
     )
-    .expect("insert electron row");
+    .expect("insert legacy desktop row");
     // Missing citation count and malformed tags still map to contract defaults.
     conn.execute(
         "INSERT INTO papers (id, project_id, title, added_at, updated_at)
@@ -239,7 +239,7 @@ fn electron_columns_are_mapped_without_losing_extra_columns() {
     assert_eq!(sparse["year"], Value::Null);
     assert_eq!(sparse["doi"], Value::Null);
 
-    // Read-only: the Electron-only columns are untouched.
+    // Read-only: the legacy desktop-only columns are untouched.
     let conn = Connection::open(tc.db_path()).expect("open db");
     let columns: Vec<String> = conn
         .prepare("PRAGMA table_info(papers)")

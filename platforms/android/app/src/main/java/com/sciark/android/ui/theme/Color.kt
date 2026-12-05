@@ -3,7 +3,7 @@ package com.sciark.android.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // SciArk “voyage” 浅色色板。数值直接取自
-// src/renderer/src/styles/base.css，保证原生端与 Electron 参考端一致。
+// src/renderer/src/styles/base.css，保证原生端与 legacy desktop 参考端一致。
 val Paper = Color(0xFFF2EFE6)
 val PaperRaised = Color(0xFFF8F5EC)
 val PaperDeep = Color(0xFFE9E4D6)

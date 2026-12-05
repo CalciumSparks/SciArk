@@ -1,6 +1,6 @@
 //! M3 contract: native `drafts.list`, `drafts.get` and `drafts.save`.
 //!
-//! The fixtures install the Electron `drafts` table verbatim where a test is about
+//! The fixtures install the legacy desktop `drafts` table verbatim where a test is about
 //! migration tolerance, and the native shape otherwise.
 
 mod common;
@@ -9,8 +9,8 @@ use common::TestCore;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-/// Exact `drafts` schema created by the Electron app (`src/main/db.ts`).
-const ELECTRON_DRAFTS_SCHEMA: &str = "\
+/// Exact `drafts` schema created by the legacy desktop app (`src/main/db.ts`).
+const LEGACY_DRAFTS_SCHEMA: &str = "\
 CREATE TABLE drafts (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -459,10 +459,10 @@ fn an_id_cannot_be_reused_in_another_project() {
 }
 
 #[test]
-fn electron_shaped_table_maps_columns_and_preserves_electron_only_fields() {
+fn legacy_shaped_table_maps_columns_and_preserves_legacy_only_fields() {
     let tc = TestCore::new();
-    let project_id = create_project(&tc, "Electron shape");
-    install_schema(&tc, ELECTRON_DRAFTS_SCHEMA);
+    let project_id = create_project(&tc, "legacy desktop shape");
+    install_schema(&tc, LEGACY_DRAFTS_SCHEMA);
 
     let sections = json!([
         {
@@ -489,7 +489,7 @@ fn electron_shaped_table_maps_columns_and_preserves_electron_only_fields() {
                  '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
         rusqlite::params![&project_id, sections],
     )
-    .expect("insert electron-shaped draft");
+    .expect("insert legacy desktop-shaped draft");
     conn.execute(
         "INSERT INTO drafts (id, project_id, title, sections, created_at, updated_at) \
          VALUES ('other', ?1, 'Other', '[]', '2025-01-01T00:00:00.000Z', \
@@ -517,7 +517,7 @@ fn electron_shaped_table_maps_columns_and_preserves_electron_only_fields() {
     assert_eq!(got["updatedAt"], "2026-01-02T00:00:00.000Z");
     assert_eq!(section_word_counts(&got), vec![11, 7]);
 
-    // Updating through the core must not touch the Electron-only columns.
+    // Updating through the core must not touch the legacy desktop-only columns.
     let updated = save(
         &tc,
         &project_id,
@@ -557,7 +557,7 @@ fn electron_shaped_table_maps_columns_and_preserves_electron_only_fields() {
                 ))
             },
         )
-        .expect("read electron columns");
+        .expect("read legacy desktop columns");
     assert_eq!(title, "Updated");
     assert_eq!(latex, "new source");
     assert_eq!(template_id, None);

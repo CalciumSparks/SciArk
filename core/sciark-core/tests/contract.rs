@@ -72,7 +72,7 @@ fn malformed_envelopes_are_decode_failures() {
 }
 
 #[test]
-fn projects_create_applies_electron_defaults() {
+fn projects_create_applies_legacy_defaults() {
     let core = TestCore::new();
 
     let created = core.ok(

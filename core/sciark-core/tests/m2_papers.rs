@@ -1,5 +1,5 @@
 //! M2 `papers.import`: additive native `papers` table, dedupe, and compatibility with
-//! an Electron-created database (which already has a wider `papers` table).
+//! a legacy desktop-created database (which already has a wider `papers` table).
 
 use std::path::Path;
 
@@ -186,12 +186,12 @@ fn invalid_import_requests_are_rejected_before_writing() {
 }
 
 #[test]
-fn electron_shaped_papers_table_receives_rows_without_losing_columns() {
+fn legacy_shaped_papers_table_receives_rows_without_losing_columns() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let project = "11111111-1111-4111-8111-111111111111";
 
-    // Build a database the way the Electron app does, then hand it to the native core.
+    // Build a database the way the legacy desktop app does, then hand it to the native core.
     {
         let conn = Connection::open(dir.join("sciark.db")).unwrap();
         conn.execute_batch(

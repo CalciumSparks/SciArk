@@ -14,10 +14,9 @@
   <code>Rust core + SQLite</code>
 </p>
 
-> **单栈说明（2026-12-04）**：项目已整体迁移到三端原生客户端，旧 Electron 客户端（2.10.0）
-> 已从仓库移除，其最终状态保存在本地分支 `archive/electron-final`。当前发布版本为
-> `0.18.0`，共享内核 `core 0.18.0 / contract 1`。原生迁移的逐项台账见
-> [`docs/platform-migration/PARITY.md`](docs/platform-migration/PARITY.md)。
+> **单栈说明（2026-12-04）**：项目已整体迁移到三端原生客户端，仓库只保留 `core` 与
+> `platforms` 下的原生实现。当前发布版本为 `0.19.0`，共享内核 `core 0.19.0 / contract 1`。
+> 逐项台账见 [`docs/native/PARITY.md`](docs/native/PARITY.md)。
 
 ---
 
@@ -94,11 +93,14 @@ protocol/              native-core-v1 契约与错误码
 platforms/windows/     WinUI 3 + Windows App SDK
 platforms/android/     Kotlin + Jetpack Compose
 platforms/linux/       GTK 4 + WebKitGTK 6
-platforms/shared/      C 头文件
-docs/                  架构、迁移台账、安全评审、截图
+platforms/shared/      C 头文件与页面辅助脚本
+docs/                  原生架构、迁移台账、路线图
+docs/native/           PARITY 台账、认证桥与安全评审、发布清单
+docs/research/         外部产品复核与长文架构研究笔记
 resources/campus/      编译期内嵌的高校目录（core 读取）
 scripts/               原生打包与发布清单脚本
-release/               版本源、发布清单与校验和
+release/               版本源、发布清单与校验和（产物不入库）
+deliverables/          本地交付文档（不入库）
 ```
 
 ## 构建与测试
@@ -218,12 +220,15 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 ## 文档
 
 - 路线图与近期/中期/远期拆分：[`docs/ROADMAP-VNEXT.md`](docs/ROADMAP-VNEXT.md)
-- 原生迁移与逐项证据：[`docs/platform-migration/PARITY.md`](docs/platform-migration/PARITY.md)
-- 架构：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- 原生迁移与逐项证据：[`docs/native/PARITY.md`](docs/native/PARITY.md)
+- 架构：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；迁移决策：
+  [`docs/native/migration-architecture.md`](docs/native/migration-architecture.md)
 - 契约：[`protocol/native-core-v1.md`](protocol/native-core-v1.md)
-- 校园认证桥与安全评审：[`docs/platform-migration/M2.3-AUTH-BRIDGE.md`](docs/platform-migration/M2.3-AUTH-BRIDGE.md)、
-  [`M2.3-SECURITY-REVIEW.md`](docs/platform-migration/M2.3-SECURITY-REVIEW.md)
-- 旧 Electron 文档说明：[`docs/LEGACY-ELECTRON.md`](docs/LEGACY-ELECTRON.md)
+- 校园认证桥与安全评审：[`docs/native/M2.3-AUTH-BRIDGE.md`](docs/native/M2.3-AUTH-BRIDGE.md)、
+  [`M2.3-SECURITY-REVIEW.md`](docs/native/M2.3-SECURITY-REVIEW.md)
+- 数据、隐私与安全边界：[`docs/PRIVACY.md`](docs/PRIVACY.md)
+- 文献来源目录：[`docs/reference/data-sources.md`](docs/reference/data-sources.md)
+- 外部产品复核与研究笔记：[`docs/research/`](docs/research/)
 - 各端说明：[`platforms/windows/README.md`](platforms/windows/README.md)、
   [`platforms/android/README.md`](platforms/android/README.md)、
   [`platforms/linux/sciark-gtk/README.md`](platforms/linux/sciark-gtk/README.md)
@@ -232,10 +237,9 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 
 RoadMap vNext 的六条能力线（FT 全文、AN 分类分析、ED 人机共改、GV 版本控制、LG 长文、
 BL 双语）是**原生客户端之后**的开发计划，而不是既有功能的宣传口径。当前原生客户端完成到
-M8：M6 落下“连接器 + 轨迹”的内核基座，M7 落下全文能力矩阵与抓取账本，M8 落下结构化分析与主题覆盖；
-其余路线图能力（ED 人机共改、GV 版本控制、LG 长文、BL 双语）会在 `core` 新增
-`vcs/longform/bilingual/editor` 域并保持 v1 兼容后逐条落地。
-Electron 时期验证过的 FT-1/GV-1/AN-1 原型已随旧客户端退役，仅保留在归档分支，不再作为产品功能。
+M9（ED-1）：M6 落下“连接器 + 轨迹”的内核基座，M7 落下全文能力矩阵与抓取账本，M8 落下结构化
+分析与主题覆盖，M9 落下段落诊断、建议账本与逐段溯源。其余路线图能力（GV 版本控制、LG 长文、
+BL 双语）会在 `core` 新增 `vcs/longform/bilingual` 域并保持 v1 兼容后逐条落地。
 
 ## 许可
 

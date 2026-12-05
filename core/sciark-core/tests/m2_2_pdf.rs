@@ -9,7 +9,7 @@ use common::TestCore;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-const ELECTRON_PAPERS_SCHEMA: &str = "\
+const LEGACY_PAPERS_SCHEMA: &str = "\
 CREATE TABLE papers (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -249,10 +249,10 @@ fn duplicate_title_normalization_matches_an_existing_paper() {
 }
 
 #[test]
-fn electron_table_is_extended_and_electron_only_columns_are_preserved() {
+fn legacy_table_is_extended_and_legacy_only_columns_are_preserved() {
     let tc = TestCore::new();
     let project_id = create_project(&tc, "PDF project");
-    install(&tc, ELECTRON_PAPERS_SCHEMA);
+    install(&tc, LEGACY_PAPERS_SCHEMA);
     {
         let conn = Connection::open(tc.db_path()).expect("open fixture database");
         conn.execute(
@@ -264,10 +264,10 @@ fn electron_table_is_extended_and_electron_only_columns_are_preserved() {
              '2026-01-01T00:00:00.000Z')",
             [&project_id],
         )
-        .expect("insert Electron paper");
+        .expect("insert legacy desktop paper");
     }
 
-    let source = write_pdf(&tc, "electron.pdf", b"%PDF-1.4\nelectron\n");
+    let source = write_pdf(&tc, "legacy desktop.pdf", b"%PDF-1.4\nlegacy desktop\n");
     let result = import_pdf(
         &tc,
         json!({

@@ -2,7 +2,7 @@
 //!
 //! 发现只负责“谁在附近”，不带任何课题标题或内容。信标 3 秒一次，
 //! 15 秒没消息就下线；自己的 `deviceId` 直接忽略。端口使用 SO_REUSEADDR，
-//! 允许多个客户端（Electron / GTK / Android 模拟）同机监听。
+//! 允许多个客户端（legacy desktop / GTK / Android 模拟）同机监听。
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -227,7 +227,7 @@ fn drain(socket: &UdpSocket, hub: &Hub) {
     }
 }
 
-/// 255.255.255.255 加各网卡广播地址；与 Electron 旧实现同一算法。
+/// 255.255.255.255 加各网卡广播地址；与 legacy desktop 旧实现同一算法。
 fn broadcast_targets() -> Vec<IpAddr> {
     let mut targets: Vec<IpAddr> = vec![IpAddr::V4(Ipv4Addr::BROADCAST)];
     unsafe {

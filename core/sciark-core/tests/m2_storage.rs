@@ -1,4 +1,4 @@
-//! M2 storage resilience: the Electron recent-projects index is a read-only fallback,
+//! M2 storage resilience: the legacy desktop recent-projects index is a read-only fallback,
 //! and a database that exists but cannot be read is a typed `storage_error`, never a
 //! silently empty project list.
 

@@ -1,7 +1,7 @@
 //! SQLite storage for the native core.
 //!
 //! The core owns the local database. Phase 1 only needs the `projects` table, but the
-//! table definition mirrors the Electron schema (`src/main/db.ts`) so the reference app
+//! table definition mirrors the legacy desktop schema (`src/main/db.ts`) so the reference app
 //! can still read a database that the native core touched. Migrations are strictly
 //! additive: existing columns, rows and foreign keys are never dropped or rewritten.
 
@@ -14,7 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use crate::error::CoreError;
 use crate::model::{CreateProjectParams, ProjectSummary, ResearchType, Stage};
 
-/// How long a write waits for the Electron app (or another native client) to release
+/// How long a write waits for the legacy desktop app (or another native client) to release
 /// the database lock before reporting `storage_error`.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -99,7 +99,7 @@ impl Store {
         })?;
         conn.busy_timeout(BUSY_TIMEOUT)
             .map_err(|err| CoreError::storage(format!("cannot set busy timeout: {err}")))?;
-        // Per-connection pragma only; journal mode is left exactly as the Electron
+        // Per-connection pragma only; journal mode is left exactly as the legacy desktop
         // app configured it.
         conn.execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(|err| CoreError::storage(format!("cannot enable foreign keys: {err}")))?;
@@ -137,7 +137,7 @@ impl Store {
     }
 
     /// Active projects, newest first — same ordering as `listProjects()` in the
-    /// Electron reference app.
+    /// legacy desktop reference app.
     pub fn list_projects(&self, conn: &Connection) -> Result<Vec<ProjectSummary>, CoreError> {
         let sql = format!(
             "{SELECT_COLUMNS} WHERE COALESCE(archived, 0) = 0 \
@@ -154,7 +154,7 @@ impl Store {
     }
 
     /// Open a project by id. Archived projects stay openable (they are only hidden
-    /// from the recent list), matching `getProject()` in the Electron app.
+    /// from the recent list), matching `getProject()` in the legacy desktop app.
     pub fn get_project(
         &self,
         conn: &Connection,
@@ -166,7 +166,7 @@ impl Store {
             .map_err(|err| CoreError::storage(format!("cannot read project: {err}")))
     }
 
-    /// Insert a project with the same defaults the Electron `createProject()` uses.
+    /// Insert a project with the same defaults the legacy desktop `createProject()` uses.
     pub fn create_project(
         &self,
         conn: &Connection,

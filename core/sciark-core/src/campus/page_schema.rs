@@ -1,10 +1,10 @@
 //! Gate M4 page schemas: deterministic heuristics and `settings.json` persistence.
 //!
-//! Electron probes the live DOM from the hidden campus `webview` and may refine the
+//! legacy desktop probes the live DOM from the hidden campus `webview` and may refine the
 //! result with the configured model; the native core reproduces the deterministic
 //! heuristic half of `src/main/campusPageProbe.ts` here and persists the accepted
 //! [`PageSchema`] values under `campus.pageSchemas` in the same `settings.json` that
-//! stores the campus school selection. The JSON payload is exactly the Electron
+//! stores the campus school selection. The JSON payload is exactly the legacy desktop
 //! `CampusPageSchema`, so both clients can exchange saved schemas unchanged.
 
 use std::path::Path;
@@ -93,7 +93,7 @@ pub struct ProbeCandidate {
     pub sample_titles: Vec<String>,
 }
 
-/// The Electron `CampusPageSchema` shape, shared verbatim with the TS client.
+/// The legacy desktop `CampusPageSchema` shape, shared verbatim with the TS client.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageSchema {
@@ -288,7 +288,7 @@ fn heuristic_schema(probe: &PageProbe) -> PageSchema {
             .to_string()
     };
 
-    // Mirrors the Electron scoring: 0.15 base, form/item evidence adds weight,
+    // Mirrors the legacy desktop scoring: 0.15 base, form/item evidence adds weight,
     // login walls, captchas and empty probes subtract; the protocol clamps the
     // heuristic result into 0.2..=0.9 and rounds to two decimals.
     let mut score = 0.15_f64;
@@ -492,7 +492,7 @@ fn known_source_label(source: &str) -> String {
 }
 
 /// Deterministic FNV-1a id so repeated proposals for the same URL upsert one row
-/// instead of accumulating timestamp ids the way the Electron helper does.
+/// instead of accumulating timestamp ids the way the legacy desktop helper does.
 fn stable_id(url: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in url.as_bytes() {

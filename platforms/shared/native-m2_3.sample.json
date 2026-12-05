@@ -78,7 +78,7 @@
         { "id": "campus-db-4", "label": "WILEY", "group": "foreign", "searchUrl": "https://onlinelibrary.wiley.com/action/doSearch?AllField={q}", "manual": false },
         { "id": "campus-db-5", "label": "ACS", "group": "foreign", "searchUrl": "https://pubs.acs.org/action/doSearch?AllField={q}", "manual": false },
         { "id": "campus-db-6", "label": "RSC", "group": "foreign", "searchUrl": "https://pubs.rsc.org/en/results?searchtext={q}", "manual": false },
-        { "id": "campus-db-7", "label": "IEEE Electronic Library (IEL)", "group": "foreign", "searchUrl": "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}", "manual": false },
+        { "id": "campus-db-7", "label": "IEEE legacy desktopic Library (IEL)", "group": "foreign", "searchUrl": "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}", "manual": false },
         { "id": "campus-db-8", "label": "国道博硕论文库 DDS", "group": "foreign", "searchUrl": "https://dds.guodao.cn/result?fast={q}", "manual": false },
         { "id": "campus-db-9", "label": "Metel 国道教学资源库", "group": "foreign", "searchUrl": "https://www.metel.cn/search/fast/course?complex={q}", "manual": false },
         { "id": "campus-db-10", "label": "外文电子图书", "group": "foreign", "searchUrl": "http://211.87.158.73/", "manual": true },

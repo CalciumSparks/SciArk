@@ -1,8 +1,8 @@
 //! BibTeX export for `papers.bibtex`.
 //!
 //! `papers.bibtex` reads the same schema-tolerant `papers` table as `papers.list`.
-//! The native table uses `authors_json`; the Electron table uses `authors`, and both
-//! are accepted. Citation keys mirror the Electron Zotero helper: first author surname,
+//! The native table uses `authors_json`; the legacy desktop table uses `authors`, and both
+//! are accepted. Citation keys mirror the legacy desktop Zotero helper: first author surname,
 //! year (or `nd`) and the first title word, lowercased to ASCII, with `a`, `b`, ... for
 //! collisions. The response also contains a standalone `thebibliography` block so a
 //! client can insert references into a draft without an external `.bib` file.

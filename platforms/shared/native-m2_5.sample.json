@@ -96,7 +96,7 @@
       ]
     }
   },
-  "note": "Reference payloads for the M2.5 native half of Gate M4. The probe is a captured Web of Science campus search page; the propose, list, save and delete results are actual sciark-cli responses against a scratch data directory. The proposal id is derived from the URL, so repeated probes of the same page upsert one row; list is captured before the save and delete afterwards. Electron runs the real DOM probe and optional AI refinement; the native core only stores the resulting schemas.",
+  "note": "Reference payloads for the M2.5 native half of Gate M4. The probe is a captured Web of Science campus search page; the propose, list, save and delete results are actual sciark-cli responses against a scratch data directory. The proposal id is derived from the URL, so repeated probes of the same page upsert one row; list is captured before the save and delete afterwards. legacy desktop runs the real DOM probe and optional AI refinement; the native core only stores the resulting schemas.",
   "requests": {
     "campus.deletePageSchema": {
       "id": "page-075432d3841a156f"

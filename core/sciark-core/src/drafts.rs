@@ -5,8 +5,8 @@
 //!
 //! - a database created by this core (`sections`, `latex_source`, `template_id`,
 //!   `created_at`, `updated_at`);
-//! - a database written by the Electron app, whose `drafts` table also carries
-//!   `template_name`, `template_plan` and `longform`. Those Electron-only columns are
+//! - a database written by the legacy desktop app, whose `drafts` table also carries
+//!   `template_name`, `template_plan` and `longform`. Those legacy desktop-only columns are
 //!   preserved untouched; the core never exposes them.
 //!
 //! Reads are schema-tolerant: a missing table is an empty list (or `not_found` for
@@ -18,7 +18,7 @@
 //! every CJK ideograph/kana/Hangul syllable counts as one, and every run of other
 //! alphanumeric characters counts as one token. Punctuation and whitespace do not
 //! count. A draft's total is the sum of its sections; `latex_source` is a parallel
-//! export and is not counted (matching the Electron writing page).
+//! export and is not counted (matching the legacy desktop writing page).
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
@@ -26,7 +26,7 @@ use rusqlite::{params_from_iter, Connection, OptionalExtension};
 use crate::error::CoreError;
 use crate::store::{now_iso8601, table_columns};
 
-/// Native table, compatible with the Electron `drafts` table for the shared columns.
+/// Native table, compatible with the legacy desktop `drafts` table for the shared columns.
 /// The index lives in [`ensure_drafts_schema`] so existing tables can be indexed too.
 const CREATE_DRAFTS_TABLE: &str = "\
 CREATE TABLE IF NOT EXISTS drafts (\n\
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS drafts (\n\
     updated_at TEXT NOT NULL\n\
 );";
 
-/// Added to an existing `drafts` table when the Electron app created it first (or when
+/// Added to an existing `drafts` table when the legacy desktop app created it first (or when
 /// an older native build created only the columns it used).
 const ADDITIVE_DRAFT_COLUMNS: &[(&str, &str)] = &[
     ("project_id", "TEXT NOT NULL DEFAULT ''"),
@@ -66,12 +66,12 @@ pub const MAX_SECTION_TITLE_CHARS: usize = 300;
 pub const MAX_SECTION_KEY_CHARS: usize = 120;
 /// Maximum LaTeX source length of a draft.
 pub const MAX_LATEX_SOURCE_CHARS: usize = 8_000_000;
-/// Maximum draft id length (same bound as the Electron IPC handler).
+/// Maximum draft id length (same bound as the legacy desktop IPC handler).
 pub const MAX_DRAFT_ID_CHARS: usize = 80;
 /// Maximum template id length.
 pub const MAX_TEMPLATE_ID_CHARS: usize = 120;
 
-/// Matches `input.title.trim() || '未命名文稿'` in the Electron app.
+/// Matches `input.title.trim() || '未命名文稿'` in the legacy desktop app.
 pub const DEFAULT_DRAFT_TITLE: &str = "未命名文稿";
 
 /// One editable section of a draft, as exposed by `drafts.get` and `drafts.save`.
@@ -572,7 +572,7 @@ pub fn save_draft(
     })
 }
 
-/// Create (or extend) the `drafts` table. Idempotent; safe on Electron-created tables.
+/// Create (or extend) the `drafts` table. Idempotent; safe on legacy desktop-created tables.
 pub fn ensure_drafts_schema(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(CREATE_DRAFTS_TABLE)
         .map_err(|err| CoreError::storage(format!("cannot create drafts table: {err}")))?;

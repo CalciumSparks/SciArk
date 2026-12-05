@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Environment variable holding the data directory (settings, default database).
 pub const DATA_DIR_ENV: &str = "SCIARK_DATA_DIR";
-/// Electron-compatible alias for [`DATA_DIR_ENV`].
+/// legacy desktop-compatible alias for [`DATA_DIR_ENV`].
 pub const USER_DATA_ENV: &str = "SCIARK_USER_DATA";
 /// Environment variable holding an explicit database file path.
 pub const DB_PATH_ENV: &str = "SCIARK_DB_PATH";
@@ -31,7 +31,7 @@ impl CorePaths {
     /// Precedence:
     /// 1. `SCIARK_DB_PATH` (explicit database file).
     /// 2. `SCIARK_DATA_DIR` / `SCIARK_USER_DATA` (directory containing `sciark.db`).
-    /// 3. Platform default data directory, matching the Electron client.
+    /// 3. Platform default data directory, matching the legacy desktop client.
     pub fn from_env() -> Self {
         let data_dir = env_path(DATA_DIR_ENV)
             .or_else(|| env_path(USER_DATA_ENV))
@@ -56,7 +56,7 @@ fn env_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Platform default data directory, aligned with `resolveUserDataDir()` in the
-/// Electron reference app.
+/// legacy desktop reference app.
 pub fn default_data_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {

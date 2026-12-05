@@ -72,7 +72,7 @@ impl ResearchType {
     }
 
     /// Lenient read used for rows written by older/other clients. Unknown values fall
-    /// back to `empirical` (the Electron default) instead of failing the whole list.
+    /// back to `empirical` (the legacy desktop default) instead of failing the whole list.
     pub fn from_db(value: &str) -> Self {
         match value.trim().to_ascii_lowercase().as_str() {
             "review" => ResearchType::Review,
@@ -84,7 +84,7 @@ impl ResearchType {
     }
 
     /// Mirrors `defaultSkippedStages()` in `src/shared/researchRoute.ts` so rows created
-    /// by the native core route the same way in the Electron reference app.
+    /// by the native core route the same way in the legacy desktop reference app.
     pub fn default_skipped_stages(self) -> Vec<Stage> {
         match self {
             ResearchType::Review => vec![Stage::Design, Stage::Data],
@@ -182,7 +182,7 @@ pub struct ProjectSummary {
     pub updated_at: String,
 }
 
-/// Subset of the Electron `AppSettings` that the native launcher needs.
+/// Subset of the legacy desktop `AppSettings` that the native launcher needs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: Theme,
@@ -343,7 +343,7 @@ where
     Ok(number.clamp(0.0, f64::from(u32::MAX)).round() as u32)
 }
 
-/// `campus` section of `settings.json`; the Electron app uses the same nesting.
+/// `campus` section of `settings.json`; the legacy desktop app uses the same nesting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusSettings {
@@ -351,7 +351,7 @@ pub struct CampusSettings {
     pub school: Option<CampusSchoolSelection>,
 }
 
-/// Selected school, matching Electron's `CampusSchoolSelection`.
+/// Selected school, matching legacy desktop's `CampusSchoolSelection`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusSchoolSelection {
@@ -376,7 +376,7 @@ pub struct CampusSchoolSelection {
 }
 
 impl CampusSchoolSelection {
-    /// Normalize a selection read from disk the same way Electron's
+    /// Normalize a selection read from disk the same way legacy desktop's
     /// `normalizeCampusSchoolSelection` does: a non-empty trimmed name is required,
     /// strings are trimmed and empty template/entry values are dropped.
     pub fn normalized(mut self) -> Option<Self> {
