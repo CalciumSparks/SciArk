@@ -948,7 +948,41 @@ object CoreContract {
         put("projectId", projectId.trim())
     }
 
+    /** M9 `editor.diagnostics` 参数：sectionKey 必须是草稿里存在的章节键。 */
+    fun editorDiagnosticsParams(
+        projectId: String,
+        draftId: String,
+        sectionKey: String,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("draftId", draftId.trim())
+        put("sectionKey", sectionKey.trim())
+    }
+
+    /** M9 `editor.listSuggestions` 参数：status 为空表示不过滤；limit 夹取到 1..100。 */
+    fun editorListSuggestionsParams(
+        projectId: String,
+        draftId: String,
+        status: String? = null,
+        limit: Int = DEFAULT_EDITOR_SUGGESTION_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("draftId", draftId.trim())
+        status?.trim()?.takeIf { it.isNotEmpty() }?.let { put("status", it) }
+        put("limit", limit.coerceIn(1, MAX_EDITOR_SUGGESTION_LIMIT))
+    }
+
+    /** M9 `editor.provenance` 参数：整份草稿的人机共改溯源。 */
+    fun editorProvenanceParams(projectId: String, draftId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("draftId", draftId.trim())
+    }
+
     const val MAX_BIBTEX_IDS: Int = 200
+
+    /** M9：`editor.listSuggestions` 默认条数与内核上限（超出内核返回 invalid_params）。 */
+    const val DEFAULT_EDITOR_SUGGESTION_LIMIT: Int = 50
+    const val MAX_EDITOR_SUGGESTION_LIMIT: Int = 100
 
     /** M7：`fulltext.list` 默认条数与内核上限（超出内核返回 invalid_params）。 */
     const val DEFAULT_FULLTEXT_LIMIT: Int = 50

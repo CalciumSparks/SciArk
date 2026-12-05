@@ -889,3 +889,22 @@ Release 构建不包含这些分支。
   1 篇未分析；详情为「正念训练与学生焦虑」样本 n=80、标签 rct/mindfulness/supports/students/high）。
 - 边界：规则分析只读题目、摘要与用户标签，不做全文理解；覆盖度按首个标签分组；未分析文献计入
   「不明确」与缺口；Android/GTK 的分析结果由同一 core 账本提供，跨端不合并标签。
+
+## 人机共改（M9）
+
+工作区新增模块 `14`「写作诊断」：`SciArk.NativeCore/EditorContracts.cs` 与
+`NativeCoreClient.Editor.cs` 封装 `editor.diagnostics` / `editor.suggest` /
+`editor.listSuggestions` / `editor.decide` / `editor.provenance` / `editor.events`；
+`Views/EditorView.xaml` 左栏列草稿与章节，中栏按段落展示诊断（长句、叠用模糊限定、套语、
+三项并列）与规则建议，右栏展示建议账本（接受/拒绝、原文过期提示）和逐段溯源。
+
+- 建议由本机规则生成，不调用模型；接受前比对段落 baseHash，草稿在建议生成后被改动则返回
+  `stale` 且不写回正文，界面显示「未应用（原文已改动）」。接受后只替换该段，重算字数，并写入
+  `accepted_suggestion` 溯源与 `accepted` 事件。
+- 验证：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；
+  Probe demo **308/308**（新增 4 项：诊断套语、生成建议、接受写回、溯源计数），library-only
+  283/283；core 0.19.0（18,831,024 B，SHA256 `BA6EEF32…F57F3C9`）。
+- 截图：`docs/screenshots/native/winui-editor-m9.png` 与 `winui-editor-m9-provenance.png`
+  （「讨论初稿」3 段、2 段有诊断、接受 1 条；溯源「1 段有记录 / 共 3 段」、事件 2 条）。
+- 边界：诊断只看段落文本，不判断研究内容；规则建议不做同义改写；最近 N 条与上限由内核设定；
+  GTK/Android 的同一账本由各自页面读取，跨端不合并建议。

@@ -1148,3 +1148,18 @@ unsigned release；只有 release 构建整体失败才回退 debug。版本以 
   `m8-analysis-detail.png`。
 - 边界：Android 只读，不运行规则分析、不写 `paper_analyses`，也不调用模型；分析结果由桌面端生成后
   随课题库同步；覆盖度按首个标签分组，未分析文献计入缺口。
+
+## 人机共改（M9）
+
+新增只读页 `M9 诊断`：`data/EditorContracts.kt` 解码草稿、诊断、建议、溯源与事件，
+`ui/EditorFormat.kt` 负责诊断类别、建议状态与溯源类型的中文映射，
+`ui/workspace/EditorScreen.kt` 展示草稿/章节切换、段落诊断、待处理建议、逐段溯源与操作事件。
+
+- 验证：`gradlew testDebugUnitTest assembleDebug` 成功，**34 套件 / 356 用例 / 0 失败**
+  （新增 `EditorContractsTest` 7 项）；调试 APK 45,084,485 B，SHA256
+  `1781BA9338D89D32CE06055708C77B103BC4F5A19812373AAD3F13E6EE2AFB75`；JNI 同步为 core 0.19.0
+  （arm64 14,102,808 B、x86_64 14,141,712 B）。
+- 设备证据：模拟器 API 35，用 CLI 种子库（项目「写作诊断演示」、草稿「讨论初稿」、接受 1 条建议）
+  替换应用数据库后，页面显示 3 段中 2 段有诊断（套语 / 长句）、待处理 0 条、溯源「采纳建议 1」与
+  两条事件；截图 `docs/screenshots/m9-editor.png`、`m9-editor-provenance.png`。
+- 边界：Android 只读，不生成建议、不接受/拒绝、不写正文；账本由桌面端生成，跨端不合并建议。

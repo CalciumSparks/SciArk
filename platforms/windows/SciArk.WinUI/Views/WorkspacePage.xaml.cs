@@ -15,7 +15,7 @@ using Windows.System;
 namespace SciArk.WinUI.Views;
 
 /// <summary>
-/// Workspace shell: a 248px module sidebar (00–09, matching the Electron reference) and a content
+/// Workspace shell: a 248px module sidebar (00–09, matching the legacy desktop reference) and a content
 /// area. Module 00 shows the project archive read from NativeCore; the rest are explicit
 /// placeholders until their milestone lands.
 /// </summary>
@@ -212,6 +212,7 @@ public sealed partial class WorkspacePage : Page
         var isTrace = module.Number == "11";
         var isFullText = module.Number == "12";
         var isAnalysis = module.Number == "13";
+        var isEditor = module.Number == "14";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
@@ -220,7 +221,8 @@ public sealed partial class WorkspacePage : Page
         TracePanel.Visibility = isTrace ? Visibility.Visible : Visibility.Collapsed;
         FullTextPanel.Visibility = isFullText ? Visibility.Visible : Visibility.Collapsed;
         AnalysisPanel.Visibility = isAnalysis ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis
+        EditorPanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis || isEditor
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -273,7 +275,12 @@ public sealed partial class WorkspacePage : Page
             _ = OpenAnalysisPanelAsync();
         }
 
-        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis)
+        if (isEditor)
+        {
+            _ = OpenEditorPanelAsync();
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis && !isEditor)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -374,6 +381,23 @@ public sealed partial class WorkspacePage : Page
         catch (Exception ex)
         {
             AnalysisPanel.ShowPanelError($"结构化分析面板加载失败：{ex.Message}");
+        }
+    }
+
+    private async Task OpenEditorPanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await EditorPanel.OpenProjectAsync(_args.Project);
+        }
+        catch (Exception ex)
+        {
+            EditorPanel.ShowPanelError($"写作诊断面板加载失败：{ex.Message}");
         }
     }
 

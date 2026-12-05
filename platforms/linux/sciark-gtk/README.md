@@ -1180,3 +1180,23 @@ or register a local PDF.
 - Limits: the rule engine reads title, abstract and user tags only; no AI provider call is made
   on this machine, coverage uses the first tag only (untagged papers become 未归类), and design
   and stance recognition is keyword-driven rather than a reading of the full text.
+
+## M9 writing check (GTK)
+
+- Core 0.19.0 adds `editor.diagnostics`, `editor.suggest`, `editor.createSuggestion`,
+  `editor.listSuggestions`, `editor.decide`, `editor.provenance` and `editor.events`. Paragraphs
+  are addressed by `sectionKey + blockIndex`; a suggestion carries the SHA-256 of the paragraph it
+  was generated from, so accepting it after the paragraph changed returns `stale` and leaves the
+  draft untouched.
+- UI: `app/ed.rs` (workspace module `15`) has three columns — drafts and sections on the left,
+  paragraph diagnostics (long sentence, stacked hedges, stock phrases, three-part lists) in the
+  middle, and the suggestion ledger / provenance / event list on the right. Pending suggestions
+  show accept and reject buttons; accepting rewrites only that paragraph and refreshes the draft,
+  provenance and events from the core.
+- Verification: `cargo test --offline` **251 passed** (6 new: backend decoding, suggestion accept,
+  stale handling, provenance and event labels); `cargo build` 0 warnings. Capture:
+  `SCIARK_ED_CAPTURE=1 sciark-gtk --capture <dir>` opens module 15 over a CLI-seeded project and
+  writes `m9-editor.png`, archived at `screenshots/m9-editor.png`.
+- Limits: the GTK page generates rule suggestions only; it never calls a model and never rewrites
+  text itself. Diagnostics are lexical, not a judgement of the research content, and the event list
+  is capped by the core (default 50).

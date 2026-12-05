@@ -294,6 +294,8 @@ fn module_page(
     } else if info.code == "14" {
         super::ft::build(state, project, &inner);
     } else if info.code == "15" {
+        super::ed::build(state, project, &inner);
+    } else if info.code == "16" {
         super::an::build(state, project, &inner);
     } else if info.live {
         build_workbench(state, project, window, &inner);

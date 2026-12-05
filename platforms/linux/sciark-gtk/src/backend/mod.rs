@@ -193,7 +193,7 @@ pub struct CampusSchoolSearch {
 
 /// 已保存的学校选择（`campus.selectedSchool` / `campus.applySchool`）。
 ///
-/// 它与 Electron 的 `CampusSchoolSelection` 完全同形，core 存在
+/// 它与 legacy desktop 的 `CampusSchoolSelection` 完全同形，core 存在
 /// `settings.json` 的 `campus.school` 下。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -850,6 +850,207 @@ pub struct DraftSnapshot {
 pub struct DraftRestore {
     #[serde(default)]
     pub draft: Draft,
+}
+
+/// M9：一条段落级诊断（`editor.diagnostics`）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorDiagnostic {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub severity: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub hint: String,
+}
+
+/// M9：一段的诊断结果。`blockIndex` 是该段落在章节里的 0 基序号。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorParagraph {
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub block_index: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub chars: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub sentence_count: u32,
+    #[serde(default)]
+    pub excerpt: String,
+    #[serde(default)]
+    pub diagnostics: Vec<EditorDiagnostic>,
+}
+
+/// `editor.diagnostics` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorDiagnosticsResult {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default)]
+    pub section_key: String,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub paragraph_count: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub flagged_count: u32,
+    #[serde(default)]
+    pub paragraphs: Vec<EditorParagraph>,
+}
+
+/// M9：账本里的一条建议。`status` 是 pending / accepted / rejected / stale。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSuggestion {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default)]
+    pub section_key: String,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub block_index: u32,
+    #[serde(default)]
+    pub base_hash: String,
+    #[serde(default)]
+    pub original_text: String,
+    #[serde(default)]
+    pub proposed_text: String,
+    #[serde(default)]
+    pub rationale: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default, deserialize_with = "deserialize_optional_string")]
+    pub decided_at: Option<String>,
+}
+
+/// `editor.listSuggestions` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSuggestionList {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub total: u32,
+    #[serde(default)]
+    pub suggestions: Vec<EditorSuggestion>,
+}
+
+/// `editor.suggest` 的返回体。`created` 是新写入的建议数，`skipped` 是重复跳过数。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSuggestResult {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default)]
+    pub section_key: String,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub created: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub skipped: u32,
+    #[serde(default)]
+    pub suggestions: Vec<EditorSuggestion>,
+}
+
+/// `editor.decide` 的返回体。`applied=false` 时草稿没有被改动（拒绝或原文已变）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorDecideResult {
+    #[serde(default)]
+    pub suggestion: EditorSuggestion,
+    #[serde(default)]
+    pub applied: bool,
+    #[serde(default)]
+    pub draft: Option<Value>,
+}
+
+/// `editor.provenance` 的溯源计数。core 只回四项；`paragraphs/untracked`
+/// 带默认值，供新 core 或界面本地推算时使用。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorProvenanceSummary {
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub paragraphs: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub ai_draft: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub human_edited: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub mixed: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub accepted_suggestion: u32,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub untracked: u32,
+}
+
+/// 一段的溯源标记。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorProvenanceRow {
+    #[serde(default)]
+    pub section_key: String,
+    #[serde(default, deserialize_with = "deserialize_u32")]
+    pub block_index: u32,
+    #[serde(default)]
+    pub provenance: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// `editor.provenance` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorProvenanceResult {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default)]
+    pub summary: EditorProvenanceSummary,
+    #[serde(default)]
+    pub paragraphs: Vec<EditorProvenanceRow>,
+}
+
+/// M9：一条账本审计事件。core 的字段名是 `eventId`。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorEvent {
+    #[serde(default)]
+    pub event_id: String,
+    #[serde(default)]
+    pub draft_id: String,
+    #[serde(default)]
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// `editor.events` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorEventsResult {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub events: Vec<EditorEvent>,
 }
 
 /// `papers.bibtex` 中的一条 BibTeX 条目（M3.2，契约 v1）。
@@ -3324,6 +3525,111 @@ impl<T: Transport> CoreClient<T> {
         let result: LanAuditResult = decode(self.call("lan.audit", params)?)?;
         Ok(result.events)
     }
+
+    /// M9：只读段落诊断。不写库、不建建议，刷新多少次都一样。
+    pub fn editor_diagnostics(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        section_key: &str,
+    ) -> Result<EditorDiagnosticsResult, CoreError> {
+        decode(self.call(
+            "editor.diagnostics",
+            json!({
+                "projectId": project_id,
+                "draftId": draft_id,
+                "sectionKey": section_key,
+            }),
+        )?)
+    }
+
+    /// M9：为一节生成规则建议。core 只记 pending，不自动应用。
+    pub fn editor_suggest(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        section_key: &str,
+    ) -> Result<EditorSuggestResult, CoreError> {
+        decode(self.call(
+            "editor.suggest",
+            json!({
+                "projectId": project_id,
+                "draftId": draft_id,
+                "sectionKey": section_key,
+            }),
+        )?)
+    }
+
+    /// M9：按状态列建议；`status` 为空表示全部（core 默认 50 条，上限 100）。
+    pub fn editor_list_suggestions(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        status: Option<&str>,
+    ) -> Result<EditorSuggestionList, CoreError> {
+        let mut params = json!({ "projectId": project_id, "draftId": draft_id });
+        if let Some(status) = status.filter(|value| !value.trim().is_empty()) {
+            params["status"] = json!(status.trim());
+        }
+        decode(self.call("editor.listSuggestions", params)?)
+    }
+
+    /// M9：接受或拒绝一条建议。core 是唯一写草稿的一方；原文已改时返回 stale。
+    pub fn editor_decide(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+        suggestion_id: &str,
+        decision: &str,
+    ) -> Result<EditorDecideResult, CoreError> {
+        decode(self.call(
+            "editor.decide",
+            json!({
+                "projectId": project_id,
+                "draftId": draft_id,
+                "suggestionId": suggestion_id,
+                "decision": decision,
+            }),
+        )?)
+    }
+
+    /// M9：段落溯源计数与逐段标记。
+    pub fn editor_provenance(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+    ) -> Result<EditorProvenanceResult, CoreError> {
+        decode(self.call(
+            "editor.provenance",
+            json!({ "projectId": project_id, "draftId": draft_id }),
+        )?)
+    }
+
+    /// M9：审计事件，新到旧。
+    pub fn editor_events(
+        &self,
+        project_id: &str,
+        draft_id: &str,
+    ) -> Result<EditorEventsResult, CoreError> {
+        decode(self.call(
+            "editor.events",
+            json!({ "projectId": project_id, "draftId": draft_id }),
+        )?)
+    }
+
+    /// M9：草稿下拉数据源，最新在前。
+    pub fn drafts_list(&self, project_id: &str) -> Result<DraftList, CoreError> {
+        decode(self.call("drafts.list", json!({ "projectId": project_id }))?)
+    }
+
+    /// M9：读取完整草稿；`draft_id` 为空时 core 返回最新草稿。
+    pub fn drafts_get(&self, project_id: &str, draft_id: Option<&str>) -> Result<Draft, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(id) = draft_id.filter(|id| !id.trim().is_empty()) {
+            params["draftId"] = json!(id);
+        }
+        decode(self.call("drafts.get", params)?)
+    }
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
@@ -5176,5 +5482,262 @@ ER  -
         assert_eq!(stored.analysis.confidence, 0.0);
         assert!(stored.analysis.methods.is_empty());
         assert!(stored.analysis.labels.is_empty());
+    }
+
+    #[test]
+    fn editor_diagnostics_rpc_parses_camel_case_and_sends_section() {
+        let (client, request) = capturing_client(json!({
+            "schema": "sciark-editor@1",
+            "draftId": "d-1",
+            "sectionKey": "intro",
+            "paragraphCount": 3,
+            "flaggedCount": 1,
+            "paragraphs": [{
+                "blockIndex": 2,
+                "chars": 140,
+                "sentenceCount": 1,
+                "excerpt": "综上所述，数字转型……",
+                "diagnostics": [{
+                    "kind": "stock_phrase",
+                    "severity": "info",
+                    "message": "段落以套语开头",
+                    "hint": "删掉套语后直接写证据。"
+                }]
+            }]
+        }));
+        let result = client
+            .editor_diagnostics("p-1", "d-1", "intro")
+            .expect("应解析诊断结果");
+        assert_eq!(result.schema, "sciark-editor@1");
+        assert_eq!(result.paragraph_count, 3);
+        assert_eq!(result.flagged_count, 1);
+        assert_eq!(result.paragraphs[0].block_index, 2);
+        assert_eq!(result.paragraphs[0].chars, 140);
+        assert_eq!(result.paragraphs[0].sentence_count, 1);
+        assert_eq!(result.paragraphs[0].diagnostics[0].kind, "stock_phrase");
+        assert_eq!(result.paragraphs[0].diagnostics[0].severity, "info");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "editor.diagnostics");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "draftId": "d-1", "sectionKey": "intro" })
+        );
+    }
+
+    #[test]
+    fn editor_decide_decodes_applied_and_stale_results() {
+        let applied = json!({
+            "suggestion": {
+                "id": "s-1",
+                "projectId": "p-1",
+                "draftId": "d-1",
+                "sectionKey": "intro",
+                "blockIndex": 0,
+                "baseHash": "abc",
+                "originalText": "综上所述，结果显著。",
+                "proposedText": "结果显著。",
+                "rationale": "删除套语。",
+                "source": "rule",
+                "status": "accepted",
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-01T08:01:00Z",
+                "decidedAt": "2026-12-01T08:01:00Z"
+            },
+            "applied": true,
+            "draft": { "id": "d-1", "title": "草稿", "sections": [] }
+        });
+        let (client, request) = capturing_client(applied);
+        let result = client
+            .editor_decide("p-1", "d-1", "s-1", "accept")
+            .expect("应解析接受结果");
+        assert!(result.applied);
+        assert_eq!(result.suggestion.status, "accepted");
+        assert_eq!(
+            result.suggestion.decided_at.as_deref(),
+            Some("2026-12-01T08:01:00Z")
+        );
+        assert!(result.draft.is_some(), "接受成功时 core 回完整草稿");
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "editor.decide");
+        assert_eq!(sent["params"]["suggestionId"], "s-1");
+        assert_eq!(sent["params"]["decision"], "accept");
+
+        // stale：原文已改，applied=false、draft=null、status=stale。
+        let (client, _) = capturing_client(json!({
+            "suggestion": {
+                "id": "s-2",
+                "status": "stale",
+                "proposedText": "结果显著。",
+                "originalText": "综上所述，结果显著。",
+                "decidedAt": "2026-12-01T08:02:00Z"
+            },
+            "applied": false,
+            "draft": null
+        }));
+        let stale = client
+            .editor_decide("p-1", "d-1", "s-2", "accept")
+            .expect("stale 也是合法响应");
+        assert!(!stale.applied);
+        assert_eq!(stale.suggestion.status, "stale");
+        assert!(stale.draft.is_none());
+    }
+
+    #[test]
+    fn editor_ledger_rpcs_send_contract_params() {
+        let (client, request) = capturing_client(json!({ "schema": "sciark-editor@1", "suggestions": [] }));
+        client
+            .editor_list_suggestions("p-1", "d-1", Some("pending"))
+            .expect("应解析建议列表");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "editor.listSuggestions");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "draftId": "d-1", "status": "pending" })
+        );
+
+        let (client, request) = capturing_client(json!({ "schema": "sciark-editor@1", "events": [] }));
+        client.editor_events("p-1", "d-1").expect("应解析事件");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "editor.events");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "draftId": "d-1" }));
+
+        let (client, request) = capturing_client(json!({
+            "schema": "sciark-editor@1",
+            "draftId": "d-1",
+            "summary": { "aiDraft": 1, "humanEdited": 2, "mixed": 1, "acceptedSuggestion": 3 },
+            "paragraphs": [{ "sectionKey": "intro", "blockIndex": 0, "provenance": "accepted_suggestion", "updatedAt": "2026-12-01T08:00:00Z" }]
+        }));
+        let provenance = client
+            .editor_provenance("p-1", "d-1")
+            .expect("应解析溯源");
+        assert_eq!(provenance.summary.accepted_suggestion, 3);
+        assert_eq!(provenance.paragraphs[0].provenance, "accepted_suggestion");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "editor.provenance");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "draftId": "d-1" }));
+    }
+
+    /// 真实 core 的 M9 端到端：drafts.save → suggestions.suggest →
+    /// decide(accept) → provenance/events。用一个本地 Transport 包住 core，
+    /// 保证走的是 CoreClient 的完整信封与解码路径。
+    #[cfg(feature = "native-core")]
+    #[test]
+    fn native_core_round_trips_editor_suggestions() {
+        use sciark_core::{Core, CorePaths};
+
+        struct CoreTransport(Core);
+
+        impl Transport for CoreTransport {
+            fn backend_label(&self) -> &'static str {
+                "native core"
+            }
+
+            fn backend_detail(&self) -> String {
+                "native core".into()
+            }
+
+            fn invoke(&self, request: &str) -> Result<String, CoreError> {
+                let outcome = self.0.dispatch(request);
+                match outcome.status {
+                    0 | 1 => Ok(outcome.body),
+                    code => Err(CoreError::Transport(format!(
+                        "sciark-core 返回状态 {code}：{}",
+                        outcome.body
+                    ))),
+                }
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "sciark-gtk-editor-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp data dir");
+
+        let core = Core::new(CorePaths::new(&dir, dir.join("sciark.db")));
+        let client = CoreClient::new(CoreTransport(core));
+
+        let project = client
+            .create_project(&CreateProjectInput {
+                title: "写作诊断往返".into(),
+                field: "研究基础设施".into(),
+                question: String::new(),
+                summary: String::new(),
+                research_type: "empirical".into(),
+                stage: "writing".into(),
+            })
+            .expect("projects.create");
+
+        let long = "数字转型不仅改变了企业的组织结构、资源配置方式与绩效评价口径，而且在创新生态、知识流动、人才集聚、区域协同与制度环境等多个层面同时施加影响，因此需要一个能够同时刻画直接效应、间接效应与时间滞后效应的分析框架；本文因此把网络位置、知识流动与协作策略放在同一个模型中讨论，并显式区分短期调整与长期结构变化。";
+        let draft = client
+            .save_draft(
+                &project.id,
+                &DraftSaveInput {
+                    id: None,
+                    title: "M9 诊断草稿".into(),
+                    sections: vec![DraftSection::new(
+                        "intro",
+                        "引言",
+                        &format!("综上所述，数字转型显著提升了企业创新绩效。\n\n{long}"),
+                    )],
+                    latex_source: String::new(),
+                    template_id: None,
+                },
+            )
+            .expect("drafts.save");
+
+        let diagnostics = client
+            .editor_diagnostics(&project.id, &draft.id, "intro")
+            .expect("editor.diagnostics");
+        assert_eq!(diagnostics.paragraph_count, 2);
+        assert!(diagnostics.flagged_count >= 1, "套语与长句都应被标记");
+        let kinds: Vec<_> = diagnostics
+            .paragraphs
+            .iter()
+            .flat_map(|paragraph| paragraph.diagnostics.iter())
+            .map(|diagnostic| diagnostic.kind.as_str())
+            .collect();
+        assert!(kinds.contains(&"stock_phrase"), "kinds={kinds:?}");
+        assert!(kinds.contains(&"long_sentence"), "kinds={kinds:?}");
+
+        let suggested = client
+            .editor_suggest(&project.id, &draft.id, "intro")
+            .expect("editor.suggest");
+        assert!(suggested.created >= 1, "应生成至少一条规则建议");
+        let pending = suggested
+            .suggestions
+            .iter()
+            .find(|suggestion| suggestion.status == "pending")
+            .expect("应有 pending 建议")
+            .clone();
+
+        let accepted = client
+            .editor_decide(&project.id, &draft.id, &pending.id, "accept")
+            .expect("editor.decide accept");
+        assert!(accepted.applied, "原文未改时应应用成功");
+        assert_eq!(accepted.suggestion.status, "accepted");
+        assert!(accepted.draft.is_some(), "接受成功应回完整草稿");
+
+        let provenance = client
+            .editor_provenance(&project.id, &draft.id)
+            .expect("editor.provenance");
+        assert!(provenance.summary.accepted_suggestion >= 1);
+
+        let events = client
+            .editor_events(&project.id, &draft.id)
+            .expect("editor.events");
+        assert!(events
+            .events
+            .iter()
+            .any(|event| event.kind == "accepted"));
+
+        // 再次接受同一条：已决建议不能重复应用，core 以 invalid_params 拒绝。
+        let again = client.editor_decide(&project.id, &draft.id, &pending.id, "accept");
+        assert!(again.is_err(), "已决建议不应重复应用");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

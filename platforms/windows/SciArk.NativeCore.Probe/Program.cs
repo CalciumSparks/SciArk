@@ -1198,6 +1198,51 @@ if (status.IsReady)
                     // Best effort: probe fixtures under the scratch data dir are disposable.
                 }
             }
+
+            // M9 / ED-1 demo evidence: a draft with a stock phrase goes through diagnostics -> rule
+            // suggestions -> accept -> provenance, the same native calls the WinUI module 14 uses.
+            try
+            {
+                var demoEditorDraft = client.SaveDraft(demoProject.Id, new DraftSaveRequest
+                {
+                    Title = "演示草稿：写作诊断",
+                    Sections =
+                    [
+                        new DraftSection
+                        {
+                            Key = "intro",
+                            Title = "引言",
+                            Content = "值得注意的是，城市河流的微塑料沉降通量仍然缺少统一口径。\n\n本文用沉积物陷阱估算沉降通量。"
+                        }
+                    ]
+                });
+
+                var demoDiagnostics = client.EditorDiagnostics(demoProject.Id, demoEditorDraft.Id, "intro");
+                Check("demo editor diagnoses the seeded stock phrase",
+                    demoDiagnostics.FlaggedCount >= 1
+                        && demoDiagnostics.Paragraphs.Any(paragraph => paragraph.Diagnostics.Any(diagnostic => diagnostic.Kind == "stock_phrase")),
+                    $"flagged={demoDiagnostics.FlaggedCount} paragraphs={demoDiagnostics.Paragraphs.Count}");
+
+                var demoSuggest = client.EditorSuggest(demoProject.Id, demoEditorDraft.Id, "intro");
+                Check("demo editor creates at least one rule suggestion",
+                    demoSuggest.Created >= 1 && demoSuggest.Suggestions.Count >= 1,
+                    $"created={demoSuggest.Created} skipped={demoSuggest.Skipped} suggestions={demoSuggest.Suggestions.Count}");
+
+                var demoPending = demoSuggest.Suggestions.First(suggestion => suggestion.Status == "pending");
+                var demoDecision = client.EditorDecide(demoProject.Id, demoEditorDraft.Id, demoPending.Id, "accept");
+                Check("demo editor applies an accepted suggestion to one paragraph",
+                    demoDecision.Applied && demoDecision.Suggestion.Status == "accepted",
+                    $"applied={demoDecision.Applied} status={demoDecision.Suggestion.Status}");
+
+                var demoProvenance = client.EditorProvenance(demoProject.Id, demoEditorDraft.Id);
+                Check("demo editor provenance counts the accepted suggestion",
+                    demoProvenance.Summary.AcceptedSuggestion >= 1,
+                    $"acceptedSuggestion={demoProvenance.Summary.AcceptedSuggestion} rows={demoProvenance.Paragraphs.Count}");
+            }
+            catch (NativeCoreException ex) when (ex.Code is "unknown_method" or "method_not_found" or "not_impl" or "not_implemented")
+            {
+                Console.WriteLine("  NOTE  demo editor skipped: this core does not support editor.*.");
+            }
         }
     }
     else if (draftingSupported)

@@ -18,6 +18,7 @@ enum class ModuleStatus(val label: String) {
     M6_ACTIVE("M6 可用"),
     M7_ACTIVE("M7 可用"),
     M8_ACTIVE("M8 可用"),
+    M9_ACTIVE("M9 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -104,6 +105,15 @@ object WorkModules {
         status = ModuleStatus.M8_ACTIVE,
     )
 
+    val editor = WorkModule(
+        id = "editor",
+        code = "M9",
+        title = "写作诊断",
+        shortTitle = "诊断",
+        description = "ED-1 写作诊断与建议：章节段落的长句、限定词堆叠、套语与三段式诊断，pending 改写建议的前后对照与人机共改溯源；只读，建议生成与裁决由桌面端完成",
+        status = ModuleStatus.M9_ACTIVE,
+    )
+
     val settings = WorkModule(
         id = "settings",
         code = "M1",
@@ -123,6 +133,7 @@ object WorkModules {
         trace,
         fullText,
         analysis,
+        editor,
         settings,
     )
 

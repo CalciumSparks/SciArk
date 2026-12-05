@@ -81,7 +81,7 @@ class ProjectRepository(
     /**
      * 清除学校选择。
      *
-     * 0.8.0 / 0.9.0 契约里没有 `campus.clearSchool`（Electron 是直接改写 settings）。
+     * 0.8.0 / 0.9.0 契约里没有 `campus.clearSchool`（legacy desktop 是直接改写 settings）。
      * 这里仍先尝试该 RPC：内核新增后即可生效；旧内核会返回 `unknown_method`，
      * 由 ViewModel 退化为“本机隐藏选择”，并向用户如实说明。
      */
@@ -97,7 +97,7 @@ class ProjectRepository(
         serializer = CampusProposePageSchemaResult.serializer(),
     )
 
-    /** M2.5：已保存的页面结构规则（最多 100 条，Electron 兼容）。 */
+    /** M2.5：已保存的页面结构规则（最多 100 条，legacy desktop 兼容）。 */
     fun campusPageSchemas(): CampusPageSchemasResult = call(
         method = "campus.pageSchemas",
         serializer = CampusPageSchemasResult.serializer(),
@@ -566,6 +566,45 @@ class ProjectRepository(
         method = "analysis.coverage",
         params = CoreContract.analysisCoverageParams(projectId),
         serializer = CoverageReport.serializer(),
+    )
+
+    // ── M9 ED-1：写作诊断、改写建议与溯源（只读；建议的生成与裁决在桌面端） ─────
+
+    /** M9：课题草稿列表（`drafts.list`），由内核按 updatedAt 倒序返回。 */
+    fun draftsList(projectId: String): DraftListResult = listDrafts(projectId)
+
+    /** M9：读取草稿（`drafts.get`）；draftId 为空时由内核返回最新草稿。 */
+    fun draftGet(projectId: String, draftId: String? = null): DraftDocument =
+        getDraft(projectId, draftId)
+
+    /** M9：某章节的段落级写法诊断（`editor.diagnostics`）。 */
+    fun editorDiagnostics(
+        projectId: String,
+        draftId: String,
+        sectionKey: String,
+    ): EditorDiagnosticsResult = call(
+        method = "editor.diagnostics",
+        params = CoreContract.editorDiagnosticsParams(projectId, draftId, sectionKey),
+        serializer = EditorDiagnosticsResult.serializer(),
+    )
+
+    /** M9：草稿的改写建议（`editor.listSuggestions`）；status 为空表示不过滤。 */
+    fun editorListSuggestions(
+        projectId: String,
+        draftId: String,
+        status: String? = null,
+        limit: Int = CoreContract.DEFAULT_EDITOR_SUGGESTION_LIMIT,
+    ): EditorSuggestionsResult = call(
+        method = "editor.listSuggestions",
+        params = CoreContract.editorListSuggestionsParams(projectId, draftId, status, limit),
+        serializer = EditorSuggestionsResult.serializer(),
+    )
+
+    /** M9：整份草稿的人机共改溯源（`editor.provenance`）。 */
+    fun editorProvenance(projectId: String, draftId: String): ProvenanceResult = call(
+        method = "editor.provenance",
+        params = CoreContract.editorProvenanceParams(projectId, draftId),
+        serializer = ProvenanceResult.serializer(),
     )
 
     private fun <T> call(

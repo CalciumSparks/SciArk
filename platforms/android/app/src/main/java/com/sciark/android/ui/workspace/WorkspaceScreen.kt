@@ -39,6 +39,7 @@ import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
 import com.sciark.android.ui.AnalysisUiState
+import com.sciark.android.ui.EditorUiState
 import com.sciark.android.ui.FullTextUiState
 import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LanUiState
@@ -104,6 +105,10 @@ fun WorkspaceScreen(
     analysis: AnalysisUiState,
     onAnalysisRefresh: () -> Unit,
     onAnalysisSelect: (String) -> Unit,
+    editor: EditorUiState,
+    onEditorRefresh: () -> Unit,
+    onEditorSelectDraft: (String) -> Unit,
+    onEditorSelectSection: (String) -> Unit,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -184,6 +189,10 @@ fun WorkspaceScreen(
                 analysis = analysis,
                 onAnalysisRefresh = onAnalysisRefresh,
                 onAnalysisSelect = onAnalysisSelect,
+                editor = editor,
+                onEditorRefresh = onEditorRefresh,
+                onEditorSelectDraft = onEditorSelectDraft,
+                onEditorSelectSection = onEditorSelectSection,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -327,6 +336,10 @@ private fun ModuleBody(
     analysis: AnalysisUiState,
     onAnalysisRefresh: () -> Unit,
     onAnalysisSelect: (String) -> Unit,
+    editor: EditorUiState,
+    onEditorRefresh: () -> Unit,
+    onEditorSelectDraft: (String) -> Unit,
+    onEditorSelectSection: (String) -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -434,6 +447,13 @@ private fun ModuleBody(
             state = analysis,
             onRefresh = onAnalysisRefresh,
             onSelectPaper = onAnalysisSelect,
+        )
+
+        WorkModules.editor.id -> EditorScreen(
+            state = editor,
+            onRefresh = onEditorRefresh,
+            onSelectDraft = onEditorSelectDraft,
+            onSelectSection = onEditorSelectSection,
         )
 
         else -> PlannedModule(module)
@@ -549,6 +569,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.trace.id -> "M6 只读展示 connector.registry 与 trace.timeline：不启动运行、不记录事件、不打开外部工具。"
     WorkModules.fullText.id -> "M7 只读展示 fulltext.capabilities / list / get / attempts：抓取、校验与归档在桌面端完成。"
     WorkModules.analysis.id -> "M8 只读展示 analysis.list / coverage / get：规则运行、模型精修与保存由桌面端完成。"
+    WorkModules.editor.id -> "M9 只读展示 editor.diagnostics / listSuggestions / provenance：建议生成、接受/拒绝与正文写回由桌面端完成。"
     else -> "该模块将在后续里程碑接入。"
 }
 

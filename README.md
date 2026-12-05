@@ -76,14 +76,15 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
 | M6 | 连接器注册表、外部工具审计事件、运行轨迹（内核 + WinUI/GTK/Android 只读页） | core 14 项测试；Probe 298/298；GTK 231；Android 337；`winui-trace-m6.png` / `m6-trace.png` / `m6-trace-timeline.png` |
 | M7 | 全文能力矩阵、抓取账本与尝试记录；GTK 端到端开放获取下载、PDF 校验与文本提取 | core 10 项测试；GTK 237；Android 342；WinUI/GTK/Android 只读页；`winui-fulltext-m7.png` / `m7-fulltext.png` / `m7-fulltext-record.png` |
 | M8 | 结构化论文分析（问题/设计/样本/方向/证据/可复现性/标签、缺失不编造）与主题覆盖（缺口/声明）；WinUI 规则分析、GTK 规则分析、Android 只读 | core 18 项测试；GTK 245；Android 349；Probe 304/304；`winui-an-m8.png` / `m8-analysis.png` / `m8-analysis-detail.png` |
+| M9 | 段落诊断（长句/叠用模糊限定/套语/三项并列）、建议账本（生成、接受、拒绝、原文过期校验）、逐段溯源与事件；WinUI 生成与接受、GTK 生成与接受、Android 只读 | core 6 项测试；Probe 308/308；GTK 251；Android 356；`winui-editor-m9.png` / `winui-editor-m9-provenance.png` / `m9-editor.png` / `m9-editor-provenance.png` |
 
 **当前验证基线**：
 
-- core `0.18.0`：`cargo test --offline` **420 passed**（含 M8 分析 18 项），`fmt`/`clippy` 干净。
+- core `0.19.0`：`cargo test --offline` **433 passed**（含 M9 段落诊断 6 项），`fmt`/`clippy` 干净。
 - Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` **0 警告 0 错误**；
-  Probe **304/304**（demo）、**283/283**（library-only）。
-- Linux：`cargo test --offline` **245 passed**（M8 新增 8 项），`cargo build` 0 警告。
-- Android：**349 JVM tests**，调试 APK 44,929,285 B（SHA256 `7C1998F6…92971`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
+  Probe **308/308**（demo）、**283/283**（library-only）。
+- Linux：`cargo test --offline` **251 passed**（M9 新增 6 项），`cargo build` 0 警告。
+- Android：**356 JVM tests**，调试 APK 45,084,485 B（SHA256 `1781BA93…AFB75`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
 
 ## 仓库结构
 

@@ -50,7 +50,10 @@ import com.sciark.android.data.CoreException
 import com.sciark.android.data.DraftDocument
 import com.sciark.android.data.DraftEditorMode
 import com.sciark.android.data.DraftEditorState
+import com.sciark.android.data.DraftSummary
 import com.sciark.android.data.DraftTemplate
+import com.sciark.android.data.EditorDiagnosticsResult
+import com.sciark.android.data.EditorSuggestion
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.NewProjectDraft
@@ -58,6 +61,7 @@ import com.sciark.android.data.PaperAnnotation
 import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
+import com.sciark.android.data.ProvenanceResult
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.UpdateRules
 import com.sciark.android.BuildConfig
@@ -122,7 +126,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
 
-/** 学校检索防抖；与 Electron 端保持一致，避免每次按键都打内核。 */
+/** 学校检索防抖；与 legacy desktop 端保持一致，避免每次按键都打内核。 */
 private const val CAMPUS_SEARCH_DEBOUNCE_MS: Long = 350L
 
 /** M4.1 密钥库不可用时的中文提示：绝不退化为明文保存。 */
@@ -231,6 +235,12 @@ class AppViewModel(
 
     /** M8：结构化分析与覆盖报告的加载令牌，避免换项目后旧响应覆盖新项目。 */
     private var analysisLoadToken: Int = 0
+
+    /** M9：写作诊断整体加载（草稿 + 诊断 + 建议 + 溯源）的响应令牌。 */
+    private var editorLoadToken: Int = 0
+
+    /** M9：切章节时单次诊断请求的响应令牌，避免旧章节结果回写。 */
+    private var editorSectionToken: Int = 0
     private var lanSummaryToken: Int = 0
 
     /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
@@ -298,6 +308,8 @@ class AppViewModel(
             fullText = FullTextUiState(projectId = project.id),
             // M8：结构化分析与覆盖报告按项目隔离，换项目清空后重新读取。
             analysis = AnalysisUiState(projectId = project.id),
+            // M9：写作诊断按项目隔离，进入模块时再读取草稿、诊断、建议与溯源。
+            editor = EditorUiState(projectId = project.id),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -448,6 +460,10 @@ class AppViewModel(
         if (moduleId == WorkModules.analysis.id) {
             // M8：结构化分析与主题覆盖只读；规则运行与保存由桌面端完成。
             loadAnalysis()
+        }
+        if (moduleId == WorkModules.editor.id) {
+            // M9：写作诊断只读；建议的生成与裁决在桌面端完成。
+            loadEditor()
         }
     }
 
@@ -743,6 +759,205 @@ class AppViewModel(
             records = listed.records,
             selectedPaperId = selectedPaperId,
             selected = detail ?: listed.records.firstOrNull { it.paperId == selectedPaperId },
+        )
+    }
+
+    /**
+     * M9 ED-1：读取写作诊断（只读）。
+     *
+     * 先 `drafts.list` 选草稿（优先上次选中的），再 `drafts.get` 取章节，然后对选中
+     * 章节并发请求 `editor.diagnostics`、`editor.listSuggestions`（只看 pending）与
+     * `editor.provenance`。诊断/建议/溯源任一失败只记 warning，草稿仍可浏览；
+     * `drafts.list` / `drafts.get` 失败才算整页失败。Android 不调用
+     * `editor.suggest` / `editor.decide`。
+     */
+    fun loadEditor(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.editor
+        if (current.loading && !force) return
+        if (!force && current.loaded && current.projectId == projectId) return
+        editorLoadToken += 1
+        val token = editorLoadToken
+        _state.value = _state.value.copy(
+            editor = current.copy(
+                projectId = projectId,
+                loading = true,
+                error = null,
+                sectionError = null,
+            ),
+        )
+        val preferredDraftId = current.draftId
+            .takeIf { current.projectId == projectId }
+            .orEmpty()
+        val preferredSectionKey = current.sectionKey
+            .takeIf { current.projectId == projectId }
+            .orEmpty()
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    loadEditorBundle(projectId, preferredDraftId, preferredSectionKey)
+                }
+            }
+            if (token != editorLoadToken) return@launch
+            result.onSuccess { bundle ->
+                _state.value = _state.value.copy(
+                    editor = EditorUiState(
+                        projectId = projectId,
+                        drafts = bundle.drafts,
+                        draftId = bundle.draftId,
+                        draft = bundle.draft,
+                        sectionKey = bundle.sectionKey,
+                        diagnostics = bundle.diagnostics,
+                        suggestions = bundle.suggestions,
+                        suggestionsTotal = bundle.suggestionsTotal,
+                        provenance = bundle.provenance,
+                        warnings = bundle.warnings,
+                        loaded = true,
+                    ),
+                )
+            }.onFailure { failure ->
+                // 失败时保留空状态并如实展示原因，绝不伪造诊断或建议。
+                _state.value = _state.value.copy(
+                    editor = EditorUiState(
+                        projectId = projectId,
+                        loaded = false,
+                        error = describe(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** M9：切换草稿；清空旧诊断后整页重读。 */
+    fun selectEditorDraft(draftId: String) {
+        val current = _state.value.editor
+        val id = draftId.trim()
+        if (id.isBlank() || id == current.draftId) return
+        if (current.drafts.none { it.id == id }) return
+        editorSectionToken += 1
+        _state.value = _state.value.copy(
+            editor = current.copy(
+                draftId = id,
+                draft = null,
+                sectionKey = "",
+                diagnostics = null,
+                suggestions = emptyList(),
+                suggestionsTotal = 0,
+                provenance = null,
+                warnings = emptyList(),
+                error = null,
+                sectionError = null,
+            ),
+        )
+        loadEditor(force = true)
+    }
+
+    /** M9：切换章节；只重读该章节的 `editor.diagnostics`，建议与溯源保持整份草稿。 */
+    fun selectEditorSection(sectionKey: String) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.editor
+        val key = sectionKey.trim()
+        val draftId = current.draftId
+        if (projectId.isBlank() || draftId.isBlank() || key.isBlank()) return
+        if (current.projectId != projectId) return
+        if (current.draft?.sections.orEmpty().none { it.key == key }) return
+        if (current.sectionKey == key && current.diagnostics != null && current.sectionError == null) return
+        editorSectionToken += 1
+        val token = editorSectionToken
+        _state.value = _state.value.copy(
+            editor = current.copy(
+                sectionKey = key,
+                diagnostics = null,
+                sectionLoading = true,
+                sectionError = null,
+            ),
+        )
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.editorDiagnostics(projectId, draftId, key)
+                }
+            }
+            if (token != editorSectionToken) return@launch
+            result.onSuccess { diagnostics ->
+                _state.value = _state.value.copy(
+                    editor = _state.value.editor.copy(
+                        diagnostics = diagnostics,
+                        sectionLoading = false,
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    editor = _state.value.editor.copy(
+                        sectionLoading = false,
+                        sectionError = describe(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** M9：草稿列表 → 选中草稿 → 章节诊断 + pending 建议 + 溯源；次要失败记 warning。 */
+    private suspend fun loadEditorBundle(
+        projectId: String,
+        preferredDraftId: String,
+        preferredSectionKey: String,
+    ): EditorBundle = coroutineScope {
+        val drafts = repository.draftsList(projectId).drafts
+        val draftId = preferredDraftId
+            .takeIf { id -> drafts.any { it.id == id } }
+            ?: drafts.firstOrNull()?.id
+            .orEmpty()
+        if (draftId.isEmpty()) {
+            return@coroutineScope EditorBundle(drafts = drafts)
+        }
+        val draft = repository.draftGet(projectId, draftId)
+        val sectionKey = preferredSectionKey
+            .takeIf { key -> draft.sections.any { it.key == key } }
+            ?: draft.sections.firstOrNull()?.key
+            .orEmpty()
+        if (sectionKey.isEmpty()) {
+            return@coroutineScope EditorBundle(
+                drafts = drafts,
+                draftId = draftId,
+                draft = draft,
+            )
+        }
+        val diagnostics = async {
+            runCatching { repository.editorDiagnostics(projectId, draftId, sectionKey) }
+        }
+        val suggestions = async {
+            runCatching {
+                repository.editorListSuggestions(
+                    projectId = projectId,
+                    draftId = draftId,
+                    status = "pending",
+                    limit = CoreContract.MAX_EDITOR_SUGGESTION_LIMIT,
+                )
+            }
+        }
+        val provenance = async {
+            runCatching { repository.editorProvenance(projectId, draftId) }
+        }
+        val diagnosticsResult = diagnostics.await()
+        val suggestionsResult = suggestions.await()
+        val provenanceResult = provenance.await()
+        EditorBundle(
+            drafts = drafts,
+            draftId = draftId,
+            draft = draft,
+            sectionKey = sectionKey,
+            diagnostics = diagnosticsResult.getOrNull(),
+            suggestions = suggestionsResult.getOrNull()?.suggestions.orEmpty(),
+            suggestionsTotal = suggestionsResult.getOrNull()?.total ?: 0,
+            provenance = provenanceResult.getOrNull(),
+            warnings = listOfNotNull(
+                diagnosticsResult.exceptionOrNull()?.let { "诊断读取失败：${describe(it)}" },
+                suggestionsResult.exceptionOrNull()?.let { "建议读取失败：${describe(it)}" },
+                provenanceResult.exceptionOrNull()?.let { "溯源读取失败：${describe(it)}" },
+            ),
         )
     }
 
@@ -5138,6 +5353,8 @@ data class AppUiState(
     val fullText: FullTextUiState = FullTextUiState(),
     /** M8：结构化分析与主题覆盖（只读）。 */
     val analysis: AnalysisUiState = AnalysisUiState(),
+    /** M9：写作诊断、pending 改写建议与溯源（只读）。 */
+    val editor: EditorUiState = EditorUiState(),
 )
 
 data class LaunchUiState(
@@ -5335,6 +5552,46 @@ private data class AnalysisBundle(
     val records: List<StoredAnalysis>,
     val selectedPaperId: String = "",
     val selected: StoredAnalysis? = null,
+)
+
+/**
+ * M9 写作诊断的界面状态。
+ *
+ * [drafts] 来自 `drafts.list`，[draft] 来自 `drafts.get`，[diagnostics] 来自
+ * `editor.diagnostics`（按 [sectionKey]），[suggestions] 来自
+ * `editor.listSuggestions`（只请求 pending），[provenance] 来自 `editor.provenance`。
+ * [warnings] 记录诊断/建议/溯源这类次要请求的失败原因，草稿本身仍可浏览。
+ * Android 只读：不生成建议、不裁决建议、不写回正文。
+ */
+data class EditorUiState(
+    val projectId: String = "",
+    val drafts: List<DraftSummary> = emptyList(),
+    val draftId: String = "",
+    val draft: DraftDocument? = null,
+    val sectionKey: String = "",
+    val diagnostics: EditorDiagnosticsResult? = null,
+    val suggestions: List<EditorSuggestion> = emptyList(),
+    val suggestionsTotal: Int = 0,
+    val provenance: ProvenanceResult? = null,
+    val warnings: List<String> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val sectionLoading: Boolean = false,
+    val error: String? = null,
+    val sectionError: String? = null,
+)
+
+/** M9：一次加载的结果包，只用于把 IO 结果送回主线程组装状态。 */
+private data class EditorBundle(
+    val drafts: List<DraftSummary> = emptyList(),
+    val draftId: String = "",
+    val draft: DraftDocument? = null,
+    val sectionKey: String = "",
+    val diagnostics: EditorDiagnosticsResult? = null,
+    val suggestions: List<EditorSuggestion> = emptyList(),
+    val suggestionsTotal: Int = 0,
+    val provenance: ProvenanceResult? = null,
+    val warnings: List<String> = emptyList(),
 )
 
 /**

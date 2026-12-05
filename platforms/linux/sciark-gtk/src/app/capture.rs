@@ -12,6 +12,7 @@ use gtk::{glib, graphene};
 use webkit6::prelude::*;
 
 use super::{create_dialog, library, storage, workspace, AppState};
+use crate::backend::{DraftSaveInput, DraftSection};
 
 /// 依次截取启动器、新建表单与工作区，然后退出（`--keep-open` 时保留窗口）。
 ///
@@ -65,6 +66,10 @@ pub fn orchestrate(
     }
     if std::env::var_os("SCIARK_AN_CAPTURE").is_some() {
         capture_an(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
+    if std::env::var_os("SCIARK_ED_CAPTURE").is_some() {
+        capture_ed(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
     eprintln!(
@@ -1208,7 +1213,7 @@ fn capture_an(
     };
 
     let window = workspace::open(app, state, &project);
-    select_module(&window, "15");
+    select_module(&window, "16");
     select_analysis_paper(&window, 3);
     let app = app.clone();
     let window_for_shot = window.clone();
@@ -1221,6 +1226,113 @@ fn capture_an(
             window_for_shot,
             path,
             "结构化分析与主题覆盖（只读）",
+            5,
+            Rc::new(move || {
+                window_done.close();
+                maybe_quit(&app_done, quit_after);
+            }),
+        );
+    });
+}
+
+/// M9 截图：用真实 core 造一份含套语与长句的演示草稿，生成建议并接受一条，
+/// 打开写作诊断页，让右栏同时出现已接受与待处理两种状态。
+fn capture_ed(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M9 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let Some(project) = m34_project(state, launch) else {
+        eprintln!("M9 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    let existing = state
+        .client
+        .list_drafts(&project.id)
+        .ok()
+        .and_then(|list| {
+            list.drafts
+                .into_iter()
+                .find(|draft| draft.title == "写作诊断演示")
+        })
+        .map(|draft| draft.id);
+    let input = DraftSaveInput {
+        id: existing,
+        title: "写作诊断演示".into(),
+        sections: vec![
+            DraftSection::new(
+                "intro",
+                "引言",
+                "综上所述，数字转型并不是单一技术的引入，而是组织流程、数据治理与人员能力在同一时间尺度上的重新编排，因此这一节先交代研究对象与问题边界。\n\n在研究设计上，本文把创新生态视为由高校、企业、政府与中介机构共同构成的网络，并尝试回答三个问题：网络位置如何影响知识流动，知识流动又如何反过来塑造主体的协作策略，以及在资源约束条件下哪些机制最值得优先投入，这些问题需要同时考虑时间维度与空间维度，不能只依赖横截面数据做静态比较，也不能把相关性直接当作因果证据。\n\n值得注意的是，既有研究已经积累了大量案例证据，但跨区域比较仍然有限。",
+            ),
+            DraftSection::new("method", "方法", "本节说明样本、变量与识别策略。"),
+        ],
+        latex_source: String::new(),
+        template_id: None,
+    };
+    let draft = match state.client.save_draft(&project.id, &input) {
+        Ok(draft) => draft,
+        Err(error) => {
+            eprintln!("M9 截图：保存演示草稿失败：{error}");
+            maybe_quit(app, quit_after);
+            return;
+        }
+    };
+    if let Err(error) = state
+        .client
+        .editor_suggest(&project.id, &draft.id, "intro")
+    {
+        eprintln!("M9 截图：生成规则建议失败：{error}");
+    }
+    if let Ok(list) =
+        state
+            .client
+            .editor_list_suggestions(&project.id, &draft.id, Some("pending"))
+    {
+        if let Some(first) = list.suggestions.first() {
+            if let Err(error) =
+                state
+                    .client
+                    .editor_decide(&project.id, &draft.id, &first.id, "accept")
+            {
+                eprintln!("M9 截图：接受首条建议失败：{error}");
+            }
+        }
+    }
+
+    let window = workspace::open(app, state, &project);
+    window.set_size_request(1180, 800);
+    // 截图环境里交叉淡入会停在半帧，截图前关掉过渡，保证抓到完整页面。
+    if let Some(stack) = window
+        .child()
+        .and_then(|child| child.downcast::<gtk::Paned>().ok())
+        .and_then(|paned| paned.end_child())
+        .and_then(|child| child.downcast::<gtk::Stack>().ok())
+    {
+        stack.set_transition_type(gtk::StackTransitionType::None);
+    }
+    select_module(&window, "15");
+    let app = app.clone();
+    let window_for_shot = window.clone();
+    let dir_for_shot = dir.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 1200), move || {
+        let path = dir_for_shot.join("m9-editor.png");
+        let app_done = app.clone();
+        let window_done = window_for_shot.clone();
+        lan_capture_retry(
+            window_for_shot,
+            path,
+            "写作诊断与建议（M9）",
             5,
             Rc::new(move || {
                 window_done.close();
