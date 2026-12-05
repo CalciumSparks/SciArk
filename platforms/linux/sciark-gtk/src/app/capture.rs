@@ -72,6 +72,10 @@ pub fn orchestrate(
         capture_ed(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_GV_CAPTURE").is_some() {
+        capture_gv(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -1340,6 +1344,184 @@ fn capture_ed(
             }),
         );
     });
+}
+
+/// M10 截图：用真实 core 初始化仓库、提交两版草稿，再打开版本控制页。
+fn capture_gv(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M10 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let Some(project) = gv_project(state, launch) else {
+        eprintln!("M10 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    match state.client.vcs_status(&project.id) {
+        Ok(status) if status.initialized => {}
+        Ok(_) => {
+            if let Err(error) = state.client.vcs_init(&project.id) {
+                eprintln!("M10 截图：初始化版本库失败：{}", error.user_message());
+            }
+        }
+        Err(error) => eprintln!("M10 截图：读取版本状态失败：{}", error.user_message()),
+    }
+
+    let existing = state
+        .client
+        .list_drafts(&project.id)
+        .ok()
+        .and_then(|list| {
+            list.drafts
+                .into_iter()
+                .find(|draft| draft.title == "版本控制演示")
+        })
+        .map(|draft| draft.id);
+    let first = DraftSaveInput {
+        id: existing,
+        title: "版本控制演示".into(),
+        sections: vec![
+            DraftSection::new(
+                "intro",
+                "引言",
+                "本文关注数字转型与创新生态之间的关系，先交代研究对象、数据来源与问题边界，\
+                 并说明为什么把组织能力与外部协作同时纳入分析框架。",
+            ),
+            DraftSection::new(
+                "method",
+                "方法",
+                "样本覆盖 2018—2025 年的区域面板，识别策略采用双向固定效应，\
+                 并在附录给出稳健性检验。",
+            ),
+        ],
+        latex_source: String::new(),
+        template_id: None,
+    };
+    let draft = match state.client.save_draft(&project.id, &first) {
+        Ok(draft) => draft,
+        Err(error) => {
+            eprintln!("M10 截图：保存演示草稿失败：{}", error.user_message());
+            maybe_quit(app, quit_after);
+            return;
+        }
+    };
+    if let Err(error) = state.client.vcs_commit(&project.id, "写作诊断后的第一版") {
+        eprintln!("M10 截图：第一次提交失败：{}", error.user_message());
+    }
+
+    let second = DraftSaveInput {
+        id: Some(draft.id.clone()),
+        title: "版本控制演示".into(),
+        sections: vec![
+            DraftSection::new(
+                "intro",
+                "引言",
+                "本文关注数字转型与创新生态之间的关系，先交代研究对象、数据来源与问题边界，\
+                 并说明为什么把组织能力与外部协作同时纳入分析框架。",
+            ),
+            DraftSection::new(
+                "method",
+                "方法",
+                "样本覆盖 2018—2025 年的区域面板，识别策略采用双向固定效应，\
+                 并在附录给出稳健性检验。",
+            ),
+            DraftSection::new(
+                "results",
+                "结果",
+                "基准回归显示，数字能力与外部协作的交互项显著为正；分样本结果在制造业\
+                 与生产性服务业中一致，说明协同效应并非由单一行业驱动。",
+            ),
+        ],
+        latex_source: String::new(),
+        template_id: None,
+    };
+    if let Err(error) = state.client.save_draft(&project.id, &second) {
+        eprintln!("M10 截图：补充结果段失败：{}", error.user_message());
+    }
+    if let Err(error) = state.client.vcs_commit(&project.id, "补充结果段") {
+        eprintln!("M10 截图：第二次提交失败：{}", error.user_message());
+    }
+
+    let window = workspace::open(app, state, &project);
+    window.set_size_request(1180, 900);
+    if let Some(stack) = window
+        .child()
+        .and_then(|child| child.downcast::<gtk::Paned>().ok())
+        .and_then(|paned| paned.end_child())
+        .and_then(|child| child.downcast::<gtk::Stack>().ok())
+    {
+        stack.set_transition_type(gtk::StackTransitionType::None);
+    }
+    select_module(&window, "17");
+    let app = app.clone();
+    let window_for_shot = window.clone();
+    let dir_for_shot = dir.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 1200), move || {
+        select_list_row(&window_for_shot, "gv-history", 0);
+        click_button(&window_for_shot, "gv-diff");
+        let app_done = app.clone();
+        let window_done = window_for_shot.clone();
+        let path = dir_for_shot.join("m10-vcs.png");
+        glib::timeout_add_local_once(Duration::from_millis(500), move || {
+            let app_final = app_done.clone();
+            let window_final = window_done.clone();
+            lan_capture_retry(
+                window_done,
+                path,
+                "版本控制（M10）",
+                5,
+                Rc::new(move || {
+                    window_final.close();
+                    maybe_quit(&app_final, quit_after);
+                }),
+            );
+        });
+    });
+}
+
+/// M10 截图用的课题：优先复用同名演示课题，没有就新建一个。
+fn gv_project(
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+) -> Option<crate::backend::ProjectSummary> {
+    if let Some(project) = state
+        .projects
+        .borrow()
+        .iter()
+        .find(|project| project.title == "版本控制演示")
+        .cloned()
+    {
+        return Some(project);
+    }
+    let input = crate::backend::CreateProjectInput {
+        title: "版本控制演示".to_string(),
+        field: "研究基础设施".to_string(),
+        question: "课题级 Git 如何保存草稿快照，并支持查看差异与恢复旧版本？".to_string(),
+        summary: "M10 版本控制 GTK 截图用课题".to_string(),
+        research_type: "empirical".to_string(),
+        stage: "writing".to_string(),
+    };
+    match state.client.create_project(&input) {
+        Ok(project) => {
+            let _ = state.reload_projects();
+            eprintln!("M10 截图：新建课题 {}（{}）", project.title, project.id);
+            Some(project)
+        }
+        Err(error) => {
+            eprintln!("M10 截图：新建课题失败：{}", error.user_message());
+            let _ = launch;
+            None
+        }
+    }
 }
 
 /// M4.2 截图：用真实 core 跑一个 Python 任务，依次截下表单、运行中与完成态。

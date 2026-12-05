@@ -62,6 +62,9 @@ import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProvenanceResult
+import com.sciark.android.data.VcsCommitEntry
+import com.sciark.android.data.VcsEvent
+import com.sciark.android.data.VcsStatus
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.UpdateRules
 import com.sciark.android.BuildConfig
@@ -241,6 +244,9 @@ class AppViewModel(
 
     /** M9：切章节时单次诊断请求的响应令牌，避免旧章节结果回写。 */
     private var editorSectionToken: Int = 0
+
+    /** M10：版本历史（status + log + events）整体加载的响应令牌。 */
+    private var vcsLoadToken: Int = 0
     private var lanSummaryToken: Int = 0
 
     /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
@@ -310,6 +316,8 @@ class AppViewModel(
             analysis = AnalysisUiState(projectId = project.id),
             // M9：写作诊断按项目隔离，进入模块时再读取草稿、诊断、建议与溯源。
             editor = EditorUiState(projectId = project.id),
+            // M10：版本历史按项目隔离；仓库状态、提交与事件在进入模块时再读取。
+            vcs = VcsUiState(projectId = project.id),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -464,6 +472,10 @@ class AppViewModel(
         if (moduleId == WorkModules.editor.id) {
             // M9：写作诊断只读；建议的生成与裁决在桌面端完成。
             loadEditor()
+        }
+        if (moduleId == WorkModules.vcs.id) {
+            // M10：版本历史只读；初始化、提交、差异与恢复在桌面端完成。
+            loadVcs()
         }
     }
 
@@ -827,6 +839,82 @@ class AppViewModel(
                 )
             }
         }
+    }
+
+    /**
+     * M10 GV-1：读取课题本地版本历史（只读）。
+     *
+     * `vcs.status`、`vcs.log` 与 `vcs.events` 并发；status 是整页的前提，失败即整页失败。
+     * `vcs.log` 在仓库未初始化时内核会拒绝（`vcs.log` 需要 `.git`），因此只有仓库已初始化
+     * 才把它的失败当作真实错误；events 来自项目库，失败时同样只记提示。两种情况都保留
+     * status 卡，不伪造提交或事件。Android 不调用 `vcs.init` / `vcs.commit` /
+     * `vcs.diff` / `vcs.restore`。
+     */
+    fun loadVcs(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.vcs
+        if (current.loading && !force) return
+        if (!force && current.loaded && current.projectId == projectId) return
+        vcsLoadToken += 1
+        val token = vcsLoadToken
+        _state.value = _state.value.copy(
+            vcs = current.copy(projectId = projectId, loading = true, error = null),
+        )
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { loadVcsBundle(projectId) }
+            }
+            if (token != vcsLoadToken) return@launch
+            result.onSuccess { bundle ->
+                _state.value = _state.value.copy(
+                    vcs = VcsUiState(
+                        projectId = projectId,
+                        status = bundle.status,
+                        commits = bundle.commits,
+                        events = bundle.events,
+                        loaded = true,
+                        error = bundle.warnings.joinToString("；").ifEmpty { null },
+                    ),
+                )
+            }.onFailure { failure ->
+                // 状态都读不到时保留空状态并如实展示原因，绝不伪造仓库状态。
+                _state.value = _state.value.copy(
+                    vcs = VcsUiState(
+                        projectId = projectId,
+                        loaded = false,
+                        error = describe(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** M10：并发取 status + log + events；log/events 的失败按条件退化为提示。 */
+    private suspend fun loadVcsBundle(projectId: String): VcsBundle = coroutineScope {
+        val statusResult = async { repository.vcsStatus(projectId) }
+        val logResult = async {
+            runCatching { repository.vcsLog(projectId, CoreContract.DEFAULT_VCS_LOG_LIMIT) }
+        }
+        val eventsResult = async {
+            runCatching { repository.vcsEvents(projectId, CoreContract.DEFAULT_VCS_LOG_LIMIT) }
+        }
+        val status = statusResult.await()
+        val log = logResult.await()
+        val events = eventsResult.await()
+        val warnings = buildList {
+            val logFailure = log.exceptionOrNull()
+            if (logFailure != null && status.initialized) {
+                add("提交记录读取失败：${describe(logFailure)}")
+            }
+            events.exceptionOrNull()?.let { add("版本事件读取失败：${describe(it)}") }
+        }
+        VcsBundle(
+            status = status,
+            commits = log.getOrNull()?.commits.orEmpty(),
+            events = events.getOrNull()?.events.orEmpty(),
+            warnings = warnings,
+        )
     }
 
     /** M9：切换草稿；清空旧诊断后整页重读。 */
@@ -5355,6 +5443,8 @@ data class AppUiState(
     val analysis: AnalysisUiState = AnalysisUiState(),
     /** M9：写作诊断、pending 改写建议与溯源（只读）。 */
     val editor: EditorUiState = EditorUiState(),
+    /** M10：课题本地版本库状态、提交记录与版本事件（只读）。 */
+    val vcs: VcsUiState = VcsUiState(),
 )
 
 data class LaunchUiState(
@@ -5591,6 +5681,31 @@ private data class EditorBundle(
     val suggestions: List<EditorSuggestion> = emptyList(),
     val suggestionsTotal: Int = 0,
     val provenance: ProvenanceResult? = null,
+    val warnings: List<String> = emptyList(),
+)
+
+/**
+ * M10 GV-1 版本历史的界面状态。
+ *
+ * [status] 来自 `vcs.status`，[commits] 来自 `vcs.log`，[events] 来自 `vcs.events`；
+ * [error] 同时承载整页失败与 log/events 的局部失败说明。Android 只读：不初始化仓库、
+ * 不提交、不查看差异、不恢复。
+ */
+data class VcsUiState(
+    val projectId: String = "",
+    val status: VcsStatus? = null,
+    val commits: List<VcsCommitEntry> = emptyList(),
+    val events: List<VcsEvent> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+)
+
+/** M10：一次加载的结果包，只用于把 IO 结果送回主线程组装状态。 */
+private data class VcsBundle(
+    val status: VcsStatus,
+    val commits: List<VcsCommitEntry> = emptyList(),
+    val events: List<VcsEvent> = emptyList(),
     val warnings: List<String> = emptyList(),
 )
 

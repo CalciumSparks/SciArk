@@ -1813,6 +1813,8 @@ Semantics:
   commit are **not deleted**, and the citation ledger is untouched — a restore is additive, never
   a database rollback.
 - `diff` shows only the state file, capped at 20,000 characters with `truncated:true`.
+- A restore whose export already matches the commit stages nothing: estored:true with
+  commit:null and no Git failure.
 - Git is executed directly (no shell), with `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`; a missing
   Git binary is `invalid_params` with an explicit message. All Git failures keep the core error
   envelope and never panic.

@@ -495,8 +495,14 @@ pub fn restore(
     write_state(conn, project_id, &repo)?;
     run_git(&repo, &["add", "--", VCS_STATE_PATH])?;
     let short: String = hash.chars().take(12).collect();
-    commit_repo(&repo, &format!("恢复到 {short}"), author)?;
-    let entry = latest_commit(&repo)?;
+    // A restore can be a no-op (the snapshot is identical to the working copy); Git would fail
+    // with "nothing to commit", so only create the restore commit when something is staged.
+    let entry = if run_git_status(&repo, &["diff", "--cached", "--quiet"])? {
+        None
+    } else {
+        commit_repo(&repo, &format!("恢复到 {short}"), author)?;
+        latest_commit(&repo)?
+    };
     record_event(
         conn,
         project_id,
@@ -662,6 +668,10 @@ fn restore_drafts(
     project_id: &str,
     drafts: &[SnapshotDraft],
 ) -> Result<i64, CoreError> {
+    if drafts.is_empty() {
+        // A fresh project has no drafts table yet; an empty snapshot restores nothing.
+        return Ok(0);
+    }
     if table_columns(conn, "drafts")?.is_empty() {
         return Err(CoreError::storage("drafts table does not exist"));
     }

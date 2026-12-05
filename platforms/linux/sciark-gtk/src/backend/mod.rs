@@ -2566,6 +2566,113 @@ pub struct AnalysisPaperInput<'a> {
     pub paper_id: &'a str,
 }
 
+/// `vcs.status` / `vcs.init` 的返回体（M10）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsStatus {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub repo_path: String,
+    #[serde(default)]
+    pub git_available: bool,
+    #[serde(default)]
+    pub initialized: bool,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub head_short: Option<String>,
+    pub head_message: Option<String>,
+    pub head_at: Option<String>,
+    #[serde(default)]
+    pub dirty: bool,
+    #[serde(default)]
+    pub commits: i64,
+}
+
+/// 一条提交记录。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsCommitEntry {
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub short_hash: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub at: String,
+}
+
+/// `vcs.commit` 的返回体；没有变化时 `created=false`，`commit` 是当前 HEAD。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsCommitResult {
+    #[serde(default)]
+    pub created: bool,
+    pub commit: Option<VcsCommitEntry>,
+}
+
+/// `vcs.log` 的返回体，最新在前。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsLog {
+    #[serde(default)]
+    pub commits: Vec<VcsCommitEntry>,
+}
+
+/// `vcs.diff` 的返回体；`patch` 由 core 截断到 20000 字符。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsDiff {
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub patch: String,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// `vcs.restore` 的返回体；`safetyCommit` 是恢复前的自动提交哈希。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsRestoreResult {
+    #[serde(default)]
+    pub restored: bool,
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub drafts: i64,
+    pub safety_commit: Option<String>,
+    pub commit: Option<VcsCommitEntry>,
+}
+
+/// 一条版本控制审计事件。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsEvent {
+    #[serde(default)]
+    pub event_id: String,
+    #[serde(default)]
+    pub kind: String,
+    pub hash: Option<String>,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// `vcs.events` 的返回体，新到旧。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsEvents {
+    #[serde(default)]
+    pub events: Vec<VcsEvent>,
+}
+
 /// `projects.create` 的参数。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -3630,6 +3737,61 @@ impl<T: Transport> CoreClient<T> {
         }
         decode(self.call("drafts.get", params)?)
     }
+    /// M10：项目本地 Git 状态；未初始化时 `initialized=false`，其余字段为空。
+    pub fn vcs_status(&self, project_id: &str) -> Result<VcsStatus, CoreError> {
+        decode(self.call("vcs.status", json!({ "projectId": project_id }))?)
+    }
+
+    /// M10：创建仓库、写入 `.gitignore` 与首个提交「初始化版本库」。
+    pub fn vcs_init(&self, project_id: &str) -> Result<VcsStatus, CoreError> {
+        decode(self.call("vcs.init", json!({ "projectId": project_id }))?)
+    }
+
+    /// M10：提交当前草稿导出；`message` 为空时由 core 使用默认文案。
+    pub fn vcs_commit(
+        &self,
+        project_id: &str,
+        message: &str,
+    ) -> Result<VcsCommitResult, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        let message = message.trim();
+        if !message.is_empty() {
+            params["message"] = json!(message);
+        }
+        decode(self.call("vcs.commit", params)?)
+    }
+
+    /// M10：提交历史，最新在前；`limit` 为空时用 core 默认值。
+    pub fn vcs_log(&self, project_id: &str, limit: Option<u32>) -> Result<VcsLog, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(limit) = limit {
+            params["limit"] = json!(limit);
+        }
+        decode(self.call("vcs.log", params)?)
+    }
+
+    /// M10：某个提交的补丁文本。
+    pub fn vcs_diff(&self, project_id: &str, hash: &str) -> Result<VcsDiff, CoreError> {
+        decode(self.call("vcs.diff", json!({ "projectId": project_id, "hash": hash }))?)
+    }
+
+    /// M10：恢复草稿到指定提交。core 要求显式 `confirm:true`。
+    pub fn vcs_restore(&self, project_id: &str, hash: &str) -> Result<VcsRestoreResult, CoreError> {
+        decode(self.call(
+            "vcs.restore",
+            json!({ "projectId": project_id, "hash": hash, "confirm": true }),
+        )?)
+    }
+
+    /// M10：版本控制审计事件，新到旧。
+    pub fn vcs_events(&self, project_id: &str, limit: Option<u32>) -> Result<VcsEvents, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(limit) = limit {
+            params["limit"] = json!(limit);
+        }
+        decode(self.call("vcs.events", params)?)
+    }
+
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, CoreError> {
@@ -5617,6 +5779,215 @@ ER  -
         let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
         assert_eq!(sent["method"], "editor.provenance");
         assert_eq!(sent["params"], json!({ "projectId": "p-1", "draftId": "d-1" }));
+    }
+
+    #[test]
+    fn vcs_status_and_log_decode_contract_fields() {
+        let (client, request) = capturing_client(json!({
+            "schema": "sciark-vcs@1",
+            "projectId": "p-1",
+            "repoPath": "/data/vcs/p-1",
+            "gitAvailable": true,
+            "initialized": true,
+            "branch": "main",
+            "head": "0123456789abcdef0123456789abcdef01234567",
+            "headShort": "0123456",
+            "headMessage": "写作诊断后的第一版",
+            "headAt": "2026-12-05T08:00:00Z",
+            "dirty": true,
+            "commits": 2
+        }));
+        let status = client.vcs_status("p-1").expect("应解析版本控制状态");
+        assert_eq!(status.schema, "sciark-vcs@1");
+        assert_eq!(status.project_id, "p-1");
+        assert_eq!(status.repo_path, "/data/vcs/p-1");
+        assert!(status.git_available);
+        assert!(status.initialized);
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.head_short.as_deref(), Some("0123456"));
+        assert_eq!(status.head_message.as_deref(), Some("写作诊断后的第一版"));
+        assert_eq!(status.head_at.as_deref(), Some("2026-12-05T08:00:00Z"));
+        assert!(status.dirty);
+        assert_eq!(status.commits, 2);
+
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.status");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+
+        let (client, request) = capturing_client(json!({
+            "commits": [{
+                "hash": "0123456789abcdef0123456789abcdef01234567",
+                "shortHash": "0123456",
+                "message": "补充结果段",
+                "author": "SciArk GTK",
+                "at": "2026-12-05T08:10:00Z"
+            }]
+        }));
+        let log = client.vcs_log("p-1", Some(20)).expect("应解析提交历史");
+        assert_eq!(log.commits.len(), 1);
+        assert_eq!(log.commits[0].short_hash, "0123456");
+        assert_eq!(log.commits[0].message, "补充结果段");
+        assert_eq!(log.commits[0].author, "SciArk GTK");
+        assert_eq!(log.commits[0].at, "2026-12-05T08:10:00Z");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.log");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "limit": 20 }));
+    }
+
+    #[test]
+    fn vcs_status_tolerates_uninitialized_optional_fields() {
+        let (client, _) = capturing_client(json!({
+            "schema": "sciark-vcs@1",
+            "projectId": "p-1",
+            "repoPath": "/data/vcs/p-1",
+            "gitAvailable": true,
+            "initialized": false,
+            "dirty": false,
+            "commits": 0
+        }));
+        let status = client.vcs_status("p-1").expect("未初始化状态应可解析");
+        assert!(!status.initialized);
+        assert!(status.branch.is_none());
+        assert!(status.head.is_none());
+        assert!(status.head_short.is_none());
+        assert!(status.head_message.is_none());
+        assert!(status.head_at.is_none());
+        assert_eq!(status.commits, 0);
+
+        // 事件里的 hash 可缺省；列表为空同样是合法响应。
+        let (client, _) = capturing_client(json!({
+            "events": [{
+                "eventId": "e-1",
+                "kind": "init",
+                "message": "初始化版本库",
+                "createdAt": "2026-12-05T08:00:00Z"
+            }]
+        }));
+        let events = client.vcs_events("p-1", None).expect("事件应可解析");
+        assert_eq!(events.events.len(), 1);
+        assert_eq!(events.events[0].kind, "init");
+        assert!(events.events[0].hash.is_none());
+
+        let (client, _) = capturing_client(json!({}));
+        let empty = client.vcs_log("p-1", None).expect("空历史应可解析");
+        assert!(empty.commits.is_empty());
+
+        let (client, _) = capturing_client(json!({}));
+        let restore = client
+            .vcs_restore("p-1", "deadbeef")
+            .expect("空恢复结果应可解析");
+        assert!(!restore.restored);
+        assert!(restore.safety_commit.is_none());
+        assert!(restore.commit.is_none());
+    }
+
+    #[test]
+    fn vcs_restore_surfaces_contract_error() {
+        let client = CoreClient::new(MockTransport {
+            response: envelope::response_error("gtk-1", "not_found", "没有该提交"),
+        });
+        let error = client
+            .vcs_restore("p-1", "deadbeef")
+            .expect_err("未知提交应报错");
+        assert_eq!(error.code(), Some("not_found"));
+        assert_eq!(error.user_message(), "没有该提交");
+    }
+
+    #[test]
+    fn vcs_mutations_send_contract_params() {
+        let (client, request) = capturing_client(json!({
+            "schema": "sciark-vcs@1",
+            "projectId": "p-1",
+            "repoPath": "/data/vcs/p-1",
+            "gitAvailable": true,
+            "initialized": true,
+            "dirty": false,
+            "commits": 1
+        }));
+        client.vcs_init("p-1").expect("应解析初始化结果");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.init");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+
+        let (client, request) = capturing_client(json!({
+            "created": true,
+            "commit": {
+                "hash": "abcdef",
+                "shortHash": "abc",
+                "message": "补充结果段",
+                "author": "SciArk GTK",
+                "at": "2026-12-05T08:10:00Z"
+            }
+        }));
+        let result = client
+            .vcs_commit("p-1", "  补充结果段  ")
+            .expect("应解析提交结果");
+        assert!(result.created);
+        assert_eq!(
+            result.commit.as_ref().map(|c| c.short_hash.as_str()),
+            Some("abc")
+        );
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.commit");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "message": "补充结果段" })
+        );
+
+        // 空消息不发给 core，由 core 使用默认文案。
+        let (client, request) = capturing_client(json!({ "created": false, "commit": null }));
+        client.vcs_commit("p-1", "   ").expect("空消息也应可提交");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+
+        let (client, request) = capturing_client(json!({
+            "hash": "abcdef",
+            "patch": "diff --git a/.sciark/state.json b/.sciark/state.json\n",
+            "truncated": true
+        }));
+        let diff = client.vcs_diff("p-1", "abcdef").expect("应解析差异");
+        assert!(diff.patch.contains("state.json"));
+        assert!(diff.truncated);
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.diff");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "hash": "abcdef" })
+        );
+
+        let (client, request) = capturing_client(json!({
+            "restored": true,
+            "hash": "abcdef",
+            "drafts": 2,
+            "safetyCommit": "fedcba",
+            "commit": {
+                "hash": "999999",
+                "shortHash": "999999",
+                "message": "恢复到 abcdef",
+                "author": "SciArk GTK",
+                "at": "2026-12-05T08:20:00Z"
+            }
+        }));
+        let restored = client.vcs_restore("p-1", "abcdef").expect("应解析恢复结果");
+        assert!(restored.restored);
+        assert_eq!(restored.drafts, 2);
+        assert_eq!(restored.safety_commit.as_deref(), Some("fedcba"));
+        assert_eq!(
+            restored.commit.as_ref().map(|c| c.message.as_str()),
+            Some("恢复到 abcdef")
+        );
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.restore");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "hash": "abcdef", "confirm": true })
+        );
+
+        let (client, request) = capturing_client(json!({ "events": [] }));
+        client.vcs_events("p-1", Some(5)).expect("应解析事件");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "vcs.events");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "limit": 5 }));
     }
 
     /// 真实 core 的 M9 端到端：drafts.save → suggestions.suggest →

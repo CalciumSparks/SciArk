@@ -200,3 +200,28 @@ fn restore_rewrites_the_recorded_drafts_and_keeps_later_ones() {
     assert!(kinds.contains(&"restore"));
     assert!(kinds.contains(&"init"));
 }
+
+#[test]
+fn restoring_an_empty_snapshot_twice_is_a_no_op_instead_of_a_git_error() {
+    let tc = TestCore::new();
+    let project = new_project(&tc, "VCS empty restore");
+    init(&tc, &project);
+    let hash = head(&tc, &project);
+
+    // The export already matches the snapshot, so there is nothing to commit. Before the fix
+    // this surfaced as a Git failure with an empty stderr.
+    let first = tc.ok(
+        "vcs.restore",
+        json!({ "projectId": project, "hash": hash, "confirm": true }),
+    );
+    assert_eq!(first["restored"], true);
+    assert_eq!(first["drafts"], 0);
+    assert!(first["commit"].is_null());
+
+    let second = tc.ok(
+        "vcs.restore",
+        json!({ "projectId": project, "hash": hash, "confirm": true }),
+    );
+    assert_eq!(second["restored"], true);
+    assert!(second["commit"].is_null());
+}

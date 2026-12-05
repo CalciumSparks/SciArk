@@ -908,3 +908,22 @@ Release 构建不包含这些分支。
   （「讨论初稿」3 段、2 段有诊断、接受 1 条；溯源「1 段有记录 / 共 3 段」、事件 2 条）。
 - 边界：诊断只看段落文本，不判断研究内容；规则建议不做同义改写；最近 N 条与上限由内核设定；
   GTK/Android 的同一账本由各自页面读取，跨端不合并建议。
+## 版本控制（M10）
+
+工作区新增模块 `15`「版本控制」：`SciArk.NativeCore/VcsContracts.cs` 与
+`NativeCoreClient.Vcs.cs` 封装 `vcs.status` / `vcs.init` / `vcs.commit` / `vcs.log` /
+`vcs.diff` / `vcs.restore` / `vcs.events`；`Views/VcsView.xaml` 展示仓库状态（分支、HEAD、
+提交数、工作区是否干净）、提交输入、历史列表（查看差异 / 恢复）、内联差异与最近事件。
+
+- 每个课题一个仓库，位于内核的数据目录 `vcs/<projectId>`；唯一跟踪 `.sciark/state.json`
+  （草稿导出）。数据库、附件、导出、快照与密钥被 `.gitignore` 排除，不会被提交。没有远端、
+  不自动推送，也不合并分支。
+- 恢复必须先确认：工作区脏时先做「恢复前自动提交」，再只把该提交里的草稿 UPSERT 回来；
+  恢复后新建的草稿不会被删除。界面在按钮上标注「恢复」，点击即执行，失败时以内核消息显示。
+- 验证：`dotnet build` 0 警告 0 错误；Probe demo **314/314**（新增 6 项：init、clean commit、
+  dirty commit、log、diff、restore），library-only 283/283；core 0.20.0（18,964,661 B，
+  SHA256 `e0991e3e…240edb`）。
+- 截图：`docs/screenshots/native/winui-versions-m10.png` 与 `winui-versions-m10-events.png`
+  （「版本控制演示」3 个提交、HEAD 433ea3b、工作区干净、事件 3 条）。
+- 边界：只版本化草稿，不含文献、分析、建议与设置；没有冲突解决、无远端同步；恢复是增量
+  UPSERT，不是数据库回滚；作者与时间来自提交参数，不是身份认证。

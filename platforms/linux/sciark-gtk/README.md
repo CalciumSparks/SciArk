@@ -1200,3 +1200,14 @@ or register a local PDF.
 - Limits: the GTK page generates rule suggestions only; it never calls a model and never rewrites
   text itself. Diagnostics are lexical, not a judgement of the research content, and the event list
   is capped by the core (default 50).
+
+## M10 project version history (GTK)
+
+Module `17`「版本控制」reads the core's `vcs.*` ledger: branch, HEAD, commit count, clean
+state, history (view diff / restore), an inline diff pane and the latest `vcs_events`.
+
+- The repository lives under the GTK data dir (`vcs/<projectId>`); only `.sciark/state.json` is
+  tracked. Restore asks for confirmation and only upserts the drafts recorded in that commit.
+- Verification: `cargo test --offline` **258 passed** (7 new M10 tests), `cargo build` 0
+  warnings; screenshot `screenshots/m10-vcs.png`.
+- Boundary: drafts only; no branches, no remote, no push, no merge.

@@ -1163,3 +1163,17 @@ unsigned release；只有 release 构建整体失败才回退 debug。版本以 
   替换应用数据库后，页面显示 3 段中 2 段有诊断（套语 / 长句）、待处理 0 条、溯源「采纳建议 1」与
   两条事件；截图 `docs/screenshots/m9-editor.png`、`m9-editor-provenance.png`。
 - 边界：Android 只读，不生成建议、不接受/拒绝、不写正文；账本由桌面端生成，跨端不合并建议。
+
+## 版本控制（M10）
+
+模块 `M10`「版本」只读展示课题的本地 Git 状态与 `vcs_events` 事件：契约在
+`data/VcsContracts.kt`，页面在 `ui/workspace/VcsScreen.kt`，经 `ProjectRepository` 调
+`vcs.status` 与 `vcs.events`。
+
+- Android 不自带 Git 可执行文件：`gitAvailable=false` 时页面显示「不可用 · 本机未检测到可用的
+  Git 可执行文件」，但事件账本仍可读（初始化、提交、恢复）。不做提交、恢复或差异。
+- 验证：`gradlew testDebugUnitTest assembleDebug` **35 套件 / 363 用例 / 0 失败**（VCS 新增 7 项），
+  调试 APK 45,214,485 B；core/JNI 均为 0.20.0。
+- 截图：`docs/screenshots/m10-versions.png` 与 `m10-versions-events.png`（模拟器
+  emulator-5554，「版本控制演示」项目）。
+- 边界：只读；没有 Git 时无法查看历史提交，只有事件账本；不访问任何网络。

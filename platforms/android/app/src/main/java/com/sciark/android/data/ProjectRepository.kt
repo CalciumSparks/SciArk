@@ -607,6 +607,35 @@ class ProjectRepository(
         serializer = ProvenanceResult.serializer(),
     )
 
+    // ── M10 GV-1：课题本地版本历史（只读；提交与恢复在桌面端） ────────────────
+
+    /** M10：本课题本地 Git 仓库的状态（`vcs.status`）；仓库可能尚未初始化。 */
+    fun vcsStatus(projectId: String): VcsStatus = call(
+        method = "vcs.status",
+        params = CoreContract.vcsStatusParams(projectId),
+        serializer = VcsStatus.serializer(),
+    )
+
+    /** M10：提交记录（`vcs.log`），newest first。 */
+    fun vcsLog(
+        projectId: String,
+        limit: Int = CoreContract.DEFAULT_VCS_LOG_LIMIT,
+    ): VcsLog = call(
+        method = "vcs.log",
+        params = CoreContract.vcsLogParams(projectId, limit),
+        serializer = VcsLog.serializer(),
+    )
+
+    /** M10：版本操作事件（`vcs.events`），newest first。 */
+    fun vcsEvents(
+        projectId: String,
+        limit: Int = CoreContract.DEFAULT_VCS_LOG_LIMIT,
+    ): VcsEvents = call(
+        method = "vcs.events",
+        params = CoreContract.vcsEventsParams(projectId, limit),
+        serializer = VcsEvents.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

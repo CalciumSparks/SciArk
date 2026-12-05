@@ -223,6 +223,8 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onEditorRefresh = { viewModel.loadEditor(force = true) },
                 onEditorSelectDraft = viewModel::selectEditorDraft,
                 onEditorSelectSection = viewModel::selectEditorSection,
+                vcs = state.vcs,
+                onVcsRefresh = { viewModel.loadVcs(force = true) },
                 onSelectModule = viewModel::selectModule,
                 onBack = viewModel::backToLaunch,
                 onLiteratureQueryChange = viewModel::setLiteratureQuery,

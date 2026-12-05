@@ -978,7 +978,34 @@ object CoreContract {
         put("draftId", draftId.trim())
     }
 
+    /** M10 `vcs.status` 参数：只读仓库状态，不触发任何 Git 写操作。 */
+    fun vcsStatusParams(projectId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+    }
+
+    /** M10 `vcs.log` 参数：newest first，limit 夹取到 1..200。 */
+    fun vcsLogParams(
+        projectId: String,
+        limit: Int = DEFAULT_VCS_LOG_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("limit", limit.coerceIn(1, MAX_VCS_LOG_LIMIT))
+    }
+
+    /** M10 `vcs.events` 参数：newest first，limit 夹取到 1..200。 */
+    fun vcsEventsParams(
+        projectId: String,
+        limit: Int = DEFAULT_VCS_LOG_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("limit", limit.coerceIn(1, MAX_VCS_LOG_LIMIT))
+    }
+
     const val MAX_BIBTEX_IDS: Int = 200
+
+    /** M10：`vcs.log` / `vcs.events` 默认条数与内核上限（超出内核返回 invalid_params）。 */
+    const val DEFAULT_VCS_LOG_LIMIT: Int = 50
+    const val MAX_VCS_LOG_LIMIT: Int = 200
 
     /** M9：`editor.listSuggestions` 默认条数与内核上限（超出内核返回 invalid_params）。 */
     const val DEFAULT_EDITOR_SUGGESTION_LIMIT: Int = 50

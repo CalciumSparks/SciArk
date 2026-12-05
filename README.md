@@ -3,7 +3,7 @@
 **从问题到成稿，把散落的研究工作收束成一条可回看的航线。**
 
 <p>
-  <strong>0.18.0</strong> · Windows / Linux / Android 三端原生客户端 ·
+  <strong>0.20.0</strong> · Windows / Linux / Android 三端原生客户端 ·
   Rust 共享内核 · 本地优先 · 证据可追溯
 </p>
 
@@ -15,7 +15,7 @@
 </p>
 
 > **单栈说明（2026-12-04）**：项目已整体迁移到三端原生客户端，仓库只保留 `core` 与
-> `platforms` 下的原生实现。当前发布版本为 `0.19.0`，共享内核 `core 0.19.0 / contract 1`。
+> `platforms` 下的原生实现。当前发布版本为 `0.20.0`，共享内核 `core 0.20.0 / contract 1`。
 > 逐项台账见 [`docs/native/PARITY.md`](docs/native/PARITY.md)。
 
 ---
@@ -77,14 +77,15 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
 | M7 | 全文能力矩阵、抓取账本与尝试记录；GTK 端到端开放获取下载、PDF 校验与文本提取 | core 10 项测试；GTK 237；Android 342；WinUI/GTK/Android 只读页；`winui-fulltext-m7.png` / `m7-fulltext.png` / `m7-fulltext-record.png` |
 | M8 | 结构化论文分析（问题/设计/样本/方向/证据/可复现性/标签、缺失不编造）与主题覆盖（缺口/声明）；WinUI 规则分析、GTK 规则分析、Android 只读 | core 18 项测试；GTK 245；Android 349；Probe 304/304；`winui-an-m8.png` / `m8-analysis.png` / `m8-analysis-detail.png` |
 | M9 | 段落诊断（长句/叠用模糊限定/套语/三项并列）、建议账本（生成、接受、拒绝、原文过期校验）、逐段溯源与事件；WinUI 生成与接受、GTK 生成与接受、Android 只读 | core 6 项测试；Probe 308/308；GTK 251；Android 356；`winui-editor-m9.png` / `winui-editor-m9-provenance.png` / `m9-editor.png` / `m9-editor-provenance.png` |
+| M10 | 课题级本地 Git：草稿导出 `.sciark/state.json`、提交、历史、差异、确认恢复与 `vcs_events`；WinUI 完整面板、GTK 完整页、Android 只读取状态与事件 | core 7 项 M10 测试；Probe 314/314；GTK 258；Android 363；`winui-versions-m10.png` / `m10-vcs.png` / `m10-versions-events.png` |
 
 **当前验证基线**：
 
-- core `0.19.0`：`cargo test --offline` **433 passed**（含 M9 段落诊断 6 项），`fmt`/`clippy` 干净。
+- core `0.20.0`：`cargo test --offline` **443 passed**（26 个套件，含 M10 版本历史 7 项），`clippy -D warnings` 干净。
 - Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` **0 警告 0 错误**；
-  Probe **308/308**（demo）、**283/283**（library-only）。
-- Linux：`cargo test --offline` **251 passed**（M9 新增 6 项），`cargo build` 0 警告。
-- Android：**356 JVM tests**，调试 APK 45,084,485 B（SHA256 `1781BA93…AFB75`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
+  Probe **314/314**（demo）、**283/283**（library-only）。
+- Linux：`cargo test --offline` **258 passed**（M10 新增 7 项），`cargo build` 0 警告。
+- Android：**363 JVM tests**，调试 APK 45,214,485 B（SHA256 `CD293F9A…D63E4DF7`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
 
 ## 仓库结构
 
@@ -218,6 +219,18 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 
 <p align="center"><sub>M8：结构化分析与主题覆盖；规则引擎在原生内核内运行，缺失字段写“未记录”而不编造（Windows / GTK / Android）</sub></p>
 
+<p align="center">
+  <img src="docs/screenshots/native/winui-versions-m10.png" width="49%" alt="WinUI 版本控制">
+  <img src="platforms/linux/sciark-gtk/screenshots/m10-vcs.png" width="49%" alt="GTK 版本控制">
+</p>
+
+<p align="center">
+  <img src="platforms/android/docs/screenshots/m10-versions.png" width="24%" alt="Android 版本状态">
+  <img src="platforms/android/docs/screenshots/m10-versions-events.png" width="24%" alt="Android 版本事件">
+</p>
+
+<p align="center"><sub>M10：课题本地 Git 的提交、差异与确认恢复；Android 只读，且在没有 Git 可执行文件时只展示事件账本（Windows / GTK / Android）</sub></p>
+
 ## 文档
 
 - 路线图与近期/中期/远期拆分：[`docs/ROADMAP-VNEXT.md`](docs/ROADMAP-VNEXT.md)
@@ -238,9 +251,10 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 
 RoadMap vNext 的六条能力线（FT 全文、AN 分类分析、ED 人机共改、GV 版本控制、LG 长文、
 BL 双语）是**原生客户端之后**的开发计划，而不是既有功能的宣传口径。当前原生客户端完成到
-M9（ED-1）：M6 落下“连接器 + 轨迹”的内核基座，M7 落下全文能力矩阵与抓取账本，M8 落下结构化
-分析与主题覆盖，M9 落下段落诊断、建议账本与逐段溯源。其余路线图能力（GV 版本控制、LG 长文、
-BL 双语）会在 `core` 新增 `vcs/longform/bilingual` 域并保持 v1 兼容后逐条落地。
+M10（GV-1）：M6 落下“连接器 + 轨迹”的内核基座，M7 落下全文能力矩阵与抓取账本，M8 落下结构化
+分析与主题覆盖，M9 落下段落诊断、建议账本与逐段溯源，M10 落下课题本地 Git 的提交、差异与确认
+恢复。其余路线图能力（LG 长文、BL 双语）会在 `core` 新增 `longform/bilingual` 域并保持 v1 兼容后
+逐条落地。
 
 ## 许可
 

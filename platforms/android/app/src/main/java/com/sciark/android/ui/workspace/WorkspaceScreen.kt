@@ -44,6 +44,7 @@ import com.sciark.android.ui.FullTextUiState
 import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LanUiState
 import com.sciark.android.ui.TraceUiState
+import com.sciark.android.ui.VcsUiState
 import com.sciark.android.ui.LiteratureUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.UpdateUiState
@@ -109,6 +110,8 @@ fun WorkspaceScreen(
     onEditorRefresh: () -> Unit,
     onEditorSelectDraft: (String) -> Unit,
     onEditorSelectSection: (String) -> Unit,
+    vcs: VcsUiState,
+    onVcsRefresh: () -> Unit,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -193,6 +196,8 @@ fun WorkspaceScreen(
                 onEditorRefresh = onEditorRefresh,
                 onEditorSelectDraft = onEditorSelectDraft,
                 onEditorSelectSection = onEditorSelectSection,
+                vcs = vcs,
+                onVcsRefresh = onVcsRefresh,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -340,6 +345,8 @@ private fun ModuleBody(
     onEditorRefresh: () -> Unit,
     onEditorSelectDraft: (String) -> Unit,
     onEditorSelectSection: (String) -> Unit,
+    vcs: VcsUiState,
+    onVcsRefresh: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -456,6 +463,11 @@ private fun ModuleBody(
             onSelectSection = onEditorSelectSection,
         )
 
+        WorkModules.vcs.id -> VcsScreen(
+            state = vcs,
+            onRefresh = onVcsRefresh,
+        )
+
         else -> PlannedModule(module)
     }
 }
@@ -570,6 +582,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.fullText.id -> "M7 只读展示 fulltext.capabilities / list / get / attempts：抓取、校验与归档在桌面端完成。"
     WorkModules.analysis.id -> "M8 只读展示 analysis.list / coverage / get：规则运行、模型精修与保存由桌面端完成。"
     WorkModules.editor.id -> "M9 只读展示 editor.diagnostics / listSuggestions / provenance：建议生成、接受/拒绝与正文写回由桌面端完成。"
+    WorkModules.vcs.id -> "M10 只读展示 vcs.status / log / events：仓库初始化、提交、差异与恢复由桌面端完成。"
     else -> "该模块将在后续里程碑接入。"
 }
 

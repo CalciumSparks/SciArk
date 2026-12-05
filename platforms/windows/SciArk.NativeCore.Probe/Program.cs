@@ -4324,6 +4324,93 @@ if (demoMode && status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------
+// GV-1: project-level local Git (core 0.20.0).
+// ---------------------------------------------------------------------------
+if (demoMode && status.IsReady)
+{
+    try
+    {
+        var vcsProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = "GV-1 版本控制演示",
+            Field = "科研工程",
+            Question = "验证 vcs.status / init / commit / log / events 契约",
+        });
+
+        var uninitialized = client.VcsStatus(vcsProject.Id);
+        Check("vcs.status reports an uninitialized repository",
+            uninitialized.Schema == "sciark-vcs@1"
+                && !uninitialized.Initialized
+                && uninitialized.Commits == 0
+                && uninitialized.RepoPath.Length > 0
+                && !uninitialized.Dirty,
+            $"schema={uninitialized.Schema} initialized={uninitialized.Initialized} "
+                + $"commits={uninitialized.Commits} git={uninitialized.GitAvailable} repo={uninitialized.RepoPath}");
+
+        if (!uninitialized.GitAvailable)
+        {
+            Console.WriteLine("  NOTE  git is not installed; vcs.init/commit/log/events checks skipped.");
+        }
+        else
+        {
+            var initialized = client.VcsInit(vcsProject.Id);
+            Check("vcs.init creates the repository and the first commit",
+                initialized.Initialized
+                    && initialized.Commits >= 1
+                    && initialized.Head is { Length: > 0 }
+                    && initialized.Branch is { Length: > 0 },
+                $"initialized={initialized.Initialized} commits={initialized.Commits} "
+                    + $"branch={initialized.Branch} head={initialized.HeadShort}");
+
+            // A no-op commit records no event, so exercise the real path first: save a draft and
+            // commit it, then verify the empty commit stays created=false.
+            client.SaveDraft(vcsProject.Id, new DraftSaveRequest
+            {
+                Title = "GV-1 演示草稿",
+                Sections =
+                [
+                    new DraftSection { Key = "intro", Title = "引言", Content = "版本控制探针草稿。" },
+                ],
+            });
+
+            var changedCommit = client.VcsCommit(vcsProject.Id, "探针草稿提交");
+            Check("vcs.commit creates a commit for changed drafts",
+                changedCommit.Created
+                    && changedCommit.Commit is not null
+                    && changedCommit.Commit.Message == "探针草稿提交"
+                    && changedCommit.Commit.Hash != initialized.Head,
+                $"created={changedCommit.Created} commit={changedCommit.Commit?.ShortHash} "
+                    + $"message={changedCommit.Commit?.Message} head={initialized.HeadShort}");
+
+            var emptyCommit = client.VcsCommit(vcsProject.Id, string.Empty);
+            Check("vcs.commit without changes returns created=false at HEAD",
+                !emptyCommit.Created
+                    && emptyCommit.Commit is not null
+                    && emptyCommit.Commit.Hash == changedCommit.Commit?.Hash,
+                $"created={emptyCommit.Created} commit={emptyCommit.Commit?.ShortHash} head={changedCommit.Commit?.ShortHash}");
+
+            var vcsLog = client.VcsLog(vcsProject.Id, 50);
+            Check("vcs.log lists at least the init commit",
+                vcsLog.Commits.Count >= 2
+                    && vcsLog.Commits[0].Hash == changedCommit.Commit?.Hash
+                    && vcsLog.Commits.Any(entry => entry.Hash == initialized.Head),
+                $"count={vcsLog.Commits.Count} first={vcsLog.Commits.FirstOrDefault()?.ShortHash}");
+
+            var vcsEvents = client.VcsEvents(vcsProject.Id, 20);
+            var eventKinds = vcsEvents.Events.Select(entry => entry.Kind).ToHashSet(StringComparer.Ordinal);
+            Check("vcs.events records init and commit events",
+                eventKinds.Contains("init") && eventKinds.Contains("commit"),
+                $"count={vcsEvents.Events.Count} kinds={string.Join(",", eventKinds)}");
+        }
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("GV-1 vcs.* RPCs are available", NativeCoreClient.IsOlderCore(ex),
+            $"code={ex.Code} message={ex.Message}");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

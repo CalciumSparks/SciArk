@@ -213,6 +213,7 @@ public sealed partial class WorkspacePage : Page
         var isFullText = module.Number == "12";
         var isAnalysis = module.Number == "13";
         var isEditor = module.Number == "14";
+        var isVcs = module.Number == "15";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
@@ -222,7 +223,8 @@ public sealed partial class WorkspacePage : Page
         FullTextPanel.Visibility = isFullText ? Visibility.Visible : Visibility.Collapsed;
         AnalysisPanel.Visibility = isAnalysis ? Visibility.Visible : Visibility.Collapsed;
         EditorPanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis || isEditor
+        VcsPanel.Visibility = isVcs ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis || isEditor || isVcs
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -280,7 +282,12 @@ public sealed partial class WorkspacePage : Page
             _ = OpenEditorPanelAsync();
         }
 
-        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis && !isEditor)
+        if (isVcs)
+        {
+            _ = OpenVcsPanelAsync();
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis && !isEditor && !isVcs)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -398,6 +405,23 @@ public sealed partial class WorkspacePage : Page
         catch (Exception ex)
         {
             EditorPanel.ShowPanelError($"写作诊断面板加载失败：{ex.Message}");
+        }
+    }
+
+    private async Task OpenVcsPanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await VcsPanel.OpenProjectAsync(_args.Project);
+        }
+        catch (Exception ex)
+        {
+            VcsPanel.ShowPanelError($"版本控制面板加载失败：{ex.Message}");
         }
     }
 

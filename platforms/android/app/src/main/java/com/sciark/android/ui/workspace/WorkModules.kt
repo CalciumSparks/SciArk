@@ -19,6 +19,7 @@ enum class ModuleStatus(val label: String) {
     M7_ACTIVE("M7 可用"),
     M8_ACTIVE("M8 可用"),
     M9_ACTIVE("M9 可用"),
+    M10_ACTIVE("M10 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -123,6 +124,15 @@ object WorkModules {
         status = ModuleStatus.SETTINGS,
     )
 
+    val vcs = WorkModule(
+        id = "vcs",
+        code = "M10",
+        title = "版本历史",
+        shortTitle = "版本",
+        description = "GV-1 课题本地 Git 版本库：仓库状态、提交记录与 init/commit/restore 事件；只读，提交与恢复在桌面端完成",
+        status = ModuleStatus.M10_ACTIVE,
+    )
+
     val all: List<WorkModule> = listOf(
         overview,
         literature,
@@ -134,6 +144,7 @@ object WorkModules {
         fullText,
         analysis,
         editor,
+        vcs,
         settings,
     )
 

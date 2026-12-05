@@ -854,6 +854,7 @@
 
                         <!-- ============================================ full text (M7) -->
                         <views:FullTextView x:Name="FullTextPanel" Visibility="Collapsed" />
+                        <views:VcsView x:Name="VcsPanel" Visibility="Collapsed" />
                         <views:AnalysisView x:Name="AnalysisPanel" Visibility="Collapsed" />
 
                         <!-- ============================================ M9 writing diagnostics -->

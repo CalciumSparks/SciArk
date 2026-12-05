@@ -297,6 +297,8 @@ fn module_page(
         super::ed::build(state, project, &inner);
     } else if info.code == "16" {
         super::an::build(state, project, &inner);
+    } else if info.code == "17" {
+        super::gv::build(state, project, &inner);
     } else if info.live {
         build_workbench(state, project, window, &inner);
     } else {

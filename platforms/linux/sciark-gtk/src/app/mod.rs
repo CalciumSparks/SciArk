@@ -7,6 +7,7 @@ mod capture;
 mod create_dialog;
 mod ed;
 mod ft;
+mod gv;
 mod launch;
 mod library;
 mod literature;
