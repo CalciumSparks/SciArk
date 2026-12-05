@@ -63,6 +63,10 @@ pub fn orchestrate(
         capture_ft(app, state, launch, dir, delay_ms, quit_after);
         return;
     }
+    if std::env::var_os("SCIARK_AN_CAPTURE").is_some() {
+        capture_an(app, state, launch, dir, delay_ms, quit_after);
+        return;
+    }
     eprintln!(
         "截图模式：等待 {delay_ms} ms 让窗口完成首帧，输出到 {}",
         dir.display()
@@ -1183,6 +1187,49 @@ fn capture_ft(
     });
 }
 
+/// M8 截图：数据目录里预先用 CLI 写入课题、文献与结构化分析，这里只打开只读页。
+fn capture_an(
+    app: &gtk::Application,
+    state: &Rc<AppState>,
+    launch: &gtk::ApplicationWindow,
+    dir: PathBuf,
+    delay_ms: u64,
+    quit_after: bool,
+) {
+    eprintln!(
+        "M8 截图模式：等待 {delay_ms} ms 首帧；输出到 {}",
+        dir.display()
+    );
+    let dir = Rc::new(dir);
+    let Some(project) = m34_project(state, launch) else {
+        eprintln!("M8 截图：拿不到课题，跳过");
+        maybe_quit(app, quit_after);
+        return;
+    };
+
+    let window = workspace::open(app, state, &project);
+    select_module(&window, "15");
+    select_analysis_paper(&window, 3);
+    let app = app.clone();
+    let window_for_shot = window.clone();
+    let dir_for_shot = dir.clone();
+    glib::timeout_add_local_once(Duration::from_millis(delay_ms + 900), move || {
+        let path = dir_for_shot.join("m8-analysis.png");
+        let app_done = app.clone();
+        let window_done = window_for_shot.clone();
+        lan_capture_retry(
+            window_for_shot,
+            path,
+            "结构化分析与主题覆盖（只读）",
+            5,
+            Rc::new(move || {
+                window_done.close();
+                maybe_quit(&app_done, quit_after);
+            }),
+        );
+    });
+}
+
 /// M4.2 截图：用真实 core 跑一个 Python 任务，依次截下表单、运行中与完成态。
 fn capture_jobs(
     app: &gtk::Application,
@@ -2279,6 +2326,18 @@ pub fn capture_fatal(app: &gtk::Application, error: &crate::backend::CoreError, 
 }
 
 /// 在侧栏 ListBox 中选中指定模块。
+/// 选中结构化分析页面里的某一行（截图自动化用）。
+fn select_analysis_paper(window: &gtk::ApplicationWindow, index: i32) {
+    let Some(list) = find_widget(window.upcast_ref(), "an-paper-list")
+        .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+    else {
+        return;
+    };
+    if let Some(row) = list.row_at_index(index) {
+        list.select_row(Some(&row));
+    }
+}
+
 fn select_module(window: &gtk::ApplicationWindow, code: &str) {
     let Some(list) = find_widget(window.upcast_ref(), "module-list")
         .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())

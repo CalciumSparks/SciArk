@@ -192,6 +192,7 @@ public static class WorkspaceModules
         new("09", "研究代理", "Agents", "AI 研究代理与后台任务队列。", "M4"),
         new("10", "计算任务", "Compute", "把项目里的 Python / R / Shell 脚本交给本机执行，跟踪日志与产物。", string.Empty),
         new("11", "连接器与轨迹", "Trace", "只读查看内核内置的外部工具连接器，以及本课题的操作与运行时间线。", string.Empty),
-        new("12", "全文获取", "Full text", "按来源查看开放获取能力，以及本课题的全文记录与抓取尝试（只读）。", string.Empty)
+        new("12", "全文获取", "Full text", "按来源查看开放获取能力，以及本课题的全文记录与抓取尝试（只读）。", string.Empty),
+        new("13", "结构化分析", "Analysis", "从题录与摘要生成结构化分析，并汇总主题覆盖（只读面；规则引擎在核心内）。", string.Empty)
     };
 }

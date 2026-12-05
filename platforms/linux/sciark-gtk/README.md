@@ -1160,3 +1160,23 @@ or register a local PDF.
   registration path still needs a GUI run. The page downloads only what the source capability
   matrix marks as open access; campus subscriptions stay manual and no account or cookie is
   stored.
+
+## M8 structured paper analysis (GTK)
+
+- Core 0.18.0 adds `analysis.get`, `analysis.run`, `analysis.save`, `analysis.list` and
+  `analysis.coverage`. Analysis is rule-based and lexical: it never invents a field, and every
+  absent sample/design/method/finding/limitation/reproducibility entry is listed in `missing`.
+- UI: `app/an.rs` (workspace module `15`) lists the papers with an analysed marker, shows one
+  card (design, stance, evidence level, replicability, sample, labels, methods, findings,
+  limitations and missing items) and renders the topic coverage table with gaps and the Markdown
+  claim underneath. The comments state that coverage is a counting aid, not a final judgement.
+- "运行规则分析" calls `analysis.run` on the real core and then refreshes the ledger; the button
+  is disabled while the call is in flight. Coverage and list calls stay read-only.
+- Verification: `cargo test --offline` **245 passed** (8 new in M8: mode/status/design labels,
+  counts, entry meta, registry and timeline decoding, live-core analysis round trip);
+  `cargo build` 0 warnings. Capture: `SCIARK_AN_CAPTURE=1 sciark-gtk --capture <dir>` opens
+  module 15 over a CLI-seeded ledger (5 papers, 4 analysed, 1 unanalysed) and writes
+  `m8-analysis.png`; it is archived at `screenshots/m8-analysis.png`.
+- Limits: the rule engine reads title, abstract and user tags only; no AI provider call is made
+  on this machine, coverage uses the first tag only (untagged papers become 未归类), and design
+  and stance recognition is keyword-driven rather than a reading of the full text.

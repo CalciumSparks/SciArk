@@ -211,6 +211,7 @@ public sealed partial class WorkspacePage : Page
         var isCompute = module.Number == "10";
         var isTrace = module.Number == "11";
         var isFullText = module.Number == "12";
+        var isAnalysis = module.Number == "13";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
@@ -218,7 +219,8 @@ public sealed partial class WorkspacePage : Page
         ComputeJobsPanel.Visibility = isCompute ? Visibility.Visible : Visibility.Collapsed;
         TracePanel.Visibility = isTrace ? Visibility.Visible : Visibility.Collapsed;
         FullTextPanel.Visibility = isFullText ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText
+        AnalysisPanel.Visibility = isAnalysis ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -266,7 +268,12 @@ public sealed partial class WorkspacePage : Page
             _ = OpenFullTextPanelAsync();
         }
 
-        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText)
+        if (isAnalysis)
+        {
+            _ = OpenAnalysisPanelAsync();
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -350,6 +357,23 @@ public sealed partial class WorkspacePage : Page
         catch (Exception ex)
         {
             FullTextPanel.ShowPanelError($"全文获取面板加载失败：{ex.Message}");
+        }
+    }
+
+    private async Task OpenAnalysisPanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await AnalysisPanel.OpenProjectAsync(_args.Project);
+        }
+        catch (Exception ex)
+        {
+            AnalysisPanel.ShowPanelError($"结构化分析面板加载失败：{ex.Message}");
         }
     }
 

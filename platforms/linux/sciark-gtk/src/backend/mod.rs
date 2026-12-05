@@ -2174,6 +2174,197 @@ pub struct FullTextFinishInput<'a> {
     pub http_status: Option<i64>,
 }
 
+/// M8：规则引擎给出的一个分析标签（`labels[]`）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisLabel {
+    /// 维度，例如 `design`、`topic`、`direction`。
+    #[serde(default)]
+    pub axis: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub confidence: f64,
+    /// `rule` 或 `manual`。
+    #[serde(default = "default_analysis_label_source")]
+    pub source: String,
+}
+
+fn default_analysis_label_source() -> String {
+    "rule".to_string()
+}
+
+fn default_analysis_design() -> String {
+    "unknown".to_string()
+}
+
+fn default_analysis_stance() -> String {
+    "unclear".to_string()
+}
+
+fn default_analysis_evidence() -> String {
+    "unknown".to_string()
+}
+
+fn default_analysis_engine() -> String {
+    "manual".to_string()
+}
+
+/// M8：一篇文献的结构化分析（规则引擎从题录与摘要生成）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperAnalysis {
+    #[serde(default)]
+    pub question: String,
+    /// `meta_analysis`、`systematic_review`、`rct`、`cohort`、`case_control`、
+    /// `cross_sectional`、`experiment`、`qualitative`、`review`、`theoretical` 或 `unknown`。
+    #[serde(default = "default_analysis_design")]
+    pub design: String,
+    #[serde(default)]
+    pub sample: String,
+    /// `supports`、`mixed`、`refutes` 或 `unclear`。
+    #[serde(default = "default_analysis_stance")]
+    pub stance: String,
+    /// `high`、`moderate`、`low` 或 `unknown`。
+    #[serde(default = "default_analysis_evidence")]
+    pub evidence: String,
+    /// `high`、`medium`、`low` 或 `unknown`。
+    #[serde(default = "default_analysis_replicability")]
+    pub replicability: String,
+    #[serde(default)]
+    pub methods: Vec<String>,
+    #[serde(default)]
+    pub findings: Vec<String>,
+    #[serde(default)]
+    pub limitations: Vec<String>,
+    #[serde(default)]
+    pub missing: Vec<String>,
+    #[serde(default)]
+    pub labels: Vec<AnalysisLabel>,
+    #[serde(default)]
+    pub confidence: f64,
+    /// `rule` 或 `manual`。
+    #[serde(default = "default_analysis_engine")]
+    pub engine: String,
+    #[serde(default)]
+    pub model: String,
+}
+
+fn default_analysis_replicability() -> String {
+    "unknown".to_string()
+}
+
+/// M8：入库的结构化分析记录。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredAnalysis {
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub project_id: String,
+    #[serde(default)]
+    pub paper_id: String,
+    #[serde(default)]
+    pub paper_title: String,
+    #[serde(default)]
+    pub analysis: PaperAnalysis,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// `analysis.get` 的返回体；没有分析时 `analysis` 为 `None`。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisResult {
+    #[serde(default)]
+    pub analysis: Option<StoredAnalysis>,
+}
+
+/// `analysis.list` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisListResult {
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub schema: String,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    #[allow(dead_code)]
+    pub total: i64,
+    #[serde(default)]
+    pub records: Vec<StoredAnalysis>,
+}
+
+/// 主题覆盖表的一行（M8）。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageRow {
+    #[serde(default)]
+    pub topic: String,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub total: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub supports: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub mixed: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub refutes: i64,
+    /// 未分析文献按“不明确”计入。
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub unclear: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub missing_analysis: i64,
+    #[serde(default)]
+    pub designs: Vec<String>,
+}
+
+/// 覆盖缺口（M8）；`kind` 为 `thin`、`no_support`、`weak_design`、
+/// `missing_analysis` 或 `no_abstract`。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageGap {
+    #[serde(default)]
+    pub topic: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
+/// `analysis.coverage` 的返回体。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageReport {
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub schema: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub project_id: String,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub total_papers: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub analyzed: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub missing_analysis: i64,
+    #[serde(default, deserialize_with = "deserialize_i64")]
+    pub no_abstract: i64,
+    #[serde(default)]
+    pub rows: Vec<CoverageRow>,
+    #[serde(default)]
+    pub gaps: Vec<CoverageGap>,
+    /// 可直接展示的覆盖率声明（Markdown）。
+    #[serde(default)]
+    pub markdown: String,
+    #[serde(default)]
+    pub generated_at: String,
+}
+
+/// `analysis.get` / `analysis.run` 的输入（M8）。
+#[derive(Debug, Clone, Copy)]
+pub struct AnalysisPaperInput<'a> {
+    pub project_id: &'a str,
+    pub paper_id: &'a str,
+}
+
 /// `projects.create` 的参数。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2472,6 +2663,52 @@ impl<T: Transport> CoreClient<T> {
             "fulltext.attempts",
             json!({ "projectId": project_id, "paperId": paper_id, "limit": limit }),
         )?)
+    }
+
+    /// M8：单篇文献的结构化分析；没有分析时 `analysis` 为 `None`。
+    pub fn analysis_get(
+        &self,
+        input: AnalysisPaperInput<'_>,
+    ) -> Result<AnalysisResult, CoreError> {
+        decode(self.call(
+            "analysis.get",
+            json!({
+                "projectId": input.project_id,
+                "paperId": input.paper_id,
+            }),
+        )?)
+    }
+
+    /// M8：运行规则分析并入库，返回最新记录。
+    pub fn analysis_run(
+        &self,
+        input: AnalysisPaperInput<'_>,
+    ) -> Result<StoredAnalysis, CoreError> {
+        decode(self.call(
+            "analysis.run",
+            json!({
+                "projectId": input.project_id,
+                "paperId": input.paper_id,
+            }),
+        )?)
+    }
+
+    /// M8：课题已入库的分析记录，新到旧；`limit` 省略时用 core 默认值。
+    pub fn analysis_list(
+        &self,
+        project_id: &str,
+        limit: Option<u32>,
+    ) -> Result<AnalysisListResult, CoreError> {
+        let mut params = json!({ "projectId": project_id });
+        if let Some(limit) = limit {
+            params["limit"] = json!(limit);
+        }
+        decode(self.call("analysis.list", params)?)
+    }
+
+    /// M8：课题的主题覆盖报告（按标签聚合，未分析按“不明确”计）。
+    pub fn analysis_coverage(&self, project_id: &str) -> Result<CoverageReport, CoreError> {
+        decode(self.call("analysis.coverage", json!({ "projectId": project_id }))?)
     }
 
     /// M2：可用文献来源（Crossref / OpenAlex；校园源在 native M2 不可用）。
@@ -4754,5 +4991,190 @@ ER  -
             .expect_err("未知任务应报错");
         assert_eq!(error.code(), Some("CORE_NOT_FOUND"));
         assert!(error.user_message().contains("任务不存在"));
+    }
+
+    #[test]
+    fn analysis_get_decodes_record_and_labels() {
+        let (client, _) = capturing_client(json!({
+            "analysis": {
+                "projectId": "p-1",
+                "paperId": "paper-1",
+                "paperTitle": "数字转型与创新绩效",
+                "analysis": {
+                    "question": "数字转型是否提升创新绩效？",
+                    "design": "rct",
+                    "sample": "120 家企业",
+                    "stance": "supports",
+                    "evidence": "moderate",
+                    "replicability": "medium",
+                    "methods": ["问卷", "回归"],
+                    "findings": ["正向效应"],
+                    "limitations": ["样本集中在制造业"],
+                    "missing": ["长期随访"],
+                    "labels": [
+                        { "axis": "topic", "label": "数字转型", "confidence": 0.82, "source": "rule" },
+                        { "axis": "direction", "label": "正向" }
+                    ],
+                    "confidence": 0.74,
+                    "engine": "rule",
+                    "model": ""
+                },
+                "updatedAt": "2026-12-01T08:00:00Z"
+            }
+        }));
+        let result = client
+            .analysis_get(AnalysisPaperInput {
+                project_id: "p-1",
+                paper_id: "paper-1",
+            })
+            .expect("应解析分析记录");
+        let stored = result.analysis.expect("应有分析");
+        assert_eq!(stored.paper_title, "数字转型与创新绩效");
+        assert_eq!(stored.analysis.design, "rct");
+        assert_eq!(stored.analysis.labels.len(), 2);
+        assert_eq!(stored.analysis.labels[0].axis, "topic");
+        assert_eq!(stored.analysis.labels[0].confidence, 0.82);
+        assert_eq!(stored.analysis.labels[1].source, "rule");
+        assert_eq!(stored.analysis.methods, vec!["问卷", "回归"]);
+        assert_eq!(stored.analysis.confidence, 0.74);
+        assert_eq!(stored.analysis.engine, "rule");
+    }
+
+    #[test]
+    fn analysis_missing_analysis_decodes_as_none() {
+        let (client, _) = capturing_client(json!({ "analysis": null }));
+        let result = client
+            .analysis_get(AnalysisPaperInput {
+                project_id: "p-1",
+                paper_id: "paper-404",
+            })
+            .expect("空分析应可解码");
+        assert!(result.analysis.is_none());
+
+        let (client, _) = capturing_client(json!({}));
+        let result = client
+            .analysis_get(AnalysisPaperInput {
+                project_id: "p-1",
+                paper_id: "paper-404",
+            })
+            .expect("缺字段应回落空分析");
+        assert!(result.analysis.is_none());
+    }
+
+    #[test]
+    fn analysis_requests_use_contract_methods_and_params() {
+        let (client, request) = capturing_client(json!({}));
+        client
+            .analysis_get(AnalysisPaperInput {
+                project_id: "p-1",
+                paper_id: "paper-1",
+            })
+            .expect("get 应解码");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "analysis.get");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "paperId": "paper-1" })
+        );
+
+        let (client, request) = capturing_client(json!({}));
+        client
+            .analysis_run(AnalysisPaperInput {
+                project_id: "p-1",
+                paper_id: "paper-1",
+            })
+            .expect("run 应解码");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "analysis.run");
+        assert_eq!(
+            sent["params"],
+            json!({ "projectId": "p-1", "paperId": "paper-1" })
+        );
+
+        let (client, request) = capturing_client(json!({}));
+        client
+            .analysis_list("p-1", Some(200))
+            .expect("list 应解码");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "analysis.list");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1", "limit": 200 }));
+
+        let (client, request) = capturing_client(json!({}));
+        client.analysis_list("p-1", None).expect("list 应解码");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+
+        let (client, request) = capturing_client(json!({}));
+        client.analysis_coverage("p-1").expect("coverage 应解码");
+        let sent: Value = serde_json::from_str(&request.borrow()).expect("请求是 JSON");
+        assert_eq!(sent["method"], "analysis.coverage");
+        assert_eq!(sent["params"], json!({ "projectId": "p-1" }));
+    }
+
+    #[test]
+    fn analysis_coverage_decodes_rows_and_gaps() {
+        let (client, _) = capturing_client(json!({
+            "schema": "sciark-analysis@1",
+            "projectId": "p-1",
+            "totalPapers": 12,
+            "analyzed": 9,
+            "missingAnalysis": 3,
+            "noAbstract": 2,
+            "rows": [{
+                "topic": "数字转型",
+                "total": 7,
+                "supports": 4,
+                "mixed": 1,
+                "refutes": 1,
+                "unclear": 1,
+                "missingAnalysis": 1,
+                "designs": ["rct", "cohort"]
+            }],
+            "gaps": [{
+                "topic": "数字转型",
+                "kind": "thin",
+                "detail": "只有 7 篇，主题证据偏薄"
+            }],
+            "markdown": "## 主题覆盖声明\n\n本课题共 12 篇文献。",
+            "generatedAt": "2026-12-01T08:00:00Z"
+        }));
+        let report = client.analysis_coverage("p-1").expect("应解析覆盖报告");
+        assert_eq!(report.total_papers, 12);
+        assert_eq!(report.analyzed, 9);
+        assert_eq!(report.missing_analysis, 3);
+        assert_eq!(report.no_abstract, 2);
+        assert_eq!(report.rows.len(), 1);
+        assert_eq!(report.rows[0].supports, 4);
+        assert_eq!(report.rows[0].missing_analysis, 1);
+        assert_eq!(report.rows[0].designs, vec!["rct", "cohort"]);
+        assert_eq!(report.gaps[0].kind, "thin");
+        assert!(report.markdown.contains("主题覆盖声明"));
+        assert_eq!(report.generated_at, "2026-12-01T08:00:00Z");
+    }
+
+    #[test]
+    fn analysis_payload_defaults_tolerate_missing_fields() {
+        let (client, _) = capturing_client(json!({
+            "analysis": {
+                "paperId": "paper-1",
+                "analysis": {}
+            }
+        }));
+        let result = client
+            .analysis_get(AnalysisPaperInput {
+                project_id: "p-1",
+                paper_id: "paper-1",
+            })
+            .expect("缺字段应回落契约默认值");
+        let stored = result.analysis.expect("记录存在");
+        assert_eq!(stored.paper_title, "");
+        assert_eq!(stored.analysis.design, "unknown");
+        assert_eq!(stored.analysis.stance, "unclear");
+        assert_eq!(stored.analysis.evidence, "unknown");
+        assert_eq!(stored.analysis.replicability, "unknown");
+        assert_eq!(stored.analysis.engine, "manual");
+        assert_eq!(stored.analysis.confidence, 0.0);
+        assert!(stored.analysis.methods.is_empty());
+        assert!(stored.analysis.labels.is_empty());
     }
 }

@@ -1,0 +1,258 @@
+<UserControl
+    x:Class="SciArk.WinUI.Views.AnalysisView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:SciArk.WinUI.Models">
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="AnalysisLabelTemplate" x:DataType="models:AnalysisLabelItem">
+            <Border Style="{StaticResource ChipBorderStyle}" Margin="0,0,6,0">
+                <TextBlock Text="{x:Bind Text}" Style="{StaticResource ChipTextStyle}" />
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="AnalysisSectionTemplate" x:DataType="models:AnalysisSectionItem">
+            <StackPanel Spacing="4" Padding="0,6">
+                <TextBlock Text="{x:Bind Title}" Style="{StaticResource SectionTitleTextStyle}" />
+                <TextBlock Text="{x:Bind Body}"
+                           Style="{StaticResource BodyTextStyle}"
+                           IsTextSelectionEnabled="True" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel Spacing="18">
+        <!-- ================================================================ header -->
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="6">
+                <TextBlock Text="结构化论文分析与主题覆盖" Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock Style="{StaticResource CaptionTextStyle}"
+                           Text="从题录与摘要生成结构化分析（问题、设计、样本、方向、证据、可复现性、标签），并按主题汇总支持 / 混合 / 否定 / 不明确与覆盖缺口。规则引擎在原生核心内运行，这里只触发与读取，不上传任何文本。" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                <Button x:Name="RefreshButton"
+                        Content="刷新"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="OnRefreshClick" />
+                <Button x:Name="RunButton"
+                        Content="运行规则分析"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        IsEnabled="False"
+                        Click="OnRunClick" />
+            </StackPanel>
+        </Grid>
+
+        <TextBlock x:Name="PanelStatusText"
+                   Style="{StaticResource CaptionTextStyle}"
+                   TextWrapping="Wrap"
+                   Text="正在读取本课题的文献、分析与主题覆盖…" />
+
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="3*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ============================================================ papers -->
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="本课题文献" Style="{StaticResource SectionTitleTextStyle}" />
+                    <TextBlock x:Name="PaperMetaText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Text="正在读取文献…" />
+                    <ListView x:Name="PaperList"
+                              SelectionMode="Single"
+                              IsItemClickEnabled="False"
+                              SelectionChanged="OnPaperSelectionChanged"
+                              MaxHeight="640">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:AnalysisPaperItem">
+                                <StackPanel Spacing="3" Padding="0,8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{x:Bind ShortId}" Style="{StaticResource MonoTextStyle}" />
+                                        <TextBlock Text="{x:Bind StatusText}"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock Text="{x:Bind Title}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind MetaText}"
+                                               Style="{StaticResource CaptionTextStyle}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock x:Name="PaperEmptyText"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Visibility="Collapsed"
+                               Text="这个课题还没有文献。先在「文献雷达」检索并收入，再回到这里运行结构化分析。" />
+                </StackPanel>
+            </Border>
+
+            <!-- ============================================================ analysis -->
+            <StackPanel Grid.Column="1" Spacing="16">
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="14">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="分析卡" Style="{StaticResource SectionTitleTextStyle}" />
+                            <TextBlock x:Name="AnalysisTitleText"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       FontWeight="SemiBold"
+                                       Text="未选择文献" />
+                            <TextBlock x:Name="AnalysisMetaText"
+                                       Style="{StaticResource MonoTextStyle}"
+                                       Text="" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="EmptyPanel" Spacing="6">
+                            <TextBlock x:Name="EmptyTitleText"
+                                       Style="{StaticResource SectionTitleTextStyle}"
+                                       Text="选择一篇文献" />
+                            <TextBlock x:Name="EmptyDetailText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Text="左侧选中的文献还没有结构化分析。点右上角「运行规则分析」，规则引擎会从题录与摘要生成一份并写入本课题。" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="DetailPanel" Spacing="14" Visibility="Collapsed">
+                            <Grid ColumnSpacing="18" RowSpacing="12">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="3">
+                                    <TextBlock Text="研究问题" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="QuestionText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="1" Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="设计" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="DesignText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="样本" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="SampleText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="2" Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="方向" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="StanceText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="证据" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="EvidenceText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="3" Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="可复现性" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="ReplicabilityText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="3" Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="置信度" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="ConfidenceText" Style="{StaticResource BodyTextStyle}" Text="—" />
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="标签" Style="{StaticResource SectionTitleTextStyle}" />
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                              HorizontalScrollMode="Auto"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              VerticalScrollMode="Disabled">
+                                    <ItemsControl x:Name="LabelList"
+                                                  ItemTemplate="{StaticResource AnalysisLabelTemplate}" />
+                                </ScrollViewer>
+                                <TextBlock x:Name="LabelEmptyText"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           Visibility="Collapsed"
+                                           Text="还没有标签。" />
+                            </StackPanel>
+
+                            <ItemsControl x:Name="SectionList"
+                                          ItemTemplate="{StaticResource AnalysisSectionTemplate}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ======================================================== coverage -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="主题覆盖" Style="{StaticResource SectionTitleTextStyle}" />
+                        <TextBlock x:Name="CoverageMetaText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Text="正在汇总主题覆盖…" />
+
+                        <ListView x:Name="CoverageRowsList"
+                                  SelectionMode="None"
+                                  IsItemClickEnabled="False"
+                                  MaxHeight="300">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:CoverageTopicItem">
+                                    <StackPanel Spacing="3" Padding="0,6">
+                                        <TextBlock Text="{x:Bind Topic}"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Bind CountsText}"
+                                                   Style="{StaticResource CaptionTextStyle}" />
+                                        <TextBlock Text="{x:Bind DesignsText}"
+                                                   Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock x:Name="CoverageEmptyText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Visibility="Collapsed"
+                                   Text="这个课题还没有可统计的文献。" />
+
+                        <TextBlock Text="缺口" Style="{StaticResource SectionTitleTextStyle}" />
+                        <TextBlock x:Name="CoverageGapsEmptyText"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Text="还没有缺口数据。" />
+                        <ListView x:Name="CoverageGapsList"
+                                  SelectionMode="None"
+                                  IsItemClickEnabled="False"
+                                  MaxHeight="220">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:CoverageGapItem">
+                                    <StackPanel Spacing="2" Padding="0,5">
+                                        <TextBlock Text="{x:Bind Title}"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Bind Detail}"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   Visibility="{x:Bind DetailVisibility}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <TextBlock Text="覆盖声明（Markdown）" Style="{StaticResource SectionTitleTextStyle}" />
+                        <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
+                            <ScrollViewer MaxHeight="240"
+                                          VerticalScrollBarVisibility="Auto"
+                                          VerticalScrollMode="Auto">
+                                <TextBlock x:Name="CoverageMarkdownText"
+                                           Style="{StaticResource MonoTextStyle}"
+                                           Text="—" />
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>
+
+

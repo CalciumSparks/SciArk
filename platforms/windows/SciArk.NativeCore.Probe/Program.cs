@@ -4190,6 +4190,95 @@ if (demoMode && status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------
+// AN-1: structured paper analysis and topic coverage (core 0.18.0).
+// ---------------------------------------------------------------------------
+if (demoMode && status.IsReady)
+{
+    try
+    {
+        var analysisProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = "AN-1 结构化分析与主题覆盖演示",
+            Field = "睡眠医学",
+            Question = "验证 analysis.* 契约与主题覆盖汇总",
+        });
+
+        // Tags reach the papers table through the RIS import path; they become coverage topics.
+        var sleepRis =
+            "TY  - JOUR\r\nTI  - Does sleep coaching improve shift-worker recovery?\r\n"
+            + "AU  - Chen, Mira\r\nPY  - 2025\r\nJO  - Sleep Health\r\n"
+            + "AB  - We used a randomized controlled trial of 180 shift workers. "
+            + "Results showed the coached group's sleep quality was significantly improved "
+            + "and their recovery scores were significantly higher. However, follow-up was short.\r\n"
+            + "DO  - 10.5555/an1-sleep\r\nER  - \r\n";
+        client.ImportRis(analysisProject.Id, sleepRis, "probe", ["sleep"]);
+
+        var trapRis =
+            "TY  - JOUR\r\nTI  - Sediment traps for microplastic flux measurements\r\n"
+            + "AU  - Silva, Ana\r\nPY  - 2022\r\nJO  - Limnology and Oceanography\r\n"
+            + "DO  - 10.5555/an1-trap\r\nER  - \r\n";
+        client.ImportRis(analysisProject.Id, trapRis, "probe", ["microplastics"]);
+
+        var analysisPapers = client.ListPapers(analysisProject.Id).Papers;
+        var sleepPaper = analysisPapers.First(paper => paper.Doi == "10.5555/an1-sleep");
+        var trapPaper = analysisPapers.First(paper => paper.Doi == "10.5555/an1-trap");
+
+        var beforeRun = client.AnalysisGet(analysisProject.Id, sleepPaper.Id);
+        Check("analysis.get returns null before the first run", beforeRun.Analysis is null);
+
+        var stored = client.AnalysisRun(analysisProject.Id, sleepPaper.Id);
+        Check("analysis.run stores a rule analysis with a topic label",
+            stored.Analysis.Engine == "rule"
+                && stored.Analysis.Design == "rct"
+                && stored.Analysis.Stance == "supports"
+                && stored.Analysis.Evidence == "high"
+                && stored.Analysis.Labels.Any(label => label.Axis == "topic" && label.Label == "sleep"),
+            $"engine={stored.Analysis.Engine} design={stored.Analysis.Design} stance={stored.Analysis.Stance} labels={stored.Analysis.Labels.Count}");
+
+        var afterRun = client.AnalysisGet(analysisProject.Id, sleepPaper.Id);
+        Check("analysis.get returns the stored analysis after run",
+            afterRun.Analysis is not null
+                && afterRun.Analysis.PaperId == sleepPaper.Id
+                && afterRun.Analysis.PaperTitle == sleepPaper.Title
+                && !string.IsNullOrWhiteSpace(afterRun.Analysis.UpdatedAt),
+            $"updatedAt={afterRun.Analysis?.UpdatedAt}");
+
+        var analyses = client.AnalysisList(analysisProject.Id, limit: 10);
+        Check("analysis.list reports the single analyzed paper",
+            analyses.Total == 1
+                && analyses.Records.Count == 1
+                && analyses.Records[0].PaperId == sleepPaper.Id,
+            $"total={analyses.Total} records={analyses.Records.Count}");
+
+        var coverage = client.AnalysisCoverage(analysisProject.Id);
+        var sleepRow = coverage.Rows.FirstOrDefault(row => row.Topic == "sleep");
+        var trapRow = coverage.Rows.FirstOrDefault(row => row.Topic == "microplastics");
+        Check("analysis.coverage counts analyzed and missing papers per topic",
+            coverage.TotalPapers == 2
+                && coverage.Analyzed == 1
+                && coverage.MissingAnalysis == 1
+                && coverage.NoAbstract == 1
+                && sleepRow is { Total: 1, Supports: 1, MissingAnalysis: 0 }
+                && sleepRow.Designs.Contains("rct")
+                && trapRow is { Total: 1, MissingAnalysis: 1 }
+                && coverage.Markdown.Contains("主题覆盖声明")
+                && coverage.Gaps.Count > 0
+                && !string.IsNullOrWhiteSpace(coverage.GeneratedAt),
+            $"papers={coverage.TotalPapers} analyzed={coverage.Analyzed} missing={coverage.MissingAnalysis} "
+                + $"rows={coverage.Rows.Count} gaps={coverage.Gaps.Count}");
+
+        var unknownCode = LanErrorCode(() => client.AnalysisGet(analysisProject.Id, trapPaper.Id + "-missing"));
+        Check("analysis.get rejects an unknown paper with not_found",
+            unknownCode == "not_found", $"code={unknownCode}");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("AN-1 analysis APIs are available", NativeCoreClient.IsOlderCore(ex),
+            $"code={ex.Code} message={ex.Message}");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

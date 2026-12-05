@@ -76,7 +76,7 @@ pub struct ModuleInfo {
 }
 
 /// 与 Electron 版侧栏一致的模块目录；M1 研究工作台、M2 文献雷达、M7 全文获取已接入。
-pub const MODULES: [ModuleInfo; 15] = [
+pub const MODULES: [ModuleInfo; 16] = [
     ModuleInfo { code: "00", name: "研究工作台", name_en: "Workbench", desc: "课题概况、今日待办与最近动作", milestone: "M1", live: true },
     ModuleInfo { code: "01", name: "研究航图", name_en: "Route map", desc: "从选题到成稿的路线、里程碑与卡点", milestone: "M2", live: false },
     ModuleInfo { code: "02", name: "文献雷达", name_en: "Literature radar", desc: "检索 Crossref / OpenAlex，筛选并收入课题", milestone: "M2", live: true },
@@ -92,6 +92,7 @@ pub const MODULES: [ModuleInfo; 15] = [
     ModuleInfo { code: "12", name: "协作网络", name_en: "LAN collaboration", desc: "局域网发现、邀请码配对与只读课题摘要", milestone: "M4", live: true },
     ModuleInfo { code: "13", name: "连接器与轨迹", name_en: "Connectors & traces", desc: "内核内置的外部工具连接器，以及本课题的运行与操作时间线", milestone: "M6", live: true },
     ModuleInfo { code: "14", name: "全文获取", name_en: "Full text", desc: "开放获取抓取、PDF 校验、文本提取与尝试记录", milestone: "M7", live: true },
+    ModuleInfo { code: "15", name: "结构化分析", name_en: "Structured analysis", desc: "规则引擎生成研究设计、方向、证据等级与主题覆盖", milestone: "M8", live: true },
 ];
 
 pub fn module(code: &str) -> ModuleInfo {
@@ -229,7 +230,7 @@ mod tests {
     #[test]
     fn modules_keep_electron_order_and_codes() {
         let codes: Vec<_> = MODULES.iter().map(|m| m.code).collect();
-        assert_eq!(codes, ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14"]);
+        assert_eq!(codes, ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15"]);
         assert!(module("00").live);
         assert!(module("06").live, "M3 写作舱已接入 native core");
         assert_eq!(module("06").name, "写作舱");
@@ -242,6 +243,10 @@ mod tests {
         assert_eq!(module("14").name_en, "Full text");
         assert_eq!(module("14").milestone, "M7");
         assert!(module("14").live, "M7 全文获取已接入 native core");
+        assert_eq!(module("15").name, "结构化分析");
+        assert_eq!(module("15").name_en, "Structured analysis");
+        assert_eq!(module("15").milestone, "M8");
+        assert!(module("15").live, "M8 结构化分析已接入 native core");
     }
 
     #[test]

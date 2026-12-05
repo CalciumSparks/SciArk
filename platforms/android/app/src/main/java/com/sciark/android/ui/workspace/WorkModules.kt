@@ -17,6 +17,7 @@ enum class ModuleStatus(val label: String) {
     M4_ACTIVE("M4 可用"),
     M6_ACTIVE("M6 可用"),
     M7_ACTIVE("M7 可用"),
+    M8_ACTIVE("M8 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -94,6 +95,15 @@ object WorkModules {
         status = ModuleStatus.M7_ACTIVE,
     )
 
+    val analysis = WorkModule(
+        id = "analysis",
+        code = "M8",
+        title = "结构化分析",
+        shortTitle = "分析",
+        description = "AN-1 结构化论文分析与主题覆盖：设计、方向、证据、可复现性和覆盖缺口；只读，规则运行与保存由桌面端完成",
+        status = ModuleStatus.M8_ACTIVE,
+    )
+
     val settings = WorkModule(
         id = "settings",
         code = "M1",
@@ -112,6 +122,7 @@ object WorkModules {
         collaboration,
         trace,
         fullText,
+        analysis,
         settings,
     )
 

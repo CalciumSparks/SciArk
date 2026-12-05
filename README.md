@@ -3,7 +3,7 @@
 **从问题到成稿，把散落的研究工作收束成一条可回看的航线。**
 
 <p>
-  <strong>0.17.0</strong> · Windows / Linux / Android 三端原生客户端 ·
+  <strong>0.18.0</strong> · Windows / Linux / Android 三端原生客户端 ·
   Rust 共享内核 · 本地优先 · 证据可追溯
 </p>
 
@@ -16,7 +16,7 @@
 
 > **单栈说明（2026-12-04）**：项目已整体迁移到三端原生客户端，旧 Electron 客户端（2.10.0）
 > 已从仓库移除，其最终状态保存在本地分支 `archive/electron-final`。当前发布版本为
-> `0.17.0`，共享内核 `core 0.17.0 / contract 1`。原生迁移的逐项台账见
+> `0.18.0`，共享内核 `core 0.18.0 / contract 1`。原生迁移的逐项台账见
 > [`docs/platform-migration/PARITY.md`](docs/platform-migration/PARITY.md)。
 
 ---
@@ -57,7 +57,7 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
   每端独立处理 UI、窗口、密钥保管与网络；当内核没有对应能力时，界面上明确标“未实现”，
   不伪造能力。
 
-## 已落地能力（M1–M5.1）
+## 已落地能力（M1–M8）
 
 | 里程碑 | 内容 | 验证 |
 | --- | --- | --- |
@@ -76,14 +76,15 @@ SciArk 不是通用聊天窗口，而是一张把研究过程串起来的工作�
 | M5.1 | 打包、版本门禁、发布清单、只读更新检查 | Windows zip、GTK tar.gz、未签名 APK；三端检查更新 |
 | M6 | 连接器注册表、外部工具审计事件、运行轨迹（内核 + WinUI/GTK/Android 只读页） | core 14 项测试；Probe 298/298；GTK 231；Android 337；`winui-trace-m6.png` / `m6-trace.png` / `m6-trace-timeline.png` |
 | M7 | 全文能力矩阵、抓取账本与尝试记录；GTK 端到端开放获取下载、PDF 校验与文本提取 | core 10 项测试；GTK 237；Android 342；WinUI/GTK/Android 只读页；`winui-fulltext-m7.png` / `m7-fulltext.png` / `m7-fulltext-record.png` |
+| M8 | 结构化论文分析（问题/设计/样本/方向/证据/可复现性/标签、缺失不编造）与主题覆盖（缺口/声明）；WinUI 规则分析、GTK 规则分析、Android 只读 | core 18 项测试；GTK 245；Android 349；Probe 304/304；`winui-an-m8.png` / `m8-analysis.png` / `m8-analysis-detail.png` |
 
 **当前验证基线**：
 
-- core `0.17.0`：`cargo test --offline` **402 passed**（含 M7 全文账本 10 项），`fmt`/`clippy` 干净。
+- core `0.18.0`：`cargo test --offline` **420 passed**（含 M8 分析 18 项），`fmt`/`clippy` 干净。
 - Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` **0 警告 0 错误**；
-  Probe **298/298**（demo）、**283/283**（library-only）。
-- Linux：`cargo test --offline` **237 passed**（M7 新增 6 项），`cargo build` 0 警告。
-- Android：**342 JVM tests**，调试 APK 44,709,381 B（SHA256 `9FBD76A5…B0E152`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
+  Probe **304/304**（demo）、**283/283**（library-only）。
+- Linux：`cargo test --offline` **245 passed**（M8 新增 8 项），`cargo build` 0 警告。
+- Android：**349 JVM tests**，调试 APK 44,929,285 B（SHA256 `7C1998F6…92971`），release APK 29,612,829 B（仍未签名，SHA256 `80A5ECD8…3A3A8`）。
 
 ## 仓库结构
 
@@ -202,6 +203,18 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 </p>
 <p align="center"><sub>M7：来源能力矩阵、全文记录与抓取尝试（Windows / GTK / Android）</sub></p>
 
+<p align="center">
+  <img src="docs/screenshots/native/winui-an-m8.png" width="49%" alt="WinUI 结构化分析">
+  <img src="platforms/linux/sciark-gtk/screenshots/m8-analysis.png" width="49%" alt="GTK 结构化分析">
+</p>
+
+<p align="center">
+  <img src="platforms/android/docs/screenshots/m8-analysis.png" width="24%" alt="Android 主题覆盖">
+  <img src="platforms/android/docs/screenshots/m8-analysis-detail.png" width="24%" alt="Android 分析详情">
+</p>
+
+<p align="center"><sub>M8：结构化分析与主题覆盖；规则引擎在原生内核内运行，缺失字段写“未记录”而不编造（Windows / GTK / Android）</sub></p>
+
 ## 文档
 
 - 路线图与近期/中期/远期拆分：[`docs/ROADMAP-VNEXT.md`](docs/ROADMAP-VNEXT.md)
@@ -219,7 +232,9 @@ APK：`platforms\android\app\build\outputs\apk\debug\app-debug.apk`。
 
 RoadMap vNext 的六条能力线（FT 全文、AN 分类分析、ED 人机共改、GV 版本控制、LG 长文、
 BL 双语）是**原生客户端之后**的开发计划，而不是既有功能的宣传口径。当前原生客户端完成到
-M5.1，并在 M6 落下“连接器 + 轨迹”的第一段内核基座；其余路线图能力会在 `core` 新增 `vcs/longform/bilingual/editor` 域并保持 v1 兼容后逐条落地。
+M8：M6 落下“连接器 + 轨迹”的内核基座，M7 落下全文能力矩阵与抓取账本，M8 落下结构化分析与主题覆盖；
+其余路线图能力（ED 人机共改、GV 版本控制、LG 长文、BL 双语）会在 `core` 新增
+`vcs/longform/bilingual/editor` 域并保持 v1 兼容后逐条落地。
 Electron 时期验证过的 FT-1/GV-1/AN-1 原型已随旧客户端退役，仅保留在归档分支，不再作为产品功能。
 
 ## 许可

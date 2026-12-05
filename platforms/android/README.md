@@ -1130,3 +1130,21 @@ unsigned release；只有 release 构建整体失败才回退 debug。版本以 
   截图 `docs/screenshots/m7-fulltext.png`、`m7-fulltext-record.png`。
 - 边界：Android 不下载也不归档，全文只能由桌面端抓取后随数据库同步；校园来源标记为人工，
   不保存账号或 cookie。
+
+## 结构化分析（M8）
+
+新增只读页 `M8 分析`：`data/AnalysisContracts.kt` 解码 `analysis.list` / `analysis.get` /
+`analysis.coverage`，`ui/AnalysisFormat.kt` 负责设计、方向、证据、可复现性、缺口类型与置信度的中文
+映射，`ui/workspace/AnalysisScreen.kt` 展示主题覆盖（总数、已分析、无摘要、缺口）与文献卡片
+（问题/设计/样本/方向/证据/标签/方法/发现/局限/缺失项）。
+
+- 验证：`gradlew testDebugUnitTest assembleDebug` 成功，**33 套件 / 349 用例 / 0 失败**
+  （新增 `AnalysisContractsTest` 7 项）；调试 APK 44,929,285 B，SHA256
+  `7C1998F6151F8F47B75805083ADC89B5C5406AAE942EA9190A864D33BDF92971`；JNI 同步为 core 0.18.0
+  （arm64 13,952,944 B、x86_64 13,957,752 B）。
+- 设备证据：模拟器 API 35，用 CLI 种子库（项目「结构化分析演示」，5 篇、4 篇已分析）替换应用数据库后，
+  页面显示「共 5 篇 · 已分析 4 · 未分析 1 · 无摘要 1 · 缺口 6 条」，卡片显示正念 RCT 的 n=80 与
+  rct/mindfulness/supports/students/high；截图 `docs/screenshots/m8-analysis.png`、
+  `m8-analysis-detail.png`。
+- 边界：Android 只读，不运行规则分析、不写 `paper_analyses`，也不调用模型；分析结果由桌面端生成后
+  随课题库同步；覆盖度按首个标签分组，未分析文献计入缺口。

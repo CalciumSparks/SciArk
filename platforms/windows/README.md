@@ -867,7 +867,25 @@ Release 构建不包含这些分支。
   core 0.17.0（18,366,741 B，SHA256 `765315E5…240701`）载入后，用真实 core 写入的演示课题
   「全文获取验证项目」跑通页面，截图 `docs/screenshots/native/winui-fulltext-m7.png`（12 个来源：开放全文 1 · 混合 2 · 仅题录 9；记录 `fe024294`
   已入库，15 页 / 887 字 / 尝试 2 次，尝试包含 1 次 HTTP 503 失败与 1 次成功）。
-- Probe 仍为 298/298（demo）、283/283（library-only），未新增 M7 probe 检查；本页的端到端证据是
-  上面两张真实 core 截图。
+- Probe 为 304/304（demo）、283/283（library-only）；本页的端到端证据是上面两张真实 core 截图。
 - 边界：只读；下载、校验与归档由桌面工作流完成，WinUI 的抓取入口尚未实现；不展示全文正文，
   也不把摘要冒充全文。
+
+## 结构化分析（M8）
+
+工作区新增模块 `13`「结构化分析」：`SciArk.NativeCore/AnalysisContracts.cs` 与
+`NativeCoreClient.Analysis.cs` 封装 `analysis.get` / `analysis.run` / `analysis.list` /
+`analysis.coverage`；`Views/AnalysisView.xaml` 左栏列出本课题文献（已分析/未分析），右栏展示
+研究问题、研究设计、样本、方向、证据等级、可复现性、标签、方法/发现/局限与缺失项，底部是主题
+覆盖表、缺口清单和 Markdown 声明。
+
+- 「运行规则分析」调用真实的 `analysis.run` 并把结果写回课题库；运行期间按钮禁用，失败时在
+  面板内显示错误。WinUI 不调用 `analysis.save`，也不调用任何模型供应商。
+- 验证：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；
+  Probe demo **304/304**（新增 6 项：空记录、run/get/list、coverage 行与缺口、Markdown 非空、
+  未知论文 `not_found`），library-only 283/283；core 0.18.0（18,649,868 B，SHA256
+  `5cd1c8a2…69c70e`）。
+- 截图：`docs/screenshots/native/winui-an-m8.png` 与 `winui-an-m8-detail.png`（5 篇文献、4 篇已分析、
+  1 篇未分析；详情为「正念训练与学生焦虑」样本 n=80、标签 rct/mindfulness/supports/students/high）。
+- 边界：规则分析只读题目、摘要与用户标签，不做全文理解；覆盖度按首个标签分组；未分析文献计入
+  「不明确」与缺口；Android/GTK 的分析结果由同一 core 账本提供，跨端不合并标签。

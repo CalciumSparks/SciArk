@@ -928,6 +928,26 @@ object CoreContract {
         put("limit", limit.coerceIn(1, MAX_FULLTEXT_LIMIT))
     }
 
+    /** M8 `analysis.get` 参数；未分析的文献由内核返回 `{analysis: null}` 而不是错误。 */
+    fun analysisGetParams(projectId: String, paperId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("paperId", paperId.trim())
+    }
+
+    /** M8 `analysis.list` 参数：newest first，limit 夹取到 1..100。 */
+    fun analysisListParams(
+        projectId: String,
+        limit: Int = DEFAULT_ANALYSIS_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("limit", limit.coerceIn(1, MAX_ANALYSIS_LIMIT))
+    }
+
+    /** M8 `analysis.coverage` 参数：内核按首个人工标签聚合本课题全部文献。 */
+    fun analysisCoverageParams(projectId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+    }
+
     const val MAX_BIBTEX_IDS: Int = 200
 
     /** M7：`fulltext.list` 默认条数与内核上限（超出内核返回 invalid_params）。 */
@@ -936,6 +956,10 @@ object CoreContract {
 
     /** M7：`fulltext.attempts` 默认条数。 */
     const val DEFAULT_FULLTEXT_ATTEMPTS_LIMIT: Int = 20
+
+    /** M8：`analysis.list` 默认条数与内核上限（超出内核返回 invalid_params）。 */
+    const val DEFAULT_ANALYSIS_LIMIT: Int = 50
+    const val MAX_ANALYSIS_LIMIT: Int = 100
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */

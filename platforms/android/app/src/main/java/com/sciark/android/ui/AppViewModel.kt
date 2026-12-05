@@ -83,9 +83,11 @@ import com.sciark.android.data.LanUdpTransport
 import com.sciark.android.data.LanVaultException
 import com.sciark.android.data.AndroidLanUdpTransport
 import com.sciark.android.data.ConnectorSpec
+import com.sciark.android.data.CoverageReport
 import com.sciark.android.data.FullTextAttempt
 import com.sciark.android.data.FullTextRecord
 import com.sciark.android.data.FullTextSourceCapability
+import com.sciark.android.data.StoredAnalysis
 import com.sciark.android.data.TraceEntry
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.RisFiles
@@ -226,6 +228,9 @@ class AppViewModel(
 
     /** M7：全文能力与记录的加载令牌，避免换项目后旧响应覆盖新项目。 */
     private var fullTextLoadToken: Int = 0
+
+    /** M8：结构化分析与覆盖报告的加载令牌，避免换项目后旧响应覆盖新项目。 */
+    private var analysisLoadToken: Int = 0
     private var lanSummaryToken: Int = 0
 
     /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
@@ -291,6 +296,8 @@ class AppViewModel(
             jobs = JobsUiState(projectId = project.id),
             // M7：全文记录同样按项目隔离，换项目清空，进入模块时再读取。
             fullText = FullTextUiState(projectId = project.id),
+            // M8：结构化分析与覆盖报告按项目隔离，换项目清空后重新读取。
+            analysis = AnalysisUiState(projectId = project.id),
         )
         loadStoredPapers(project.id)
         loadDrafts(project.id)
@@ -437,6 +444,10 @@ class AppViewModel(
         if (moduleId == WorkModules.fullText.id) {
             // M7：全文能力与记录只读；抓取、校验与归档由桌面端完成。
             loadFullText()
+        }
+        if (moduleId == WorkModules.analysis.id) {
+            // M8：结构化分析与主题覆盖只读；规则运行与保存由桌面端完成。
+            loadAnalysis()
         }
     }
 
@@ -613,6 +624,125 @@ class AppViewModel(
             selectedPaperId = selectedPaperId,
             selectedRecord = record.await() ?: records.firstOrNull { it.paperId == selectedPaperId },
             attempts = attempts.await().attempts,
+        )
+    }
+
+    /**
+     * M8：读取本课题的结构化分析列表与主题覆盖报告（只读）。
+     *
+     * `analysis.list` 与 `analysis.coverage` 并发；随后为上次选中或第一条已分析文献取
+     * `analysis.get`。覆盖报告在文献库为空时内核会返回 not_found，此时保留列表并如实
+     * 标注覆盖读取失败的原因，不伪造计数。Android 不调用 `analysis.run` /
+     * `analysis.save`，也不请求任何模型。
+     */
+    fun loadAnalysis(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.analysis
+        if (current.loading && !force) return
+        if (!force && current.loaded && current.projectId == projectId) return
+        analysisLoadToken += 1
+        val token = analysisLoadToken
+        _state.value = _state.value.copy(
+            analysis = current.copy(projectId = projectId, loading = true, error = null),
+        )
+        val preferredPaperId = current.selectedPaperId
+            .takeIf { current.projectId == projectId }
+            .orEmpty()
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { loadAnalysisBundle(projectId, preferredPaperId) }
+            }
+            if (token != analysisLoadToken) return@launch
+            result.onSuccess { bundle ->
+                _state.value = _state.value.copy(
+                    analysis = AnalysisUiState(
+                        projectId = projectId,
+                        coverage = bundle.coverage,
+                        records = bundle.records,
+                        total = bundle.total,
+                        selectedPaperId = bundle.selectedPaperId,
+                        selected = bundle.selected,
+                        coverageError = bundle.coverageError,
+                        loaded = true,
+                    ),
+                )
+            }.onFailure { failure ->
+                // 失败时保留空状态并如实展示原因，绝不伪造分析或计数。
+                _state.value = _state.value.copy(
+                    analysis = AnalysisUiState(
+                        projectId = projectId,
+                        loaded = false,
+                        error = describe(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** M8：展开某篇文献的结构化分析；没有记录时保留列表里已有的内容。 */
+    fun selectAnalysisPaper(paperId: String) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val id = paperId.trim()
+        if (projectId.isBlank() || id.isBlank()) return
+        analysisLoadToken += 1
+        val token = analysisLoadToken
+        val current = _state.value.analysis
+        _state.value = _state.value.copy(
+            analysis = current.copy(
+                projectId = projectId,
+                selectedPaperId = id,
+                selected = current.records.firstOrNull { it.paperId == id },
+                error = null,
+            ),
+        )
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.analysisGet(projectId, id) }
+            }
+            if (token != analysisLoadToken) return@launch
+            result.onSuccess { record ->
+                val state = _state.value.analysis
+                _state.value = _state.value.copy(
+                    analysis = state.copy(
+                        selected = record ?: state.selected,
+                        error = null,
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    analysis = _state.value.analysis.copy(error = describe(failure)),
+                )
+            }
+        }
+    }
+
+    /** M8：并发取 list + coverage，再取选中文献的 get（get 失败时回落到列表记录）。 */
+    private suspend fun loadAnalysisBundle(
+        projectId: String,
+        preferredPaperId: String,
+    ): AnalysisBundle = coroutineScope {
+        val list = async { repository.analysisList(projectId, limit = CoreContract.MAX_ANALYSIS_LIMIT) }
+        val coverage = async { runCatching { repository.analysisCoverage(projectId) } }
+        val listed = list.await()
+        val coverageResult = coverage.await()
+        val selectedPaperId = preferredPaperId
+            .takeIf { id -> listed.records.any { it.paperId == id } }
+            ?: listed.records.firstOrNull()?.paperId
+            .orEmpty()
+        val detail = if (selectedPaperId.isEmpty()) {
+            null
+        } else {
+            runCatching { repository.analysisGet(projectId, selectedPaperId) }.getOrNull()
+        }
+        AnalysisBundle(
+            coverage = coverageResult.getOrNull(),
+            coverageError = coverageResult.exceptionOrNull()?.let { describe(it) },
+            total = listed.total,
+            records = listed.records,
+            selectedPaperId = selectedPaperId,
+            selected = detail ?: listed.records.firstOrNull { it.paperId == selectedPaperId },
         )
     }
 
@@ -5006,6 +5136,8 @@ data class AppUiState(
     val trace: TraceUiState = TraceUiState(),
     /** M7：全文来源能力矩阵与本课题记录（只读）。 */
     val fullText: FullTextUiState = FullTextUiState(),
+    /** M8：结构化分析与主题覆盖（只读）。 */
+    val analysis: AnalysisUiState = AnalysisUiState(),
 )
 
 data class LaunchUiState(
@@ -5172,6 +5304,37 @@ private data class FullTextBundle(
     val selectedPaperId: String = "",
     val selectedRecord: FullTextRecord? = null,
     val attempts: List<FullTextAttempt> = emptyList(),
+)
+
+/**
+ * M8 结构化分析与主题覆盖的界面状态。
+ *
+ * [coverage] 来自 `analysis.coverage`，[records] 与 [total] 来自 `analysis.list`，
+ * [selected] 来自 `analysis.get`（或列表里已带的分析）。[coverageError] 单独记录
+ * 覆盖报告读取失败的原因：文献库为空时内核会返回 not_found，列表仍应可用。
+ * Android 只读：不运行规则引擎、不保存、不调用模型。
+ */
+data class AnalysisUiState(
+    val projectId: String = "",
+    val coverage: CoverageReport? = null,
+    val coverageError: String? = null,
+    val records: List<StoredAnalysis> = emptyList(),
+    val total: Long = 0,
+    val selectedPaperId: String = "",
+    val selected: StoredAnalysis? = null,
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+)
+
+/** M8：一次加载的结果包，只用于把 IO 结果送回主线程组装状态。 */
+private data class AnalysisBundle(
+    val coverage: CoverageReport?,
+    val coverageError: String?,
+    val total: Long,
+    val records: List<StoredAnalysis>,
+    val selectedPaperId: String = "",
+    val selected: StoredAnalysis? = null,
 )
 
 /**

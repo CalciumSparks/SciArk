@@ -542,6 +542,32 @@ class ProjectRepository(
         serializer = FullTextAttemptsResult.serializer(),
     )
 
+    // ── M8：结构化分析与主题覆盖（只读；运行与保存由桌面端完成） ───────────────
+
+    /** M8：单篇文献的结构化分析；内核返回 `{analysis: null}` 表示尚未分析。 */
+    fun analysisGet(projectId: String, paperId: String): StoredAnalysis? = call(
+        method = "analysis.get",
+        params = CoreContract.analysisGetParams(projectId, paperId),
+        serializer = AnalysisResult.serializer(),
+    ).analysis
+
+    /** M8：本课题已保存的分析，按 updatedAt 倒序。 */
+    fun analysisList(
+        projectId: String,
+        limit: Int = CoreContract.DEFAULT_ANALYSIS_LIMIT,
+    ): AnalysisListResult = call(
+        method = "analysis.list",
+        params = CoreContract.analysisListParams(projectId, limit),
+        serializer = AnalysisListResult.serializer(),
+    )
+
+    /** M8：主题覆盖报告（计数、缺口与 Markdown 声明）。 */
+    fun analysisCoverage(projectId: String): CoverageReport = call(
+        method = "analysis.coverage",
+        params = CoreContract.analysisCoverageParams(projectId),
+        serializer = CoverageReport.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

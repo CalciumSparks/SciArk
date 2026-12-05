@@ -854,6 +854,7 @@
 
                         <!-- ============================================ full text (M7) -->
                         <views:FullTextView x:Name="FullTextPanel" Visibility="Collapsed" />
+                        <views:AnalysisView x:Name="AnalysisPanel" Visibility="Collapsed" />
 
                         <!-- ============================================ placeholder -->
                         <StackPanel x:Name="PlaceholderPanel" Spacing="16" Visibility="Collapsed">

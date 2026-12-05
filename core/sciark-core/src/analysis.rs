@@ -481,7 +481,20 @@ fn extract_sample(text: &str) -> Option<String> {
             }
         }
     }
-    for marker in [" participants", " patients", " subjects", " adults", " children", " samples"] {
+    for marker in [
+        " participants",
+        " patients",
+        " subjects",
+        " adults",
+        " children",
+        " students",
+        " workers",
+        " volunteers",
+        " teachers",
+        " mice",
+        " rats",
+        " samples",
+    ] {
         if let Some(index) = lower.find(marker) {
             let head = &lower[..index];
             let digits: String = head
@@ -1175,6 +1188,13 @@ mod tests {
         assert_eq!(analysis.replicability, "medium");
         assert!(analysis.labels.iter().any(|label| label.axis == "topic" && label.label == "sleep"));
         assert!(analysis.missing.is_empty(), "unexpected missing: {:?}", analysis.missing);
+    }
+
+    #[test]
+    fn extract_sample_reads_student_counts() {
+        assert_eq!(extract_sample("We randomized 80 students."), Some("n = 80".to_string()));
+        assert_eq!(extract_sample("A cohort of 300 patients was followed."), Some("n = 300".to_string()));
+        assert_eq!(extract_sample("No numeric detail here."), None);
     }
 
     #[test]

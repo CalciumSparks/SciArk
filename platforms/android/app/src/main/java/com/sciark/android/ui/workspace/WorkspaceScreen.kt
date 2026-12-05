@@ -38,6 +38,7 @@ import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.ui.AiUiState
 import com.sciark.android.ui.CampusUiState
+import com.sciark.android.ui.AnalysisUiState
 import com.sciark.android.ui.FullTextUiState
 import com.sciark.android.ui.JobsUiState
 import com.sciark.android.ui.LanUiState
@@ -100,6 +101,9 @@ fun WorkspaceScreen(
     fullText: FullTextUiState,
     onFullTextRefresh: () -> Unit,
     onFullTextSelect: (String) -> Unit,
+    analysis: AnalysisUiState,
+    onAnalysisRefresh: () -> Unit,
+    onAnalysisSelect: (String) -> Unit,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -177,6 +181,9 @@ fun WorkspaceScreen(
                 fullText = fullText,
                 onFullTextRefresh = onFullTextRefresh,
                 onFullTextSelect = onFullTextSelect,
+                analysis = analysis,
+                onAnalysisRefresh = onAnalysisRefresh,
+                onAnalysisSelect = onAnalysisSelect,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -317,6 +324,9 @@ private fun ModuleBody(
     fullText: FullTextUiState,
     onFullTextRefresh: () -> Unit,
     onFullTextSelect: (String) -> Unit,
+    analysis: AnalysisUiState,
+    onAnalysisRefresh: () -> Unit,
+    onAnalysisSelect: (String) -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -418,6 +428,12 @@ private fun ModuleBody(
             state = fullText,
             onRefresh = onFullTextRefresh,
             onSelectPaper = onFullTextSelect,
+        )
+
+        WorkModules.analysis.id -> AnalysisScreen(
+            state = analysis,
+            onRefresh = onAnalysisRefresh,
+            onSelectPaper = onAnalysisSelect,
         )
 
         else -> PlannedModule(module)
@@ -532,6 +548,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.collaboration.id -> "协作与审阅将在后续里程碑提供；当前只保留导航入口。"
     WorkModules.trace.id -> "M6 只读展示 connector.registry 与 trace.timeline：不启动运行、不记录事件、不打开外部工具。"
     WorkModules.fullText.id -> "M7 只读展示 fulltext.capabilities / list / get / attempts：抓取、校验与归档在桌面端完成。"
+    WorkModules.analysis.id -> "M8 只读展示 analysis.list / coverage / get：规则运行、模型精修与保存由桌面端完成。"
     else -> "该模块将在后续里程碑接入。"
 }
 
