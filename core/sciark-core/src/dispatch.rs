@@ -23,6 +23,7 @@ use crate::connectors;
 use crate::fulltext;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::editor;
+use crate::longform;
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
 use crate::jobs::{
@@ -1175,6 +1176,85 @@ impl Core {
                 require_project(self, &conn, &project_id)?;
                 let result = vcs::events(&conn, &project_id, input.limit)?;
                 to_value(&result, "version events")
+            }
+            "longform.get" => {
+                let input: longform::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.get params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::get(&conn, input)?;
+                to_value(&result, "longform blueprint")
+            }
+            "longform.build" => {
+                let input: longform::BuildParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.build params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::build(&conn, input)?;
+                to_value(&result, "longform blueprint")
+            }
+            "longform.save" => {
+                let input: longform::SaveParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.save params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::save(&conn, input)?;
+                to_value(&result, "longform blueprint")
+            }
+            "longform.chapter" => {
+                let input: longform::ChapterParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.chapter params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::chapter(&conn, input)?;
+                to_value(&result, "longform chapter")
+            }
+            "longform.digest" => {
+                let input: longform::DigestParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.digest params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::digest(&conn, input)?;
+                to_value(&result, "longform digest")
+            }
+            "longform.digests" => {
+                let input: longform::DigestsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.digests params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::digests(&conn, input)?;
+                to_value(&result, "longform digests")
+            }
+            "longform.progress" => {
+                let input: longform::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid longform.progress params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::progress(&conn, input)?;
+                to_value(&result, "longform progress")
             }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;

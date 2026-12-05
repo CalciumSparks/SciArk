@@ -1829,3 +1829,51 @@ Semantics:
   database is not an exact replica of the commit.
 - Timestamps and authors come from Git configuration passed on the command line; they are not
   identities or signatures.
+## M11 - long-form blueprint, chapter contracts and digests (0.21.0)
+
+`longform.get`, `longform.build`, `longform.save`, `longform.chapter`, `longform.digest`,
+`longform.digests` and `longform.progress` add the LG-1 planning skeleton. A blueprint is a plan,
+never generated prose.
+
+### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `longform.get` | `{ projectId }` | `{ blueprint: Blueprint \| null }` |
+| `longform.build` | `{ projectId, draftId?, title?, targetWords? }` | `{ blueprint }` |
+| `longform.save` | `{ projectId, title, draftId?, volumes[], chapters[] }` | `{ blueprint }` |
+| `longform.chapter` | `{ projectId, chapterId, status?, targetWords?, purpose?, note?, evidence? }` | `{ chapter, updatedAt }` |
+| `longform.digest` | `{ projectId, chapterId, summary, citations?, words?, markDone? }` | `{ digest, chapter, updatedAt }` |
+| `longform.digests` | `{ projectId, chapterId?, limit? }` | `{ digests[] }` |
+| `longform.progress` | `{ projectId }` | `{ schema, built, chapters, planned, drafting, done, words, targetWords, percent, evidence, nextChapter?, updatedAt }` |
+
+### Semantics
+
+- `build` reads the newest draft (or `draftId`) and creates one chapter per draft section, one
+  `main` volume, a target of `wordCount * 2` clamped to 100..20,000, and a default evidence budget
+  of 5 papers / 3 citations / 1 figure. Without a draft it creates a single `正文` chapter with
+  3,000 words. It never invents a section, citation or result.
+- `save` validates the whole plan: 1..12 volumes, 1..200 chapters, unique ids, `volumeId` must
+  reference a volume, status in `planned|drafting|done`, targets 100..200,000, budgets 0..2,000,000,
+  titles 1..200 characters. Invalid input is `invalid_params` and nothing is written.
+- `chapter` is a partial update; omitted fields keep their stored values.
+- `digest` appends an immutable checkpoint, raises the chapter's `words` to the supplied value
+  (never lowers it) and marks the chapter `done` only with `markDone: true`. It does not rewrite
+  draft text.
+- `progress` totals words against plan targets (`percent` is clamped to 0..100) and returns the
+  first unfinished chapter as `nextChapter` for resume. An unbuilt plan returns `built: false` and
+  zeroed counters.
+
+### Tables
+
+`longform_blueprints(project_id PK, payload, created_at, updated_at)` stores the blueprint JSON.
+`longform_digests(id, project_id, chapter_id, summary, citations, words, created_at)` is append-only.
+
+### Honest boundaries
+
+- LG-1 plans and checkpoints only: it does not write, compile or typeset chapters, and `percent`
+  is plan progress, not a claim about manuscript quality.
+- Evidence budgets are targets supplied by the plan or the default; the core does not verify that
+  the papers or citations exist.
+- There is no cross-check between a chapter's `sectionKey` and the current draft: renaming a
+  section does not migrate the blueprint.

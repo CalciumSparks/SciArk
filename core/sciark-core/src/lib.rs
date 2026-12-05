@@ -34,6 +34,7 @@ pub mod jobs;
 pub mod lan;
 pub mod latex;
 pub mod literature;
+pub mod longform;
 pub mod model;
 pub mod papers;
 pub mod paths;
