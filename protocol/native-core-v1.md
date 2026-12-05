@@ -1778,3 +1778,52 @@ Tables are created lazily. Timestamps are ISO-8601 UTC.
 - Accepted text is attributed to the suggestion ledger; the core does not claim to distinguish
   AI text from human text beyond the recorded provenance values.
 - This layer is not a plagiarism check, an AI detector or a peer review.
+
+## M10 - project-local version history (GV-1)
+
+Seven methods expose a local Git repository per project. The repository lives at
+`<dataDir>/vcs/<projectId>`; the only tracked path is `.sciark/state.json`, a JSON export of the
+project's drafts (id, title, sections, LaTeX source, template id, created/updated timestamps).
+The database, attachments, exports, snapshots and keys are ignored and never staged. Nothing is
+pushed, uploaded or shared: this is a local safety net.
+
+```
+vcs.status   {projectId}                      -> {schema:"sciark-vcs@1", repoPath, gitAvailable,
+                                                  initialized, branch, head, headShort, headMessage,
+                                                  headAt, dirty, commits}
+vcs.init     {projectId, author?}             -> status (creates the repository, .gitignore,
+                                                  first commit "初始化版本库" and an audit event)
+vcs.commit   {projectId, message?, author?}   -> {created, commit}
+vcs.log      {projectId, limit?}              -> {commits:[{hash, shortHash, message, author, at}]}
+vcs.diff     {projectId, hash}                -> {hash, patch, truncated}
+vcs.restore  {projectId, hash, confirm, author?}
+                                              -> {restored, hash, drafts, safetyCommit, commit}
+vcs.events   {projectId, limit?}              -> {events:[{eventId, kind, hash, message, createdAt}]}
+```
+
+Semantics:
+
+- `commit` rewrites the export, stages exactly `.sciark/state.json`, and returns
+  `created:false` with the current head when the export is byte-identical to the last commit.
+  Messages default to "版本快照" and are capped at 300 characters (newlines become spaces).
+- `restore` requires `confirm:true`; an unknown or ambiguous hash is `not_found`. If the working
+  tree is dirty it first creates a safety commit ("恢复前自动提交"). It then reads
+  `.sciark/state.json` from that commit, validates the schema and project id, upserts every draft
+  it contains inside one transaction and commits "恢复到 <short>". Drafts created after the
+  commit are **not deleted**, and the citation ledger is untouched — a restore is additive, never
+  a database rollback.
+- `diff` shows only the state file, capped at 20,000 characters with `truncated:true`.
+- Git is executed directly (no shell), with `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`; a missing
+  Git binary is `invalid_params` with an explicit message. All Git failures keep the core error
+  envelope and never panic.
+- `vcs_events` records init/commit/restore rows (event id, kind, hash, message, timestamp).
+
+### Honest boundaries
+
+- GV-1 versions drafts only; papers, analyses, annotations, suggestions and settings are not in
+  the snapshot. It is not a backup, not a sync service and not a merge tool (no branches, no
+  conflict resolution, no remote, no push).
+- A restore recreates the drafts recorded at that commit but leaves later drafts in place, so the
+  database is not an exact replica of the commit.
+- Timestamps and authors come from Git configuration passed on the command line; they are not
+  identities or signatures.

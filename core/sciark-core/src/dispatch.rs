@@ -45,6 +45,7 @@ use crate::storage::attach_storage_data;
 use crate::store::Store;
 use crate::templates;
 use crate::update;
+use crate::vcs;
 use crate::versions::{self, ListVersionsParams, RestoreParams, SnapshotParams};
 
 /// Crate version reported by `core.version` and `sciark_core_version()`.
@@ -1053,6 +1054,127 @@ impl Core {
                 require_project(self, &conn, &project_id)?;
                 let result = editor::events(&conn, input)?;
                 to_value(&result, "editor events")
+            }
+            "vcs.status" => {
+                let input: vcs::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid vcs.status params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::status(&conn, &self.paths().data_dir, &project_id)?;
+                to_value(&result, "version status")
+            }
+            "vcs.init" => {
+                let input: vcs::InitParams = serde_json::from_value(params)
+                    .map_err(|err| CoreError::invalid_params(format!("invalid vcs.init params: {err}")))?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::init(
+                    &conn,
+                    &self.paths().data_dir,
+                    &project_id,
+                    input.author.as_deref(),
+                )?;
+                to_value(&result, "version status")
+            }
+            "vcs.commit" => {
+                let input: vcs::CommitParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.commit params: {err}"))
+                })?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::commit(
+                    &conn,
+                    &self.paths().data_dir,
+                    &project_id,
+                    &input.message,
+                    input.author.as_deref(),
+                )?;
+                to_value(&result, "commit result")
+            }
+            "vcs.log" => {
+                let input: vcs::LogParams = serde_json::from_value(params)
+                    .map_err(|err| CoreError::invalid_params(format!("invalid vcs.log params: {err}")))?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::log(&conn, &self.paths().data_dir, &project_id, input.limit)?;
+                to_value(&result, "commit history")
+            }
+            "vcs.diff" => {
+                let input: vcs::DiffParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.diff params: {err}"))
+                })?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::diff(&conn, &self.paths().data_dir, &project_id, &input.hash)?;
+                to_value(&result, "version diff")
+            }
+            "vcs.restore" => {
+                let input: vcs::RestoreParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.restore params: {err}"))
+                })?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::restore(
+                    &conn,
+                    &self.paths().data_dir,
+                    &project_id,
+                    &input.hash,
+                    input.confirm,
+                    input.author.as_deref(),
+                )?;
+                to_value(&result, "restore result")
+            }
+            "vcs.events" => {
+                let input: vcs::LogParams = serde_json::from_value(params)
+                    .map_err(|err| CoreError::invalid_params(format!("invalid vcs.events params: {err}")))?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = vcs::events(&conn, &project_id, input.limit)?;
+                to_value(&result, "version events")
             }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;

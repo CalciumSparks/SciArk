@@ -1093,10 +1093,10 @@ fn artifacts_accept_two_hundred_entries_and_replace_the_list() {
 #[test]
 fn version_reports_the_m4_2_release() {
     let tc = TestCore::new();
-    assert_eq!(VERSION, "0.19.0");
+    assert_eq!(VERSION, "0.20.0");
     assert_eq!(CONTRACT_VERSION, 1);
 
     let result = tc.ok("core.version", json!({}));
-    assert_eq!(result["version"], "0.19.0");
+    assert_eq!(result["version"], "0.20.0");
     assert_eq!(result["contract"], 1);
 }

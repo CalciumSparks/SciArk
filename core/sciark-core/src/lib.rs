@@ -43,6 +43,7 @@ pub mod storage;
 pub mod store;
 pub mod templates;
 pub mod update;
+pub mod vcs;
 pub mod versions;
 
 pub use annotated_pdf::{
