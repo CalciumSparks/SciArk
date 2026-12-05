@@ -1720,3 +1720,61 @@ paper_analyses(project_id, paper_id, paper_title, payload, engine, model, create
   completeness. Citation and page numbers still need the original text.
 - AI refinement runs in the client; the core stores the result with its engine and model so the
   UI can always say where a label came from.
+
+## M9 - editor diagnostics, suggestions and paragraph provenance
+
+Native editor layer for ED-1. The core only reads what the client hands it and writes what the
+client confirms; the client renders the diff and decides. No model is called from the core.
+
+### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `editor.diagnostics` | `{projectId, draftId, sectionKey}` | `{schema, draftId, sectionKey, paragraphCount, flaggedCount, paragraphs:[{blockIndex, chars, sentenceCount, excerpt, diagnostics:[{kind, severity, message, hint}]}]}` |
+| `editor.suggest` | `{projectId, draftId, sectionKey}` | `{schema, draftId, sectionKey, created, skipped, suggestions:[Suggestion]}` |
+| `editor.createSuggestion` | `{projectId, draftId, sectionKey, blockIndex, originalText, proposedText, rationale, source}` | `Suggestion` |
+| `editor.listSuggestions` | `{projectId, draftId, status?, limit?}` | `{schema, suggestions:[Suggestion]}` |
+| `editor.decide` | `{projectId, draftId, suggestionId, decision: accept\|reject}` | `{suggestion, applied, draft?}` |
+| `editor.provenance` | `{projectId, draftId}` | `{schema, draftId, summary:{paragraphs,aiDraft,humanEdited,mixed,acceptedSuggestion,untracked}, paragraphs:[{sectionKey, blockIndex, provenance}]}` |
+| `editor.events` | `{projectId, draftId, limit?}` | `{schema, events:[{id, kind, suggestionId, detail, createdAt}]}` |
+
+`Suggestion = {id, projectId, draftId, sectionKey, blockIndex, baseHash, originalText,
+proposedText, rationale, source, status, createdAt, updatedAt, decidedAt?}`. Status is one of
+`pending|accepted|rejected|stale`; source is `rule|ai|manual`.
+
+### Semantics
+
+- Diagnostics are lexical: `long_sentence` (>120 non-space characters), `hedge_stack` (three or
+  more hedging words), `stock_phrase` (fixed list, e.g. 综上所述/值得注意的是/众所周知) and
+  `list_of_three` (首先+其次+最后). They are hints, not a promise of better prose.
+- `suggest` writes rule proposals for stock phrases (delete the phrase) and long sentences (split
+  at a comma); an identical pending block is reused, not duplicated.
+- Every suggestion stores `baseHash = SHA-256(paragraph at write time)`. Accepting re-reads the
+  draft; when the hash no longer matches, the record becomes `stale`, `applied` is false and the
+  draft is untouched. `reject` only changes status.
+- Accept replaces exactly one paragraph, recomputes the section word count, records provenance
+  (`accepted_suggestion`, or `mixed` when the paragraph was already `human_edited`/`mixed`) and
+  writes an `accepted` event. The core never overwrites a different paragraph.
+- `paragraphs` indexes follow paragraph order in the section content (`\n\n`); clients must not
+  renumber them.
+
+### Tables (additive)
+
+```
+editor_suggestions(id, project_id, draft_id, section_key, block_index, base_hash,
+                   original_text, proposed_text, rationale, source, status,
+                   created_at, updated_at, decided_at)
+editor_paragraphs(project_id, draft_id, section_key, block_index, provenance, updated_at)
+editor_events(id, project_id, draft_id, suggestion_id, kind, detail, created_at)
+```
+
+Tables are created lazily. Timestamps are ISO-8601 UTC.
+
+### Honest boundaries
+
+- Rule diagnostics cannot judge argument quality, claim-evidence fit or authorship; they only
+  flag surface patterns. A clean pass is not evidence of good writing.
+- Suggestions never apply automatically and never touch other paragraphs or sections.
+- Accepted text is attributed to the suggestion ledger; the core does not claim to distinguish
+  AI text from human text beyond the recorded provenance values.
+- This layer is not a plagiarism check, an AI detector or a peer review.

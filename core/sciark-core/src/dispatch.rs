@@ -22,6 +22,7 @@ use crate::citations::{
 use crate::connectors;
 use crate::fulltext;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
+use crate::editor;
 use crate::error::{CoreError, ErrorCode};
 use crate::index::{merge_with_database, projects_from_index};
 use crate::jobs::{
@@ -971,6 +972,87 @@ impl Core {
                 require_project(self, &conn, &project_id)?;
                 let result = analysis::coverage(&conn, &project_id)?;
                 to_value(&result, "topic coverage")
+            }
+            "editor.diagnostics" => {
+                let input: editor::SectionParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid editor.diagnostics params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::diagnostics(&conn, input)?;
+                to_value(&result, "paragraph diagnostics")
+            }
+            "editor.suggest" => {
+                let input: editor::SectionParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid editor.suggest params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::suggest(&conn, input)?;
+                to_value(&result, "rule suggestions")
+            }
+            "editor.createSuggestion" => {
+                let input: editor::CreateSuggestionParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid editor.createSuggestion params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::create_suggestion(&conn, input)?;
+                to_value(&result, "suggestion")
+            }
+            "editor.listSuggestions" => {
+                let input: editor::ListSuggestionsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid editor.listSuggestions params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::list_suggestions(&conn, input)?;
+                to_value(&result, "suggestions")
+            }
+            "editor.decide" => {
+                let input: editor::DecideParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid editor.decide params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::decide(&conn, input)?;
+                to_value(&result, "suggestion decision")
+            }
+            "editor.provenance" => {
+                let input: editor::DraftParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid editor.provenance params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::provenance(&conn, input)?;
+                to_value(&result, "paragraph provenance")
+            }
+            "editor.events" => {
+                let input: editor::EventsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid editor.events params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::events(&conn, input)?;
+                to_value(&result, "editor events")
             }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;

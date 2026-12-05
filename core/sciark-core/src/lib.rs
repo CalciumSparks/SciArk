@@ -25,6 +25,7 @@ pub mod citations;
 pub mod connectors;
 pub mod dispatch;
 pub mod drafts;
+pub mod editor;
 pub mod error;
 pub mod ffi;
 pub mod fulltext;
