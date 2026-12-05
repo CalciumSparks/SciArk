@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 
 use std::path::PathBuf;
 
+use crate::analysis;
 use crate::annotated_pdf;
 use crate::annotations::{
     self, AnnotationsParams, AnnotationsResult, DeleteAnnotationParams, DeleteAnnotationResult,
@@ -908,6 +909,68 @@ impl Core {
                 require_project(self, &conn, &project_id)?;
                 let result = fulltext::attempts(&conn, input)?;
                 to_value(&result, "full-text attempts")
+            }
+            "analysis.get" => {
+                let input: analysis::PaperParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid analysis.get params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = analysis::get(&conn, input)?;
+                to_value(&result, "paper analysis")
+            }
+            "analysis.run" => {
+                let input: analysis::PaperParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid analysis.run params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = analysis::run(&conn, input)?;
+                to_value(&result, "stored paper analysis")
+            }
+            "analysis.save" => {
+                let input: analysis::PaperParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid analysis.save params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = analysis::save(&conn, input)?;
+                to_value(&result, "stored paper analysis")
+            }
+            "analysis.list" => {
+                let input: analysis::ListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid analysis.list params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = analysis::list(&conn, input)?;
+                to_value(&result, "paper analyses")
+            }
+            "analysis.coverage" => {
+                let input: analysis::CoverageParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid analysis.coverage params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                if project_id.is_empty() {
+                    return Err(CoreError::invalid_params(
+                        "params.projectId must be a non-empty string",
+                    ));
+                }
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = analysis::coverage(&conn, &project_id)?;
+                to_value(&result, "topic coverage")
             }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;

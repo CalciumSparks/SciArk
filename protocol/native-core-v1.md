@@ -1651,3 +1651,72 @@ Both are created lazily on the first read or write; timestamps are ISO-8601 UTC 
   failed extraction must be reported as `failed`/`empty_text` by the client rather than
   backfilled from the abstract.
 - Text is stored for local analysis only and is not sent anywhere by the core.
+## M8 additions (structured paper analysis and topic coverage, contract still 1)
+
+Core `0.18.0` adds AN-1. The rule engine is deterministic and offline: the same title, abstract
+and tags always produce the same analysis. A client may refine the result with a model and send
+it back with `engine: "ai"`, or send a hand-edited one with `engine: "manual"`; the core never
+calls a model.
+
+### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `analysis.get` | `{projectId, paperId}` | `{analysis}` (null before the first run) |
+| `analysis.run` | `{projectId, paperId}` | `{projectId, paperId, paperTitle, analysis, updatedAt}` |
+| `analysis.save` | `{projectId, paperId, analysis}` | the stored analysis |
+| `analysis.list` | `{projectId, limit?}` | `{schema, total, records}` newest update first |
+| `analysis.coverage` | `{projectId}` | `{schema, totalPapers, analyzed, missingAnalysis, noAbstract, rows, gaps, markdown, generatedAt}` |
+
+### Analysis shape
+
+`analysis` carries `question`, `design`, `sample`, `stance`, `evidence`, `replicability`,
+`methods[]`, `findings[]`, `limitations[]`, `missing[]`, `labels[]`, `confidence`, `engine`,
+`model`.
+
+- `design` is one of `meta_analysis | systematic_review | rct | cohort | case_control |
+  cross_sectional | experiment | qualitative | review | theoretical | unknown`.
+- `stance` is one of `supports | mixed | refutes | unclear` and describes the paper's own
+  direction, not a verdict about a claim.
+- `evidence` is `high | moderate | low | unknown`; `replicability` is
+  `high | medium | low | unknown`.
+- Each label is `{axis, label, confidence, source}` with `axis` in
+  `design | topic | direction | population | evidence` and `source` in `rule | ai | manual`.
+- `missing` lists what the record does not report (for example `摘要`, `样本量`, `主题标签`);
+  the rule engine writes `未报告`-style gaps instead of filling them.
+
+### Semantics
+
+- `analysis.run` requires an existing paper in the project. It reads title, abstract and
+  `tags_json`, extracts design/stance/sample/population/findings/limitations with documented
+  keyword rules, and upserts the row with `engine = "rule"`.
+- `analysis.save` validates every choice, caps each free-text field at 1,000 characters, each
+  list at 12 items of 500 characters, labels at 20 and confidence at 0..1. Unknown choices are
+  `invalid_params`; a paper outside the project is `not_found`.
+- `analysis.coverage` groups papers by their first tag (`未归类` when absent). Stored stances
+  produce `supports/mixed/refutes/unclear`; papers without an analysis count as `unclear` and
+  `missingAnalysis`. Gaps include `thin` (<2 papers), `no_support`, `weak_design` (no
+  meta-analysis, systematic review, RCT, cohort or case-control) and `missing_analysis`;
+  `no_abstract` is project-wide. The Markdown declaration repeats the counts and states the
+  rule-based limitation.
+- `analysis.get` returns `{analysis: null}` before the first run; `list` never invents rows.
+
+### Tables (additive)
+
+```
+paper_analyses(project_id, paper_id, paper_title, payload, engine, model, created_at,
+               updated_at, PRIMARY KEY(project_id, paper_id))
+```
+
+`payload` is the JSON analysis; the table is created lazily. Timestamps are ISO-8601 UTC.
+
+### Honest boundaries
+
+- The rule engine classifies from title/abstract/tags only. It does not read the PDF, cannot
+  detect contradictions inside a paper and must not be presented as peer review.
+- A blank or short abstract lowers confidence and adds `missing` entries; the confidence value
+  is a signal, not a probability of correctness.
+- Coverage counts stored analyses; it is not a systematic review, a meta-analysis or a claim of
+  completeness. Citation and page numbers still need the original text.
+- AI refinement runs in the client; the core stores the result with its engine and model so the
+  UI can always say where a label came from.

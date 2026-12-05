@@ -16,6 +16,7 @@
 //!
 //! The examples in `tests/` are the executable form of `protocol/native-core-v1.md`.
 
+pub mod analysis;
 pub mod annotated_pdf;
 pub mod annotations;
 pub mod bibtex;
