@@ -26,6 +26,8 @@ pub enum ErrorCode {
     CompileTimeout,
     /// M5.1: an update manifest request failed (transport error or non-2xx status).
     NetworkError,
+    /// Document/vector optimistic concurrency precondition failed (0.22+).
+    Conflict,
 }
 
 impl ErrorCode {
@@ -41,6 +43,7 @@ impl ErrorCode {
             ErrorCode::EngineUnavailable => "engine_unavailable",
             ErrorCode::CompileTimeout => "compile_timeout",
             ErrorCode::NetworkError => "network_error",
+            ErrorCode::Conflict => "conflict",
         }
     }
 }

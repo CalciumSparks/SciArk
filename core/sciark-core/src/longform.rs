@@ -5,7 +5,7 @@
 //! never cites a paper and never moves files: every number here is a plan or a client-supplied
 //! checkpoint. Missing fields stay missing.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::drafts;
@@ -33,6 +33,10 @@ pub const MAX_COUNT: i64 = 2_000_000;
 pub const MIN_TARGET_WORDS: i64 = 100;
 /// Maximum target words of one chapter.
 pub const MAX_TARGET_WORDS: i64 = 200_000;
+/// Upper bound for a target derived from a section's current word count.
+const MAX_DERIVED_TARGET_WORDS: i64 = 20_000;
+/// Default target when `build` has no draft sections and no explicit `targetWords`.
+const DEFAULT_PLACEHOLDER_TARGET_WORDS: i64 = 3_000;
 /// Default digest list size.
 pub const DEFAULT_DIGEST_LIMIT: usize = 20;
 /// Maximum digest list size.
@@ -146,7 +150,9 @@ pub struct BuildParams {
     pub draft_id: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
-    /// Words a planned chapter should reach; clamped to MIN/MAX and defaulted to 3,000.
+    /// Explicit target for chapters derived from draft sections (validated against the
+    /// chapter target bounds 100..=200,000). When omitted, a derived target is
+    /// `wordCount * 2` clamped to 100..=20,000 and the placeholder uses 3,000.
     #[serde(default)]
     pub target_words: Option<i64>,
 }
@@ -327,25 +333,43 @@ fn ensure_longform_schema(conn: &Connection) -> Result<(), CoreError> {
         .map_err(|err| CoreError::storage(format!("cannot create longform schema: {err}")))
 }
 
+/// Take SQLite's write lock before reading, so read-modify-write updates to the stored
+/// blueprint cannot be lost to a concurrent chapter, digest, save or rebuild call.
+fn begin_write(conn: &Connection) -> Result<Transaction<'_>, CoreError> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|err| CoreError::storage(format!("cannot start longform transaction: {err}")))
+}
+
+fn chapter_has_digests(
+    conn: &Connection,
+    project_id: &str,
+    chapter_id: &str,
+) -> Result<bool, CoreError> {
+    let exists: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM longform_digests WHERE project_id = ?1 AND chapter_id = ?2)",
+            params![project_id, chapter_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| CoreError::storage(format!("cannot check chapter digests: {err}")))?;
+    Ok(exists != 0)
+}
+
 fn load_blueprint(conn: &Connection, project_id: &str) -> Result<Option<Loaded>, CoreError> {
     let row = conn
         .query_row(
             "SELECT payload, created_at FROM longform_blueprints WHERE project_id = ?1",
             params![project_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                ))
-            },
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()
         .map_err(|err| CoreError::storage(format!("cannot read longform blueprint: {err}")))?;
     let Some((payload, created_at)) = row else {
         return Ok(None);
     };
-    let blueprint: Blueprint = serde_json::from_str(&payload)
-        .map_err(|err| CoreError::storage(format!("stored longform blueprint is unreadable: {err}")))?;
+    let blueprint: Blueprint = serde_json::from_str(&payload).map_err(|err| {
+        CoreError::storage(format!("stored longform blueprint is unreadable: {err}"))
+    })?;
     Ok(Some(Loaded {
         blueprint,
         created_at,
@@ -420,7 +444,12 @@ fn check_count(value: i64, field: &str) -> Result<i64, CoreError> {
 
 fn check_truncated(value: &str, max: usize, _field: &str) -> String {
     if value.chars().count() > max {
-        value.chars().take(max).collect::<String>().trim().to_string()
+        value
+            .chars()
+            .take(max)
+            .collect::<String>()
+            .trim()
+            .to_string()
     } else {
         value.trim().to_string()
     }
@@ -443,13 +472,25 @@ pub fn get(conn: &Connection, params: ProjectParams) -> Result<BlueprintResult, 
     })
 }
 
-/// `longform.build`: deterministic plan from the newest draft's sections. One volume, one chapter
-/// per section, a word target of twice the current section length clamped to 300..20,000, and a
-/// fixed evidence budget of 5 papers / 3 citations / 1 figure. It never invents a section.
+/// `longform.build`: deterministic plan from the newest draft's sections. One volume, one
+/// chapter per section, a default target of twice the section length clamped to 100..=20,000
+/// (an explicit `targetWords` overrides it), and a default evidence budget of 5 papers /
+/// 3 citations / 1 figure. Without draft sections it creates one `正文` placeholder chapter
+/// targeting 3,000 words unless `targetWords` is supplied. It never invents a section.
+///
+/// Rebuilding is non-destructive: existing chapters are matched one-to-one to draft sections
+/// by `sectionKey` and keep their id, status, purpose, note, contract and words. Targets are
+/// derived again for the current sections: an explicit `targetWords` overrides the default
+/// formula. New sections get planned chapters. An unmatched existing chapter is retained at
+/// the end only when it has progress (status is not `planned`) or at least one digest, so
+/// finished work and every digest keep their chapter; untouched planned chapters for removed
+/// sections are dropped from the current plan. Digest rows are never deleted.
 pub fn build(conn: &Connection, params: BuildParams) -> Result<BlueprintResult, CoreError> {
     let project_id = drafts::validate_project_id(&params.project_id)?;
     ensure_longform_schema(conn)?;
-    let drafts = drafts::list_drafts(conn, &project_id)?.drafts;
+    let explicit_target = params.target_words.map(check_target).transpose()?;
+    let tx = begin_write(conn)?;
+    let drafts = drafts::list_drafts(&tx, &project_id)?.drafts;
     let chosen = match params
         .draft_id
         .as_deref()
@@ -465,57 +506,120 @@ pub fn build(conn: &Connection, params: BuildParams) -> Result<BlueprintResult, 
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    let per_chapter = check_target(params.target_words.unwrap_or(3_000))?;
+    let previous = load_blueprint(&tx, &project_id)?;
+    let existing = previous
+        .as_ref()
+        .map(|loaded| loaded.blueprint.chapters.clone())
+        .unwrap_or_default();
+    let mut used = vec![false; existing.len()];
+    let default_contract = || EvidenceBudget {
+        papers: 5,
+        citations: 3,
+        figures: 1,
+    };
     let mut chapters = Vec::new();
     if let Some(draft_id) = chosen.as_deref() {
-        let draft = drafts::get_draft(conn, &project_id, Some(draft_id))?
+        let draft = drafts::get_draft(&tx, &project_id, Some(draft_id))?
             .ok_or_else(|| CoreError::not_found("draft not found in this project"))?;
         if title.is_none() {
             title = Some(format!("{} · 长文蓝图", draft.title));
         }
         for (index, section) in draft.sections.iter().enumerate() {
-            let target = (section.word_count * 2).clamp(MIN_TARGET_WORDS, 20_000);
-            chapters.push(Chapter {
-                id: uuid::Uuid::new_v4().to_string(),
-                order: index as i64 + 1,
-                volume_id: "main".to_string(),
-                title: if section.title.trim().is_empty() {
-                    format!("第 {} 章", index + 1)
-                } else {
-                    section.title.trim().to_string()
-                },
-                section_key: section.key.clone(),
-                target_words: target,
-                status: "planned".to_string(),
-                contract: EvidenceBudget {
-                    papers: 5,
-                    citations: 3,
-                    figures: 1,
-                },
-                purpose: String::new(),
-                note: String::new(),
-                words: section.word_count,
+            let order = index as i64 + 1;
+            let section_title = if section.title.trim().is_empty() {
+                format!("第 {} 章", index + 1)
+            } else {
+                section.title.trim().to_string()
+            };
+            let matched = existing.iter().enumerate().find_map(|(position, chapter)| {
+                (!used[position] && chapter.section_key == section.key).then_some(position)
             });
+            let derived_target =
+                (section.word_count * 2).clamp(MIN_TARGET_WORDS, MAX_DERIVED_TARGET_WORDS);
+            let target = explicit_target.unwrap_or(derived_target);
+            let chapter = if let Some(position) = matched {
+                used[position] = true;
+                let mut chapter = existing[position].clone();
+                chapter.order = order;
+                chapter.volume_id = "main".to_string();
+                chapter.title = section_title;
+                chapter.section_key = section.key.clone();
+                chapter.target_words = target;
+                chapter
+            } else {
+                Chapter {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    order,
+                    volume_id: "main".to_string(),
+                    title: section_title,
+                    section_key: section.key.clone(),
+                    target_words: target,
+                    status: "planned".to_string(),
+                    contract: default_contract(),
+                    purpose: String::new(),
+                    note: String::new(),
+                    words: section.word_count,
+                }
+            };
+            chapters.push(chapter);
         }
     }
     if chapters.is_empty() {
-        chapters.push(Chapter {
-            id: uuid::Uuid::new_v4().to_string(),
-            order: 1,
-            volume_id: "main".to_string(),
-            title: "正文".to_string(),
-            section_key: String::new(),
-            target_words: per_chapter,
-            status: "planned".to_string(),
-            contract: EvidenceBudget {
-                papers: 5,
-                citations: 3,
-                figures: 1,
-            },
-            purpose: String::new(),
-            note: String::new(),
-            words: 0,
+        let matched = existing.iter().enumerate().find_map(|(position, chapter)| {
+            (!used[position] && chapter.section_key.is_empty()).then_some(position)
         });
+        let target = explicit_target.unwrap_or(DEFAULT_PLACEHOLDER_TARGET_WORDS);
+        let chapter = if let Some(position) = matched {
+            used[position] = true;
+            let mut chapter = existing[position].clone();
+            chapter.order = 1;
+            chapter.volume_id = "main".to_string();
+            chapter.section_key = String::new();
+            if chapter.title.trim().is_empty() {
+                chapter.title = "正文".to_string();
+            }
+            chapter.target_words = target;
+            chapter
+        } else {
+            Chapter {
+                id: uuid::Uuid::new_v4().to_string(),
+                order: 1,
+                volume_id: "main".to_string(),
+                title: "正文".to_string(),
+                section_key: String::new(),
+                target_words: target,
+                status: "planned".to_string(),
+                contract: default_contract(),
+                purpose: String::new(),
+                note: String::new(),
+                words: 0,
+            }
+        };
+        chapters.push(chapter);
+    }
+    let mut kept = Vec::new();
+    for (position, chapter) in existing.into_iter().enumerate() {
+        if used[position] {
+            continue;
+        }
+        if chapter.status != "planned" || chapter_has_digests(&tx, &project_id, &chapter.id)? {
+            kept.push(chapter);
+        }
+    }
+    kept.sort_by(|left, right| {
+        left.order
+            .cmp(&right.order)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    for mut chapter in kept {
+        chapter.order = chapters.len() as i64 + 1;
+        chapter.volume_id = "main".to_string();
+        chapters.push(chapter);
+    }
+    if chapters.len() > MAX_CHAPTERS {
+        return Err(CoreError::invalid_params(format!(
+            "rebuilt plan would contain more than {MAX_CHAPTERS} chapters"
+        )));
     }
     let now = now_iso8601();
     let target_words = chapters.iter().map(|chapter| chapter.target_words).sum();
@@ -533,8 +637,9 @@ pub fn build(conn: &Connection, params: BuildParams) -> Result<BlueprintResult, 
         generated_at: now.clone(),
         updated_at: now.clone(),
     };
-    ensure_longform_schema(conn)?;
-    persist(conn, &blueprint, &now)?;
+    persist(&tx, &blueprint, &now)?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit longform build: {err}")))?;
     Ok(BlueprintResult {
         blueprint: Some(blueprint),
     })
@@ -545,14 +650,11 @@ pub fn build(conn: &Connection, params: BuildParams) -> Result<BlueprintResult, 
 pub fn save(conn: &Connection, params: SaveParams) -> Result<BlueprintResult, CoreError> {
     let project_id = drafts::validate_project_id(&params.project_id)?;
     ensure_longform_schema(conn)?;
-    let title = clean_title(
-        params
-            .title
-            .as_deref()
-            .unwrap_or("长文蓝图"),
-    )?;
+    let title = clean_title(params.title.as_deref().unwrap_or("长文蓝图"))?;
     if params.volumes.is_empty() || params.volumes.len() > MAX_VOLUMES {
-        return Err(CoreError::invalid_params("volumes must contain 1..=12 entries"));
+        return Err(CoreError::invalid_params(
+            "volumes must contain 1..=12 entries",
+        ));
     }
     let mut volumes = Vec::new();
     for volume in &params.volumes {
@@ -572,7 +674,9 @@ pub fn save(conn: &Connection, params: SaveParams) -> Result<BlueprintResult, Co
         });
     }
     if params.chapters.is_empty() || params.chapters.len() > MAX_CHAPTERS {
-        return Err(CoreError::invalid_params("chapters must contain 1..=200 entries"));
+        return Err(CoreError::invalid_params(
+            "chapters must contain 1..=200 entries",
+        ));
     }
     let mut chapters = Vec::new();
     for item in &params.chapters {
@@ -580,9 +684,24 @@ pub fn save(conn: &Connection, params: SaveParams) -> Result<BlueprintResult, Co
         if chapters.iter().any(|existing: &Chapter| existing.id == id) {
             return Err(CoreError::invalid_params("chapter ids must be unique"));
         }
+        if item.order < 0 {
+            return Err(CoreError::invalid_params(
+                "chapter.order must be non-negative",
+            ));
+        }
+        if chapters
+            .iter()
+            .any(|existing: &Chapter| existing.order == item.order)
+        {
+            return Err(CoreError::invalid_params(
+                "chapter.order values must be unique",
+            ));
+        }
         let volume_id = clean_id(&item.volume_id, "chapter.volumeId")?;
         if !volumes.iter().any(|volume| volume.id == volume_id) {
-            return Err(CoreError::invalid_params("chapter.volumeId must reference a volume"));
+            return Err(CoreError::invalid_params(
+                "chapter.volumeId must reference a volume",
+            ));
         }
         chapters.push(Chapter {
             id,
@@ -602,7 +721,8 @@ pub fn save(conn: &Connection, params: SaveParams) -> Result<BlueprintResult, Co
             words: check_count(item.words, "words")?,
         });
     }
-    let previous = load_blueprint(conn, &project_id)?;
+    let tx = begin_write(conn)?;
+    let previous = load_blueprint(&tx, &project_id)?;
     let now = now_iso8601();
     let blueprint = Blueprint {
         schema: LONGFORM_SCHEMA.to_string(),
@@ -626,7 +746,9 @@ pub fn save(conn: &Connection, params: SaveParams) -> Result<BlueprintResult, Co
         .as_ref()
         .map(|loaded| loaded.created_at.clone())
         .unwrap_or_else(|| now.clone());
-    persist(conn, &blueprint, &created_at)?;
+    persist(&tx, &blueprint, &created_at)?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit longform save: {err}")))?;
     Ok(BlueprintResult {
         blueprint: Some(blueprint),
     })
@@ -637,8 +759,11 @@ pub fn chapter(conn: &Connection, params: ChapterParams) -> Result<ChapterResult
     let project_id = drafts::validate_project_id(&params.project_id)?;
     let chapter_id = clean_id(&params.chapter_id, "chapterId")?;
     ensure_longform_schema(conn)?;
-    let Some(mut loaded) = load_blueprint(conn, &project_id)? else {
-        return Err(CoreError::not_found("longform blueprint has not been built"));
+    let tx = begin_write(conn)?;
+    let Some(mut loaded) = load_blueprint(&tx, &project_id)? else {
+        return Err(CoreError::not_found(
+            "longform blueprint has not been built",
+        ));
     };
     let Some(chapter) = loaded
         .blueprint
@@ -670,7 +795,9 @@ pub fn chapter(conn: &Connection, params: ChapterParams) -> Result<ChapterResult
     let updated_at = now_iso8601();
     loaded.blueprint.updated_at = updated_at.clone();
     let result = chapter.clone();
-    persist(conn, &loaded.blueprint, &loaded.created_at)?;
+    persist(&tx, &loaded.blueprint, &loaded.created_at)?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit chapter update: {err}")))?;
     Ok(ChapterResult {
         chapter: result,
         updated_at,
@@ -678,19 +805,25 @@ pub fn chapter(conn: &Connection, params: ChapterParams) -> Result<ChapterResult
 }
 
 /// `longform.digest`: append a checkpoint. It updates the chapter's word count and can mark the
-/// chapter done; it never rewrites prose.
+/// chapter done; it never rewrites prose. The appended digest and the blueprint update commit
+/// together, so a failed blueprint write cannot leave an orphan checkpoint behind.
 pub fn digest(conn: &Connection, params: DigestParams) -> Result<DigestResult, CoreError> {
     let project_id = drafts::validate_project_id(&params.project_id)?;
     let chapter_id = clean_id(&params.chapter_id, "chapterId")?;
     let summary = params.summary.trim();
     if summary.is_empty() || summary.chars().count() > MAX_SUMMARY_CHARS {
-        return Err(CoreError::invalid_params("summary must be 1..=2000 characters"));
+        return Err(CoreError::invalid_params(
+            "summary must be 1..=2000 characters",
+        ));
     }
     let citations = check_count(params.citations.unwrap_or(0), "citations")?;
     let words = check_count(params.words.unwrap_or(0), "words")?;
     ensure_longform_schema(conn)?;
-    let Some(mut loaded) = load_blueprint(conn, &project_id)? else {
-        return Err(CoreError::not_found("longform blueprint has not been built"));
+    let tx = begin_write(conn)?;
+    let Some(mut loaded) = load_blueprint(&tx, &project_id)? else {
+        return Err(CoreError::not_found(
+            "longform blueprint has not been built",
+        ));
     };
     let Some(chapter) = loaded
         .blueprint
@@ -717,7 +850,7 @@ pub fn digest(conn: &Connection, params: DigestParams) -> Result<DigestResult, C
         words,
         created_at: updated_at.clone(),
     };
-    conn.execute(
+    tx.execute(
         "INSERT INTO longform_digests(id, project_id, chapter_id, summary, citations, words, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
@@ -732,7 +865,9 @@ pub fn digest(conn: &Connection, params: DigestParams) -> Result<DigestResult, C
     )
     .map_err(|err| CoreError::storage(format!("cannot write longform digest: {err}")))?;
     let chapter = chapter.clone();
-    persist(conn, &loaded.blueprint, &loaded.created_at)?;
+    persist(&tx, &loaded.blueprint, &loaded.created_at)?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit longform digest: {err}")))?;
     Ok(DigestResult {
         digest,
         chapter,
@@ -758,7 +893,7 @@ pub fn digests(conn: &Connection, params: DigestsParams) -> Result<DigestsResult
             "SELECT id, project_id, chapter_id, summary, citations, words, created_at
              FROM longform_digests
              WHERE project_id = ?1 AND (?2 IS NULL OR chapter_id = ?2)
-             ORDER BY created_at DESC, id DESC
+             ORDER BY created_at DESC, rowid DESC
              LIMIT ?3",
         )
         .map_err(|err| CoreError::storage(format!("cannot prepare digest list: {err}")))?;
@@ -783,7 +918,9 @@ pub fn digests(conn: &Connection, params: DigestsParams) -> Result<DigestsResult
 }
 
 /// `longform.progress`: totals, percent of target, evidence budget and the first unfinished
-/// chapter (the resume pointer). An unbuilt plan returns `built:false` and zeroes.
+/// chapter (the resume pointer) in ascending `order` with `id` as tie-break. Totals come from
+/// every chapter stored in the persisted blueprint. An unbuilt plan returns `built:false` and
+/// zeroes.
 pub fn progress(conn: &Connection, params: ProjectParams) -> Result<Progress, CoreError> {
     let project_id = drafts::validate_project_id(&params.project_id)?;
     ensure_longform_schema(conn)?;
@@ -811,7 +948,13 @@ pub fn progress(conn: &Connection, params: ProjectParams) -> Result<Progress, Co
     let mut target_words = 0;
     let mut evidence = blank_budget();
     let mut next = None;
-    for chapter in &blueprint.chapters {
+    let mut ordered: Vec<&Chapter> = blueprint.chapters.iter().collect();
+    ordered.sort_by(|left, right| {
+        left.order
+            .cmp(&right.order)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    for chapter in ordered {
         match chapter.status.as_str() {
             "done" => done += 1,
             "drafting" => drafting += 1,
@@ -833,7 +976,9 @@ pub fn progress(conn: &Connection, params: ProjectParams) -> Result<Progress, Co
         }
     }
     let percent = if target_words > 0 {
-        ((words as f64 / target_words as f64) * 100.0).round().clamp(0.0, 100.0) as i64
+        ((words as f64 / target_words as f64) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as i64
     } else {
         0
     };

@@ -71,10 +71,7 @@ fn suggest_creates_and_accepts_paragraph_rewrite() {
     let suggestion = first_suggestion(&tc, &project, &draft);
     assert_eq!(suggestion["status"], "pending");
     assert_eq!(suggestion["blockIndex"], 0);
-    assert_eq!(
-        suggestion["proposedText"],
-        "样本量很小，因此结论仍需验证。"
-    );
+    assert_eq!(suggestion["proposedText"], "样本量很小，因此结论仍需验证。");
 
     let decided = tc.ok(
         "editor.decide",
@@ -88,7 +85,10 @@ fn suggest_creates_and_accepts_paragraph_rewrite() {
     assert_eq!(decided["applied"], true);
     assert_eq!(decided["suggestion"]["status"], "accepted");
 
-    let reopened = tc.ok("drafts.get", json!({ "projectId": project, "draftId": draft }));
+    let reopened = tc.ok(
+        "drafts.get",
+        json!({ "projectId": project, "draftId": draft }),
+    );
     assert!(!reopened["sections"][0]["content"]
         .as_str()
         .unwrap_or_default()
@@ -100,10 +100,19 @@ fn suggest_creates_and_accepts_paragraph_rewrite() {
     );
     assert_eq!(listed["suggestions"][0]["status"], "accepted");
 
-    let provenance = tc.ok("editor.provenance", json!({ "projectId": project, "draftId": draft }));
-    assert_eq!(provenance["paragraphs"][0]["provenance"], "accepted_suggestion");
+    let provenance = tc.ok(
+        "editor.provenance",
+        json!({ "projectId": project, "draftId": draft }),
+    );
+    assert_eq!(
+        provenance["paragraphs"][0]["provenance"],
+        "accepted_suggestion"
+    );
 
-    let events = tc.ok("editor.events", json!({ "projectId": project, "draftId": draft }));
+    let events = tc.ok(
+        "editor.events",
+        json!({ "projectId": project, "draftId": draft }),
+    );
     let kinds: Vec<String> = events["events"]
         .as_array()
         .expect("events")
@@ -147,7 +156,10 @@ fn stale_base_hash_does_not_touch_draft() {
     assert_eq!(decided["applied"], false);
     assert_eq!(decided["suggestion"]["status"], "stale");
 
-    let reopened = tc.ok("drafts.get", json!({ "projectId": project, "draftId": draft }));
+    let reopened = tc.ok(
+        "drafts.get",
+        json!({ "projectId": project, "draftId": draft }),
+    );
     assert_eq!(reopened["sections"][0]["content"], edited);
 }
 
@@ -167,7 +179,10 @@ fn reject_keeps_draft_and_marks_status() {
         }),
     );
     assert_eq!(decided["suggestion"]["status"], "rejected");
-    let reopened = tc.ok("drafts.get", json!({ "projectId": project, "draftId": draft }));
+    let reopened = tc.ok(
+        "drafts.get",
+        json!({ "projectId": project, "draftId": draft }),
+    );
     assert!(reopened["sections"][0]["content"]
         .as_str()
         .unwrap_or_default()
@@ -185,7 +200,10 @@ fn unknown_draft_or_decision_is_rejected() {
     );
     assert_eq!(missing, "not_found");
     let suggestion = first_suggestion(&tc, &project, &draft);
-    assert!(suggestion.is_null(), "a clean paragraph has no rule suggestion");
+    assert!(
+        suggestion.is_null(),
+        "a clean paragraph has no rule suggestion"
+    );
     let err = tc.err(
         "editor.decide",
         json!({

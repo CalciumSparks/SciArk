@@ -129,19 +129,15 @@ pub fn validate_ai_settings(settings: AiSettings) -> Result<AiSettings, CoreErro
         )));
     }
 
-    let base_url = settings.base_url.trim();
-    let base_url = base_url.trim_end_matches('/');
-    let http = base_url.starts_with("http://") || base_url.starts_with("https://");
-    if base_url.is_empty() || !http || base_url.chars().any(char::is_whitespace) {
+    let base_url =
+        crate::model_profiles::validate_endpoint_url(&settings.base_url, "params.settings.baseUrl")
+            .map_err(|err| CoreError::invalid_params(err.message().to_string()))?;
+    if base_url.chars().count() > MAX_AI_BASE_URL_LEN {
         return Err(CoreError::invalid_params(
-            "params.settings.baseUrl must be an http(s) URL",
+            "params.settings.baseUrl must be at most 300 characters",
         ));
     }
-    if base_url.chars().count() > MAX_AI_BASE_URL_LEN {
-        return Err(CoreError::invalid_params(format!(
-            "params.settings.baseUrl must be at most {MAX_AI_BASE_URL_LEN} characters"
-        )));
-    }
+    let base_url = base_url.as_str();
 
     let model = settings.model.trim();
     if model.is_empty() || model.chars().count() > MAX_AI_MODEL_LEN {

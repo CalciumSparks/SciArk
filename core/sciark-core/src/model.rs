@@ -28,13 +28,13 @@ pub const THEMES: [&str; 4] = ["voyage", "observatory", "herbarium", "celadon"];
 pub const DEFAULT_LOCALE: &str = "zh-CN";
 
 /// Providers accepted by the M4.1 `ai` settings section.
-pub const AI_PROVIDERS: [&str; 3] = ["deepseek", "openai", "custom"];
+pub const AI_PROVIDERS: [&str; 4] = ["tokendance", "deepseek", "openai", "custom"];
 /// Default AI provider (`settings.json` → `ai.provider`).
-pub const DEFAULT_AI_PROVIDER: &str = "deepseek";
+pub const DEFAULT_AI_PROVIDER: &str = "tokendance";
 /// Default OpenAI-compatible base URL (`ai.baseUrl`).
-pub const DEFAULT_AI_BASE_URL: &str = "https://api.deepseek.com/v1";
+pub const DEFAULT_AI_BASE_URL: &str = "https://tokendance.space/gateway/v1";
 /// Default model identifier (`ai.model`).
-pub const DEFAULT_AI_MODEL: &str = "deepseek-chat";
+pub const DEFAULT_AI_MODEL: &str = "deepseek-flash-latest";
 /// Default sampling temperature (`ai.temperature`).
 pub const DEFAULT_AI_TEMPERATURE: f64 = 0.7;
 /// Default completion budget (`ai.maxTokens`).
@@ -482,15 +482,15 @@ mod tests {
     #[test]
     fn ai_settings_defaults_and_camel_case_wire_shape() {
         let ai = AiSettings::default();
-        assert_eq!(ai.provider, "deepseek");
-        assert_eq!(ai.base_url, "https://api.deepseek.com/v1");
-        assert_eq!(ai.model, "deepseek-chat");
+        assert_eq!(ai.provider, "tokendance");
+        assert_eq!(ai.base_url, "https://tokendance.space/gateway/v1");
+        assert_eq!(ai.model, "deepseek-flash-latest");
         assert_eq!(ai.temperature, 0.7);
         assert_eq!(ai.max_tokens, 2048);
         assert!(!ai.enabled);
 
         let value = serde_json::to_value(&ai).expect("serialize");
-        assert_eq!(value["baseUrl"], "https://api.deepseek.com/v1");
+        assert_eq!(value["baseUrl"], "https://tokendance.space/gateway/v1");
         assert_eq!(value["maxTokens"], 2048);
         assert_eq!(
             value.as_object().expect("object").len(),
@@ -501,8 +501,8 @@ mod tests {
         // A partial object fills every missing field from the defaults.
         let partial: AiSettings =
             serde_json::from_value(serde_json::json!({ "enabled": true })).expect("deserialize");
-        assert_eq!(partial.provider, "deepseek");
-        assert_eq!(partial.model, "deepseek-chat");
+        assert_eq!(partial.provider, "tokendance");
+        assert_eq!(partial.model, "deepseek-flash-latest");
         assert!(partial.enabled);
     }
 

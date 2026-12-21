@@ -1199,11 +1199,10 @@ fn audit_details_never_leak_the_invite_code_or_hash() {
 #[test]
 fn version_reports_the_m4_3_release() {
     let tc = TestCore::new();
-    assert_eq!(VERSION, "0.21.0");
+    assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
     assert_eq!(CONTRACT_VERSION, 1);
 
     let result = tc.ok("core.version", json!({}));
-    assert_eq!(result["version"], "0.21.0");
+    assert_eq!(result["version"], VERSION);
     assert_eq!(result["contract"], 1);
 }
-

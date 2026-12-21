@@ -9,6 +9,9 @@
 //! - Missing information is written into `missing` ("未报告"), never invented.
 //! - Labels carry their axis, confidence and source; `stance` is the paper's own
 //!   direction (supports / mixed / refutes / unclear), not a judgement about a claim.
+//! - The rule layer is conservative and negation-aware: a negated safety statement is not
+//!   a refutation of efficacy, explicit data/code unavailability lowers replicability,
+//!   and rule evidence is capped at `moderate` (high requires a manual/model appraisal).
 //! - Coverage counts only stored analyses plus their papers; papers without an analysis
 //!   are reported as missing rather than silently classified.
 
@@ -303,15 +306,12 @@ fn require_paper_row(
         )));
     }
     let columns = crate::store::table_columns(conn, "papers")?;
-    let has_tags = columns.iter().any(|column| column == "tags_json");
-    let sql = if has_tags {
-        "SELECT COALESCE(title, ''), COALESCE(abstract, ''), COALESCE(tags_json, '[]') \
+    let tags_expr = paper_tags_expression(&columns);
+    let sql = format!(
+        "SELECT COALESCE(title, ''), COALESCE(abstract, ''), {tags_expr} \
          FROM papers WHERE id = ?1 AND project_id = ?2"
-    } else {
-        "SELECT COALESCE(title, ''), COALESCE(abstract, ''), '[]' \
-         FROM papers WHERE id = ?1 AND project_id = ?2"
-    };
-    conn.query_row(sql, params![paper_id, project_id], |row| {
+    );
+    conn.query_row(sql.as_str(), params![paper_id, project_id], |row| {
         let title: String = row.get(0)?;
         let abstract_text: String = row.get(1)?;
         let tags_raw: String = row.get(2)?;
@@ -326,6 +326,17 @@ fn require_paper_row(
 
 fn parse_tags(raw: &str) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(raw).unwrap_or_default()
+}
+
+fn paper_tags_expression(columns: &[String]) -> &'static str {
+    let has_tags_json = columns.iter().any(|column| column == "tags_json");
+    let has_legacy_tags = columns.iter().any(|column| column == "tags");
+    match (has_tags_json, has_legacy_tags) {
+        (true, true) => "COALESCE(NULLIF(tags_json, ''), NULLIF(tags, ''), '[]')",
+        (true, false) => "COALESCE(tags_json, '[]')",
+        (false, true) => "COALESCE(NULLIF(tags, ''), '[]')",
+        (false, false) => "'[]'",
+    }
 }
 
 fn sentences(text: &str) -> Vec<String> {
@@ -376,7 +387,9 @@ fn truncate(text: &str, max_chars: usize) -> String {
 }
 
 fn design_for(lower: &str) -> &'static str {
-    if lower.contains("meta-analysis") || lower.contains("meta analysis") || lower.contains("系统评价")
+    if lower.contains("meta-analysis")
+        || lower.contains("meta analysis")
+        || lower.contains("系统评价")
     {
         "meta_analysis"
     } else if lower.contains("systematic review") || lower.contains("系统综述") {
@@ -386,24 +399,34 @@ fn design_for(lower: &str) -> &'static str {
         "rct"
     } else if lower.contains("cohort") || lower.contains("队列") {
         "cohort"
-    } else if lower.contains("case-control") || lower.contains("case control") || lower.contains("病例对照")
+    } else if lower.contains("case-control")
+        || lower.contains("case control")
+        || lower.contains("病例对照")
     {
         "case_control"
-    } else if lower.contains("cross-sectional") || lower.contains("cross sectional")
+    } else if lower.contains("cross-sectional")
+        || lower.contains("cross sectional")
         || lower.contains("横断面")
     {
         "cross_sectional"
-    } else if lower.contains("experiment") || lower.contains("in vitro") || lower.contains("in vivo")
-        || lower.contains("assay") || lower.contains("实验")
+    } else if lower.contains("experiment")
+        || lower.contains("in vitro")
+        || lower.contains("in vivo")
+        || lower.contains("assay")
+        || lower.contains("实验")
     {
         "experiment"
-    } else if lower.contains("qualitative") || lower.contains("interview") || lower.contains("focus group")
+    } else if lower.contains("qualitative")
+        || lower.contains("interview")
+        || lower.contains("focus group")
         || lower.contains("质性")
     {
         "qualitative"
     } else if lower.contains("review") || lower.contains("综述") {
         "review"
-    } else if lower.contains("theoretical") || lower.contains("framework") || lower.contains("model")
+    } else if lower.contains("theoretical")
+        || lower.contains("framework")
+        || lower.contains("model")
         || lower.contains("理论")
     {
         "theoretical"
@@ -412,37 +435,515 @@ fn design_for(lower: &str) -> &'static str {
     }
 }
 
-fn stance_for(lower: &str) -> &'static str {
-    if lower.contains("no significant")
-        || lower.contains("no difference")
-        || lower.contains("not significant")
-        || lower.contains("无显著")
+// ---------------------------------------------------------------------------
+// Deterministic, negation-aware lexical scans
+// ---------------------------------------------------------------------------
+
+fn is_contrast_boundary(token: &str) -> bool {
+    matches!(
+        token,
+        "but"
+            | "however"
+            | "although"
+            | "though"
+            | "whereas"
+            | "yet"
+            | "while"
+            | "nevertheless"
+            | "nonetheless"
+    )
+}
+
+fn is_stance_boundary(token: &str) -> bool {
+    is_contrast_boundary(token) || matches!(token, "and" | "or")
+}
+
+fn is_negator(token: &str) -> bool {
+    matches!(
+        token,
+        "no" | "not"
+            | "never"
+            | "none"
+            | "neither"
+            | "nor"
+            | "without"
+            | "cannot"
+            | "cant"
+            | "can't"
+            | "couldn't"
+            | "didn't"
+            | "doesn't"
+            | "don't"
+            | "won't"
+            | "wouldn't"
+            | "shouldn't"
+            | "isn't"
+            | "wasn't"
+            | "weren't"
+            | "aren't"
+            | "hasn't"
+            | "haven't"
+            | "hadn't"
+            | "unable"
+            | "lack"
+            | "lacks"
+            | "lacked"
+            | "lacking"
+            | "absence"
+            | "absent"
+            | "failed"
+            | "fail"
+            | "fails"
+            | "non"
+            | "unavailable"
+            | "inaccessible"
+            | "declined"
+            | "refused"
+    )
+}
+
+fn normalize_scan_text(text: &str) -> String {
+    let mut normalized = text
+        .replace('’', "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for filler in ["however", "though", "nevertheless", "nonetheless"] {
+        normalized = normalized.replace(&format!(", {filler}, "), " ");
+    }
+    normalized
+}
+
+fn scan_clauses(text: &str) -> Vec<String> {
+    normalize_scan_text(text)
+        .split(|character: char| {
+            matches!(
+                character,
+                '.' | '!' | '?' | ';' | ',' | '。' | '！' | '？' | '；' | '，'
+            )
+        })
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn word_tokens(clause: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    for character in clause.chars() {
+        if character.is_alphanumeric() || character == '\'' {
+            current.extend(character.to_lowercase());
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn negated_before(tokens: &[String], start: usize, window: usize) -> bool {
+    let mut index = start;
+    let mut remaining = window;
+    while index > 0 && remaining > 0 {
+        index -= 1;
+        remaining -= 1;
+        let token = tokens[index].as_str();
+        // "not only" is additive, not a negation of the following claim.
+        if token == "only" && index > 0 && tokens[index - 1] == "not" {
+            index -= 1;
+            continue;
+        }
+        if is_stance_boundary(token) {
+            break;
+        }
+        if is_negator(token) {
+            return true;
+        }
+    }
+    false
+}
+
+fn negated_after(tokens: &[String], start: usize) -> bool {
+    let mut seen = 0;
+    let mut index = start;
+    while index < tokens.len() && seen < 3 {
+        let token = tokens[index].as_str();
+        if is_stance_boundary(token) {
+            break;
+        }
+        if token == "not" && tokens.get(index + 1).is_some_and(|next| next == "only") {
+            index += 2;
+            seen += 2;
+            continue;
+        }
+        if matches!(token, "not" | "never") {
+            return true;
+        }
+        seen += 1;
+        index += 1;
+    }
+    false
+}
+
+fn is_harm_word(token: &str) -> bool {
+    token.starts_with("advers")
+        || token.starts_with("harm")
+        || token.starts_with("toxicit")
+        || matches!(
+            token,
+            "safety" | "tolerability" | "complication" | "complications"
+        )
+}
+
+/// Whether the tokens after a cue name an adverse/safety outcome. Stop at a
+/// qualifier ("without ...", "and ...") so benefits reported alongside a clean
+/// safety profile are not mistaken for harm outcomes.
+fn has_harm_outcome(tokens: &[String], after: usize, max_tokens: usize) -> bool {
+    let end = (after + max_tokens).min(tokens.len());
+    let mut index = after;
+    while index < end {
+        let token = tokens[index].as_str();
+        if matches!(
+            token,
+            "without"
+                | "no"
+                | "not"
+                | "never"
+                | "and"
+                | "or"
+                | "but"
+                | "yet"
+                | "although"
+                | "though"
+        ) {
+            break;
+        }
+        if is_harm_word(token) {
+            return true;
+        }
+        if token == "side"
+            && index + 1 < tokens.len()
+            && matches!(tokens[index + 1].as_str(), "effect" | "effects")
+        {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+fn is_positive_outcome(token: &str) -> bool {
+    matches!(
+        token,
+        "improved"
+            | "improves"
+            | "improve"
+            | "improving"
+            | "improvement"
+            | "improvements"
+            | "reduced"
+            | "reduces"
+            | "reduce"
+            | "reducing"
+            | "reduction"
+            | "reductions"
+            | "increased"
+            | "increases"
+            | "increase"
+            | "increasing"
+            | "decreased"
+            | "decreases"
+            | "decrease"
+            | "decreasing"
+            | "higher"
+            | "lower"
+            | "greater"
+            | "better"
+            | "effective"
+            | "efficacious"
+            | "efficacy"
+            | "benefit"
+            | "benefits"
+            | "beneficial"
+            | "benefited"
+            | "benefitted"
+            | "superior"
+            | "outperformed"
+            | "outperforms"
+            | "outperform"
+    )
+}
+
+/// Positive words that are meaningful efficacy claims without "significantly".
+/// Direction-ambiguous comparatives (higher/lower/increase) stay gated on the
+/// significance cue so "higher mortality" is not turned into support.
+fn is_standalone_support_outcome(token: &str) -> bool {
+    matches!(
+        token,
+        "improved"
+            | "improves"
+            | "improve"
+            | "improving"
+            | "improvement"
+            | "improvements"
+            | "reduced"
+            | "reduces"
+            | "reduce"
+            | "reducing"
+            | "reduction"
+            | "reductions"
+            | "effective"
+            | "efficacious"
+            | "efficacy"
+            | "benefit"
+            | "benefits"
+            | "beneficial"
+            | "benefited"
+            | "benefitted"
+            | "superior"
+            | "outperformed"
+            | "outperforms"
+            | "outperform"
+    )
+}
+
+fn is_negative_outcome_word(token: &str) -> bool {
+    matches!(
+        token,
+        "ineffective" | "inefficacious" | "inferior" | "worse" | "worsened" | "worsens"
+    )
+}
+
+fn is_mixed_word(token: &str) -> bool {
+    matches!(
+        token,
+        "mixed" | "inconsistent" | "partially" | "partial" | "conflicting" | "contradictory"
+    )
+}
+
+fn has_plain_negative_claim(tokens: &[String]) -> bool {
+    const PATTERNS: &[&[&str]] = &[
+        &["no", "difference"],
+        &["no", "differences"],
+        &["no", "effect"],
+        &["no", "effects"],
+        &["no", "association"],
+        &["no", "associations"],
+        &["no", "advantage"],
+        &["not", "different"],
+        &["did", "not", "differ"],
+    ];
+    for pattern in PATTERNS {
+        if tokens.len() < pattern.len() {
+            continue;
+        }
+        for start in 0..=tokens.len() - pattern.len() {
+            if pattern
+                .iter()
+                .zip(&tokens[start..start + pattern.len()])
+                .all(|(expected, actual)| *expected == actual.as_str())
+                && !has_harm_outcome(tokens, start + pattern.len(), 5)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn scan_stance_chinese(clause: &str, support: &mut bool, refute: &mut bool, mixed: &mut bool) {
+    let harm_terms = ["不良反应", "不良事件", "副作用", "毒性", "毒副", "安全性"];
+    if (clause.contains("部分") || clause.contains("不一致"))
+        && !clause.contains("并非不一致")
+        && !clause.contains("无不一致")
     {
-        "refutes"
-    } else if lower.contains("mixed") || lower.contains("inconsistent") || lower.contains("partially")
-        || lower.contains("部分")
+        *mixed = true;
+    }
+    for (index, _) in clause.match_indices("显著") {
+        let prefix: String = clause[..index]
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let prefix = prefix
+            .replace("不但", "")
+            .replace("不仅", "")
+            .replace("不只", "")
+            .replace("不光", "");
+        let negated = ["无", "未", "不", "没", "非"]
+            .iter()
+            .any(|marker| prefix.contains(marker));
+        let suffix: String = clause[index + "显著".len()..].chars().take(10).collect();
+        if harm_terms.iter().any(|term| suffix.contains(term)) {
+            continue;
+        }
+        if negated {
+            *refute = true;
+        } else {
+            *support = true;
+        }
+    }
+    let clause_mentions_harm = harm_terms.iter().any(|term| clause.contains(term));
+    if !clause_mentions_harm
+        && [
+            "无统计学意义",
+            "未改善",
+            "未提高",
+            "未降低",
+            "未减少",
+            "无改善",
+            "无疗效",
+            "未见效",
+            "无效",
+            "无明显改善",
+            "无明显效果",
+            "无明显差异",
+            "无差异",
+        ]
+        .iter()
+        .any(|phrase| clause.contains(phrase))
     {
+        *refute = true;
+    }
+}
+
+fn scan_stance_clause(clause: &str, support: &mut bool, refute: &mut bool, mixed: &mut bool) {
+    let tokens = word_tokens(clause);
+    for (index, token) in tokens.iter().enumerate() {
+        let token = token.as_str();
+        if matches!(token, "significant" | "significantly") {
+            if negated_before(&tokens, index, 6) {
+                // "No significant adverse effects" is a safety statement, not a
+                // refutation of efficacy.
+                if !has_harm_outcome(&tokens, index + 1, 7) {
+                    *refute = true;
+                }
+            } else if !has_harm_outcome(&tokens, index + 1, 4) {
+                let end = (index + 4).min(tokens.len());
+                if tokens[index + 1..end]
+                    .iter()
+                    .any(|next| is_positive_outcome(next))
+                {
+                    if negated_after(&tokens, index + 1) {
+                        *refute = true;
+                    } else {
+                        *support = true;
+                    }
+                }
+            }
+        }
+        if is_positive_outcome(token) {
+            let negated = negated_before(&tokens, index, 6) || negated_after(&tokens, index + 1);
+            let harm = has_harm_outcome(&tokens, index + 1, 3);
+            if !harm {
+                if negated {
+                    *refute = true;
+                } else if is_standalone_support_outcome(token) {
+                    *support = true;
+                }
+            }
+        }
+        if is_negative_outcome_word(token) && !negated_before(&tokens, index, 4) {
+            *refute = true;
+        }
+        if is_mixed_word(token) {
+            let negated = negated_before(&tokens, index, 4) || negated_after(&tokens, index + 1);
+            if !negated {
+                *mixed = true;
+            }
+        }
+    }
+    if has_plain_negative_claim(&tokens) {
+        *refute = true;
+    }
+    scan_stance_chinese(clause, support, refute, mixed);
+}
+
+fn stance_for(text: &str) -> &'static str {
+    let mut support = false;
+    let mut refute = false;
+    let mut mixed = false;
+    for clause in scan_clauses(text) {
+        scan_stance_clause(&clause, &mut support, &mut refute, &mut mixed);
+    }
+    if mixed || (support && refute) {
         "mixed"
-    } else if lower.contains("significantly higher")
-        || lower.contains("significantly lower")
-        || lower.contains("significantly increase")
-        || lower.contains("significantly decrease")
-        || lower.contains("significantly improved")
-        || lower.contains("significantly reduced")
-        || lower.contains("显著")
-    {
+    } else if support {
         "supports"
+    } else if refute {
+        "refutes"
     } else {
         "unclear"
     }
 }
 
-fn evidence_for(design: &str) -> &'static str {
+fn has_reporting_detail(lower: &str, sample_known: bool) -> bool {
+    if sample_known {
+        return true;
+    }
+    const SIGNALS: &[&str] = &[
+        "confidence interval",
+        "95% ci",
+        "95%ci",
+        "effect size",
+        "odds ratio",
+        "hazard ratio",
+        "risk ratio",
+        "relative risk",
+        "standardized mean",
+        "mean difference",
+        "p =",
+        "p<",
+        "p <",
+        "p=",
+        "p-value",
+        "p value",
+        "pooled",
+        "random-effects",
+        "fixed-effects",
+        "risk of bias",
+        "preregistered",
+        "pre-registered",
+        "double-blind",
+        "double blind",
+        "placebo",
+        "control group",
+        "randomly assigned",
+        "randomly allocated",
+    ];
+    SIGNALS.iter().any(|signal| lower.contains(signal))
+}
+
+/// Rule evidence is deliberately capped at `moderate`: a title/abstract keyword
+/// scan cannot appraise risk of bias or verify the outcome data, so `high` stays
+/// reserved for a manual or model-assisted appraisal. Even `moderate` requires
+/// a reportable detail (sample size, estimate/interval, or design detail) beyond
+/// the design keyword itself. Observational and exploratory designs stay `low`.
+fn evidence_for(
+    design: &str,
+    abstract_text: &str,
+    lower: &str,
+    sample_known: bool,
+) -> &'static str {
+    if abstract_text.trim().is_empty() {
+        return "unknown";
+    }
     match design {
-        "meta_analysis" | "systematic_review" | "rct" => "high",
-        "cohort" | "case_control" => "moderate",
-        "cross_sectional" | "experiment" | "qualitative" | "review" | "theoretical" => "low",
-        _ => "unknown",
+        "meta_analysis" | "systematic_review" | "rct" => {
+            if has_reporting_detail(lower, sample_known) {
+                "moderate"
+            } else {
+                "low"
+            }
+        }
+        "unknown" => "unknown",
+        _ => "low",
     }
 }
 
@@ -472,7 +973,15 @@ fn population_for(lower: &str) -> Option<&'static str> {
 
 fn extract_sample(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
-    for marker in [" n = ", " n=", "n = ", "sample of ", "samples of ", "共 ", "participants:"] {
+    for marker in [
+        " n = ",
+        " n=",
+        "n = ",
+        "sample of ",
+        "samples of ",
+        "共 ",
+        "participants:",
+    ] {
         if let Some(index) = lower.find(marker) {
             let rest = &lower[index + marker.len()..];
             let digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
@@ -513,36 +1022,371 @@ fn extract_sample(text: &str) -> Option<String> {
     None
 }
 
-fn replicability_for(lower: &str) -> &'static str {
-    let data = lower.contains("open data")
-        || lower.contains("data availability")
-        || lower.contains("data are available")
-        || lower.contains("数据公开")
-        || lower.contains("数据可获取");
-    let code = lower.contains("code availability")
-        || lower.contains("github")
-        || lower.contains("代码公开")
-        || lower.contains("代码可获取");
-    let prereg = lower.contains("preregist") || lower.contains("pre-regist") || lower.contains("预注册");
-    if data && code {
+#[derive(Debug, Default, Clone, Copy)]
+struct AvailabilityArtifacts {
+    data: bool,
+    code: bool,
+}
+
+#[derive(Debug, Default)]
+struct ReplicabilitySignals {
+    data_positive: bool,
+    data_negative: bool,
+    data_restricted: bool,
+    code_positive: bool,
+    code_negative: bool,
+    code_restricted: bool,
+    preregistered: bool,
+}
+
+impl ReplicabilitySignals {
+    fn mark_positive(&mut self, artifacts: AvailabilityArtifacts, restricted: bool) {
+        if artifacts.data {
+            self.data_positive = true;
+            self.data_restricted |= restricted;
+        }
+        if artifacts.code {
+            self.code_positive = true;
+            self.code_restricted |= restricted;
+        }
+    }
+
+    fn mark_negative(&mut self, artifacts: AvailabilityArtifacts) {
+        if artifacts.data {
+            self.data_negative = true;
+        }
+        if artifacts.code {
+            self.code_negative = true;
+        }
+        self.data_restricted &= !artifacts.data;
+        self.code_restricted &= !artifacts.code;
+    }
+}
+
+fn is_data_word(token: &str) -> bool {
+    matches!(token, "data" | "dataset" | "datasets")
+}
+
+fn is_code_word(token: &str) -> bool {
+    matches!(token, "code" | "codes" | "script" | "scripts" | "software")
+}
+
+fn is_code_platform(token: &str) -> bool {
+    matches!(token, "github" | "gitlab")
+}
+
+fn is_repository_platform(token: &str) -> bool {
+    matches!(
+        token,
+        "github" | "gitlab" | "zenodo" | "osf" | "figshare" | "dryad" | "repository"
+    )
+}
+
+/// A predicate that can affirmatively state availability. The noun
+/// "availability" is intentionally absent: a heading alone proves nothing.
+fn is_availability_predicate(token: &str) -> bool {
+    matches!(
+        token,
+        "available"
+            | "open"
+            | "openly"
+            | "public"
+            | "publicly"
+            | "accessible"
+            | "accessed"
+            | "obtainable"
+            | "obtained"
+            | "shared"
+            | "share"
+            | "sharing"
+            | "shares"
+            | "deposited"
+            | "deposit"
+            | "deposits"
+            | "released"
+            | "release"
+            | "releases"
+            | "provided"
+            | "provide"
+            | "provides"
+            | "downloadable"
+            | "downloaded"
+            | "download"
+            | "supplementary"
+            | "accompanying"
+    )
+}
+
+fn is_negative_availability_token(token: &str) -> bool {
+    matches!(
+        token,
+        "unavailable"
+            | "inaccessible"
+            | "unshared"
+            | "restricted"
+            | "withheld"
+            | "proprietary"
+            | "absent"
+            | "missing"
+            | "none"
+    )
+}
+
+fn negated_before_availability(tokens: &[String], start: usize) -> bool {
+    let mut index = start;
+    let mut seen = 0;
+    let mut saw_artifact = false;
+    while index > 0 && seen < 7 {
+        index -= 1;
+        seen += 1;
+        let token = tokens[index].as_str();
+        if is_contrast_boundary(token) {
+            break;
+        }
+        // A preceding predicate belongs to another clause once an artifact was
+        // encountered; modifiers such as "publicly" are crossed on purpose.
+        if (is_availability_predicate(token) || is_repository_platform(token))
+            && saw_artifact
+            && !matches!(token, "open" | "openly" | "public" | "publicly")
+        {
+            break;
+        }
+        if is_negator(token) {
+            return true;
+        }
+        if is_data_word(token) || is_code_word(token) {
+            saw_artifact = true;
+        }
+    }
+    false
+}
+
+fn artifacts_before_cue(tokens: &[String], cue_index: usize) -> AvailabilityArtifacts {
+    let mut artifacts = AvailabilityArtifacts::default();
+    let mut index = cue_index;
+    let mut seen = 0;
+    while index > 0 && seen < 8 {
+        index -= 1;
+        seen += 1;
+        let token = tokens[index].as_str();
+        if is_contrast_boundary(token) {
+            break;
+        }
+        if is_data_word(token) {
+            artifacts.data = true;
+        }
+        if is_code_word(token) || is_code_platform(token) {
+            artifacts.code = true;
+        }
+        if (is_availability_predicate(token)
+            || is_repository_platform(token)
+            || is_negative_availability_token(token))
+            && (artifacts.data || artifacts.code)
+        {
+            break;
+        }
+    }
+    if !artifacts.data && !artifacts.code {
+        for token in tokens.iter().skip(cue_index + 1).take(2) {
+            if is_data_word(token) {
+                artifacts.data = true;
+            }
+            if is_code_word(token) || is_code_platform(token) {
+                artifacts.code = true;
+            }
+        }
+    }
+    artifacts
+}
+
+fn scan_replicability_chinese(clause: &str, signals: &mut ReplicabilitySignals) {
+    let cues = [
+        "公开",
+        "开放",
+        "可获取",
+        "可获得",
+        "可用",
+        "可访问",
+        "可下载",
+        "可共享",
+        "已上传",
+        "已共享",
+        "已提供",
+        "共享",
+        "提供",
+        "获取",
+        "下载",
+        "开源",
+        "github",
+        "gitlab",
+        "zenodo",
+        "osf",
+    ];
+    let negation_markers = [
+        "不", "未", "无", "没", "非", "无法", "不可", "不能", "拒绝", "禁止",
+    ];
+    let restricted_markers = ["请求", "申请", "索取", "合理要求"];
+    for (keyword, is_data) in [("数据", true), ("代码", false)] {
+        for (keyword_index, _) in clause.match_indices(keyword) {
+            let start = clause[..keyword_index]
+                .char_indices()
+                .rev()
+                .nth(11)
+                .map(|(index, _)| index)
+                .unwrap_or(0);
+            let after_keyword = keyword_index + keyword.len();
+            let end = clause[after_keyword..]
+                .char_indices()
+                .nth(20)
+                .map(|(index, _)| after_keyword + index)
+                .unwrap_or(clause.len());
+            let window = &clause[start..end];
+            let restricted = restricted_markers
+                .iter()
+                .any(|marker| window.contains(marker));
+            for cue in cues {
+                for (cue_index, _) in window.match_indices(cue) {
+                    let prefix_start = window[..cue_index]
+                        .char_indices()
+                        .rev()
+                        .nth(3)
+                        .map(|(index, _)| index)
+                        .unwrap_or(0);
+                    let prefix = &window[prefix_start..cue_index];
+                    let negated = negation_markers
+                        .iter()
+                        .any(|marker| prefix.contains(marker));
+                    let artifacts = AvailabilityArtifacts {
+                        data: is_data,
+                        code: !is_data,
+                    };
+                    if negated {
+                        signals.mark_negative(artifacts);
+                    } else {
+                        signals.mark_positive(artifacts, restricted);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn scan_replicability_clause(clause: &str, signals: &mut ReplicabilitySignals) {
+    let tokens = word_tokens(clause);
+    if tokens
+        .windows(2)
+        .any(|pair| pair[0] == "n" && pair[1] == "a")
+    {
+        let artifacts = AvailabilityArtifacts {
+            data: tokens.iter().any(|token| is_data_word(token)) || clause.contains("数据"),
+            code: tokens.iter().any(|token| is_code_word(token)) || clause.contains("代码"),
+        };
+        signals.mark_negative(artifacts);
+    }
+    let has_explicit_predicate = tokens.iter().any(|token| is_availability_predicate(token));
+    let restricted = tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "request" | "requests" | "requested" | "requesting"
+        )
+    }) || ["请求", "申请", "索取"]
+        .iter()
+        .any(|marker| clause.contains(marker));
+
+    for (index, token) in tokens.iter().enumerate() {
+        let token = token.as_str();
+        let mut cue: Option<bool> = None;
+        let mut implicit_code = false;
+        if is_negative_availability_token(token)
+            || (matches!(token, "applicable" | "availability")
+                && negated_before_availability(&tokens, index))
+        {
+            cue = Some(false);
+        } else if is_availability_predicate(token) {
+            cue = Some(!negated_before_availability(&tokens, index));
+        } else if is_repository_platform(token) && !has_explicit_predicate {
+            cue = Some(!negated_before_availability(&tokens, index));
+            implicit_code = is_code_platform(token);
+        }
+        if let Some(positive) = cue {
+            let mut artifacts = artifacts_before_cue(&tokens, index);
+            if implicit_code && !artifacts.data && !artifacts.code {
+                artifacts.code = true;
+            }
+            if !artifacts.data && !artifacts.code {
+                continue;
+            }
+            if positive {
+                signals.mark_positive(artifacts, restricted);
+            } else {
+                signals.mark_negative(artifacts);
+            }
+        }
+    }
+
+    for (index, token) in tokens.iter().enumerate() {
+        let token = token.as_str();
+        let is_prereg = token.starts_with("preregist")
+            || token.starts_with("pre-regist")
+            || token == "preregistration"
+            || (token == "pre"
+                && tokens
+                    .get(index + 1)
+                    .is_some_and(|next| next.starts_with("regist")));
+        if is_prereg && !negated_before(&tokens, index, 4) {
+            signals.preregistered = true;
+        }
+    }
+    let prereg_negative_markers = ["未", "没有", "无", "不", "没"];
+    for phrase in ["预注册", "预先注册"] {
+        for (index, _) in clause.match_indices(phrase) {
+            let prefix: String = clause[..index].chars().rev().take(4).collect();
+            if !prereg_negative_markers
+                .iter()
+                .any(|marker| prefix.contains(marker))
+            {
+                signals.preregistered = true;
+            }
+        }
+    }
+
+    scan_replicability_chinese(clause, signals);
+}
+
+fn replicability_for(text: &str) -> &'static str {
+    let mut signals = ReplicabilitySignals::default();
+    for clause in scan_clauses(text) {
+        scan_replicability_clause(&clause, &mut signals);
+    }
+    if signals.data_positive
+        && signals.code_positive
+        && !signals.data_negative
+        && !signals.code_negative
+        && !signals.data_restricted
+        && !signals.code_restricted
+    {
         "high"
-    } else if data || code || prereg {
+    } else if signals.data_positive || signals.code_positive || signals.preregistered {
         "medium"
+    } else if signals.data_negative || signals.code_negative {
+        "low"
     } else {
         "unknown"
     }
 }
 
-/// Deterministic rule analysis from title/abstract/tags. Never invents a number.
+/// Conservative deterministic rule analysis from title/abstract/tags. Never invents a
+/// number, never upgrades a design keyword to `high` evidence, and ignores negated
+/// safety claims when deciding whether the paper supports or refutes a benefit.
 pub fn rule_analysis(title: &str, abstract_text: &str, tags: &[String]) -> PaperAnalysis {
     let combined = format!("{title}. {abstract_text}");
     let lower = combined.to_lowercase();
     let sentences = sentences(&combined);
     let design = design_for(&lower);
     let stance = stance_for(&lower);
-    let evidence = evidence_for(design);
-    let replicability = replicability_for(&lower);
     let sample = extract_sample(&combined);
+    let evidence = evidence_for(design, abstract_text, &lower, sample.is_some());
+    let replicability = replicability_for(&lower);
     let population = population_for(&lower);
     let topic = tags.first().cloned();
 
@@ -555,24 +1399,51 @@ pub fn rule_analysis(title: &str, abstract_text: &str, tags: &[String]) -> Paper
     let methods = collect_matching(
         &sentences,
         &[
-            "we used", "we measured", "we collected", "was measured", "were measured", "survey",
-            "interview", "assay", "randomized", "randomised", "采用", "测量", "问卷", "访谈",
+            "we used",
+            "we measured",
+            "we collected",
+            "was measured",
+            "were measured",
+            "survey",
+            "interview",
+            "assay",
+            "randomized",
+            "randomised",
+            "采用",
+            "测量",
+            "问卷",
+            "访谈",
         ],
         3,
     );
     let findings = collect_matching(
         &sentences,
         &[
-            "we found", "results show", "results showed", "our results", "significantly",
-            "p =", "p<", "p <", "我们发现", "结果显示", "显著",
+            "we found",
+            "results show",
+            "results showed",
+            "our results",
+            "significantly",
+            "p =",
+            "p<",
+            "p <",
+            "我们发现",
+            "结果显示",
+            "显著",
         ],
         3,
     );
     let limitations = collect_matching(
         &sentences,
         &[
-            "limitation", "however", "small sample", "future work", "further research",
-            "局限", "不足", "未来研究",
+            "limitation",
+            "however",
+            "small sample",
+            "future work",
+            "further research",
+            "局限",
+            "不足",
+            "未来研究",
         ],
         3,
     );
@@ -610,7 +1481,7 @@ pub fn rule_analysis(title: &str, abstract_text: &str, tags: &[String]) -> Paper
     labels.push(AnalysisLabel {
         axis: "design".to_string(),
         label: design.to_string(),
-        confidence: if design == "unknown" { 0.3 } else { 0.8 },
+        confidence: if design == "unknown" { 0.3 } else { 0.7 },
         source: "rule".to_string(),
     });
     labels.push(AnalysisLabel {
@@ -622,7 +1493,7 @@ pub fn rule_analysis(title: &str, abstract_text: &str, tags: &[String]) -> Paper
     labels.push(AnalysisLabel {
         axis: "direction".to_string(),
         label: stance.to_string(),
-        confidence: if stance == "unclear" { 0.3 } else { 0.7 },
+        confidence: if stance == "unclear" { 0.3 } else { 0.55 },
         source: "rule".to_string(),
     });
     if let Some(population) = population {
@@ -636,13 +1507,22 @@ pub fn rule_analysis(title: &str, abstract_text: &str, tags: &[String]) -> Paper
     labels.push(AnalysisLabel {
         axis: "evidence".to_string(),
         label: evidence.to_string(),
-        confidence: if evidence == "unknown" { 0.3 } else { 0.8 },
+        confidence: match evidence {
+            "moderate" => 0.55,
+            "low" => 0.4,
+            "unknown" => 0.3,
+            _ => 0.3,
+        },
         source: "rule".to_string(),
     });
 
     let mut confidence: f64 = 0.2;
     if !abstract_text.trim().is_empty() {
-        confidence += if abstract_text.chars().count() >= 200 { 0.3 } else { 0.15 };
+        confidence += if abstract_text.chars().count() >= 200 {
+            0.3
+        } else {
+            0.15
+        };
     }
     if design != "unknown" {
         confidence += 0.15;
@@ -656,7 +1536,8 @@ pub fn rule_analysis(title: &str, abstract_text: &str, tags: &[String]) -> Paper
     if sample.is_some() {
         confidence += 0.1;
     }
-    let confidence = (confidence.min(0.95) * 100.0).round() / 100.0;
+    // Lexical rules should not present near-certainty; leave that to verified appraisals.
+    let confidence = (confidence.min(0.8) * 100.0).round() / 100.0;
 
     PaperAnalysis {
         question,
@@ -749,11 +1630,7 @@ pub fn validate_analysis(analysis: PaperAnalysis) -> Result<PaperAnalysis, CoreE
                 }
                 label.confidence
             },
-            source: validate_choice(
-                &label.source,
-                &["rule", "ai", "manual"],
-                "labels[].source",
-            )?,
+            source: validate_choice(&label.source, &["rule", "ai", "manual"], "labels[].source")?,
         });
         if labels
             .last()
@@ -943,13 +1820,8 @@ pub fn coverage(conn: &Connection, project_id: &str) -> Result<CoverageReport, C
             "project {project_id} has no paper library yet"
         )));
     }
-    let has_tags = columns.iter().any(|column| column == "tags_json");
     let has_abstract = columns.iter().any(|column| column == "abstract");
-    let tags_expr = if has_tags {
-        "COALESCE(tags_json, '[]')"
-    } else {
-        "'[]'"
-    };
+    let tags_expr = paper_tags_expression(&columns);
     let abstract_expr = if has_abstract {
         "COALESCE(abstract, '')"
     } else {
@@ -1004,7 +1876,8 @@ pub fn coverage(conn: &Connection, project_id: &str) -> Result<CoverageReport, C
         .filter(|(_, _, abstract_text, _)| abstract_text.trim().is_empty())
         .count() as i64;
 
-    let mut rows: std::collections::BTreeMap<String, CoverageRow> = std::collections::BTreeMap::new();
+    let mut rows: std::collections::BTreeMap<String, CoverageRow> =
+        std::collections::BTreeMap::new();
     for (id, _title, _abstract_text, tags) in &papers {
         let topic = topic_of(tags);
         let row = rows.entry(topic.clone()).or_insert_with(|| CoverageRow {
@@ -1108,7 +1981,10 @@ pub fn coverage(conn: &Connection, project_id: &str) -> Result<CoverageReport, C
     } else {
         markdown.push_str("\n缺口：\n");
         for gap in &gaps {
-            markdown.push_str(&format!("- {}（{}）：{}\n", gap.topic, gap.kind, gap.detail));
+            markdown.push_str(&format!(
+                "- {}（{}）：{}\n",
+                gap.topic, gap.kind, gap.detail
+            ));
         }
     }
     markdown.push_str(
@@ -1183,17 +2059,71 @@ mod tests {
         );
         assert_eq!(analysis.design, "rct");
         assert_eq!(analysis.stance, "supports");
-        assert_eq!(analysis.evidence, "high");
+        // Keyword rules can report a moderate signal, never a high evidence grade.
+        assert_eq!(analysis.evidence, "moderate");
         assert_eq!(analysis.sample, "n = 120");
         assert_eq!(analysis.replicability, "medium");
-        assert!(analysis.labels.iter().any(|label| label.axis == "topic" && label.label == "sleep"));
-        assert!(analysis.missing.is_empty(), "unexpected missing: {:?}", analysis.missing);
+        assert!(analysis
+            .labels
+            .iter()
+            .any(|label| label.axis == "topic" && label.label == "sleep"));
+        assert!(
+            analysis.missing.is_empty(),
+            "unexpected missing: {:?}",
+            analysis.missing
+        );
+    }
+
+    #[test]
+    fn load_paper_falls_back_to_legacy_tags_when_json_tags_are_empty() {
+        let conn = Connection::open_in_memory().expect("memory db");
+        conn.execute_batch(
+            "CREATE TABLE papers (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                abstract TEXT NOT NULL DEFAULT '',
+                tags TEXT NOT NULL DEFAULT '',
+                tags_json TEXT NOT NULL DEFAULT ''
+            );",
+        )
+        .expect("papers schema");
+        ensure_schema(&conn).expect("analysis schema");
+        conn.execute(
+            "INSERT INTO papers (id, project_id, title, abstract, tags, tags_json)
+             VALUES ('legacy', 'proj', 'Sleep trial',
+                     'We randomized 40 adults and found improved sleep quality.',
+                     '[\"sleep\"]', '')",
+            [],
+        )
+        .expect("seed paper");
+
+        let stored = run(
+            &conn,
+            PaperParams {
+                project_id: "proj".to_string(),
+                paper_id: "legacy".to_string(),
+                analysis: None,
+            },
+        )
+        .expect("run analysis");
+        assert!(stored
+            .analysis
+            .labels
+            .iter()
+            .any(|label| label.axis == "topic" && label.label == "sleep"));
     }
 
     #[test]
     fn extract_sample_reads_student_counts() {
-        assert_eq!(extract_sample("We randomized 80 students."), Some("n = 80".to_string()));
-        assert_eq!(extract_sample("A cohort of 300 patients was followed."), Some("n = 300".to_string()));
+        assert_eq!(
+            extract_sample("We randomized 80 students."),
+            Some("n = 80".to_string())
+        );
+        assert_eq!(
+            extract_sample("A cohort of 300 patients was followed."),
+            Some("n = 300".to_string())
+        );
         assert_eq!(extract_sample("No numeric detail here."), None);
     }
 
@@ -1294,7 +2224,11 @@ mod tests {
         assert_eq!(report.total_papers, 3);
         assert_eq!(report.analyzed, 1);
         assert_eq!(report.missing_analysis, 2);
-        let sleep = report.rows.iter().find(|row| row.topic == "sleep").expect("sleep row");
+        let sleep = report
+            .rows
+            .iter()
+            .find(|row| row.topic == "sleep")
+            .expect("sleep row");
         assert_eq!(sleep.total, 2);
         assert_eq!(sleep.supports, 1);
         assert_eq!(sleep.unclear, 1);

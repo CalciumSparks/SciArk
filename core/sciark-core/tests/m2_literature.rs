@@ -184,16 +184,21 @@ fn records_are_deduped_by_doi_then_title_and_merged() {
 }
 
 #[test]
-fn dedupe_fills_missing_fields_from_the_duplicate() {
+fn dedupe_title_fallback_fills_missing_fields_only_with_compatible_metadata() {
     let mut primary = empty_record();
-    primary.title = "Shared title".into();
+    primary.title = "Shared effects of sleep extension".into();
+    primary.authors = vec!["Ada Lovelace".into()];
+    primary.year = Some(2020);
     primary.source = "crossref".into();
+    primary.abstract_text = "short".into();
 
     let mut duplicate = empty_record();
-    duplicate.title = "SHARED  title".into();
-    duplicate.venue = "A venue".into();
+    duplicate.title = "SHARED  EFFECTS of <i>sleep</i> extension".into();
+    duplicate.authors = vec!["Lovelace, A.".into()];
     duplicate.year = Some(2020);
-    duplicate.doi = Some("10.1/late".into());
+    duplicate.venue = "A venue".into();
+    duplicate.abstract_text = "a much longer abstract".into();
+    duplicate.source = "openalex".into();
 
     let (unique, duplicates) = dedupe(vec![primary, duplicate]);
     assert_eq!(duplicates, 1);
@@ -201,7 +206,28 @@ fn dedupe_fills_missing_fields_from_the_duplicate() {
     assert_eq!(unique[0].source, "crossref");
     assert_eq!(unique[0].venue, "A venue");
     assert_eq!(unique[0].year, Some(2020));
-    assert_eq!(unique[0].doi.as_deref(), Some("10.1/late"));
+    assert_eq!(unique[0].abstract_text, "a much longer abstract");
+    assert_eq!(unique[0].doi, None);
+}
+
+#[test]
+fn dedupe_does_not_title_merge_when_only_one_record_has_a_doi() {
+    let mut doi_less = empty_record();
+    doi_less.title = "Shared title".into();
+    doi_less.authors = vec!["Ada Lovelace".into()];
+    doi_less.year = Some(2020);
+
+    let mut with_doi = empty_record();
+    with_doi.title = "Shared title".into();
+    with_doi.authors = vec!["Ada Lovelace".into()];
+    with_doi.year = Some(2020);
+    with_doi.doi = Some("10.1/late".into());
+
+    let (unique, duplicates) = dedupe(vec![doi_less, with_doi]);
+    assert_eq!(duplicates, 0);
+    assert_eq!(unique.len(), 2);
+    assert_eq!(unique[0].doi, None);
+    assert_eq!(unique[1].doi.as_deref(), Some("10.1/late"));
 }
 
 #[test]

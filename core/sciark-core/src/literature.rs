@@ -4,7 +4,8 @@
 //! sources: **Crossref** and **OpenAlex**. Requests are plain GETs with a descriptive
 //! `User-Agent`, a 15 s timeout, and **no credentials, cookies, or API keys**. The
 //! provider JSON is normalized to one record shape and de-duplicated by DOI, then by
-//! normalized title, before being returned.
+//! normalized title only for DOI-less records with a compatible first-author surname
+//! and year, before being returned.
 //!
 //! The parsing and de-duplication functions are pure so tests never touch the network:
 //! see `tests/fixtures/*.json` and `tests/m2_literature.rs`.
@@ -1051,46 +1052,73 @@ fn trimmed_abstract_prefix(text: &str) -> &str {
     }
 }
 
-/// De-duplicate by normalized DOI, then by normalized title; merge missing fields and
-/// keep the longer abstract. Returns the merged records and the number of duplicates.
+/// Normalize the first author's family name for the conservative title fallback:
+/// the part before the first comma (`Lovelace, Ada`), otherwise the last whitespace
+/// token (`Ada Lovelace`). Missing authors yield `None`.
+fn first_author_surname(record: &SearchRecord) -> Option<String> {
+    let author = record.authors.iter().find(|name| !name.trim().is_empty())?;
+    let trimmed = author.trim();
+    let family = match trimmed.split_once(',') {
+        Some((family, _given)) => family.trim(),
+        None => trimmed.split_whitespace().last().unwrap_or("").trim(),
+    };
+    let surname: String = family
+        .chars()
+        .flat_map(|character| character.to_lowercase())
+        .filter(|character| character.is_alphanumeric())
+        .collect();
+    (!surname.is_empty()).then_some(surname)
+}
+
+/// A title fallback is only safe when both records are DOI-less and both provide
+/// the same normalized title, first-author surname and year. Missing metadata is
+/// not treated as evidence that two generic same-title records are the same work.
+fn title_fallback_key(record: &SearchRecord) -> Option<(String, String, i64)> {
+    let title = normalize_title_key(&record.title);
+    if title.is_empty() {
+        return None;
+    }
+    let surname = first_author_surname(record)?;
+    let year = record.year?;
+    Some((title, surname, year))
+}
+
+/// De-duplicate by normalized DOI; merge missing fields and keep the longer abstract.
+/// Records with different non-empty DOIs never merge, directly or transitively. Only
+/// DOI-less records may use the title fallback, and only when normalized title,
+/// first-author surname and year are all present and equal. Output keeps the first
+/// occurrence position and input order is deterministic.
 pub fn dedupe(records: Vec<SearchRecord>) -> (Vec<SearchRecord>, usize) {
     let total = records.len();
-    let mut index: HashMap<String, usize> = HashMap::new();
-    let mut merged: Vec<SearchRecord> = Vec::new();
+    let mut doi_index: HashMap<String, usize> = HashMap::new();
+    let mut title_index: HashMap<(String, String, i64), usize> = HashMap::new();
+    let mut merged: Vec<SearchRecord> = Vec::with_capacity(total);
 
     for record in records {
-        let doi_key = record.doi.as_deref().map(|doi| format!("doi:{doi}"));
-        let title = normalize_title_key(&record.title);
-        let title_key = (!title.is_empty()).then(|| format!("title:{title}"));
-
-        let existing = doi_key
-            .as_ref()
-            .and_then(|key| index.get(key))
-            .or_else(|| title_key.as_ref().and_then(|key| index.get(key)))
-            .copied();
+        let doi_key = record.doi.as_deref().and_then(normalize_doi);
+        // A record with a DOI is matched only by that DOI. It is never registered in
+        // or matched against the title index, which rules out transitive DOI mixing.
+        let existing = if let Some(doi) = doi_key.as_ref() {
+            doi_index.get(doi).copied()
+        } else {
+            title_fallback_key(&record).and_then(|key| title_index.get(&key).copied())
+        };
 
         if let Some(position) = existing {
             merge_record(&mut merged[position], record);
-            register_keys(&mut index, &merged[position], position);
         } else {
             let position = merged.len();
-            register_keys(&mut index, &record, position);
+            if let Some(doi) = doi_key {
+                doi_index.insert(doi, position);
+            } else if let Some(key) = title_fallback_key(&record) {
+                title_index.insert(key, position);
+            }
             merged.push(record);
         }
     }
 
     let duplicates = total.saturating_sub(merged.len());
     (merged, duplicates)
-}
-
-fn register_keys(index: &mut HashMap<String, usize>, record: &SearchRecord, position: usize) {
-    if let Some(doi) = record.doi.as_deref() {
-        index.entry(format!("doi:{doi}")).or_insert(position);
-    }
-    let title = normalize_title_key(&record.title);
-    if !title.is_empty() {
-        index.entry(format!("title:{title}")).or_insert(position);
-    }
 }
 
 fn merge_record(primary: &mut SearchRecord, candidate: SearchRecord) {

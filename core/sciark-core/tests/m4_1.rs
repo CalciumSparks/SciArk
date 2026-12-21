@@ -17,9 +17,9 @@ use sciark_core::{CONTRACT_VERSION, VERSION};
 /// The complete contract-default `ai` object.
 fn default_ai() -> Value {
     json!({
-        "provider": "deepseek",
-        "baseUrl": "https://api.deepseek.com/v1",
-        "model": "deepseek-chat",
+        "provider": "tokendance",
+        "baseUrl": "https://tokendance.space/gateway/v1",
+        "model": "deepseek-flash-latest",
         "temperature": 0.7,
         "maxTokens": 2048,
         "enabled": false
@@ -399,11 +399,10 @@ fn project_id_is_validated_when_present_but_optional_and_global() {
 #[test]
 fn core_version_reports_the_current_release() {
     let tc = TestCore::new();
-    assert_eq!(VERSION, "0.21.0");
+    assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
     assert_eq!(CONTRACT_VERSION, 1);
 
     let result = tc.ok("core.version", json!({}));
-    assert_eq!(result["version"], "0.21.0");
+    assert_eq!(result["version"], VERSION);
     assert_eq!(result["contract"], 1);
 }
-

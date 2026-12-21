@@ -19,7 +19,7 @@
 //! - the core never calls a model and never rewrites text on its own; `editor.suggest`
 //!   only records proposals, and `editor.decide` is the only writer.
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -37,12 +37,7 @@ pub const SUGGESTION_STATUSES: [&str; 4] = ["pending", "accepted", "rejected", "
 pub const SUGGESTION_SOURCES: [&str; 3] = ["rule", "ai", "manual"];
 
 /// Paragraph provenance values.
-pub const PROVENANCES: [&str; 4] = [
-    "ai_draft",
-    "human_edited",
-    "mixed",
-    "accepted_suggestion",
-];
+pub const PROVENANCES: [&str; 4] = ["ai_draft", "human_edited", "mixed", "accepted_suggestion"];
 
 /// Diagnostic kinds emitted by the rule pass.
 pub const DIAGNOSTIC_KINDS: [&str; 4] = [
@@ -323,6 +318,9 @@ pub struct ListSuggestionsParams {
 pub struct DecideParams {
     #[serde(default)]
     pub project_id: String,
+    /// Optional for older callers; when supplied it must match the suggestion's draft.
+    #[serde(default)]
+    pub draft_id: Option<String>,
     #[serde(default)]
     pub suggestion_id: String,
     #[serde(default)]
@@ -366,10 +364,12 @@ pub fn paragraph_hash(text: &str) -> String {
     out
 }
 
-/// Split section content into paragraphs. The separator is a blank line; no other
-/// normalisation is applied so `blockIndex` stays stable across clients.
-pub fn split_paragraphs(content: &str) -> Vec<&str> {
-    content.split("\n\n").collect()
+/// Split section content into paragraphs. The separator is a blank line in any line-ending
+/// convention (`\n\n`, `\r\n\r\n`, `\r\r`); CRLF and lone CR are normalised to LF first so
+/// WinUI's TextBox, Android's EditText and direct JSON callers agree on `blockIndex`.
+pub fn split_paragraphs(content: &str) -> Vec<String> {
+    let normalised = content.replace("\r\n", "\n").replace('\r', "\n");
+    normalised.split("\n\n").map(str::to_string).collect()
 }
 
 fn ensure_editor_schema(conn: &Connection) -> Result<(), CoreError> {
@@ -377,7 +377,18 @@ fn ensure_editor_schema(conn: &Connection) -> Result<(), CoreError> {
         .map_err(|err| CoreError::storage(format!("cannot create editor schema: {err}")))
 }
 
-fn load_draft(conn: &Connection, project_id: &str, draft_id: &str) -> Result<DraftDocument, CoreError> {
+/// Start a write transaction that takes the SQLite write lock before any reads, so a
+/// read-modify-write cannot interleave with another connection's decision or draft save.
+fn begin_write(conn: &Connection) -> Result<Transaction<'_>, CoreError> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|err| CoreError::storage(format!("cannot start editor transaction: {err}")))
+}
+
+fn load_draft(
+    conn: &Connection,
+    project_id: &str,
+    draft_id: &str,
+) -> Result<DraftDocument, CoreError> {
     drafts::get_draft(conn, project_id, Some(draft_id))?
         .ok_or_else(|| CoreError::not_found("draft not found in this project"))
 }
@@ -472,7 +483,10 @@ fn diagnostics_for(block_index: i64, text: &str) -> ParagraphDiagnostics {
 }
 
 /// Read-only diagnostics for one section.
-pub fn diagnostics(conn: &Connection, params: SectionParams) -> Result<DiagnosticsResult, CoreError> {
+pub fn diagnostics(
+    conn: &Connection,
+    params: SectionParams,
+) -> Result<DiagnosticsResult, CoreError> {
     ensure_editor_schema(conn)?;
     let project_id = check_id("projectId", &params.project_id, MAX_DRAFT_ID_CHARS)?;
     let draft_id = check_id("draftId", &params.draft_id, MAX_DRAFT_ID_CHARS)?;
@@ -482,7 +496,7 @@ pub fn diagnostics(conn: &Connection, params: SectionParams) -> Result<Diagnosti
     let paragraphs: Vec<ParagraphDiagnostics> = split_paragraphs(&content)
         .into_iter()
         .enumerate()
-        .map(|(index, text)| diagnostics_for(index as i64, text))
+        .map(|(index, text)| diagnostics_for(index as i64, &text))
         .collect();
     let paragraph_count = paragraphs.len() as i64;
     let paragraphs: Vec<ParagraphDiagnostics> = paragraphs
@@ -529,7 +543,9 @@ fn rule_proposed_text(text: &str) -> Option<(String, String)> {
             if !cleaned.is_empty() {
                 return Some((
                     cleaned.to_string(),
-                    format!("删除套语「{phrase}」后直接陈述证据。规则建议只改这一句，不改数字与引用。"),
+                    format!(
+                        "删除套语「{phrase}」后直接陈述证据。规则建议只改这一句，不改数字与引用。"
+                    ),
                 ));
             }
         }
@@ -540,14 +556,11 @@ fn rule_proposed_text(text: &str) -> Option<(String, String)> {
             let parts: Vec<&str> = sentence.split('，').collect();
             if parts.len() >= 2 {
                 let mid = parts.len() / 2;
-                let rebuilt = format!(
-                    "{}\n\n{}",
-                    parts[..mid].join("，"),
-                    parts[mid..].join("，")
-                );
+                let rebuilt = format!("{}\n\n{}", parts[..mid].join("，"), parts[mid..].join("，"));
                 return Some((
                     text.replacen(sentence, &rebuilt, 1),
-                    "长句拆分：在接近中点的逗号处切成两句，请核对拆分后两段语义仍完整。".to_string(),
+                    "长句拆分：在接近中点的逗号处切成两句，请核对拆分后两段语义仍完整。"
+                        .to_string(),
                 ));
             }
         }
@@ -600,7 +613,10 @@ fn list_inner(
         .map_err(|err| CoreError::storage(format!("cannot list suggestions: {err}")))?;
     let rows: Vec<Suggestion> = if let Some(status) = status {
         let iter = stmt
-            .query_map(params![project_id, draft_id, status, limit], suggestion_from_row)
+            .query_map(
+                params![project_id, draft_id, status, limit],
+                suggestion_from_row,
+            )
             .map_err(|err| CoreError::storage(format!("cannot list suggestions: {err}")))?;
         iter.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(|err| CoreError::storage(format!("cannot read suggestion row: {err}")))?
@@ -615,11 +631,12 @@ fn list_inner(
 }
 
 /// Record a client-proposed suggestion against the current paragraph. The base text and
-/// hash are captured here, never trusted from the client.
-pub fn create_suggestion(
+/// hash are captured here, never trusted from the client. The boolean is true only when a
+/// new row was inserted; an identical pending suggestion for the same paragraph is reused.
+fn create_suggestion_inner(
     conn: &Connection,
     params: CreateSuggestionParams,
-) -> Result<Suggestion, CoreError> {
+) -> Result<(Suggestion, bool), CoreError> {
     ensure_editor_schema(conn)?;
     let project_id = check_id("projectId", &params.project_id, MAX_DRAFT_ID_CHARS)?;
     let draft_id = check_id("draftId", &params.draft_id, MAX_DRAFT_ID_CHARS)?;
@@ -641,37 +658,61 @@ pub fn create_suggestion(
     if !SUGGESTION_SOURCES.contains(&source.as_str()) {
         return Err(CoreError::invalid_params("source is not a known writer"));
     }
-    let draft = load_draft(conn, &project_id, &draft_id)?;
+    let tx = begin_write(conn)?;
+    let draft = load_draft(&tx, &project_id, &draft_id)?;
     let content = section_content(&draft, &section_key)?;
     let blocks = split_paragraphs(&content);
     let block_index = params.block_index as usize;
-    let original = *blocks
+    let original = blocks
         .get(block_index)
-        .ok_or_else(|| CoreError::invalid_params("blockIndex is outside the section"))?;
+        .ok_or_else(|| CoreError::invalid_params("blockIndex is outside the section"))?
+        .as_str();
     if !params.original_text.is_empty() && params.original_text != original {
         return Err(CoreError::invalid_params(
             "originalText does not match the current paragraph",
         ));
     }
+    if source == "ai" {
+        let violations = crate::ai::fidelity_violations(original, &proposed);
+        if !violations.is_empty() {
+            return Err(CoreError::invalid_params(format!(
+                "AI suggestion violates the fidelity guard: {}",
+                crate::ai::describe_violations(&violations)
+            )));
+        }
+    }
     let base_hash = paragraph_hash(original);
-    if let Some(existing) = conn
+    // A pending proposal is only reusable for the exact paragraph text it was written
+    // against. Checking the proposal alone would return a stale anchor after an edit.
+    if let Some(existing) = tx
         .query_row(
             &format!(
                 "{SELECT_SUGGESTION} WHERE project_id = ?1 AND draft_id = ?2 AND section_key = ?3 \
-                 AND block_index = ?4 AND proposed_text = ?5 AND status = 'pending' \
-                 ORDER BY created_at DESC LIMIT 1"
+                 AND block_index = ?4 AND base_hash = ?5 AND original_text = ?6 \
+                 AND proposed_text = ?7 AND status = 'pending' \
+                 ORDER BY created_at DESC, id DESC LIMIT 1"
             ),
-            params![&project_id, &draft_id, &section_key, params.block_index, &proposed],
+            params![
+                &project_id,
+                &draft_id,
+                &section_key,
+                params.block_index,
+                &base_hash,
+                original,
+                &proposed
+            ],
             suggestion_from_row,
         )
         .optional()
         .map_err(|err| CoreError::storage(format!("cannot query suggestion: {err}")))?
     {
-        return Ok(existing);
+        tx.commit()
+            .map_err(|err| CoreError::storage(format!("cannot finish suggestion lookup: {err}")))?;
+        return Ok((existing, false));
     }
     let now = now_iso8601();
     let id = uuid::Uuid::new_v4().to_string();
-    conn.execute(
+    tx.execute(
         "INSERT INTO editor_suggestions (id, project_id, draft_id, section_key, block_index, \
          base_hash, original_text, proposed_text, rationale, source, status, created_at, \
          updated_at, decided_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', \
@@ -691,23 +732,44 @@ pub fn create_suggestion(
         ],
     )
     .map_err(|err| CoreError::storage(format!("cannot record suggestion: {err}")))?;
-    record_event(conn, &project_id, &draft_id, &id, "created", &format!("{source} · block {block_index}"))?;
-    Ok(Suggestion {
-        id,
-        project_id,
-        draft_id,
-        section_key,
-        block_index: params.block_index,
-        base_hash,
-        original_text: original.to_string(),
-        proposed_text: proposed,
-        rationale: params.rationale,
-        source,
-        status: "pending".to_string(),
-        created_at: now.clone(),
-        updated_at: now,
-        decided_at: None,
-    })
+    record_event(
+        &tx,
+        &project_id,
+        &draft_id,
+        &id,
+        "created",
+        &format!("{source} · block {block_index}"),
+    )?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit suggestion: {err}")))?;
+    Ok((
+        Suggestion {
+            id,
+            project_id,
+            draft_id,
+            section_key,
+            block_index: params.block_index,
+            base_hash,
+            original_text: original.to_string(),
+            proposed_text: proposed,
+            rationale: params.rationale,
+            source,
+            status: "pending".to_string(),
+            created_at: now.clone(),
+            updated_at: now,
+            decided_at: None,
+        },
+        true,
+    ))
+}
+
+/// Record a client-proposed suggestion against the current paragraph. The base text and
+/// hash are captured here, never trusted from the client.
+pub fn create_suggestion(
+    conn: &Connection,
+    params: CreateSuggestionParams,
+) -> Result<Suggestion, CoreError> {
+    create_suggestion_inner(conn, params).map(|(suggestion, _)| suggestion)
 }
 
 /// Generate rule-based suggestions for every flagged paragraph. Existing pending
@@ -723,10 +785,10 @@ pub fn suggest(conn: &Connection, params: SectionParams) -> Result<SuggestResult
     let mut skipped = 0i64;
     let mut records = Vec::new();
     for (index, block) in split_paragraphs(&content).into_iter().enumerate() {
-        let Some(rationale) = rule_proposal(block) else {
+        let Some(rationale) = rule_proposal(&block) else {
             continue;
         };
-        let Some((proposed, detail)) = rule_proposed_text(block) else {
+        let Some((proposed, detail)) = rule_proposed_text(&block) else {
             continue;
         };
         if let Some(existing) = pending_for_block(
@@ -735,27 +797,31 @@ pub fn suggest(conn: &Connection, params: SectionParams) -> Result<SuggestResult
             &draft_id,
             &section_key,
             index as i64,
-            block,
+            &block,
             &proposed,
         )? {
             skipped += 1;
             records.push(existing);
             continue;
         }
-        let suggestion = create_suggestion(
+        let (suggestion, was_created) = create_suggestion_inner(
             conn,
             CreateSuggestionParams {
                 project_id: project_id.clone(),
                 draft_id: draft_id.clone(),
                 section_key: section_key.clone(),
                 block_index: index as i64,
-                original_text: block.to_string(),
+                original_text: block,
                 proposed_text: proposed,
                 rationale: format!("{rationale}{detail}"),
                 source: "rule".to_string(),
             },
         )?;
-        created += 1;
+        if was_created {
+            created += 1;
+        } else {
+            skipped += 1;
+        }
         records.push(suggestion);
     }
     Ok(SuggestResult {
@@ -781,10 +847,19 @@ fn pending_for_block(
     conn.query_row(
         &format!(
             "{SELECT_SUGGESTION} WHERE project_id = ?1 AND draft_id = ?2 AND section_key = ?3 \
-             AND block_index = ?4 AND base_hash = ?5 AND proposed_text = ?6 \
-             AND status = 'pending' LIMIT 1"
+             AND block_index = ?4 AND base_hash = ?5 AND original_text = ?6 \
+             AND proposed_text = ?7 AND status = 'pending' \
+             ORDER BY created_at DESC, id DESC LIMIT 1"
         ),
-        params![project_id, draft_id, section_key, block_index, base_hash, proposed],
+        params![
+            project_id,
+            draft_id,
+            section_key,
+            block_index,
+            base_hash,
+            original,
+            proposed
+        ],
         suggestion_from_row,
     )
     .optional()
@@ -805,10 +880,16 @@ pub fn list_suggestions(
             "limit must be between 1 and {MAX_LIST_LIMIT}"
         )));
     }
-    let status = params.status.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let status = params
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if let Some(status) = status {
         if !SUGGESTION_STATUSES.contains(&status) {
-            return Err(CoreError::invalid_params("status is not a known suggestion status"));
+            return Err(CoreError::invalid_params(
+                "status is not a known suggestion status",
+            ));
         }
     }
     load_draft(conn, &project_id, &draft_id)?;
@@ -896,18 +977,49 @@ fn current_provenance(
     .map_err(|err| CoreError::storage(format!("cannot read provenance: {err}")))
 }
 
+/// Move a pending suggestion to `status`. The guard means a second concurrent decision
+/// affects zero rows and is refused instead of applying the proposal twice.
+fn transition_pending(
+    conn: &Connection,
+    project_id: &str,
+    suggestion_id: &str,
+    status: &str,
+    now: &str,
+) -> Result<(), CoreError> {
+    let changed = conn
+        .execute(
+            "UPDATE editor_suggestions SET status = ?3, updated_at = ?4, decided_at = ?4 \
+             WHERE id = ?1 AND project_id = ?2 AND status = 'pending'",
+            params![suggestion_id, project_id, status, now],
+        )
+        .map_err(|err| CoreError::storage(format!("cannot update suggestion: {err}")))?;
+    if changed != 1 {
+        return Err(CoreError::invalid_params("suggestion is no longer pending"));
+    }
+    Ok(())
+}
+
 /// Accept or reject a suggestion. Accepting re-reads the draft and applies the proposal to
 /// exactly one paragraph; a changed paragraph marks the record `stale` and leaves the draft
-/// untouched.
+/// untouched. Status, draft text, provenance and the audit event are committed together in
+/// one immediate transaction so a failed write cannot leave a partial decision behind.
 pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, CoreError> {
     ensure_editor_schema(conn)?;
     let project_id = check_id("projectId", &params.project_id, MAX_DRAFT_ID_CHARS)?;
     let suggestion_id = check_id("suggestionId", &params.suggestion_id, MAX_DRAFT_ID_CHARS)?;
     let decision = params.decision.trim().to_string();
     if decision != "accept" && decision != "reject" {
-        return Err(CoreError::invalid_params("decision must be accept or reject"));
+        return Err(CoreError::invalid_params(
+            "decision must be accept or reject",
+        ));
     }
-    let suggestion = conn
+    let requested_draft_id = params
+        .draft_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let tx = begin_write(conn)?;
+    let suggestion = tx
         .query_row(
             &format!("{SELECT_SUGGESTION} WHERE id = ?1 AND project_id = ?2"),
             params![suggestion_id, project_id],
@@ -916,6 +1028,13 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
         .optional()
         .map_err(|err| CoreError::storage(format!("cannot read suggestion: {err}")))?
         .ok_or_else(|| CoreError::not_found("suggestion not found in this project"))?;
+    if let Some(draft_id) = requested_draft_id {
+        if draft_id != suggestion.draft_id {
+            return Err(CoreError::invalid_params(
+                "draftId does not match the suggestion",
+            ));
+        }
+    }
     if suggestion.status != "pending" {
         return Err(CoreError::invalid_params(format!(
             "suggestion is already {}",
@@ -924,14 +1043,18 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
     }
     if decision == "reject" {
         let now = now_iso8601();
-        conn.execute(
-            "UPDATE editor_suggestions SET status = 'rejected', updated_at = ?2, decided_at = ?2 \
-             WHERE id = ?1",
-            params![suggestion.id, now],
-        )
-        .map_err(|err| CoreError::storage(format!("cannot reject suggestion: {err}")))?;
-        record_event(conn, &project_id, &suggestion.draft_id, &suggestion.id, "rejected", "")?;
-        let updated = read_suggestion(conn, &suggestion.id)?;
+        transition_pending(&tx, &project_id, &suggestion.id, "rejected", &now)?;
+        record_event(
+            &tx,
+            &project_id,
+            &suggestion.draft_id,
+            &suggestion.id,
+            "rejected",
+            "",
+        )?;
+        let updated = read_suggestion(&tx, &suggestion.id)?;
+        tx.commit()
+            .map_err(|err| CoreError::storage(format!("cannot commit rejection: {err}")))?;
         return Ok(DecideResult {
             suggestion: updated,
             applied: false,
@@ -939,33 +1062,41 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
         });
     }
 
-    let draft = load_draft(conn, &project_id, &suggestion.draft_id)?;
+    let draft = load_draft(&tx, &project_id, &suggestion.draft_id)?;
     let content = section_content(&draft, &suggestion.section_key)?;
     let blocks = split_paragraphs(&content);
     let block_index = suggestion.block_index as usize;
-    let current = blocks.get(block_index).copied().unwrap_or("");
+    let current = blocks.get(block_index).map(String::as_str).unwrap_or("");
     let now = now_iso8601();
     if paragraph_hash(current) != suggestion.base_hash {
-        conn.execute(
-            "UPDATE editor_suggestions SET status = 'stale', updated_at = ?2, decided_at = ?2 \
-             WHERE id = ?1",
-            params![suggestion.id, now],
-        )
-        .map_err(|err| CoreError::storage(format!("cannot mark suggestion stale: {err}")))?;
+        transition_pending(&tx, &project_id, &suggestion.id, "stale", &now)?;
         record_event(
-            conn,
+            &tx,
             &project_id,
             &suggestion.draft_id,
             &suggestion.id,
             "stale",
             "paragraph changed after the suggestion was written",
         )?;
-        let updated = read_suggestion(conn, &suggestion.id)?;
+        let updated = read_suggestion(&tx, &suggestion.id)?;
+        tx.commit()
+            .map_err(|err| CoreError::storage(format!("cannot commit stale decision: {err}")))?;
         return Ok(DecideResult {
             suggestion: updated,
             applied: false,
             draft: None,
         });
+    }
+
+    if suggestion.source == "ai" {
+        let violations =
+            crate::ai::fidelity_violations(&suggestion.original_text, &suggestion.proposed_text);
+        if !violations.is_empty() {
+            return Err(CoreError::invalid_params(format!(
+                "AI suggestion violates the fidelity guard: {}",
+                crate::ai::describe_violations(&violations)
+            )));
+        }
     }
 
     let mut next_blocks: Vec<String> = blocks.iter().map(|block| block.to_string()).collect();
@@ -980,19 +1111,14 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
     section.word_count = drafts::count_words(&section.content);
     let sections_json = serde_json::to_string(&sections)
         .map_err(|err| CoreError::internal(format!("cannot encode draft sections: {err}")))?;
-    conn.execute(
+    tx.execute(
         "UPDATE drafts SET sections = ?2, updated_at = ?3 WHERE id = ?1 AND project_id = ?4",
         params![draft.id, sections_json, now, project_id],
     )
     .map_err(|err| CoreError::storage(format!("cannot apply suggestion: {err}")))?;
-    conn.execute(
-        "UPDATE editor_suggestions SET status = 'accepted', updated_at = ?2, decided_at = ?2 \
-         WHERE id = ?1",
-        params![suggestion.id, now],
-    )
-    .map_err(|err| CoreError::storage(format!("cannot accept suggestion: {err}")))?;
+    transition_pending(&tx, &project_id, &suggestion.id, "accepted", &now)?;
     let previous = current_provenance(
-        conn,
+        &tx,
         &project_id,
         &suggestion.draft_id,
         &suggestion.section_key,
@@ -1003,7 +1129,7 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
         _ => "accepted_suggestion",
     };
     touch_provenance(
-        conn,
+        &tx,
         &project_id,
         &suggestion.draft_id,
         &suggestion.section_key,
@@ -1011,18 +1137,21 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
         provenance,
     )?;
     record_event(
-        conn,
+        &tx,
         &project_id,
         &suggestion.draft_id,
         &suggestion.id,
         "accepted",
         &format!("block {} · {}", suggestion.block_index, provenance),
     )?;
-    let updated = read_suggestion(conn, &suggestion.id)?;
+    let updated = read_suggestion(&tx, &suggestion.id)?;
+    let updated_draft = drafts::get_draft(&tx, &project_id, Some(&draft.id))?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit decision: {err}")))?;
     Ok(DecideResult {
         suggestion: updated,
         applied: true,
-        draft: drafts::get_draft(conn, &project_id, Some(&draft.id))?,
+        draft: updated_draft,
     })
 }
 
@@ -1159,7 +1288,11 @@ mod tests {
     #[test]
     fn split_paragraphs_keeps_indices_stable() {
         let blocks = split_paragraphs("a\n\nb\n\nc");
-        assert_eq!(blocks, vec!["a", "b", "c"]);
+        assert_eq!(
+            blocks,
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
+        assert_eq!(split_paragraphs("a\r\rb\r\n\r\nc").len(), 3);
         assert_eq!(paragraph_hash("a").len(), 64);
     }
 
@@ -1201,6 +1334,7 @@ mod tests {
             &conn,
             DecideParams {
                 project_id: project.clone(),
+                draft_id: None,
                 suggestion_id: record.id.clone(),
                 decision: "accept".to_string(),
             },
@@ -1248,6 +1382,7 @@ mod tests {
             &conn,
             DecideParams {
                 project_id: project,
+                draft_id: None,
                 suggestion_id: record.id,
                 decision: "accept".to_string(),
             },
@@ -1260,7 +1395,9 @@ mod tests {
     #[test]
     fn reject_keeps_the_draft_text() {
         let (conn, project, draft) = seeded();
-        let before = drafts::get_draft(&conn, &project, Some(&draft)).unwrap().unwrap();
+        let before = drafts::get_draft(&conn, &project, Some(&draft))
+            .unwrap()
+            .unwrap();
         let record = create_suggestion(
             &conn,
             CreateSuggestionParams {
@@ -1279,6 +1416,7 @@ mod tests {
             &conn,
             DecideParams {
                 project_id: project.clone(),
+                draft_id: None,
                 suggestion_id: record.id,
                 decision: "reject".to_string(),
             },
@@ -1286,7 +1424,9 @@ mod tests {
         .unwrap();
         assert!(!result.applied);
         assert_eq!(result.suggestion.status, "rejected");
-        let after = drafts::get_draft(&conn, &project, Some(&draft)).unwrap().unwrap();
+        let after = drafts::get_draft(&conn, &project, Some(&draft))
+            .unwrap()
+            .unwrap();
         assert_eq!(before.sections[0].content, after.sections[0].content);
     }
 

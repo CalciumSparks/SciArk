@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS projects (\n\
 
 /// Columns added by `SciArkDB.migrate()` over time. The native core adds the same
 /// columns, with the same defaults, when it encounters an older projects table.
+const PROJECTS_ACTIVE_ORDER_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS idx_sciark_projects_active_updated ON projects(archived, updated_at DESC, id DESC);";
+
 const ADDITIVE_COLUMNS: &[(&str, &str)] = &[
     ("field", "TEXT NOT NULL DEFAULT ''"),
     ("question", "TEXT NOT NULL DEFAULT ''"),
@@ -133,6 +136,10 @@ impl Store {
                     })?;
             }
         }
+        conn.execute_batch(PROJECTS_ACTIVE_ORDER_INDEX)
+            .map_err(|err| {
+                CoreError::storage(format!("cannot create projects order index: {err}"))
+            })?;
         Ok(())
     }
 

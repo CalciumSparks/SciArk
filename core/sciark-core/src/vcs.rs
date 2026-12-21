@@ -465,8 +465,9 @@ pub fn restore(
     }
     let hash = require_commit(&repo, hash)?;
     let state_text = run_git(&repo, &["show", &format!("{hash}:{VCS_STATE_PATH}")])?;
-    let snapshot: Snapshot = serde_json::from_str(&state_text)
-        .map_err(|err| CoreError::invalid_params(format!("commit state is not valid JSON: {err}")))?;
+    let snapshot: Snapshot = serde_json::from_str(&state_text).map_err(|err| {
+        CoreError::invalid_params(format!("commit state is not valid JSON: {err}"))
+    })?;
     if snapshot.schema != VCS_SCHEMA {
         return Err(CoreError::invalid_params(format!(
             "commit state has schema {}, expected {VCS_SCHEMA}",
@@ -583,9 +584,8 @@ fn require_commit(repo: &Path, hash: &str) -> Result<String, CoreError> {
     if trimmed.is_empty() || trimmed.len() > 64 {
         return Err(CoreError::invalid_params("params.hash is invalid"));
     }
-    run_git(repo, &["cat-file", "-e", &format!("{trimmed}^{{commit}}")]).map_err(|_| {
-        CoreError::not_found(format!("找不到这个版本：{trimmed}"))
-    })?;
+    run_git(repo, &["cat-file", "-e", &format!("{trimmed}^{{commit}}")])
+        .map_err(|_| CoreError::not_found(format!("找不到这个版本：{trimmed}")))?;
     Ok(trimmed.to_string())
 }
 
@@ -700,7 +700,9 @@ fn restore_drafts(
                     now
                 ],
             )
-            .map_err(|err| CoreError::storage(format!("cannot restore draft {}: {err}", draft.id)))?;
+            .map_err(|err| {
+                CoreError::storage(format!("cannot restore draft {}: {err}", draft.id))
+            })?;
         restored += 1;
     }
     transaction
@@ -711,8 +713,9 @@ fn restore_drafts(
 
 fn write_file(path: &Path, contents: &str) -> Result<(), CoreError> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|err| CoreError::storage(format!("cannot create {}: {err}", parent.display())))?;
+        std::fs::create_dir_all(parent).map_err(|err| {
+            CoreError::storage(format!("cannot create {}: {err}", parent.display()))
+        })?;
     }
     std::fs::write(path, contents)
         .map_err(|err| CoreError::storage(format!("cannot write {}: {err}", path.display())))
@@ -737,9 +740,7 @@ fn run_git(repo: &Path, args: &[&str]) -> Result<String, CoreError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let message: String = stderr.trim().chars().take(400).collect();
-        return Err(CoreError::invalid_params(format!(
-            "git 失败：{message}"
-        )));
+        return Err(CoreError::invalid_params(format!("git 失败：{message}")));
     }
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
@@ -849,7 +850,10 @@ mod tests {
     #[test]
     fn commit_message_is_normalised_and_capped() {
         assert_eq!(normalized_message("  ").unwrap(), "版本快照");
-        assert_eq!(normalized_message("第一行\n第二行").unwrap(), "第一行 第二行");
+        assert_eq!(
+            normalized_message("第一行\n第二行").unwrap(),
+            "第一行 第二行"
+        );
         let long = "x".repeat(MAX_MESSAGE_CHARS + 1);
         assert!(normalized_message(&long).is_err());
     }

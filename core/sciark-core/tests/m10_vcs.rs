@@ -32,7 +32,10 @@ fn save_draft(tc: &TestCore, project: &str, id: Option<&str>, content: &str) -> 
 }
 
 fn init(tc: &TestCore, project: &str) -> Value {
-    tc.ok("vcs.init", json!({ "projectId": project, "author": "测试作者" }))
+    tc.ok(
+        "vcs.init",
+        json!({ "projectId": project, "author": "测试作者" }),
+    )
 }
 
 fn head(tc: &TestCore, project: &str) -> String {
@@ -171,7 +174,10 @@ fn restore_rewrites_the_recorded_drafts_and_keeps_later_ones() {
     assert_eq!(restored["restored"], true);
     assert_eq!(restored["hash"], hash);
     assert_eq!(restored["drafts"], 1);
-    assert!(restored["commit"]["message"].as_str().unwrap().starts_with("恢复到 "));
+    assert!(restored["commit"]["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("恢复到 "));
 
     let drafts = tc.ok("drafts.list", json!({ "projectId": project }));
     let list = drafts["drafts"].as_array().unwrap();

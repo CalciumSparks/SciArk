@@ -388,10 +388,7 @@ fn list_filters_and_rejects_bad_limits() {
         "invalid_params"
     );
     assert_eq!(
-        tc.err(
-            "fulltext.list",
-            json!({ "projectId": project, "limit": 0 })
-        ),
+        tc.err("fulltext.list", json!({ "projectId": project, "limit": 0 })),
         "invalid_params"
     );
 }

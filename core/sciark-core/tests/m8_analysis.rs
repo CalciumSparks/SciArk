@@ -154,10 +154,7 @@ fn invalid_payloads_are_rejected() {
         "invalid_params"
     );
     assert_eq!(
-        tc.err(
-            "analysis.list",
-            json!({ "projectId": project, "limit": 0 })
-        ),
+        tc.err("analysis.list", json!({ "projectId": project, "limit": 0 })),
         "invalid_params"
     );
 }
@@ -195,7 +192,12 @@ fn missing_abstract_reports_missing_instead_of_inventing() {
     assert!(missing.contains(&"摘要"));
     assert!(missing.contains(&"样本量"));
     assert!(missing.contains(&"主题标签"));
-    assert!(stored["analysis"]["confidence"].as_f64().expect("confidence") < 0.6);
+    assert!(
+        stored["analysis"]["confidence"]
+            .as_f64()
+            .expect("confidence")
+            < 0.6
+    );
 }
 
 #[test]

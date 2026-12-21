@@ -251,7 +251,7 @@ fn save_update_settings_validates_the_source() {
 #[test]
 fn check_update_reads_a_local_manifest() {
     let tc = TestCore::new();
-    let path = write_manifest(&tc, &manifest("0.22.0"));
+    let path = write_manifest(&tc, &manifest("0.22.1"));
 
     let result = tc.ok(
         "app.checkUpdate",
@@ -259,7 +259,7 @@ fn check_update_reads_a_local_manifest() {
     );
 
     assert_eq!(result["current"], VERSION);
-    assert_eq!(result["latest"], "0.22.0");
+    assert_eq!(result["latest"], "0.22.1");
     assert_eq!(result["available"], true);
     assert_eq!(result["channel"], "stable");
     assert_eq!(result["notes"], "Faster imports");
@@ -280,11 +280,11 @@ fn check_update_reads_a_local_manifest() {
 #[test]
 fn check_update_uses_the_saved_source_and_omits_a_missing_asset() {
     let tc = TestCore::new();
-    let path = write_manifest(&tc, &manifest("0.22.0"));
+    let path = write_manifest(&tc, &manifest("0.22.1"));
     tc.ok("app.saveUpdateSettings", json!({ "manifestUrl": path }));
 
     let result = tc.ok("app.checkUpdate", json!({}));
-    assert_eq!(result["latest"], "0.22.0");
+    assert_eq!(result["latest"], "0.22.1");
     assert_eq!(result["available"], true);
     assert_eq!(result["asset"], Value::Null, "no platform means no asset");
 
@@ -308,7 +308,9 @@ fn check_update_compares_versions_against_the_running_core() {
         ("0.20.0-rc1", false),
         ("0.21.0", false),
         ("0.21.0-rc1", false),
-        ("0.22.0-rc1", true),
+        ("0.22.0", false),
+        ("0.22.0-rc1", false),
+        ("0.22.1", true),
         ("0.19.0", false),
         ("0.19.0-rc1", false),
         ("1.0.0", true),
@@ -453,7 +455,7 @@ fn check_update_rejects_an_oversized_manifest() {
 #[test]
 fn check_update_filters_assets_by_platform() {
     let tc = TestCore::new();
-    let path = write_manifest(&tc, &manifest("0.22.0"));
+    let path = write_manifest(&tc, &manifest("0.22.1"));
 
     let linux = tc.ok(
         "app.checkUpdate",
@@ -479,7 +481,7 @@ fn check_update_filters_assets_by_platform() {
 #[test]
 fn check_update_never_writes_to_the_profile() {
     let tc = TestCore::new();
-    let path = write_manifest(&tc, &manifest("0.22.0"));
+    let path = write_manifest(&tc, &manifest("0.22.1"));
     tc.ok("app.checkUpdate", json!({ "manifestUrl": path }));
 
     let entries: Vec<_> = fs::read_dir(tc.dir())
@@ -492,11 +494,11 @@ fn check_update_never_writes_to_the_profile() {
 #[test]
 fn check_update_reads_a_manifest_over_http() {
     let tc = TestCore::new();
-    let body = serde_json::to_string(&manifest("0.22.0")).expect("serialize manifest");
+    let body = serde_json::to_string(&manifest("0.22.1")).expect("serialize manifest");
     let url = serve_once("200 OK", &body);
 
     let result = tc.ok("app.checkUpdate", json!({ "manifestUrl": url }));
-    assert_eq!(result["latest"], "0.22.0");
+    assert_eq!(result["latest"], "0.22.1");
     assert_eq!(result["available"], true);
     assert_eq!(result["channel"], "stable");
 }
@@ -533,4 +535,3 @@ fn core_version_reports_the_m5_1_release() {
     assert_eq!(result["version"], VERSION);
     assert_eq!(result["contract"], 1);
 }
-
