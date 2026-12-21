@@ -2743,6 +2743,126 @@ foreach (var (httpStatus, expected) in statusMappings)
         $"success={mapped.Success} status={mapped.StatusCode} error={mapped.Error}");
 }
 
+var authorizeUri = TokenDanceOAuth.BuildAuthorizeUri("http://127.0.0.1:51423/callback", "test-challenge");
+var authorizeQuery = authorizeUri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+    .Select(part => part.Split('=', 2))
+    .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1]));
+Check("TokenDance OAuth URL carries official app_url, key_name and S256 PKCE",
+    TokenDanceOAuth.AppUrl == "https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2"
+    && TokenDanceOAuth.KeyName == "SciArk"
+    && authorizeUri.Scheme == "https"
+    && authorizeUri.Host == "tokendance.space"
+    && authorizeUri.AbsolutePath == "/auth"
+    && authorizeQuery.GetValueOrDefault("callback_url") == "http://127.0.0.1:51423/callback"
+    && authorizeQuery.GetValueOrDefault("code_challenge") == "test-challenge"
+    && authorizeQuery.GetValueOrDefault("code_challenge_method") == "S256"
+    && authorizeQuery.GetValueOrDefault("key_name") == "SciArk"
+    && authorizeQuery.GetValueOrDefault("app_url") == "https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2"
+    && authorizeQuery.GetValueOrDefault("app_url") == TokenDanceOAuth.AppUrl,
+    authorizeUri.AbsoluteUri);
+
+const string tokenDanceReply =
+    """{"id":"stub-1","model":"stub-model-echo","choices":[{"index":0,"message":{"role":"assistant","content":"本地 stub 回复"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}""";
+
+string? capturedTokenDanceAppUrl = null;
+using (var tokenDanceClient = new AiClient(new ProbeHttpHandler(request =>
+{
+    capturedTokenDanceAppUrl = request.Headers.TryGetValues("X-App-URL", out var values) ? values.FirstOrDefault() : null;
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(tokenDanceReply, Encoding.UTF8, "application/json"),
+    });
+})))
+{
+    var tokenDanceResult = tokenDanceClient
+        .ChatAsync(
+            new AiSettings { Provider = "tokendance", BaseUrl = TokenDanceOAuth.BaseUrl, Model = TokenDanceOAuth.DefaultChatModel },
+            "sk-probe-not-real",
+            [AiChatMessage.User("ping")])
+        .GetAwaiter()
+        .GetResult();
+    Check("legacy AiClient sends X-App-URL attribution to TokenDance",
+        tokenDanceResult.Success
+        && capturedTokenDanceAppUrl == TokenDanceOAuth.AppUrl
+        && capturedTokenDanceAppUrl == "https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2",
+        $"success={tokenDanceResult.Success} X-App-URL={capturedTokenDanceAppUrl}");
+}
+
+var recoveryMappings = new (string Action, string Expected)[]
+{
+    ("top_up_balance", "余额不足"),
+    ("reauthorize_api_key", "重新连接 TokenDance 账户"),
+    ("api_key_quota", "周期额度已用完"),
+};
+var tokenDanceProfile = new ModelProfile
+{
+    Id = "probe-tokendance",
+    Label = "Probe TokenDance",
+    Kind = "chat",
+    Transport = "openai",
+    BaseUrl = TokenDanceOAuth.BaseUrl,
+    Model = TokenDanceOAuth.DefaultChatModel,
+    Enabled = true,
+};
+string? capturedGatewayAppUrl = null;
+using (var tokenDanceGateway = new ModelGateway(new ProbeHttpHandler(request =>
+{
+    capturedGatewayAppUrl = request.Headers.TryGetValues("X-App-URL", out var values) ? values.FirstOrDefault() : null;
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(tokenDanceReply, Encoding.UTF8, "application/json"),
+    });
+})))
+{
+    var gatewayResult = tokenDanceGateway
+        .ChatAsync(tokenDanceProfile, "sk-probe-not-real", [ModelChatMessage.User("ping")])
+        .GetAwaiter()
+        .GetResult();
+    Check("ModelGateway sends X-App-URL attribution to TokenDance",
+        gatewayResult.Success && capturedGatewayAppUrl == TokenDanceOAuth.AppUrl,
+        $"success={gatewayResult.Success} X-App-URL={capturedGatewayAppUrl}");
+}
+
+foreach (var (action, expected) in recoveryMappings)
+{
+    using var recoveryClient = new AiClient(new ProbeHttpHandler(_ =>
+    {
+        var response = new HttpResponseMessage((HttpStatusCode)402)
+        {
+            Content = new StringContent("{\"error\":\"stub\"}", Encoding.UTF8, "application/json"),
+        };
+        response.Headers.TryAddWithoutValidation("TokenDance-Recovery-Action", action);
+        return Task.FromResult(response);
+    }));
+    var legacyMapped = recoveryClient
+        .ChatAsync(
+            new AiSettings { BaseUrl = TokenDanceOAuth.BaseUrl, Model = TokenDanceOAuth.DefaultChatModel },
+            "sk-probe-not-real",
+            [AiChatMessage.User("ping")])
+        .GetAwaiter()
+        .GetResult();
+    Check($"legacy AiClient maps TokenDance-Recovery-Action {action}",
+        !legacyMapped.Success && legacyMapped.Error?.Contains(expected, StringComparison.Ordinal) == true,
+        legacyMapped.Error);
+
+    using var recoveryGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+    {
+        var response = new HttpResponseMessage((HttpStatusCode)402)
+        {
+            Content = new StringContent("{\"error\":\"stub\"}", Encoding.UTF8, "application/json"),
+        };
+        response.Headers.TryAddWithoutValidation("TokenDance-Recovery-Action", action);
+        return Task.FromResult(response);
+    }));
+    var gatewayMapped = recoveryGateway
+        .ChatAsync(tokenDanceProfile, "sk-probe-not-real", [ModelChatMessage.User("ping")])
+        .GetAwaiter()
+        .GetResult();
+    Check($"ModelGateway maps TokenDance-Recovery-Action {action}",
+        !gatewayMapped.Success && gatewayMapped.Error?.Contains(expected, StringComparison.Ordinal) == true,
+        gatewayMapped.Error);
+}
+
 Check("provider validation accepts the supported contract values",
     AiSettings.IsKnownProvider("tokendance")
     && AiSettings.IsKnownProvider("deepseek")
