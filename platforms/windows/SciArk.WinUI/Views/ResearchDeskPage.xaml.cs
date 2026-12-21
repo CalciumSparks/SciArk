@@ -3045,7 +3045,7 @@ public sealed partial class ResearchDeskPage : Page
         await DecideReviewAsync(finding, finding.Disposition, noteBox.Text);
     }
 
-    private async void OnCopyReviewChecklistClick(object sender, RoutedEventArgs e)
+    private void OnCopyReviewChecklistClick(object sender, RoutedEventArgs e)
     {
         var review = _review;
         if (review is null)
