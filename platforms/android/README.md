@@ -26,7 +26,7 @@ SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `na
 - `EndpointPolicy` 统一要求 HTTPS，仅 `localhost` / `127.0.0.1` / `[::1]` 允许 http://；拒绝带用户名/密码、查询或片段的 Base URL。保存模型配置（`ModelProfileRules`）、旧版 AI 设置与 `AiClient` 发起请求前都会校验。
 - 新模型的 API Key 使用 Android Keystore（AES/GCM）加密后按 **profile id + 规范化 origin** 分槽保存（`AiKeyStore.saveBinding/hasBinding/loadBinding/clearBinding`，存储键为 SHA-256(profile+origin)）。修改主机、端口或 profile 后旧密钥不会复用；旧版 AI 设置同样以 `legacy-ai @ origin` 绑定。密钥不进入 UI 状态之外的内核、配置 JSON 或日志。
 - `AiClient` 对成功/错误响应体做硬上限（默认 1 MiB）读取；明文远端 http 在联网前拒绝。旧版 AI 设置的服务商下拉使用 `AiSettingsRules.applyProviderSelection`，切换服务商时同步替换该服务商的 Base URL 与模型默认值。
-- 默认服务商为 TokenDance。选择 TokenDance 网关后可使用授权码 + S256 PKCE 连接账户，授权码由用户从浏览器复制回应用。TokenDance 请求带 `X-App-URL` 归因头，并根据 `TokenDance-Recovery-Action` 显示余额、密钥或周期额度恢复提示。
+- 默认服务商为 TokenDance。选择 TokenDance 网关后可使用授权码 + S256 PKCE 连接账户（授权 URL 携带 `app_url` 与 `key_name=SciArk`），授权码由用户从浏览器复制回应用。TokenDance 请求带 `X-App-URL: https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2` 归因头，并根据 `TokenDance-Recovery-Action` 显示余额、密钥或周期额度恢复提示。
 
 ### 数据层与状态修复
 

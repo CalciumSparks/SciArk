@@ -13,13 +13,17 @@ import kotlinx.serialization.json.jsonPrimitive
 /** TokenDance OAuth authorization-code + S256 PKCE. The verifier stays in memory until exchange. */
 object TokenDanceOAuth {
     const val BASE_URL = "https://tokendance.space/gateway/v1"
-    const val APP_URL = "app://sciark.desktop"
+    const val APP_URL = "https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2"
+    const val KEY_NAME = "SciArk"
     const val DEFAULT_CHAT_MODEL = "deepseek-flash-latest"
     private const val AUTHORIZE_URL = "https://tokendance.space/auth"
     private const val EXCHANGE_URL = "https://tokendance.space/portal/api/v1/auth/keys"
-    private const val KEY_NAME = "SciArk"
 
     data class Authorization(val url: String, val verifier: String)
+
+    /** True when [baseUrl] points at the TokenDance OpenAI-compatible gateway (trailing slash allowed). */
+    fun isGateway(baseUrl: String): Boolean =
+        baseUrl.trim().trimEnd('/').equals(BASE_URL, ignoreCase = true)
 
     fun createAuthorization(): Authorization {
         val random = ByteArray(32).also(SecureRandom()::nextBytes)

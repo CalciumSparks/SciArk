@@ -3,7 +3,7 @@
 - **本地优先**：课题数据（`sciark.db`、附件、全文、导出、`backups/`）保存在用户选择的数据目录。SQLite 与附件默认不加密；安全依赖操作系统账户与磁盘加密。
 - **核心不接触密钥**：新 `models.profiles.*` 与 `ai.settings` 只存非密钥配置；`models.profiles.save` 拒绝未知字段（包括 `apiKey`）。密钥由 Windows DPAPI（`%LOCALAPPDATA%\SciArk\model-keys`，可用 `SCIARK_MODEL_KEY_DIR` 明确覆盖位置）或 Android Keystore 保存。
 - **主机绑定**：模型密钥的密文文件名与 DPAPI 熵绑定 `profileId + 规范 origin`；更改 host/port/scheme 或配置 id 不会复用旧密钥，必须重新输入。旧版 `AiKeyStore` 仅保留给旧设置界面兼容。
-- **TokenDance 授权**：Windows 与 Android 的 TokenDance 入口使用官方授权码 + S256 PKCE。授权码交换只在客户端进行，返回的密钥仍只写入 Windows DPAPI 或 Android Keystore。请求 TokenDance 网关时附带 `X-App-URL: app://sciark.desktop` 归因头，不会把密钥写入核心或设置文件。
+- **TokenDance 授权**：Windows 与 Android 的 TokenDance 入口使用官方授权码 + S256 PKCE。授权码交换只在客户端进行，返回的密钥仍只写入 Windows DPAPI 或 Android Keystore。请求 TokenDance 网关时附带 `X-App-URL: https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2` 归因头，不会把密钥写入核心或设置文件。
 - **传输**：客户端 `ModelGateway` 与 Android `EndpointPolicy` 只允许 HTTPS，回环 HTTP 仅允许 localhost / 127.0.0.1 / [::1]；拒绝带凭据/query/fragment 的 baseUrl；不跟随重定向；限制响应体上限并支持超时/取消。
 - **发送前同意**：副驾的带引用问答与段落审阅在调用模型前弹出对话框，显示目标主机、配置/模型、输入范围（段落数/当前段）与大致字符数。用户取消则不发起网络请求；检索结果保留在本机。
 - **隔离不可信内容**：论文摘要/全文与校园页面文本作为数据包在任务标签中，不赋予工具权限、不自动写入。模型只返回建议，写入必须由用户采纳并落入建议账本/修订。

@@ -11,13 +11,38 @@ namespace SciArk.NativeCore;
 public static class TokenDanceOAuth
 {
     public const string BaseUrl = "https://tokendance.space/gateway/v1";
-    public const string AppUrl = "app://sciark.desktop";
+    public const string AppUrl = "https://tokendance.space/apps/01MAC794BJGKR14V8MA8T9HXM2";
+    public const string KeyName = "SciArk";
     public const string DefaultChatModel = "deepseek-flash-latest";
     private static readonly Uri ExchangeUri = new("https://tokendance.space/portal/api/v1/auth/keys");
 
+    /// <summary>
+    /// Builds the authorization URL with the loopback callback, S256 PKCE challenge and the
+    /// application attribution parameters. Public for protocol tests.
+    /// </summary>
+    public static Uri BuildAuthorizeUri(
+        string callbackUrl,
+        string codeChallenge,
+        string keyName = KeyName,
+        string appUrl = AppUrl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(callbackUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(codeChallenge);
+        var query = new Dictionary<string, string>
+        {
+            ["callback_url"] = callbackUrl,
+            ["code_challenge"] = codeChallenge,
+            ["code_challenge_method"] = "S256",
+            ["key_name"] = keyName,
+            ["app_url"] = appUrl,
+        };
+        return new Uri("https://tokendance.space/auth?" + string.Join("&", query.Select(pair =>
+            Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value))));
+    }
+
     /// <summary>Opens the system browser, receives a loopback redirect, and exchanges it with PKCE.</summary>
     public static async Task<string> AuthorizeAsync(
-        string keyName = "SciArk",
+        string keyName = KeyName,
         string appUrl = AppUrl,
         CancellationToken cancellationToken = default)
     {
@@ -30,16 +55,7 @@ public static class TokenDanceOAuth
         listener.Start(1);
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var callback = $"http://127.0.0.1:{port}/callback";
-        var query = new Dictionary<string, string>
-        {
-            ["callback_url"] = callback,
-            ["code_challenge"] = challenge,
-            ["code_challenge_method"] = "S256",
-            ["key_name"] = keyName,
-            ["app_url"] = appUrl,
-        };
-        var authorizeUrl = "https://tokendance.space/auth?" + string.Join("&", query.Select(pair =>
-            Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
+        var authorizeUrl = BuildAuthorizeUri(callback, challenge, keyName, appUrl).AbsoluteUri;
 
         Process.Start(new ProcessStartInfo(authorizeUrl) { UseShellExecute = true });
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));

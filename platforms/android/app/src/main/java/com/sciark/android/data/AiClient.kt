@@ -341,7 +341,7 @@ class AiClient(
 
         /** 状态码 → 协议约定的中文提示。 */
         private fun addTokenDanceAttribution(connection: HttpURLConnection, baseUrl: String) {
-            if (baseUrl.trimEnd('/').equals(TokenDanceOAuth.BASE_URL, ignoreCase = true)) {
+            if (TokenDanceOAuth.isGateway(baseUrl)) {
                 connection.setRequestProperty("X-App-URL", TokenDanceOAuth.APP_URL)
             }
         }
