@@ -1960,11 +1960,20 @@ matches; `error.data` carries `currentRevision` and `headRevisionId` for documen
   untouched. The active workspace is the five-space Windows research desk and the Android companion.
 - **AI task contracts**: `copilot.answer` inputs are `{ question, researchQuestion?, evidence:[{ passageId, paperId?, source, text }] }`
   (1..8 evidence items; each excerpt bounded to 900 characters, total evidence ≤6000; the core
-  truncates client text and reports the real bounded counts in `egress`). `review.paragraph`
+  truncates client text and reports the real bounded counts in `egress`). `copilot.explain`
+  (0.23, sentence-level close reading) inputs are `{ sentence, context?, background?,
+  researchQuestion?, evidence?:[] }` (sentence 4..1200 characters, context ≤1600, background
+  ≤300, optional evidence 0..8 items bounded to 2000 characters); the core compiles a
+  three-tier prompt (通俗易懂 / 专业解读 / 深入探究), each with 「这句话在说什么 / 拆开看 /
+  前置与关联概念」, and reports `sentenceChars`, `contextChars` and `backgroundChars` in
+  `egress` without ever requiring the whole paper. `review.paragraph`
   inputs are `{ paragraph, evidence[] }` (paragraph 4..8000 characters, 0..8 evidence items).
   Unknown tasks or invalid inputs are `invalid_params`. `ai.verify` for `copilot.answer` takes
   `{ answer, evidenceIds[] }` and requires every `[P#]` to be within `1..=evidenceIds.len()` and at
-  least one citation; for `review.paragraph` it takes `{ original, proposed }` and reports
+  least one citation; for `copilot.explain` it takes the same payload shape, checks the three
+  section headings and three structural parts (`missing_section` / `missing_part`) and validates
+  any `[P#]` against `evidenceIds` (citations are optional when no evidence was sent); for
+  `review.paragraph` it takes `{ original, proposed }` and reports
   `citation_dropped|added`, `url_dropped|added`, `number_dropped|added`,
   `hedge_dropped|added` (classes: negation, possibility, reporting, limitation), `empty` or
   `unchanged`. `editor.createSuggestion` with `source:"ai"` rejects proposals that violate the
@@ -1972,7 +1981,9 @@ matches; `error.data` carries `currentRevision` and `headRevisionId` for documen
   strips/normalises CRLF and CR to LF for paragraph blocks in `editor.*` and for `document.*`
   writes. Model transport remains client-side; the Windows `ModelGateway.ChatStreamAsync` uses
   SSE (`stream:true` in the OpenAI-compatible chat body, `data:` frames, `[DONE]`) with the same
-  response caps, redirect refusal and cancellation rules as the non-streaming call.
+  response caps, redirect refusal and cancellation rules as the non-streaming call. Clients
+  redact emails, phone numbers, ID numbers and IPv4 addresses locally before any outbound model
+  request (in-memory placeholder map only; users still confirm the egress scope).
 - **AI usage and daily budget**: `ai_usage` is an append-only local ledger of non-secret
   accounting metadata: task id/version, model profile tag, prompt/completion/total tokens,
   elapsed milliseconds, outcome (`ok|failed|cancelled`) and timestamp. Tokens are bounded
