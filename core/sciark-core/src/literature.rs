@@ -1,16 +1,18 @@
-//! Literature radar: `literature.sources` and `literature.search`.
+//! Literature radar: `literature.sources`, `literature.search` and campus catalogues.
 //!
-//! Two providers are implemented for M2, matching the legacy desktop reference app's free
-//! sources: **Crossref** and **OpenAlex**. Requests are plain GETs with a descriptive
-//! `User-Agent`, a 15 s timeout, and **no credentials, cookies, or API keys**. The
-//! provider JSON is normalized to one record shape and de-duplicated by DOI, then by
-//! normalized title only for DOI-less records with a compatible first-author surname
-//! and year, before being returned.
+//! Free providers are queried in parallel with plain GETs, a descriptive `User-Agent`,
+//! a 15 s per-request timeout, and **no credentials, cookies, or API keys**. Provider JSON,
+//! Atom/XML and public result HTML are normalized to one record shape and de-duplicated by
+//! DOI, then by normalized title only for DOI-less records with a compatible first-author
+//! surname and year, before being returned. Campus subscription databases require the
+//! user's own institutional session and are searched in the client's campus browser, never
+//! by the core.
 //!
 //! The parsing and de-duplication functions are pure so tests never touch the network:
 //! see `tests/fixtures/*.json` and `tests/m2_literature.rs`.
 
 use std::collections::{BTreeMap, HashMap};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -18,19 +20,29 @@ use serde_json::{Map, Value};
 
 use crate::error::CoreError;
 
-/// Per-provider HTTP timeout. Two sources run sequentially, so a fully dead network
-/// surfaces within ~30 s and each failure is reported per source.
+/// Per-provider HTTP timeout. Free sources are queried in parallel, so a fully dead network
+/// surfaces within roughly one timeout and each failure is reported per source.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-/// Descriptive UA required by the Crossref/OpenAlex polite pools; no contact PII.
+/// Descriptive UA required by polite pools and public metadata endpoints; no contact PII.
 pub const USER_AGENT: &str = concat!(
     "SciArkNativeCore/",
     env!("CARGO_PKG_VERSION"),
     " (academic literature search; local desktop application)"
 );
-/// Sources implemented by the native core in M2.
-pub const IMPLEMENTED_SOURCES: [&str; 2] = ["crossref", "openalex"];
-/// Default provider set for `literature.search`.
-pub const DEFAULT_SOURCES: [&str; 2] = ["crossref", "openalex"];
+/// Free sources implemented by the native core.
+pub const IMPLEMENTED_SOURCES: [&str; 9] = [
+    "crossref",
+    "europepmc",
+    "arxiv",
+    "pubmed",
+    "openalex",
+    "doaj",
+    "semanticscholar",
+    "google-scholar",
+    "google-research",
+];
+/// Default provider set for `literature.search`: all free sources (aggregated search).
+pub const DEFAULT_SOURCES: [&str; 9] = IMPLEMENTED_SOURCES;
 /// Default result count for `literature.search`.
 pub const DEFAULT_LIMIT: usize = 10;
 /// Maximum accepted `limit`.
@@ -40,10 +52,8 @@ pub const MAX_QUERY_CHARS: usize = 500;
 
 const CROSSREF_SELECT: &str =
     "DOI,title,author,abstract,issued,published-print,published-online,container-title,URL";
-const OPENALEX_SELECT: &str = "id,title,display_name,authorships,publication_year,\
-                               primary_location,doi,abstract_inverted_index";
 
-/// One provider known to the launcher UI, including ones this phase cannot search.
+/// One provider known to the launcher UI, including campus channels this core cannot search.
 #[derive(Debug, Clone, Copy)]
 pub struct SourceDefinition {
     pub id: &'static str,
@@ -52,8 +62,9 @@ pub struct SourceDefinition {
     pub campus: bool,
 }
 
-/// Order and ids mirror `src/shared/sources.ts`; only the free, implemented providers
-/// are `enabled` in M2.
+/// Order and ids mirror the shared source catalogue; every free source is enabled, while
+/// campus subscription channels stay disabled in the core because they require the user's
+/// own institutional browser session (see `literature.campusSources`).
 pub const SOURCES: &[SourceDefinition] = &[
     SourceDefinition {
         id: "crossref",
@@ -64,19 +75,19 @@ pub const SOURCES: &[SourceDefinition] = &[
     SourceDefinition {
         id: "europepmc",
         name: "Europe PMC",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
         id: "arxiv",
         name: "arXiv",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
         id: "pubmed",
         name: "PubMed",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
@@ -88,25 +99,25 @@ pub const SOURCES: &[SourceDefinition] = &[
     SourceDefinition {
         id: "doaj",
         name: "DOAJ",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
         id: "semanticscholar",
         name: "Semantic Scholar",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
         id: "google-scholar",
         name: "Google Scholar",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
         id: "google-research",
         name: "Google Research",
-        enabled: false,
+        enabled: true,
         campus: false,
     },
     SourceDefinition {
@@ -129,9 +140,8 @@ pub const SOURCES: &[SourceDefinition] = &[
     },
 ];
 
-const FREE_UNAVAILABLE_REASON: &str = "not available in native M2";
 const CAMPUS_UNAVAILABLE_REASON: &str =
-    "campus sources require an institutional network and are not available in native M2";
+    "campus sources require the client campus browser session; use literature.campusSources";
 
 /// `literature.sources` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -162,10 +172,8 @@ pub fn sources() -> SourcesResult {
             campus: source.campus,
             reason: if source.enabled {
                 None
-            } else if source.campus {
-                Some(CAMPUS_UNAVAILABLE_REASON.to_string())
             } else {
-                Some(FREE_UNAVAILABLE_REASON.to_string())
+                Some(CAMPUS_UNAVAILABLE_REASON.to_string())
             },
         })
         .collect();
@@ -261,19 +269,19 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
     },
     CampusDefinition {
         id: "campus-db-7",
-        label: "IEEE legacy desktopic Library (IEL)",
+        label: "IEEE Electronic Library (IEL)",
         group: "foreign",
         search_url: Some("https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={q}"),
     },
     CampusDefinition {
         id: "campus-db-8",
-        label: "国道博硕论文库 DDS",
+        label: "国道博硕论文库--DDS",
         group: "foreign",
         search_url: Some("https://dds.guodao.cn/result?fast={q}"),
     },
     CampusDefinition {
         id: "campus-db-9",
-        label: "Metel 国道教学资源库",
+        label: "Metel国道教学资源库",
         group: "foreign",
         search_url: Some("https://www.metel.cn/search/fast/course?complex={q}"),
     },
@@ -399,9 +407,9 @@ const CAMPUS_SOURCES: &[CampusDefinition] = &[
     },
     CampusDefinition {
         id: "campus-db-30",
-        label: "软件通",
+        label: "知识视界智库系统",
         group: "trial",
-        search_url: Some("https://rjt.softtone.cn/index/search/{q}"),
+        search_url: Some("https://zk.libvideo.com/"),
     },
 ];
 
@@ -563,15 +571,18 @@ fn select_source(raw: &str) -> Result<&'static str, CoreError> {
     };
     if !source.enabled {
         return Err(CoreError::invalid_params(format!(
-            "literature source '{}' is not available in native M2",
+            "literature source '{}' requires the client campus browser session and is not searched by the core",
             source.id
         )));
     }
     Ok(source.id)
 }
 
-/// Run a literature search. Provider failures are reported in `reports` and do not fail
-/// the whole request; only an unusable HTTP client (TLS setup) returns an error.
+/// Run an aggregated literature search across the selected free providers in parallel.
+/// Provider failures are reported in `reports` and do not fail the whole request; only an
+/// unusable HTTP client (TLS setup) returns an error.
+type SourceOutcome<'a> = (&'a str, Result<Vec<SearchRecord>, String>, u64);
+
 pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
     let client = reqwest::blocking::Client::builder()
         .timeout(REQUEST_TIMEOUT)
@@ -580,26 +591,44 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
         .map_err(|err| CoreError::internal(format!("cannot initialize HTTP client: {err}")))?;
 
     // Ask for enough rows that de-duplication still leaves `limit` results.
-    let rows = (params.limit * 2).clamp(5, MAX_LIMIT);
-    let mut records: Vec<SearchRecord> = Vec::new();
+    let rows = (params.limit * 2).clamp(10, MAX_LIMIT);
+    let outcomes: Vec<SourceOutcome<'static>> = thread::scope(|scope| {
+        let handles: Vec<_> = params
+            .sources
+            .iter()
+            .map(|source| {
+                let client = &client;
+                let source = *source;
+                let query = params.query.as_str();
+                scope.spawn(move || {
+                    let started = Instant::now();
+                    let outcome = fetch_source(client, source, query, rows);
+                    let ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                    (source, outcome, ms)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or(("unknown", Err("provider worker panicked".to_string()), 0))
+            })
+            .collect()
+    });
+
+    let mut per_source: Vec<Vec<SearchRecord>> = Vec::new();
     let mut reports: Vec<SourceReport> = Vec::new();
     let mut total_before_dedupe = 0usize;
-
-    for source in &params.sources {
-        let started = Instant::now();
-        let outcome = match *source {
-            "crossref" => fetch_crossref(&client, &params.query, rows),
-            "openalex" => fetch_openalex(&client, &params.query, rows),
-            other => Err(format!("source '{other}' is not implemented")),
-        };
-        let ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+    for (source, outcome, ms) in outcomes {
         match outcome {
             Ok(found) => {
                 let count = found.len();
                 total_before_dedupe += count;
-                records.extend(found);
+                per_source.push(found);
                 reports.push(SourceReport {
-                    source: (*source).to_string(),
+                    source: source.to_string(),
                     status: if count == 0 {
                         ReportStatus::Empty
                     } else {
@@ -611,7 +640,7 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
                 });
             }
             Err(message) => reports.push(SourceReport {
-                source: (*source).to_string(),
+                source: source.to_string(),
                 status: ReportStatus::Error,
                 count: 0,
                 ms,
@@ -620,6 +649,9 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
         }
     }
 
+    // Interleave providers by rank so one fast provider cannot fill the whole result page;
+    // de-duplication still merges the same paper when it appears from several providers.
+    let records = interleave_results(&per_source);
     let (mut results, duplicates_removed) = dedupe(records);
     results.truncate(params.limit);
 
@@ -632,10 +664,47 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
     })
 }
 
+fn interleave_results(per_source: &[Vec<SearchRecord>]) -> Vec<SearchRecord> {
+    let max_len = per_source.iter().map(Vec::len).max().unwrap_or(0);
+    let mut records = Vec::new();
+    for rank in 0..max_len {
+        for group in per_source {
+            if let Some(record) = group.get(rank) {
+                records.push(record.clone());
+            }
+        }
+    }
+    records
+}
+
+fn fetch_source(
+    client: &reqwest::blocking::Client,
+    source: &str,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    match source {
+        "crossref" => fetch_crossref(client, query, rows),
+        "europepmc" => fetch_europepmc(client, query, rows),
+        "arxiv" => fetch_arxiv(client, query, rows),
+        "pubmed" => fetch_pubmed(client, query, rows),
+        "openalex" => fetch_openalex(client, query, rows),
+        "doaj" => fetch_doaj(client, query, rows),
+        "semanticscholar" => fetch_semantic_scholar(client, query, rows),
+        "google-scholar" => fetch_google_scholar(client, query, rows),
+        "google-research" => fetch_google_research(client, query, rows),
+        other => Err(format!("source '{other}' is not implemented")),
+    }
+}
+
 fn sanitize_message(message: &str) -> String {
     let single_line = message.split_whitespace().collect::<Vec<_>>().join(" ");
     single_line.chars().take(300).collect()
 }
+
+const OPENALEX_SELECT: &str = "id,title,display_name,authorships,publication_year,\
+primary_location,doi,abstract_inverted_index,cited_by_count,open_access,best_oa_location";
+const GOOGLE_RESEARCH_INSTITUTION: &str = "institutions.id:I1291425158";
 
 fn fetch_crossref(
     client: &reqwest::blocking::Client,
@@ -643,7 +712,7 @@ fn fetch_crossref(
     rows: usize,
 ) -> Result<Vec<SearchRecord>, String> {
     let params = vec![
-        ("query.bibliographic", query.to_string()),
+        ("query.bibliographic", query_for_source("crossref", query)),
         ("rows", rows.to_string()),
         ("select", CROSSREF_SELECT.to_string()),
         ("filter", "type:journal-article".to_string()),
@@ -652,18 +721,214 @@ fn fetch_crossref(
     parse_crossref_value(value).map_err(|_| "crossref returned an unexpected payload".to_string())
 }
 
+fn fetch_europepmc(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let params = vec![
+        ("query", query.to_string()),
+        ("format", "json".to_string()),
+        ("pageSize", rows.to_string()),
+        ("resultType", "core".to_string()),
+        ("synonym", "true".to_string()),
+    ];
+    let value = http_get_json(
+        client,
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+        &params,
+    )?;
+    parse_europepmc_value(value).map_err(|_| "europepmc returned an unexpected payload".to_string())
+}
+
+fn fetch_arxiv(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let params = vec![
+        ("search_query", query_for_source("arxiv", query)),
+        ("start", "0".to_string()),
+        ("max_results", rows.to_string()),
+        ("sortBy", "relevance".to_string()),
+        ("sortOrder", "descending".to_string()),
+    ];
+    let body = http_get_text(
+        client,
+        "https://export.arxiv.org/api/query",
+        &params,
+        "application/atom+xml",
+    )?;
+    parse_arxiv(&body).map_err(|_| "arxiv returned an unexpected payload".to_string())
+}
+
+fn fetch_pubmed(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
+    let esearch_params = vec![
+        ("db", "pubmed".to_string()),
+        ("tool", "SciArk".to_string()),
+        ("email", "sciark@example.invalid".to_string()),
+        ("term", query.to_string()),
+        ("retmode", "json".to_string()),
+        ("retmax", rows.to_string()),
+        ("sort", "relevance".to_string()),
+    ];
+    let esearch = http_get_json(client, &format!("{base}/esearch.fcgi"), &esearch_params)?;
+    let ids = parse_pubmed_esearch_ids(&esearch);
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let joined = ids.join(",");
+    let summary_params = vec![
+        ("db", "pubmed".to_string()),
+        ("tool", "SciArk".to_string()),
+        ("email", "sciark@example.invalid".to_string()),
+        ("id", joined.clone()),
+        ("retmode", "json".to_string()),
+    ];
+    let summary = http_get_json(client, &format!("{base}/esummary.fcgi"), &summary_params)?;
+    let fetch_params = vec![
+        ("db", "pubmed".to_string()),
+        ("tool", "SciArk".to_string()),
+        ("email", "sciark@example.invalid".to_string()),
+        ("id", joined),
+        ("retmode", "xml".to_string()),
+    ];
+    let abstracts = match http_get_text(
+        client,
+        &format!("{base}/efetch.fcgi"),
+        &fetch_params,
+        "application/xml",
+    ) {
+        Ok(xml) => parse_pubmed_abstracts(&xml),
+        Err(_) => HashMap::new(),
+    };
+    parse_pubmed_summary_value(&summary, &abstracts)
+        .map_err(|_| "pubmed returned an unexpected payload".to_string())
+}
+
 fn fetch_openalex(
     client: &reqwest::blocking::Client,
     query: &str,
     rows: usize,
 ) -> Result<Vec<SearchRecord>, String> {
     let params = vec![
-        ("search", query.to_string()),
+        ("search", query_for_source("openalex", query)),
         ("per-page", rows.to_string()),
         ("select", OPENALEX_SELECT.to_string()),
     ];
     let value = http_get_json(client, "https://api.openalex.org/works", &params)?;
-    parse_openalex_value(value).map_err(|_| "openalex returned an unexpected payload".to_string())
+    parse_openalex_value_with_source(value, "openalex")
+        .map_err(|_| "openalex returned an unexpected payload".to_string())
+}
+
+fn doaj_search_url(query: &str, rows: usize) -> Result<reqwest::Url, String> {
+    let mut url = reqwest::Url::parse("https://doaj.org/api/v3/search/articles/")
+        .map_err(|err| format!("cannot build DOAJ URL: {err}"))?;
+    url.path_segments_mut()
+        .map_err(|_| "cannot build DOAJ URL".to_string())?
+        .pop_if_empty()
+        .push(&query_for_source("doaj", query));
+    url.query_pairs_mut()
+        .append_pair("pageSize", &rows.to_string());
+    Ok(url)
+}
+
+fn fetch_doaj(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let url = doaj_search_url(query, rows)?;
+    let value = http_get_json(client, url.as_str(), &[])?;
+    parse_doaj_value(value).map_err(|_| "doaj returned an unexpected payload".to_string())
+}
+
+fn fetch_semantic_scholar(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let params = vec![
+        ("query", query_for_source("semanticscholar", query)),
+        ("limit", rows.min(100).to_string()),
+        (
+            "fields",
+            "title,abstract,year,venue,authors,externalIds,openAccessPdf,citationCount,url,isOpenAccess,publicationTypes"
+                .to_string(),
+        ),
+    ];
+    let value = match http_get_json(
+        client,
+        "https://api.semanticscholar.org/graph/v1/paper/search",
+        &params,
+    ) {
+        Ok(value) => value,
+        Err(message) if message.contains("429") => {
+            return Err(
+                "Semantic Scholar 暂限流（HTTP 429）。请稍后重试；其余来源不受影响。".to_string(),
+            )
+        }
+        Err(message) => return Err(message),
+    };
+    parse_semantic_scholar_value(value)
+        .map_err(|_| "semantischolar returned an unexpected payload".to_string())
+}
+
+fn fetch_google_scholar(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let params = vec![
+        ("q", query_for_source("google-scholar", query)),
+        ("hl", "en".to_string()),
+        ("num", rows.min(20).to_string()),
+        ("as_sdt", "0,5".to_string()),
+    ];
+    let body = match http_get_text(
+        client,
+        "https://scholar.google.com/scholar",
+        &params,
+        "text/html,application/xhtml+xml",
+    ) {
+        Ok(body) => body,
+        Err(message) if message.contains("403") => {
+            return Err(
+                "Google Scholar 拒绝访问（HTTP 403，可能需要人机验证）。请先在系统浏览器完成验证或稍后重试；其余来源不受影响。"
+                    .to_string(),
+            )
+        }
+        Err(message) => return Err(message),
+    };
+    if google_scholar_challenge(&body) {
+        return Err(
+            "Google Scholar 要求人机验证。请先在系统浏览器打开 scholar.google.com 完成验证后重试；其余来源不受影响。"
+                .to_string(),
+        );
+    }
+    parse_google_scholar(&body)
+        .map_err(|_| "google-scholar returned an unexpected payload".to_string())
+}
+
+fn fetch_google_research(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    rows: usize,
+) -> Result<Vec<SearchRecord>, String> {
+    let params = vec![
+        ("search", query_for_source("google-research", query)),
+        ("per-page", rows.to_string()),
+        ("select", OPENALEX_SELECT.to_string()),
+        ("filter", GOOGLE_RESEARCH_INSTITUTION.to_string()),
+    ];
+    let value = http_get_json(client, "https://api.openalex.org/works", &params)?;
+    parse_openalex_value_with_source(value, "google-research")
+        .map_err(|_| "google-research returned an unexpected payload".to_string())
 }
 
 fn http_get_json(
@@ -671,19 +936,37 @@ fn http_get_json(
     url: &str,
     query: &[(&str, String)],
 ) -> Result<Value, String> {
+    let body = http_get_text(client, url, query, "application/json")?;
+    serde_json::from_str(&body).map_err(|_| "response was not valid JSON".to_string())
+}
+
+fn http_get_text(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    query: &[(&str, String)],
+    accept: &str,
+) -> Result<String, String> {
     let response = client
         .get(url)
         .query(query)
+        .header(reqwest::header::ACCEPT, accept)
+        .header(
+            reqwest::header::ACCEPT_LANGUAGE,
+            "en-US,en;q=0.9,zh-CN;q=0.8",
+        )
         .send()
         .map_err(|err| format!("request failed: {err}"))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("HTTP {status}"));
+        return Err(if status.as_u16() == 429 {
+            "HTTP 429 Too Many Requests".to_string()
+        } else {
+            format!("HTTP {status}")
+        });
     }
-    let body = response
+    response
         .text()
-        .map_err(|err| format!("cannot read response: {err}"))?;
-    serde_json::from_str(&body).map_err(|_| "response was not valid JSON".to_string())
+        .map_err(|err| format!("cannot read response: {err}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -845,6 +1128,8 @@ struct OpenAlexWork {
     #[serde(default)]
     primary_location: Option<OpenAlexLocation>,
     #[serde(default)]
+    best_oa_location: Option<OpenAlexLocation>,
+    #[serde(default)]
     abstract_inverted_index: Option<BTreeMap<String, Vec<i64>>>,
 }
 
@@ -879,10 +1164,13 @@ pub fn parse_openalex(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
     let value: Value = serde_json::from_str(body).map_err(|err| {
         CoreError::internal(format!("openalex response is not valid JSON: {err}"))
     })?;
-    parse_openalex_value(value)
+    parse_openalex_value_with_source(value, "openalex")
 }
 
-fn parse_openalex_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
+fn parse_openalex_value_with_source(
+    value: Value,
+    source: &str,
+) -> Result<Vec<SearchRecord>, CoreError> {
     let response: OpenAlexResponse = serde_json::from_value(value).map_err(|err| {
         CoreError::internal(format!("openalex response has an unexpected shape: {err}"))
     })?;
@@ -903,7 +1191,13 @@ fn parse_openalex_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
                 .primary_location
                 .as_ref()
                 .and_then(|location| location.landing_page_url.clone())
-                .filter(|url| !url.trim().is_empty());
+                .filter(|url| !url.trim().is_empty())
+                .or_else(|| {
+                    work.best_oa_location
+                        .as_ref()
+                        .and_then(|location| location.landing_page_url.clone())
+                        .filter(|url| !url.trim().is_empty())
+                });
             let venue = work
                 .primary_location
                 .as_ref()
@@ -944,10 +1238,700 @@ fn parse_openalex_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
                             .filter(|id| id.starts_with("http"))
                     })
                     .or_else(|| doi.map(|doi| format!("https://doi.org/{doi}"))),
-                source: "openalex".to_string(),
+                source: source.to_string(),
             })
         })
         .collect())
+}
+
+/// Parse a Google Research response (OpenAlex filtered by Google's institution id).
+pub fn parse_google_research(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
+    let value: Value = serde_json::from_str(body).map_err(|err| {
+        CoreError::internal(format!("google-research response is not valid JSON: {err}"))
+    })?;
+    parse_openalex_value_with_source(value, "google-research")
+}
+
+// ---------------------------------------------------------------------------
+// Additional free providers: Europe PMC, arXiv, PubMed, DOAJ, Semantic Scholar,
+// Google Scholar. All parsers are pure so network-free tests can cover them.
+// ---------------------------------------------------------------------------
+
+const QUERY_STOPWORDS: &[&str] = &[
+    "and", "or", "not", "the", "of", "in", "on", "for", "with", "a", "an", "to", "by", "from",
+    "as", "is", "are",
+];
+
+/// Reduce database boolean syntax to provider-friendly query terms, mirroring the legacy
+/// `queryForSource` rules (keeps the raw wording when nothing usable remains).
+pub fn query_for_source(source: &str, query: &str) -> String {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let cleaned = trimmed.replace(
+        [
+            '[', ']', '(', ')', '{', '}', '"', '\'', '“', '”', '*', '?', '+', '~', '^',
+        ],
+        " ",
+    );
+    let mut terms: Vec<String> = Vec::new();
+    for raw in cleaned.split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | '|' | '/')) {
+        let term = raw
+            .trim_matches(|ch: char| matches!(ch, '-' | '–' | '—' | ':'))
+            .trim();
+        if term.ends_with('=') || term.chars().count() < 2 || term.contains("://") {
+            continue;
+        }
+        if QUERY_STOPWORDS
+            .iter()
+            .any(|word| term.eq_ignore_ascii_case(word))
+        {
+            continue;
+        }
+        if !terms
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(term))
+        {
+            terms.push(term.to_string());
+        }
+    }
+    if terms.is_empty() {
+        return trimmed.chars().take(200).collect();
+    }
+    match source {
+        "arxiv" => terms
+            .iter()
+            .take(8)
+            .map(|term| {
+                if term.chars().any(char::is_whitespace) {
+                    format!("all:\"{term}\"")
+                } else {
+                    format!("all:{term}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" AND "),
+        "doaj" => terms
+            .iter()
+            .take(8)
+            .map(|term| term.replace(['"', '\''], ""))
+            .collect::<Vec<_>>()
+            .join(" AND "),
+        _ => terms.iter().take(10).cloned().collect::<Vec<_>>().join(" "),
+    }
+}
+
+fn json_str<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn json_array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn pointer_array<'a>(value: &'a Value, pointer: &str) -> &'a [Value] {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn parse_year_value(value: Option<&Value>) -> Option<i64> {
+    match value {
+        Some(Value::Number(number)) => number.as_i64().filter(|year| (1000..=2999).contains(year)),
+        Some(Value::String(text)) => parse_year_str(text),
+        _ => None,
+    }
+}
+
+fn parse_year_str(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() < 4 {
+        return None;
+    }
+    for index in 0..=bytes.len() - 4 {
+        let slice = &bytes[index..index + 4];
+        if slice.iter().all(u8::is_ascii_digit) {
+            let Ok(text) = std::str::from_utf8(slice) else {
+                continue;
+            };
+            if let Ok(year) = text.parse::<i64>() {
+                if (1000..=2999).contains(&year) {
+                    return Some(year);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Locate the first opening tag (not closing/comment/self-closing) and return
+/// `(open_start, content_start)` relative to `source`.
+fn find_open_tag(source: &str, tag: &str) -> Option<(usize, usize)> {
+    let mut search = 0usize;
+    while let Some(relative) = source[search..].find('<') {
+        let start = search + relative;
+        let after_lt = &source[start + 1..];
+        if after_lt.starts_with('/') || after_lt.starts_with('!') || after_lt.starts_with('?') {
+            search = start + 1;
+            continue;
+        }
+        let tag_bytes = tag.as_bytes();
+        let after_bytes = after_lt.as_bytes();
+        if after_bytes.len() >= tag_bytes.len()
+            && after_bytes[..tag_bytes.len()].eq_ignore_ascii_case(tag_bytes)
+        {
+            let delimiter = after_lt[tag_bytes.len()..].chars().next();
+            if matches!(
+                delimiter,
+                Some(' ') | Some('\t') | Some('\n') | Some('\r') | Some('>') | Some('/')
+            ) {
+                let gt_relative = after_lt.find('>')?;
+                let gt = start + 1 + gt_relative;
+                let self_closing = source[start..gt].trim_end().ends_with('/');
+                if !self_closing {
+                    return Some((start, gt + 1));
+                }
+                search = gt + 1;
+                continue;
+            }
+        }
+        search = start + 1;
+    }
+    None
+}
+
+fn find_tag_block<'a>(source: &'a str, tag: &str) -> Option<&'a str> {
+    let (_, content_start) = find_open_tag(source, tag)?;
+    let rest = &source[content_start..];
+    let lower_rest = rest.to_ascii_lowercase();
+    let close_marker = format!("</{tag}").to_ascii_lowercase();
+    let close_relative = lower_rest.find(&close_marker)?;
+    Some(&rest[..close_relative])
+}
+
+fn collect_tag_blocks<'a>(mut source: &'a str, tag: &str) -> Vec<&'a str> {
+    let mut blocks = Vec::new();
+    let close_marker = format!("</{tag}").to_ascii_lowercase();
+    while let Some((_, content_start)) = find_open_tag(source, tag) {
+        let rest = &source[content_start..];
+        let lower_rest = rest.to_ascii_lowercase();
+        let Some(close_relative) = lower_rest.find(&close_marker) else {
+            break;
+        };
+        blocks.push(&rest[..close_relative]);
+        let after = &rest[close_relative..];
+        let Some(gt_relative) = after.find('>') else {
+            break;
+        };
+        source = &after[gt_relative + 1..];
+    }
+    blocks
+}
+
+fn find_html_tag_with_class<'a>(source: &'a str, tag: &str, class: &str) -> Option<&'a str> {
+    let mut cursor = 0usize;
+    while cursor < source.len() {
+        let (open_relative, content_relative) = find_open_tag(&source[cursor..], tag)?;
+        let open_start = cursor + open_relative;
+        let content_start = cursor + content_relative;
+        let gt = content_start.saturating_sub(1);
+        let open_tag = source[open_start..=gt].to_ascii_lowercase();
+        let class = class.to_ascii_lowercase();
+        let matches_class = open_tag.contains(&format!("class=\"{class}"))
+            || open_tag.contains(&format!("class='{class}"));
+        if matches_class {
+            let rest = &source[content_start..];
+            let lower_rest = rest.to_ascii_lowercase();
+            let close_marker = format!("</{tag}").to_ascii_lowercase();
+            let close_relative = lower_rest.find(&close_marker)?;
+            return Some(&rest[..close_relative]);
+        }
+        cursor = content_start;
+    }
+    None
+}
+
+fn remove_tag_blocks(source: &str, tag: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let open_marker = format!("<{tag}");
+        let Some(open_relative) = lower.find(&open_marker) else {
+            out.push_str(rest);
+            break;
+        };
+        let after_name = &rest[open_relative + open_marker.len()..];
+        if !matches!(
+            after_name.chars().next(),
+            Some(' ') | Some('>') | Some('\t') | Some('\n') | Some('\r')
+        ) {
+            out.push_str(&rest[..open_relative + 1]);
+            rest = &rest[open_relative + 1..];
+            continue;
+        }
+        out.push_str(&rest[..open_relative]);
+        let Some((_, content_start)) = find_open_tag(&rest[open_relative..], tag) else {
+            rest = &rest[open_relative + 1..];
+            continue;
+        };
+        let content_start = open_relative + content_start;
+        let after_open = &rest[content_start..];
+        let lower_after = after_open.to_ascii_lowercase();
+        let close_marker = format!("</{tag}");
+        let Some(close_relative) = lower_after.find(&close_marker) else {
+            break;
+        };
+        let close_start = content_start + close_relative;
+        let Some(gt_relative) = rest[close_start..].find('>') else {
+            break;
+        };
+        rest = &rest[close_start + gt_relative + 1..];
+    }
+    out
+}
+
+fn extract_href(fragment: &str) -> Option<String> {
+    let lower = fragment.to_ascii_lowercase();
+    let mut search = 0usize;
+    while let Some(relative) = lower[search..].find("href") {
+        let index = search + relative;
+        let before_ok = index == 0 || !lower.as_bytes()[index - 1].is_ascii_alphanumeric();
+        if !before_ok {
+            search = index + 4;
+            continue;
+        }
+        let after = fragment[index + 4..].trim_start();
+        if let Some(rest) = after.strip_prefix('=') {
+            let rest = rest.trim_start();
+            if let Some(quote) = rest.chars().next().filter(|ch| *ch == '"' || *ch == '\'') {
+                let value = &rest[1..];
+                if let Some(end) = value.find(quote) {
+                    return Some(decode_entities(&value[..end]));
+                }
+            }
+        }
+        search = index + 4;
+    }
+    None
+}
+
+fn xml_plain(raw: &str) -> String {
+    let cdata_removed = raw.replace("<![CDATA[", "").replace("]]>", "");
+    collapse_whitespace(&strip_markup(&cdata_removed))
+}
+
+fn cleaned_nonempty(raw: &Value, key: &str) -> Option<String> {
+    let text = xml_plain(json_str(raw, key));
+    (!text.is_empty()).then_some(text)
+}
+
+/// Parse a Europe PMC REST `search` JSON response body.
+pub fn parse_europepmc(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
+    let value: Value = serde_json::from_str(body).map_err(|err| {
+        CoreError::internal(format!("europepmc response is not valid JSON: {err}"))
+    })?;
+    parse_europepmc_value(value)
+}
+
+fn parse_europepmc_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
+    let items = pointer_array(&value, "/resultList/result").to_vec();
+    Ok(items
+        .into_iter()
+        .filter_map(|item| {
+            let title = cleaned_nonempty(&item, "title")?;
+            let id = json_str(&item, "id");
+            let source_db = json_str(&item, "source");
+            let pmcid = json_str(&item, "pmcid");
+            let year = parse_year_str(json_str(&item, "pubYear"));
+            let venue = collapse_whitespace(&strip_markup(json_str(&item, "journalTitle")));
+            let doi = normalize_doi(json_str(&item, "doi"));
+            let mut authors: Vec<String> = pointer_array(&item, "/authorList/author")
+                .iter()
+                .filter_map(|author| {
+                    let name = collapse_whitespace(&strip_markup(json_str(author, "fullName")));
+                    (!name.is_empty()).then_some(name)
+                })
+                .collect();
+            if authors.is_empty() {
+                let fallback = json_str(&item, "authorString");
+                authors = fallback
+                    .split(',')
+                    .map(|name| collapse_whitespace(&strip_markup(name)))
+                    .filter(|name| !name.is_empty())
+                    .collect();
+            }
+            let url = if !pmcid.trim().is_empty() {
+                let normalized = pmcid
+                    .trim()
+                    .trim_start_matches("PMC")
+                    .trim_start_matches("pmc");
+                format!("https://europepmc.org/article/PMC/{normalized}")
+            } else if !id.trim().is_empty() {
+                let database = if source_db.trim().is_empty() {
+                    "MED"
+                } else {
+                    source_db.trim()
+                };
+                format!("https://europepmc.org/article/{database}/{id}")
+            } else {
+                String::new()
+            };
+            Some(SearchRecord {
+                title,
+                authors,
+                year,
+                venue,
+                doi,
+                abstract_text: clean_abstract(json_str(&item, "abstractText")),
+                url: (!url.is_empty()).then_some(url),
+                source: "europepmc".to_string(),
+            })
+        })
+        .collect())
+}
+
+/// Parse an arXiv Atom API response body.
+pub fn parse_arxiv(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
+    if !body.contains("<feed") && !body.contains("<entry") {
+        return Err(CoreError::internal("arxiv response is not an Atom feed"));
+    }
+    Ok(collect_tag_blocks(body, "entry")
+        .into_iter()
+        .filter_map(|entry| {
+            let title = find_tag_block(entry, "title").map(xml_plain)?;
+            if title.is_empty() {
+                return None;
+            }
+            let authors = collect_tag_blocks(entry, "author")
+                .into_iter()
+                .filter_map(|author| find_tag_block(author, "name").map(xml_plain))
+                .filter(|name| !name.is_empty())
+                .collect();
+            let id = find_tag_block(entry, "id")
+                .map(xml_plain)
+                .unwrap_or_default();
+            let published = find_tag_block(entry, "published")
+                .map(xml_plain)
+                .unwrap_or_default();
+            let year = parse_year_str(&published);
+            let journal_ref = find_tag_block(entry, "arxiv:journal_ref")
+                .map(xml_plain)
+                .unwrap_or_default();
+            let venue = if journal_ref.is_empty() {
+                "arXiv".to_string()
+            } else {
+                journal_ref
+            };
+            let doi = find_tag_block(entry, "arxiv:doi")
+                .map(xml_plain)
+                .and_then(|value| normalize_doi(&value));
+            let abstract_text = find_tag_block(entry, "summary")
+                .map(xml_plain)
+                .unwrap_or_default();
+            Some(SearchRecord {
+                title,
+                authors,
+                year,
+                venue,
+                doi,
+                abstract_text,
+                url: (!id.is_empty()).then_some(id),
+                source: "arxiv".to_string(),
+            })
+        })
+        .collect())
+}
+
+/// IDs from an NCBI esearch JSON response.
+pub fn parse_pubmed_esearch_ids(value: &Value) -> Vec<String> {
+    pointer_array(value, "/esearchresult/idlist")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+/// PMID → abstract text extracted from an NCBI efetch XML response.
+pub fn parse_pubmed_abstracts(xml: &str) -> HashMap<String, String> {
+    let mut abstracts = HashMap::new();
+    for article in collect_tag_blocks(xml, "PubmedArticle") {
+        let Some(pmid) = find_tag_block(article, "PMID").map(xml_plain) else {
+            continue;
+        };
+        let parts: Vec<String> = collect_tag_blocks(article, "AbstractText")
+            .into_iter()
+            .map(xml_plain)
+            .filter(|part| !part.is_empty())
+            .collect();
+        if !parts.is_empty() {
+            abstracts.insert(pmid, clean_abstract(&parts.join(" ")));
+        }
+    }
+    abstracts
+}
+
+fn parse_pubmed_summary_value(
+    value: &Value,
+    abstracts: &HashMap<String, String>,
+) -> Result<Vec<SearchRecord>, CoreError> {
+    let result = value
+        .get("result")
+        .ok_or_else(|| CoreError::internal("pubmed summary response has no result object"))?;
+    let ids: Vec<String> = result
+        .get("uids")
+        .and_then(Value::as_array)
+        .map(|uids| {
+            uids.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut records = Vec::new();
+    for id in ids {
+        let Some(item) = result.get(id.as_str()) else {
+            continue;
+        };
+        let title = collapse_whitespace(&strip_markup(json_str(item, "title")));
+        if title.is_empty() {
+            continue;
+        }
+        let authors: Vec<String> = json_array(item, "authors")
+            .iter()
+            .filter_map(|author| {
+                let name = collapse_whitespace(json_str(author, "name"));
+                (!name.is_empty()).then_some(name)
+            })
+            .collect();
+        let year = parse_year_str(json_str(item, "pubdate"));
+        let venue = collapse_whitespace(&strip_markup(json_str(item, "source")));
+        let article_ids = json_array(item, "articleids");
+        let value_of = |kind: &str| -> Option<&str> {
+            article_ids
+                .iter()
+                .find(|entry| json_str(entry, "idtype") == kind)
+                .map(|entry| json_str(entry, "value"))
+                .filter(|value| !value.trim().is_empty())
+        };
+        let doi = value_of("doi").and_then(normalize_doi);
+        records.push(SearchRecord {
+            title,
+            authors,
+            year,
+            venue,
+            doi,
+            abstract_text: abstracts.get(&id).cloned().unwrap_or_default(),
+            url: Some(format!("https://pubmed.ncbi.nlm.nih.gov/{id}/")),
+            source: "pubmed".to_string(),
+        });
+    }
+    Ok(records)
+}
+
+/// Parse a DOAJ article search response body.
+pub fn parse_doaj(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
+    let value: Value = serde_json::from_str(body)
+        .map_err(|err| CoreError::internal(format!("doaj response is not valid JSON: {err}")))?;
+    parse_doaj_value(value)
+}
+
+fn parse_doaj_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
+    let results = json_array(&value, "results").to_vec();
+    Ok(results
+        .into_iter()
+        .filter_map(|item| {
+            let bib = item.get("bibjson").unwrap_or(&Value::Null);
+            let title = collapse_whitespace(&strip_markup(json_str(bib, "title")));
+            if title.is_empty() {
+                return None;
+            }
+            let authors: Vec<String> = json_array(bib, "author")
+                .iter()
+                .filter_map(|author| {
+                    let name = collapse_whitespace(json_str(author, "name"));
+                    (!name.is_empty()).then_some(name)
+                })
+                .collect();
+            let year = parse_year_value(bib.get("year"));
+            let venue = bib
+                .get("journal")
+                .map(|journal| collapse_whitespace(&strip_markup(json_str(journal, "title"))))
+                .unwrap_or_default();
+            let doi = json_array(bib, "identifier")
+                .iter()
+                .find(|identifier| json_str(identifier, "type").eq_ignore_ascii_case("doi"))
+                .and_then(|identifier| normalize_doi(json_str(identifier, "id")));
+            let links = json_array(bib, "link");
+            let url = links
+                .iter()
+                .find(|link| json_str(link, "type").eq_ignore_ascii_case("fulltext"))
+                .or_else(|| links.first())
+                .map(|link| json_str(link, "url").trim())
+                .filter(|url| !url.is_empty())
+                .map(str::to_string);
+            Some(SearchRecord {
+                title,
+                authors,
+                year,
+                venue,
+                doi,
+                abstract_text: clean_abstract(json_str(bib, "abstract")),
+                url,
+                source: "doaj".to_string(),
+            })
+        })
+        .collect())
+}
+
+/// Parse a Semantic Scholar Graph API paper search response body.
+pub fn parse_semantic_scholar(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
+    let value: Value = serde_json::from_str(body).map_err(|err| {
+        CoreError::internal(format!("semanticscholar response is not valid JSON: {err}"))
+    })?;
+    parse_semantic_scholar_value(value)
+}
+
+fn parse_semantic_scholar_value(value: Value) -> Result<Vec<SearchRecord>, CoreError> {
+    let data = json_array(&value, "data").to_vec();
+    Ok(data
+        .into_iter()
+        .filter_map(|item| {
+            let title = collapse_whitespace(&strip_markup(json_str(&item, "title")));
+            if title.is_empty() {
+                return None;
+            }
+            let authors: Vec<String> = json_array(&item, "authors")
+                .iter()
+                .filter_map(|author| {
+                    let name = collapse_whitespace(json_str(author, "name"));
+                    (!name.is_empty()).then_some(name)
+                })
+                .collect();
+            let year = parse_year_value(item.get("year"));
+            let venue = collapse_whitespace(json_str(&item, "venue"));
+            let doi = item
+                .get("externalIds")
+                .and_then(|ids| ids.get("DOI"))
+                .and_then(Value::as_str)
+                .and_then(normalize_doi);
+            let url = {
+                let direct = json_str(&item, "url").trim();
+                if !direct.is_empty() {
+                    Some(direct.to_string())
+                } else {
+                    let paper_id = json_str(&item, "paperId").trim();
+                    (!paper_id.is_empty())
+                        .then(|| format!("https://www.semanticscholar.org/paper/{paper_id}"))
+                }
+            };
+            Some(SearchRecord {
+                title,
+                authors,
+                year,
+                venue,
+                doi,
+                abstract_text: clean_abstract(json_str(&item, "abstract")),
+                url,
+                source: "semanticscholar".to_string(),
+            })
+        })
+        .collect())
+}
+
+/// True when Google Scholar returned an anti-bot / verification page.
+pub fn google_scholar_challenge(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    [
+        "unusual traffic",
+        "gs_captcha",
+        "solving the challenge",
+        "/sorry/index",
+        "verify you are human",
+        "人机验证",
+        "请输入验证码",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+/// Parse a Google Scholar public result HTML page (best-effort DOM heuristic; never fabricates
+/// records when the page has no result blocks).
+pub fn parse_google_scholar(body: &str) -> Result<Vec<SearchRecord>, CoreError> {
+    if body.trim().is_empty() {
+        return Err(CoreError::internal("google-scholar response is empty"));
+    }
+    if google_scholar_challenge(body) {
+        return Ok(Vec::new());
+    }
+    let lower = body.to_ascii_lowercase();
+    let marker = "<div class=\"gs_ri";
+    let mut positions = Vec::new();
+    let mut search = 0usize;
+    while let Some(relative) = lower[search..].find(marker) {
+        let position = search + relative;
+        positions.push(position);
+        search = position + marker.len();
+    }
+    let mut records = Vec::new();
+    for (index, start) in positions.iter().enumerate() {
+        let end = positions.get(index + 1).copied().unwrap_or(body.len());
+        let block = &body[*start..end];
+        let Some(title_block) = find_html_tag_with_class(block, "h3", "gs_rt") else {
+            continue;
+        };
+        let link = extract_href(title_block).unwrap_or_default();
+        let title_html = remove_tag_blocks(title_block, "span");
+        let title = collapse_whitespace(&strip_markup(&title_html));
+        if title.is_empty() {
+            continue;
+        }
+        let meta_text = find_html_tag_with_class(block, "div", "gs_a")
+            .map(|fragment| collapse_whitespace(&strip_markup(fragment)))
+            .unwrap_or_default();
+        let snippet = find_html_tag_with_class(block, "div", "gs_rs")
+            .map(|fragment| collapse_whitespace(&strip_markup(fragment)))
+            .unwrap_or_default();
+        let year = parse_year_str(&meta_text);
+        let mut parts = meta_text.split(" - ");
+        let author_part = parts.next().unwrap_or("");
+        let venue_part = parts.next().unwrap_or("");
+        let authors: Vec<String> = author_part
+            .split(',')
+            .map(|name| collapse_whitespace(name.trim().trim_matches('…').trim_matches('·').trim()))
+            .filter(|name| !name.is_empty() && !name.chars().all(|ch| ch.is_ascii_digit()))
+            .collect();
+        let venue = venue_part
+            .split(',')
+            .next()
+            .map(collapse_whitespace)
+            .unwrap_or_default();
+        let url = if link.starts_with('/') {
+            format!("https://scholar.google.com{link}")
+        } else if link.starts_with("http://") || link.starts_with("https://") {
+            link
+        } else {
+            String::new()
+        };
+        records.push(SearchRecord {
+            title,
+            authors,
+            year,
+            venue,
+            doi: None,
+            abstract_text: clean_abstract(&snippet),
+            url: (!url.is_empty()).then_some(url),
+            source: "google-scholar".to_string(),
+        });
+    }
+    Ok(records)
 }
 
 fn rebuild_abstract(index: &BTreeMap<String, Vec<i64>>) -> String {
@@ -1021,14 +2005,41 @@ pub fn strip_markup(input: &str) -> String {
 }
 
 fn decode_entities(input: &str) -> String {
-    input
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&nbsp;", " ")
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(position) = rest.find('&') {
+        output.push_str(&rest[..position]);
+        let tail = &rest[position..];
+        if let Some(semicolon) = tail.find(';') {
+            let entity = &tail[1..semicolon];
+            let replacement = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" | "#39" => Some('\''),
+                "nbsp" => Some(' '),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(character) = replacement {
+                output.push(character);
+                rest = &tail[semicolon + 1..];
+                continue;
+            }
+        }
+        output.push('&');
+        rest = &tail[1..];
+    }
+    output.push_str(rest);
+    output
 }
 
 fn collapse_whitespace(input: &str) -> String {
@@ -1160,8 +2171,8 @@ mod tests {
         assert!(parse_search_params(&json!({"query":"ab","limit":0})).is_err());
         assert!(parse_search_params(&json!({"query":"ab","limit":51})).is_err());
         assert!(parse_search_params(&json!({"query":"ab","sources":["nope"]})).is_err());
-        // Known but not implemented in M2.
-        assert!(parse_search_params(&json!({"query":"ab","sources":["europepmc"]})).is_err());
+        // Campus channels require the client browser session.
+        assert!(parse_search_params(&json!({"query":"ab","sources":["campus-cnki"]})).is_err());
         let params = parse_search_params(&json!({"query":" graph neural networks "})).expect("ok");
         assert_eq!(params.query, "graph neural networks");
         assert_eq!(params.sources, DEFAULT_SOURCES.to_vec());
@@ -1169,7 +2180,7 @@ mod tests {
     }
 
     #[test]
-    fn source_catalogue_has_two_enabled_sources() {
+    fn source_catalogue_enables_all_free_providers() {
         let catalogue = sources();
         let enabled: Vec<_> = catalogue
             .sources
@@ -1178,6 +2189,7 @@ mod tests {
             .map(|source| source.id.as_str())
             .collect();
         assert_eq!(enabled, IMPLEMENTED_SOURCES.to_vec());
+        assert_eq!(enabled.len(), 9);
         let campus = catalogue
             .sources
             .iter()
@@ -1185,6 +2197,179 @@ mod tests {
             .expect("campus source");
         assert!(campus.campus && !campus.enabled);
         assert!(campus.reason.is_some());
+    }
+
+    #[test]
+    fn query_cleaning_matches_provider_rules() {
+        assert_eq!(
+            query_for_source("arxiv", "graph neural networks"),
+            "all:graph AND all:neural AND all:networks"
+        );
+        assert_eq!(
+            query_for_source("doaj", "graph neural networks"),
+            "graph AND neural AND networks"
+        );
+        assert_eq!(
+            query_for_source("openalex", "SU=(graph neural networks) AND the"),
+            "graph neural networks"
+        );
+        assert_eq!(query_for_source("google-scholar", "  "), "");
+    }
+
+    #[test]
+    fn doaj_search_url_has_no_double_slash_and_encodes_query() {
+        let url = doaj_search_url("microplastics sedimentation", 10).expect("doaj url");
+        let path = url.path();
+        assert!(path.starts_with("/api/v3/search/articles/microplastics%20AND%20sedimentation"));
+        assert!(!path.contains("//"), "unexpected double slash: {path}");
+        assert!(url.query().unwrap_or("").contains("pageSize=10"));
+    }
+
+    #[test]
+    fn xml_tag_helpers_tolerate_unicode_after_left_angle() {
+        let text = "<feed><title>Über <ö study</title><entry><title>Result</title></entry></feed>";
+        let title = find_tag_block(text, "title").expect("title block");
+        assert_eq!(title, "Über <ö study");
+        let entries = collect_tag_blocks(text, "entry");
+        assert_eq!(entries.len(), 1);
+        assert!(find_tag_block(entries[0], "title").is_some());
+    }
+
+    #[test]
+    fn arxiv_atom_entries_are_parsed() {
+        let body = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+          <title>query feed</title>
+          <entry>
+            <title>Hydrothermal &amp; vent ecology</title>
+            <id>http://arxiv.org/abs/2401.00001v1</id>
+            <published>2024-01-02T00:00:00Z</published>
+            <summary>Vents host life.</summary>
+            <author><name>Ada Lovelace</name></author>
+            <author><name>Alan Turing</name></author>
+            <arxiv:doi>10.1000/ABC</arxiv:doi>
+            <arxiv:journal_ref>Deep Sea Letters</arxiv:journal_ref>
+          </entry>
+        </feed>"#;
+        let records = parse_arxiv(body).expect("valid atom");
+        assert_eq!(records.len(), 1);
+        let record = &records[0];
+        assert_eq!(record.title, "Hydrothermal & vent ecology");
+        assert_eq!(record.authors, vec!["Ada Lovelace", "Alan Turing"]);
+        assert_eq!(record.year, Some(2024));
+        assert_eq!(record.venue, "Deep Sea Letters");
+        assert_eq!(record.doi.as_deref(), Some("10.1000/abc"));
+        assert_eq!(record.abstract_text, "Vents host life.");
+        assert_eq!(
+            record.url.as_deref(),
+            Some("http://arxiv.org/abs/2401.00001v1")
+        );
+        assert_eq!(record.source, "arxiv");
+    }
+
+    #[test]
+    fn europepmc_doaj_and_semantic_scholar_json_are_parsed() {
+        let europepmc = r#"{"resultList":{"result":[{
+          "id":"123","source":"MED","pmcid":"PMC999","doi":"10.1000/abc",
+          "title":"Hydrothermal vent ecology","pubYear":"2024",
+          "authorList":{"author":[{"fullName":"Ada Lovelace"}]},
+          "journalTitle":"Deep Sea Letters","abstractText":"Vents host life."
+        }]}}"#;
+        let records = parse_europepmc(europepmc).expect("europepmc");
+        assert_eq!(records[0].title, "Hydrothermal vent ecology");
+        assert_eq!(records[0].authors, vec!["Ada Lovelace"]);
+        assert_eq!(records[0].year, Some(2024));
+        assert_eq!(records[0].doi.as_deref(), Some("10.1000/abc"));
+        assert_eq!(
+            records[0].url.as_deref(),
+            Some("https://europepmc.org/article/PMC/999")
+        );
+        assert_eq!(records[0].source, "europepmc");
+
+        let doaj = r#"{"results":[{"id":"d1","bibjson":{
+          "title":"Open vent study","author":[{"name":"Ada Lovelace"}],
+          "year":"2023","journal":{"title":"Open Letters"},
+          "identifier":[{"type":"doi","id":"10.1000/OPEN"}],
+          "abstract":"Open abstract.",
+          "link":[{"type":"fulltext","url":"https://example.org/open"}]}}]}"#;
+        let records = parse_doaj(doaj).expect("doaj");
+        assert_eq!(records[0].title, "Open vent study");
+        assert_eq!(records[0].venue, "Open Letters");
+        assert_eq!(records[0].year, Some(2023));
+        assert_eq!(records[0].doi.as_deref(), Some("10.1000/open"));
+        assert_eq!(records[0].url.as_deref(), Some("https://example.org/open"));
+        assert_eq!(records[0].source, "doaj");
+
+        let s2 = r#"{"data":[{
+          "title":"Graph paper","abstract":"Abstract text.","year":2022,
+          "venue":"NeurIPS","authors":[{"name":"Ada Lovelace"}],
+          "externalIds":{"DOI":"10.1000/S2"},"url":"https://semanticscholar.org/paper/x",
+          "paperId":"x"}]}"#;
+        let records = parse_semantic_scholar(s2).expect("semantic scholar");
+        assert_eq!(records[0].title, "Graph paper");
+        assert_eq!(records[0].authors, vec!["Ada Lovelace"]);
+        assert_eq!(records[0].year, Some(2022));
+        assert_eq!(records[0].doi.as_deref(), Some("10.1000/s2"));
+        assert_eq!(records[0].source, "semanticscholar");
+    }
+
+    #[test]
+    fn pubmed_esearch_summary_and_abstracts_are_parsed() {
+        let esearch = json!({"esearchresult":{"idlist":["111","222"]}});
+        assert_eq!(parse_pubmed_esearch_ids(&esearch), vec!["111", "222"]);
+        let xml = r#"<PubmedArticleSet><PubmedArticle>
+          <MedlineCitation><PMID>111</PMID></MedlineCitation>
+          <Abstract><AbstractText>First part. </AbstractText><AbstractText>Second part.</AbstractText></Abstract>
+        </PubmedArticle></PubmedArticleSet>"#;
+        let abstracts = parse_pubmed_abstracts(xml);
+        assert_eq!(abstracts["111"], "First part. Second part.");
+        let summary = json!({"result":{"uids":["111"],"111":{
+          "title":"Vent ecology","authors":[{"name":"Lovelace A"}],
+          "pubdate":"2024 Mar","source":"J Test",
+          "articleids":[{"idtype":"doi","value":"10.1000/PUB"}]
+        }}});
+        let records = parse_pubmed_summary_value(&summary, &abstracts).expect("summary");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].title, "Vent ecology");
+        assert_eq!(records[0].year, Some(2024));
+        assert_eq!(records[0].doi.as_deref(), Some("10.1000/pub"));
+        assert_eq!(records[0].abstract_text, "First part. Second part.");
+        assert_eq!(records[0].source, "pubmed");
+    }
+
+    #[test]
+    fn google_scholar_and_google_research_are_parsed() {
+        let html = r#"<html><body>
+          <div class="gs_ri">
+            <h3 class="gs_rt"><span>[PDF]</span> <a href="https://example.org/paper.pdf">A great paper</a></h3>
+            <div class="gs_a">A Lovelace, A Turing - Deep Sea Letters, 2024 - example.org</div>
+            <div class="gs_rs">Vents host life and more.</div>
+          </div>
+        </body></html>"#;
+        let records = parse_google_scholar(html).expect("scholar");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].title, "A great paper");
+        assert_eq!(records[0].authors, vec!["A Lovelace", "A Turing"]);
+        assert_eq!(records[0].venue, "Deep Sea Letters");
+        assert_eq!(records[0].year, Some(2024));
+        assert_eq!(
+            records[0].url.as_deref(),
+            Some("https://example.org/paper.pdf")
+        );
+        assert_eq!(records[0].source, "google-scholar");
+        assert!(google_scholar_challenge(
+            "<html>Our systems have detected unusual traffic</html>"
+        ));
+
+        let research = r#"{"results":[{
+          "title":"Research paper","display_name":"Research paper","publication_year":2021,
+          "authorships":[{"author":{"display_name":"Ada Lovelace"}}],
+          "primary_location":{"landing_page_url":"https://example.org/r","source":{"display_name":"Nature"}},
+          "doi":"https://doi.org/10.1000/GR","abstract_inverted_index":{"Hi":[0]}
+        }]}"#;
+        let records = parse_google_research(research).expect("google research");
+        assert_eq!(records[0].source, "google-research");
+        assert_eq!(records[0].title, "Research paper");
+        assert_eq!(records[0].doi.as_deref(), Some("10.1000/gr"));
     }
 
     #[test]
@@ -1203,6 +2388,29 @@ mod tests {
             normalize_title_key("Attention is all you need"),
             "attentionisallyouneed"
         );
+    }
+
+    #[test]
+    fn interleave_balances_providers_before_truncation() {
+        let record = |title: &str, source: &str| SearchRecord {
+            title: title.into(),
+            source: source.into(),
+            ..SearchRecord::default()
+        };
+        let groups = vec![
+            vec![
+                record("A1", "crossref"),
+                record("A2", "crossref"),
+                record("A3", "crossref"),
+            ],
+            vec![record("B1", "arxiv"), record("B2", "arxiv")],
+            vec![record("C1", "openalex")],
+        ];
+        let titles: Vec<_> = interleave_results(&groups)
+            .into_iter()
+            .map(|record| record.title)
+            .collect();
+        assert_eq!(titles, vec!["A1", "B1", "C1", "A2", "B2", "A3"]);
     }
 
     #[test]

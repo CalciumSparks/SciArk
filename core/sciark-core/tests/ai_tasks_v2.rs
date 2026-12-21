@@ -39,7 +39,13 @@ fn tasks_list_exposes_versioned_contracts_and_guards() {
     let ids: Vec<&str> = tasks.iter().filter_map(|t| t["id"].as_str()).collect();
     assert_eq!(
         ids,
-        vec!["copilot.answer", "copilot.explain", "review.paragraph"]
+        vec![
+            "copilot.answer",
+            "copilot.explain",
+            "review.paragraph",
+            "literature.expand",
+            "literature.rank"
+        ]
     );
     assert!(tasks
         .iter()
@@ -619,4 +625,156 @@ fn verify_explain_requires_three_tiers_and_known_citations() {
         json!({ "taskId": "copilot.explain", "payload": { "answer": "  ", "evidenceIds": [] } }),
     );
     assert_eq!(empty, "invalid_params");
+}
+
+#[test]
+fn literature_expand_and_rank_prepare_bounded_prompts() {
+    let tc = TestCore::new();
+    let expanded = tc.ok(
+        "ai.tasks.prepare",
+        json!({
+            "taskId": "literature.expand",
+            "inputs": { "query": "微塑料如何影响沉积物絮凝？" }
+        }),
+    );
+    assert_eq!(expanded["taskId"], "literature.expand");
+    assert_eq!(expanded["output"], "json");
+    assert_eq!(expanded["temperature"], 0.1);
+    let system = expanded["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("english"));
+    assert!(system.contains("concepts"));
+    assert!(expanded["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .contains("微塑料如何影响沉积物絮凝？"));
+    assert!(expanded["egress"]["queryChars"].as_u64().unwrap() > 0);
+
+    assert_eq!(
+        tc.err(
+            "ai.tasks.prepare",
+            json!({ "taskId": "literature.expand", "inputs": { "query": "x" } })
+        ),
+        "invalid_params"
+    );
+
+    let long_abstract = "evidence ".repeat(200);
+    let ranked = tc.ok(
+        "ai.tasks.prepare",
+        json!({
+            "taskId": "literature.rank",
+            "inputs": {
+                "question": "microplastics and sediment flocculation",
+                "candidates": [
+                    {
+                        "index": 0,
+                        "title": "Microplastics alter sediment flocculation",
+                        "authors": ["Ada Lovelace", "Alan Turing"],
+                        "year": 2024,
+                        "venue": "Water Research",
+                        "abstract": long_abstract,
+                        "source": "crossref"
+                    }
+                ]
+            }
+        }),
+    );
+    assert_eq!(ranked["taskId"], "literature.rank");
+    assert_eq!(ranked["maxTokens"], 2400);
+    assert_eq!(ranked["egress"]["candidateCount"], 1);
+    let user = ranked["messages"][1]["content"].as_str().unwrap();
+    assert!(user.contains("Microplastics alter sediment flocculation"));
+    // Abstract excerpts are bounded by the core, not the model.
+    assert!(
+        user.len() < 2500,
+        "candidate prompt unexpectedly large: {}",
+        user.len()
+    );
+
+    assert_eq!(
+        tc.err(
+            "ai.tasks.prepare",
+            json!({
+                "taskId": "literature.rank",
+                "inputs": { "question": "valid question", "candidates": [] }
+            })
+        ),
+        "invalid_params"
+    );
+}
+
+#[test]
+fn verify_literature_search_json_contracts() {
+    let tc = TestCore::new();
+    let good_expand = tc.ok(
+        "ai.verify",
+        json!({
+            "taskId": "literature.expand",
+            "payload": {
+                "reply": "```json\n{\"english\":\"microplastics AND sediment flocculation\",\"chinese\":\"微塑料 沉积物 絮凝\",\"concepts\":[\"微塑料\",\"絮凝\"]}\n```"
+            }
+        }),
+    );
+    assert_eq!(good_expand["ok"], true);
+    assert_eq!(good_expand["violations"], json!([]));
+
+    let bad_expand = tc.ok(
+        "ai.verify",
+        json!({
+            "taskId": "literature.expand",
+            "payload": { "reply": "{\"english\":\"\",\"chinese\":\"\",\"concepts\":[1]}" }
+        }),
+    );
+    assert_eq!(bad_expand["ok"], false);
+    let codes: Vec<&str> = bad_expand["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"missing_query"));
+    assert!(codes.contains(&"invalid_concepts"));
+
+    let good_rank = tc.ok(
+        "ai.verify",
+        json!({
+            "taskId": "literature.rank",
+            "payload": {
+                "candidateCount": 2,
+                "reply": "{\"summary\":\"一篇直接相关，另一篇较远。\",\"items\":[{\"index\":0,\"score\":0.92,\"reason\":\"主题与方法均匹配。\"},{\"index\":1,\"score\":0.2,\"reason\":\"仅背景相关。\"}]}"
+            }
+        }),
+    );
+    assert_eq!(good_rank["ok"], true);
+
+    let bad_rank = tc.ok(
+        "ai.verify",
+        json!({
+            "taskId": "literature.rank",
+            "payload": {
+                "candidateCount": 1,
+                "reply": "{\"summary\":\"\",\"items\":[{\"index\":5,\"score\":1.4,\"reason\":\"\"},{\"index\":5,\"score\":0.2,\"reason\":\"ok\"}]}"
+            }
+        }),
+    );
+    assert_eq!(bad_rank["ok"], false);
+    let codes: Vec<&str> = bad_rank["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"unknown_index"));
+    assert!(codes.contains(&"duplicate_index"));
+    assert!(codes.contains(&"invalid_score"));
+    assert!(codes.contains(&"missing_reason"));
+    assert!(codes.contains(&"invalid_summary"));
+
+    let malformed = tc.ok(
+        "ai.verify",
+        json!({
+            "taskId": "literature.rank",
+            "payload": { "reply": "not json" }
+        }),
+    );
+    assert_eq!(malformed["ok"], false);
 }

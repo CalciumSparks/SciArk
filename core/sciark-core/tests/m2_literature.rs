@@ -63,17 +63,24 @@ fn sources_follow_the_contract_and_disable_unimplemented_providers() {
         ]
     );
 
+    let free = [
+        "crossref",
+        "europepmc",
+        "arxiv",
+        "pubmed",
+        "openalex",
+        "doaj",
+        "semanticscholar",
+        "google-scholar",
+        "google-research",
+    ];
     for source in sources {
         let id = source["id"].as_str().unwrap();
         assert!(
             source["name"].as_str().is_some_and(|n| !n.is_empty()),
             "{source}"
         );
-        assert_eq!(
-            source["enabled"],
-            json!(id == "crossref" || id == "openalex"),
-            "{source}"
-        );
+        assert_eq!(source["enabled"], json!(free.contains(&id)), "{source}");
         let campus = id.starts_with("campus-");
         assert_eq!(source["campus"], json!(campus), "{source}");
         if source["enabled"] == json!(false) {
@@ -101,8 +108,8 @@ fn invalid_search_requests_are_rejected_before_any_provider_call() {
         json!({ "query": "valid query", "sources": "crossref" }),
         json!({ "query": "valid query", "sources": ["crossref", 4] }),
         json!({ "query": "valid query", "sources": ["nope"] }),
-        // Implemented in legacy desktop, not in native M2.
-        json!({ "query": "valid query", "sources": ["pubmed"] }),
+        // Campus channels need the client browser session, never the core.
+        json!({ "query": "valid query", "sources": ["campus-cnki"] }),
         json!({ "query": "valid query", "limit": 0 }),
         json!({ "query": "valid query", "limit": 51 }),
         json!({ "query": "valid query", "limit": "5" }),

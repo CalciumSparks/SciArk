@@ -104,7 +104,7 @@
             "www.cnki.net"
           ],
           "id": "cnki",
-          "name": "CNKI 中国知网",
+          "name": "CNKI",
           "note": "知网主站，机构 IP 认证",
           "path": "/"
         },
@@ -236,7 +236,7 @@
             "ieeexplore.ieee.org"
           ],
           "id": "ieee",
-          "name": "IEEE legacy desktopic Library (IEL)",
+          "name": "IEEE Electronic Library (IEL)",
           "note": "IEEE Xplore",
           "path": "/"
         },
@@ -269,7 +269,7 @@
             "www.oadds.cn"
           ],
           "id": "dds",
-          "name": "国道博硕论文库 DDS",
+          "name": "国道博硕论文库--DDS",
           "note": "北京中加国道科技",
           "path": "/"
         },
@@ -291,7 +291,7 @@
             "www.metel.cn"
           ],
           "id": "metel",
-          "name": "Metel 国道教学资源库",
+          "name": "Metel国道教学资源库",
           "note": "多媒体教学资源库",
           "path": "/"
         },
@@ -468,7 +468,7 @@
         "campus-db-28": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d23d3861496b0d8ba3975e6d369889/result?k={q}&type=keyword",
         "campus-db-29": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e7e056d22b227c4330058c/",
         "campus-db-3": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e3f4489a2e3e6c556c4587e29b54307b61904d/search",
-        "campus-db-30": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e2fd55d2343f6e446a0787a9d6562d/index/search/{q}",
+        "campus-db-30": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421eafc0f902e327e597a0d86e29b5a2e/",
         "campus-db-4": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421fff94d95293564597c1a88be811b343cb55cc5e3193677/action/doSearch?AllField={q}",
         "campus-db-5": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0e2438f69316b4330079bab/action/doSearch?AllField={q}",
         "campus-db-6": "https://wvpn.qust.edu.cn/https/77726476706e69737468656265737421e0e2438f69227b5330079bab/en/results?searchtext={q}",

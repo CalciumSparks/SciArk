@@ -72,7 +72,7 @@ fn qust_detail_derives_thirty_database_templates_plus_channels() {
     assert!(templates["campus-db-30"]
         .as_str()
         .expect("db-30 template")
-        .ends_with("/index/search/{q}"));
+        .starts_with("https://wvpn.qust.edu.cn/https/"));
     assert!(templates["cnki"]
         .as_str()
         .expect("cnki")

@@ -351,7 +351,7 @@ fn campus_sources_expose_the_33_source_catalog() {
             assert!(!url.contains("token="), "{id} must not carry credentials");
         }
     }
-    assert_eq!(manual, 13, "{sources:?}");
+    assert_eq!(manual, 14, "{sources:?}");
     assert_eq!(groups.get("channel"), Some(&3));
     assert_eq!(groups.get("foreign"), Some(&10));
     assert_eq!(groups.get("chinese"), Some(&10));

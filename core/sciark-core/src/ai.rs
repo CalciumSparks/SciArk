@@ -62,6 +62,23 @@ pub fn tasks() -> Vec<AiTaskInfo> {
             max_tokens: 1600,
             output: "json",
         },
+        AiTaskInfo {
+            id: "literature.expand",
+            version: "1",
+            description: "把用户的研究问题改写为中英文检索式与核心概念，只输出 JSON；不编造文献。",
+            temperature: 0.1,
+            max_tokens: 800,
+            output: "json",
+        },
+        AiTaskInfo {
+            id: "literature.rank",
+            version: "1",
+            description:
+                "根据研究问题为候选文献打 0-1 相关度分、给出一句中文理由和总体分析，只输出 JSON。",
+            temperature: 0.1,
+            max_tokens: 2400,
+            output: "json",
+        },
     ]
 }
 
@@ -188,10 +205,151 @@ pub fn prepare(params: PrepareParams) -> Result<Value, CoreError> {
         "copilot.answer" => prepare_answer(&params.inputs),
         "copilot.explain" => prepare_explain(&params.inputs),
         "review.paragraph" => prepare_review(&params.inputs),
+        "literature.expand" => prepare_literature_expand(&params.inputs),
+        "literature.rank" => prepare_literature_rank(&params.inputs),
         _ => Err(CoreError::invalid_params(format!(
-            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph"
+            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank"
         ))),
     }
+}
+
+/// Maximum characters for a smart-search research question.
+pub const MAX_LITERATURE_QUESTION_CHARS: usize = 1000;
+/// Maximum candidates prepared for AI relevance ranking.
+pub const MAX_RANK_CANDIDATES: usize = 30;
+/// Maximum abstract excerpt per ranked candidate.
+pub const MAX_RANK_ABSTRACT_CHARS: usize = 420;
+
+fn prepare_literature_expand(inputs: &Value) -> Result<Value, CoreError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ExpandInputs {
+        #[serde(default)]
+        query: String,
+    }
+    let parsed: ExpandInputs = serde_json::from_value(inputs.clone()).map_err(|err| {
+        CoreError::invalid_params(format!("invalid literature.expand inputs: {err}"))
+    })?;
+    let query = parsed.query.trim();
+    let query_chars = query.chars().count();
+    if !(2..=MAX_LITERATURE_QUESTION_CHARS).contains(&query_chars) {
+        return Err(CoreError::invalid_params(format!(
+            "inputs.query must be 2..={MAX_LITERATURE_QUESTION_CHARS} characters"
+        )));
+    }
+    let system = "你是严谨的科研检索助手。把用户的研究问题改写为可在学术数据库执行的检索式，只输出 JSON：{\"english\":\"...\",\"chinese\":\"...\",\"concepts\":[\"...\"]}。英文检索式使用英文关键词并用 AND 连接；中文检索式使用中文关键词；保留材料、方法、人群、时间等限定词。不要输出解释，不要编造文献，不要 Markdown 围栏。".to_string();
+    let user = format!("研究问题：{query}");
+    let total_chars = system.chars().count() + user.chars().count();
+    Ok(json!({
+        "schema": TASKS_SCHEMA,
+        "taskId": "literature.expand",
+        "version": "1",
+        "temperature": 0.1,
+        "maxTokens": 800,
+        "output": "json",
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
+        ],
+        "egress": {
+            "totalChars": total_chars,
+            "queryChars": query_chars
+        }
+    }))
+}
+
+fn prepare_literature_rank(inputs: &Value) -> Result<Value, CoreError> {
+    #[derive(Default, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RankCandidate {
+        #[serde(default)]
+        index: usize,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        authors: Vec<String>,
+        #[serde(default)]
+        year: Option<i64>,
+        #[serde(default)]
+        venue: String,
+        #[serde(default, rename = "abstract")]
+        abstract_text: String,
+        #[serde(default)]
+        source: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RankInputs {
+        #[serde(default)]
+        question: String,
+        #[serde(default)]
+        candidates: Vec<RankCandidate>,
+    }
+    let parsed: RankInputs = serde_json::from_value(inputs.clone()).map_err(|err| {
+        CoreError::invalid_params(format!("invalid literature.rank inputs: {err}"))
+    })?;
+    let question = parsed.question.trim();
+    let question_chars = question.chars().count();
+    if !(2..=MAX_LITERATURE_QUESTION_CHARS).contains(&question_chars) {
+        return Err(CoreError::invalid_params(format!(
+            "inputs.question must be 2..={MAX_LITERATURE_QUESTION_CHARS} characters"
+        )));
+    }
+    if parsed.candidates.is_empty() || parsed.candidates.len() > MAX_RANK_CANDIDATES {
+        return Err(CoreError::invalid_params(format!(
+            "inputs.candidates must contain 1..={MAX_RANK_CANDIDATES} items"
+        )));
+    }
+    let mut compact = Vec::with_capacity(parsed.candidates.len());
+    for (position, candidate) in parsed.candidates.iter().enumerate() {
+        let title = candidate.title.trim();
+        if title.is_empty() || title.chars().count() > 400 {
+            return Err(CoreError::invalid_params(format!(
+                "inputs.candidates[{position}].title must be 1..=400 characters"
+            )));
+        }
+        let authors = candidate
+            .authors
+            .iter()
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .take(8)
+            .collect::<Vec<_>>()
+            .join(", ");
+        compact.push(json!({
+            "index": candidate.index,
+            "title": truncate_chars(title, 240),
+            "authors": truncate_chars(&authors, 160),
+            "year": candidate.year,
+            "venue": truncate_chars(candidate.venue.trim(), 100),
+            "abstract": truncate_chars(candidate.abstract_text.trim(), MAX_RANK_ABSTRACT_CHARS),
+            "source": truncate_chars(candidate.source.trim(), 40)
+        }));
+    }
+    let candidates_json = serde_json::to_string(&compact)
+        .map_err(|err| CoreError::internal(format!("cannot serialize rank candidates: {err}")))?;
+    let system = "你是严谨的文献筛选助手。根据研究问题评估候选文献的相关度并排序，只输出 JSON：{\"summary\":\"一句中文总体分析\",\"items\":[{\"index\":0,\"score\":0.0,\"reason\":\"一句具体中文理由\"}]}。score 在 0 到 1 之间；优先考虑主题匹配、方法/材料/人群匹配与证据类型，不要仅因年份新或引用高就加分；reason 必须基于候选标题或摘要；不得引用候选之外的文献；不要输出 Markdown 围栏。".to_string();
+    let user = format!("研究问题：{question}\n候选文献（JSON 数组）：{candidates_json}");
+    let total_chars = system.chars().count() + user.chars().count();
+    let candidates_chars = candidates_json.chars().count();
+    Ok(json!({
+        "schema": TASKS_SCHEMA,
+        "taskId": "literature.rank",
+        "version": "1",
+        "temperature": 0.1,
+        "maxTokens": 2400,
+        "output": "json",
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
+        ],
+        "egress": {
+            "totalChars": total_chars,
+            "questionChars": question_chars,
+            "candidateCount": compact.len(),
+            "candidatesChars": candidates_chars
+        }
+    }))
 }
 
 fn prepare_answer(inputs: &Value) -> Result<Value, CoreError> {
@@ -768,6 +926,28 @@ fn citation_numbers(text: &str) -> BTreeSet<usize> {
         .collect()
 }
 
+fn strip_json_fence(text: &str) -> &str {
+    let trimmed = text.trim();
+    let trimmed = if let Some(rest) = trimmed.strip_prefix("```") {
+        rest.split_once('\n')
+            .map(|(_, tail)| tail.trim())
+            .unwrap_or(rest)
+    } else {
+        trimmed
+    };
+    trimmed
+        .strip_suffix("```")
+        .map(str::trim)
+        .unwrap_or(trimmed)
+}
+
+fn extract_json_object_slice(text: &str) -> Option<&str> {
+    let text = strip_json_fence(text);
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    (end >= start).then_some(&text[start..=end])
+}
+
 /// `ai.verify`: validate model output against one task's deterministic contract.
 pub fn verify(params: Value) -> Result<Value, CoreError> {
     let task_id = params
@@ -776,6 +956,216 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
         .map(str::trim)
         .unwrap_or("");
     match task_id {
+        "literature.expand" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct ExpandVerify {
+                #[serde(default)]
+                reply: String,
+            }
+            let parsed: ExpandVerify =
+                serde_json::from_value(params.get("payload").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid literature.expand payload: {err}"
+                        ))
+                    })?;
+            if parsed.reply.chars().count() > 8000 {
+                return Err(CoreError::invalid_params(
+                    "payload.reply must be at most 8000 characters",
+                ));
+            }
+            let mut violations: Vec<FidelityViolation> = Vec::new();
+            match extract_json_object_slice(&parsed.reply) {
+                None => push_violation(&mut violations, "invalid_json", "reply has no JSON object"),
+                Some(slice) => match serde_json::from_str::<Value>(slice) {
+                    Err(_) => push_violation(&mut violations, "invalid_json", "reply JSON is malformed"),
+                    Ok(value) => {
+                        let english = value
+                            .get("english")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim();
+                        let chinese = value
+                            .get("chinese")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim();
+                        if english.is_empty() && chinese.is_empty() {
+                            push_violation(
+                                &mut violations,
+                                "missing_query",
+                                "english and chinese are both empty",
+                            );
+                        }
+                        if english.chars().count() > 500 {
+                            push_violation(&mut violations, "query_too_long", "english");
+                        }
+                        if chinese.chars().count() > 500 {
+                            push_violation(&mut violations, "query_too_long", "chinese");
+                        }
+                        if let Some(concepts) = value.get("concepts") {
+                            match concepts.as_array() {
+                                None => push_violation(
+                                    &mut violations,
+                                    "invalid_concepts",
+                                    "concepts must be an array of strings",
+                                ),
+                                Some(items) => {
+                                    if items.len() > 8 {
+                                        push_violation(
+                                            &mut violations,
+                                            "too_many_concepts",
+                                            "at most 8 concepts",
+                                        );
+                                    }
+                                    if items.iter().any(|item| !item.is_string()) {
+                                        push_violation(
+                                            &mut violations,
+                                            "invalid_concepts",
+                                            "concepts must contain strings only",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+            Ok(json!({
+                "taskId": "literature.expand",
+                "ok": violations.is_empty(),
+                "violations": violations,
+            }))
+        }
+        "literature.rank" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct RankVerify {
+                #[serde(default)]
+                reply: String,
+                #[serde(default)]
+                candidate_count: Option<u64>,
+            }
+            let parsed: RankVerify =
+                serde_json::from_value(params.get("payload").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid literature.rank payload: {err}"
+                        ))
+                    })?;
+            if parsed.reply.chars().count() > 40_000 {
+                return Err(CoreError::invalid_params(
+                    "payload.reply must be at most 40000 characters",
+                ));
+            }
+            let mut violations: Vec<FidelityViolation> = Vec::new();
+            match extract_json_object_slice(&parsed.reply) {
+                None => push_violation(&mut violations, "invalid_json", "reply has no JSON object"),
+                Some(slice) => match serde_json::from_str::<Value>(slice) {
+                    Err(_) => push_violation(&mut violations, "invalid_json", "reply JSON is malformed"),
+                    Ok(value) => {
+                        if let Some(summary) = value.get("summary") {
+                            match summary.as_str() {
+                                None | Some("") => push_violation(
+                                    &mut violations,
+                                    "invalid_summary",
+                                    "summary must be a non-empty string",
+                                ),
+                                Some(text) if text.chars().count() > 600 => {
+                                    push_violation(&mut violations, "summary_too_long", "summary")
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                        match value.get("items").and_then(Value::as_array) {
+                            None => push_violation(
+                                &mut violations,
+                                "missing_items",
+                                "items must be an array",
+                            ),
+                            Some(items) => {
+                                if items.is_empty() {
+                                    push_violation(
+                                        &mut violations,
+                                        "missing_items",
+                                        "items is empty",
+                                    );
+                                }
+                                if items.len() > MAX_RANK_CANDIDATES * 2 {
+                                    push_violation(
+                                        &mut violations,
+                                        "too_many_items",
+                                        format!("{} items", items.len()),
+                                    );
+                                }
+                                let mut seen = BTreeSet::new();
+                                for item in items {
+                                    match item.get("index").and_then(Value::as_u64) {
+                                        None => push_violation(
+                                            &mut violations,
+                                            "invalid_index",
+                                            "index must be a non-negative integer",
+                                        ),
+                                        Some(index) => {
+                                            if !seen.insert(index) {
+                                                push_violation(
+                                                    &mut violations,
+                                                    "duplicate_index",
+                                                    index.to_string(),
+                                                );
+                                            }
+                                            if let Some(count) = parsed.candidate_count {
+                                                if index >= count {
+                                                    push_violation(
+                                                        &mut violations,
+                                                        "unknown_index",
+                                                        index.to_string(),
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                    match item.get("score").and_then(Value::as_f64) {
+                                        Some(score)
+                                            if score.is_finite()
+                                                && (0.0..=1.0).contains(&score) => {}
+                                        _ => push_violation(
+                                            &mut violations,
+                                            "invalid_score",
+                                            "score must be within 0..=1",
+                                        ),
+                                    }
+                                    let reason = item
+                                        .get("reason")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .trim();
+                                    if reason.is_empty() {
+                                        push_violation(
+                                            &mut violations,
+                                            "missing_reason",
+                                            "reason is empty",
+                                        );
+                                    } else if reason.chars().count() > 400 {
+                                        push_violation(
+                                            &mut violations,
+                                            "reason_too_long",
+                                            "reason",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+            Ok(json!({
+                "taskId": "literature.rank",
+                "ok": violations.is_empty(),
+                "violations": violations,
+            }))
+        }
         "review.paragraph" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -920,7 +1310,7 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
             }))
         }
         _ => Err(CoreError::invalid_params(format!(
-            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph"
+            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank"
         ))),
     }
 }
