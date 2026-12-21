@@ -1,5 +1,6 @@
 package com.sciark.android.ui.companion
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,10 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.AiTaskContracts
+import com.sciark.android.data.AiUsageRules
 import com.sciark.android.data.CopilotRules
 import com.sciark.android.data.CopilotVerificationRules
-import com.sciark.android.data.AiUsageRules
+import com.sciark.android.data.RedactionRules
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.TintedNote
@@ -34,15 +38,24 @@ import com.sciark.android.ui.theme.Rust
 import com.sciark.android.ui.theme.RustSoft
 
 /**
- * Copilot dialog: search.query → core ai.tasks.prepare → egress confirmation → streaming chat
- * → core ai.verify. No request leaves the device until the confirmation dialog with destination
- * and the core-computed egress counts is accepted.
+ * Copilot dialog with two modes sharing one egress-confirmation gate:
+ * - 证据问答: search.query → core ai.tasks.prepare(copilot.answer) → egress confirmation → streaming
+ *   chat → core ai.verify.
+ * - 逐句精讲 (0.23, inspired by 知阶): selected sentence + optional context/background →
+ *   core ai.tasks.prepare(copilot.explain) → egress confirmation → streaming chat → a deterministic
+ *   check for the three tiers and three-part structure. No whole paper is uploaded.
+ * Outbound messages are redacted locally (email/phone/ID/IP) before they leave the device.
  */
 @Composable
 fun CopilotDialog(
     state: CopilotState,
     onQuestionChange: (String) -> Unit,
     onAsk: () -> Unit,
+    onModeChange: (String) -> Unit,
+    onSentenceChange: (String) -> Unit,
+    onContextChange: (String) -> Unit,
+    onBackgroundChange: (String) -> Unit,
+    onExplain: () -> Unit,
     onConfirm: () -> Unit,
     onCancelConfirm: () -> Unit,
     onStop: () -> Unit,
@@ -58,27 +71,89 @@ fun CopilotDialog(
         return
     }
 
+    val isExplain = state.mode == "explain"
+    val busy = state.searching || state.asking || state.generating || state.verifying
+    val sentenceReady = state.sentence.trim().length >= AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS
+
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("问 Copilot · 基于项目原文") },
+        title = { Text(if (isExplain) "逐句精讲 · 只发送选中原句" else "问 Copilot · 基于项目原文") },
         text = {
             Column(modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    "先在当前课题的原文段落中检索相关证据，再由共享内核生成带版本的提示与出站统计；确认外发范围与目标地址后，本机以流式请求直连模型，完成后校验回答中的证据引用。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkSoft,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = state.question,
-                    onValueChange = onQuestionChange,
-                    label = { Text("你的研究问题（≤${CopilotRules.MAX_QUESTION_CHARS} 字）") },
-                    placeholder = { Text("例如：这些研究对样本量或效应量有什么报告？") },
-                    enabled = !state.searching && !state.asking && !state.generating,
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (state.searchError != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onModeChange("answer") }, enabled = !busy) {
+                        Text(
+                            "证据问答",
+                            color = if (!isExplain) PineDeep else Muted,
+                            fontWeight = if (!isExplain) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                    TextButton(onClick = { onModeChange("explain") }, enabled = !busy) {
+                        Text(
+                            "逐句精讲",
+                            color = if (isExplain) PineDeep else Muted,
+                            fontWeight = if (isExplain) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+
+                if (isExplain) {
+                    Text(
+                        "选中论文原句 → 三档精讲（通俗易懂 / 专业解读 / 深入探究）→ 回到原文。只发送你选中的原句、可选的前后文与读者背景，不上传整篇论文。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.sentence,
+                        onValueChange = onSentenceChange,
+                        label = {
+                            Text("论文原句（${AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS}–${AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS} 字）")
+                        },
+                        placeholder = { Text("粘贴或输入卡住的那一句…") },
+                        enabled = !busy,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = state.context,
+                        onValueChange = onContextChange,
+                        label = { Text("前后文（可选，≤${AiTaskContracts.MAX_EXPLAIN_CONTEXT_CHARS} 字）") },
+                        placeholder = { Text("相邻一两句，帮助模型不脱离原文语境") },
+                        enabled = !busy,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = state.background,
+                        onValueChange = onBackgroundChange,
+                        label = { Text("你的背景（可选，≤${AiTaskContracts.MAX_EXPLAIN_BACKGROUND_CHARS} 字）") },
+                        placeholder = { Text("例如：软件工程大一，会数组和循环，没学过线性代数") },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        "先在当前课题的原文段落中检索相关证据，再由共享内核生成带版本的提示与出站统计；确认外发范围与目标地址后，本机以流式请求直连模型，完成后校验回答中的证据引用。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.question,
+                        onValueChange = onQuestionChange,
+                        label = { Text("你的研究问题（≤${CopilotRules.MAX_QUESTION_CHARS} 字）") },
+                        placeholder = { Text("例如：这些研究对样本量或效应量有什么报告？") },
+                        enabled = !busy,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (state.searchError != null && !isExplain) {
                     Spacer(Modifier.height(8.dp))
                     ErrorNotice(message = state.searchError, title = "段落检索失败")
                 }
@@ -98,7 +173,7 @@ fun CopilotDialog(
                     Spacer(Modifier.height(6.dp))
                     TintedNote(state.accountingNote, GoldSoft, InkSoft)
                 }
-                if (state.noEvidence) {
+                if (state.noEvidence && !isExplain) {
                     Spacer(Modifier.height(8.dp))
                     TintedNote(
                         "未在项目原文中发现与问题相关的段落；没有向任何外部服务发送内容。可先在「发现」导入 PDF/全文或调整问题表述。",
@@ -109,15 +184,17 @@ fun CopilotDialog(
                 if (state.searching) {
                     Spacer(Modifier.height(8.dp))
                     Text("正在检索项目原文段落…", style = MaterialTheme.typography.bodySmall, color = Muted)
-                }
-                if (state.searching) {
                     Spacer(Modifier.height(4.dp))
                     Text("随后由内核准备 copilot.answer 提示与出站范围。", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
                 if (state.asking && state.generating) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "正在流式生成回答…可点击「停止生成」保留已收到的部分内容；未完成前不会发送确认范围之外的任何内容。",
+                        if (isExplain) {
+                            "正在流式生成三档精讲…可点击「停止生成」保留已收到的部分内容。"
+                        } else {
+                            "正在流式生成回答…可点击「停止生成」保留已收到的部分内容；未完成前不会发送确认范围之外的任何内容。"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
@@ -127,17 +204,28 @@ fun CopilotDialog(
                 }
                 if (state.verifying) {
                     Spacer(Modifier.height(8.dp))
-                    Text("回答已生成，正在调用内核校验引用…", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Text(
+                        if (isExplain) "精讲已生成，正在调用内核校验三档结构与引用…" else "回答已生成，正在调用内核校验引用…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
-                PrimaryActionButton(
-                    text = if (state.searching) "正在检索…" else "检索原文并准备问答",
-                    onClick = onAsk,
-                    enabled = !state.searching && !state.asking && !state.generating &&
-                        !state.verifying && state.question.isNotBlank(),
-                )
+                if (isExplain) {
+                    PrimaryActionButton(
+                        text = if (state.asking) "正在准备…" else "准备逐句精讲",
+                        onClick = onExplain,
+                        enabled = !busy && sentenceReady,
+                    )
+                } else {
+                    PrimaryActionButton(
+                        text = if (state.searching) "正在检索…" else "检索原文并准备问答",
+                        onClick = onAsk,
+                        enabled = !busy && state.question.isNotBlank(),
+                    )
+                }
 
-                if (state.hits.isNotEmpty()) {
+                if (state.hits.isNotEmpty() && !isExplain) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "已命中 ${state.hits.size} 条 / 项目共 ${state.totalPassages} 段（尚未发送）",
@@ -156,14 +244,14 @@ fun CopilotDialog(
 
                 if (state.answer.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    Text("回答", style = MaterialTheme.typography.titleSmall, color = Ink)
+                    Text(if (isExplain) "逐句精讲" else "回答", style = MaterialTheme.typography.titleSmall, color = Ink)
                     Spacer(Modifier.height(4.dp))
                     Text(state.answer, style = MaterialTheme.typography.bodyMedium, color = Ink)
                     Spacer(Modifier.height(6.dp))
                     if (state.stopped) {
-                        TintedNote("已停止生成，未完成引用校验。以上为已接收的部分回答。", RustSoft, Rust)
+                        TintedNote("已停止生成，未完成输出校验。以上为已接收的部分内容。", RustSoft, Rust)
                     } else if (state.verifying) {
-                        TintedNote("回答已生成，正在校验引用…", GoldSoft, InkSoft)
+                        TintedNote("内容已生成，正在校验…", GoldSoft, InkSoft)
                     } else if (state.verification != null) {
                         val verification = state.verification
                         TintedNote(
@@ -198,7 +286,7 @@ fun CopilotDialog(
                     } else if (state.verificationError != null) {
                         TintedNote(state.verificationError, RustSoft, Rust)
                     } else if (!state.asking && !state.generating) {
-                        TintedNote("尚未完成引用校验；模型输出不能替代证据。", RustSoft, Rust)
+                        TintedNote("尚未完成输出校验；模型输出不能替代原文。", RustSoft, Rust)
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -231,6 +319,8 @@ private fun EgressConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val isExplain = preview.taskId == AiTaskContracts.TASK_COPILOT_EXPLAIN
+    val redaction = RedactionRules.summaryFor(preview.messages)
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("确认发送到外部模型？") },
@@ -248,7 +338,11 @@ private fun EgressConfirmDialog(
                 Spacer(Modifier.height(8.dp))
                 Text("出站文本范围（内核 ai.tasks.prepare 核算）", style = MaterialTheme.typography.labelMedium, color = Muted)
                 Text(
-                    "出站总计 ${preview.egress.totalChars} 字符：问题 ${preview.question.length} 字 + 证据 ${preview.egress.evidenceCount} 条（证据正文合计 ${preview.egress.evidenceChars} 字符；含全文=${if (preview.egress.hasFulltext) "是" else "否"}；passage IDs ${preview.egress.passageIds.size} 个）",
+                    if (isExplain) {
+                        "出站总计 ${preview.egress.totalChars} 字符：原句 ${preview.question.length} 字 + 前后文与读者背景（由内核编入提示；不上传整篇论文）"
+                    } else {
+                        "出站总计 ${preview.egress.totalChars} 字符：问题 ${preview.question.length} 字 + 证据 ${preview.egress.evidenceCount} 条（证据正文合计 ${preview.egress.evidenceChars} 字符；含全文=${if (preview.egress.hasFulltext) "是" else "否"}；passage IDs ${preview.egress.passageIds.size} 个）"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Ink,
                 )
@@ -259,25 +353,44 @@ private fun EgressConfirmDialog(
                     color = InkSoft,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(preview.question, style = MaterialTheme.typography.bodySmall, color = InkSoft)
-                preview.evidence.take(preview.egress.evidenceCount).forEachIndexed { index, item ->
+                Text(
+                    if (isExplain) "原句：${preview.question}" else preview.question,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft,
+                )
+                if (isExplain) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "[P${index + 1}] ${item.source.ifBlank { "source" }} / paper ${item.paperId.ifBlank { "-" }} / passage ${item.passageId} · 原文 ${item.text.length} 字符（内核按上限截断）",
+                        "本次不附带证据段落；如已在研读中摘录证据，可改用「证据问答」。",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Pine,
+                        color = InkFaint,
                     )
+                } else {
+                    preview.evidence.take(preview.egress.evidenceCount).forEachIndexed { index, item ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "[P${index + 1}] ${item.source.ifBlank { "source" }} / paper ${item.paperId.ifBlank { "-" }} / passage ${item.passageId} · 原文 ${item.text.length} 字符（内核按上限截断）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Pine,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 TintedNote(
-                    "不会发送：文稿草稿、未命中的段落、文献库、项目档案；API Key 仅作为 Authorization 请求头，不会进入提示内容。",
+                    redaction.describe(),
+                    if (redaction.hasAny) PineSoft else GoldSoft,
+                    InkSoft,
+                )
+                Spacer(Modifier.height(6.dp))
+                TintedNote(
+                    "不会发送：整篇论文、文稿草稿、未命中的段落、文献库、项目档案；API Key 仅作为 Authorization 请求头，不会进入提示内容。脱敏仅在本机内存中完成，自动识别有边界，请人工检查。",
                     GoldSoft,
                     InkSoft,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("确认发送并提问", color = Pine) }
+            TextButton(onClick = onConfirm) { Text(if (isExplain) "确认发送并精讲" else "确认发送并提问", color = Pine) }
         },
         dismissButton = {
             TextButton(onClick = onCancel) { Text("取消，不发送") }

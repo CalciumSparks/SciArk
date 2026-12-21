@@ -105,7 +105,12 @@ data class CopilotPreview(
 
 data class CopilotState(
     val open: Boolean = false,
+    /** "answer" = evidence Q&A (copilot.answer) · "explain" = sentence close reading (copilot.explain). */
+    val mode: String = "answer",
     val question: String = "",
+    val sentence: String = "",
+    val context: String = "",
+    val background: String = "",
     val searching: Boolean = false,
     val searchError: String? = null,
     val hits: List<SearchHit> = emptyList(),

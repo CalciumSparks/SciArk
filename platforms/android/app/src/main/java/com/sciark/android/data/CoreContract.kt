@@ -1202,6 +1202,36 @@ object CoreContract {
         copilotAnswerInputs(question, researchQuestion, evidence),
     )
 
+    /** 0.23 shared AI task: sentence-level three-tier explanation (copilot.explain). */
+    fun copilotExplainInputs(
+        sentence: String,
+        context: String,
+        background: String,
+        researchQuestion: String,
+        evidence: List<AiEvidenceInput>,
+    ): JsonObject = json.encodeToJsonElement(
+        CopilotExplainInputs.serializer(),
+        CopilotExplainInputs(
+            sentence = sentence.trim(),
+            context = context.trim(),
+            background = background.trim(),
+            researchQuestion = researchQuestion.trim(),
+            evidence = evidence,
+        ),
+    ).jsonObject
+
+    /** Convenience wrapper for the shared copilot.explain task. */
+    fun copilotExplainPrepareParams(
+        sentence: String,
+        context: String,
+        background: String,
+        researchQuestion: String,
+        evidence: List<AiEvidenceInput> = emptyList(),
+    ): JsonObject = aiTaskPrepareParams(
+        AiTaskContracts.TASK_COPILOT_EXPLAIN,
+        copilotExplainInputs(sentence, context, background, researchQuestion, evidence),
+    )
+
     /** 0.22 ai.verify wrapper: { taskId, payload }. */
     fun aiVerifyParams(taskId: String, payload: JsonObject): JsonObject =
         json.encodeToJsonElement(

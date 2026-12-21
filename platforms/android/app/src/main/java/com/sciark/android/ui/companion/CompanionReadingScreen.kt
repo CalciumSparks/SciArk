@@ -48,6 +48,7 @@ fun ReadingScreen(
     onReloadIndex: () -> Unit,
     onReloadEvidence: () -> Unit,
     onOpenComposer: (SearchHit) -> Unit,
+    onExplainSentence: (String) -> Unit,
     onEditEvidence: (EvidenceCardDto) -> Unit,
     onComposerChange: (EvidenceComposerState) -> Unit,
     onSaveComposer: () -> Unit,
@@ -175,7 +176,10 @@ fun ReadingScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { onOpenComposer(hit) }) { Text("存为证据卡") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onOpenComposer(hit) }) { Text("存为证据卡") }
+                        OutlinedButton(onClick = { onExplainSentence(hit.text) }) { Text("逐句精讲") }
+                    }
                 }
             }
         }

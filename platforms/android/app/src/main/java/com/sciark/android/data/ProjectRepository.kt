@@ -381,6 +381,19 @@ class ProjectRepository(
         serializer = AiPreparedTask.serializer(),
     )
 
+    /** Prepare copilot.explain: selected sentence + optional context/background, no whole paper. */
+    fun aiTasksPrepareExplain(
+        sentence: String,
+        context: String,
+        background: String,
+        researchQuestion: String,
+        evidence: List<AiEvidenceInput> = emptyList(),
+    ): AiPreparedTask = call(
+        method = "ai.tasks.prepare",
+        params = CoreContract.copilotExplainPrepareParams(sentence, context, background, researchQuestion, evidence),
+        serializer = AiPreparedTask.serializer(),
+    )
+
     /** Run a deterministic output guard for a versioned task. */
     fun aiVerify(taskId: String, payload: JsonObject): AiVerifyResult = call(
         method = "ai.verify",
@@ -393,6 +406,16 @@ class ProjectRepository(
         method = "ai.verify",
         params = CoreContract.aiVerifyParams(
             AiTaskContracts.TASK_COPILOT_ANSWER,
+            CoreContract.copilotAnswerVerifyParams(answer, evidenceIds),
+        ),
+        serializer = AiVerifyResult.serializer(),
+    )
+
+    /** Verify copilot.explain: three tiers, three-part structure and known evidence citations. */
+    fun aiVerifyExplain(answer: String, evidenceIds: List<String>): AiVerifyResult = call(
+        method = "ai.verify",
+        params = CoreContract.aiVerifyParams(
+            AiTaskContracts.TASK_COPILOT_EXPLAIN,
             CoreContract.copilotAnswerVerifyParams(answer, evidenceIds),
         ),
         serializer = AiVerifyResult.serializer(),

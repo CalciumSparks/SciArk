@@ -33,6 +33,7 @@ import com.sciark.android.data.ModelProfile
 import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.ProviderDefaults
 import com.sciark.android.data.TokenDanceOAuth
+import com.sciark.android.data.RedactionRules
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.SaveProfileParams
@@ -1845,6 +1846,24 @@ class CompanionViewModel(
         updateState { it.copy(copilot = CopilotState(open = false)) }
     }
 
+    /** Open the dialog directly in 逐句精讲 mode with the selected passage as the sentence. */
+    fun openExplain(sentence: String) {
+        val trimmed = sentence.trim()
+        if (trimmed.isEmpty()) return
+        copilotToken += 1
+        cancelCopilotJob()
+        updateState {
+            it.copy(
+                copilot = CopilotState(
+                    open = true,
+                    mode = "explain",
+                    sentence = trimmed.take(AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS),
+                    usageSummary = it.usageSummary,
+                ),
+            )
+        }
+    }
+
     /** Cancel the active streaming/verification job and keep the partial answer marked unverified. */
     fun stopCopilot() {
         val copilot = _state.value.copilot
@@ -1879,6 +1898,52 @@ class CompanionViewModel(
                 ),
             )
         }
+    }
+
+    /** Switch between evidence Q&A (copilot.answer) and sentence close reading (copilot.explain). */
+    fun setCopilotMode(mode: String) {
+        val normalized = if (mode == "explain") "explain" else "answer"
+        val c = _state.value.copilot
+        if (c.searching || c.asking || c.generating || c.verifying || c.mode == normalized) return
+        updateState {
+            it.copy(
+                copilot = it.copilot.copy(
+                    mode = normalized,
+                    searching = false,
+                    searchError = null,
+                    error = null,
+                    hits = emptyList(),
+                    totalPassages = 0,
+                    noEvidence = false,
+                    preview = null,
+                    confirmOpen = false,
+                    asking = false,
+                    generating = false,
+                    stopped = false,
+                    answer = "",
+                    answeredPreview = null,
+                    modelUsed = "",
+                    elapsedMs = 0,
+                    usage = null,
+                    verifying = false,
+                    verification = null,
+                    verificationError = null,
+                    accountingNote = null,
+                ),
+            )
+        }
+    }
+
+    fun updateCopilotSentence(sentence: String) {
+        updateState { it.copy(copilot = it.copilot.copy(sentence = sentence, error = null)) }
+    }
+
+    fun updateCopilotContext(context: String) {
+        updateState { it.copy(copilot = it.copilot.copy(context = context, error = null)) }
+    }
+
+    fun updateCopilotBackground(background: String) {
+        updateState { it.copy(copilot = it.copilot.copy(background = background, error = null)) }
     }
 
     fun askCopilot() {
@@ -2091,6 +2156,165 @@ class CompanionViewModel(
         }
     }
 
+    /**
+     * Prepare copilot.explain (逐句精讲, inspired by 知阶 Knowledge Ladder): only the selected
+     * sentence, optional surrounding context and reader background leave the device; no whole
+     * paper is uploaded and no retrieval is required.
+     */
+    fun askExplain() {
+        val current = _state.value
+        val copilot = current.copilot
+        if (copilot.searching || copilot.asking || copilot.generating || copilot.verifying) return
+        val projectId = boundProjectId.ifBlank { return }
+        val sentence = copilot.sentence.trim()
+        val context = copilot.context.trim()
+        val background = copilot.background.trim()
+        val validation = when {
+            sentence.length < AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS ->
+                "请输入需要精讲的原句（至少 ${AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS} 个字）"
+            sentence.length > AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS ->
+                "原句不能超过 ${AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS} 个字符"
+            context.length > AiTaskContracts.MAX_EXPLAIN_CONTEXT_CHARS ->
+                "前后文不能超过 ${AiTaskContracts.MAX_EXPLAIN_CONTEXT_CHARS} 个字符"
+            background.length > AiTaskContracts.MAX_EXPLAIN_BACKGROUND_CHARS ->
+                "读者背景不能超过 ${AiTaskContracts.MAX_EXPLAIN_BACKGROUND_CHARS} 个字符"
+            else -> null
+        }
+        if (validation != null) {
+            updateState { it.copy(copilot = it.copilot.copy(error = validation)) }
+            return
+        }
+        val token = ++copilotToken
+        val gen = generation
+        cancelCopilotJob()
+        updateState {
+            it.copy(
+                copilot = it.copilot.copy(
+                    searching = false,
+                    searchError = null,
+                    error = null,
+                    preview = null,
+                    confirmOpen = false,
+                    asking = false,
+                    generating = false,
+                    stopped = false,
+                    answer = "",
+                    answeredPreview = null,
+                    modelUsed = "",
+                    elapsedMs = 0,
+                    usage = null,
+                    verifying = false,
+                    verification = null,
+                    verificationError = null,
+                    accountingNote = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val researchQuestion = _state.value.project?.question.orEmpty()
+            val prepareOutcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.aiTasksPrepareExplain(sentence, context, background, researchQuestion)
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != copilotToken) return@launch
+            val prepared = prepareOutcome.getOrNull()
+            if (prepared == null) {
+                updateState {
+                    it.copy(
+                        copilot = it.copilot.copy(
+                            error = "准备逐句精讲任务失败：${describeFailure(prepareOutcome.exceptionOrNull() ?: IllegalStateException("unknown"))}",
+                            preview = null,
+                            confirmOpen = false,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            if (prepared.messages.isEmpty() || prepared.maxTokens <= 0) {
+                updateState {
+                    it.copy(
+                        copilot = it.copilot.copy(
+                            error = "内核返回的 copilot.explain 准备结果不完整，已取消发送。",
+                            preview = null,
+                            confirmOpen = false,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val profile = _state.value.activeChatProfile()
+            if (profile == null) {
+                updateState {
+                    it.copy(
+                        copilot = it.copilot.copy(
+                            error = "尚未配置启用的 OpenAI 兼容问答模型。请到「模型与设置」添加 chat 配置并选择用于 Copilot。",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val base = EndpointPolicy.normalizeBaseUrl(profile.baseUrl)
+            val policyProblem = EndpointPolicy.validateBaseUrl(base)
+            val origin = EndpointPolicy.originOf(base)
+            if (policyProblem != null || origin == null) {
+                updateState {
+                    it.copy(
+                        copilot = it.copilot.copy(
+                            error = "模型「${profile.label}」的地址不符合安全策略：${policyProblem ?: "无法解析 origin"}",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val store = aiKeyStore
+            if (store == null) {
+                updateState { it.copy(copilot = it.copilot.copy(error = KEY_UNAVAILABLE)) }
+                return@launch
+            }
+            val bound = runCatching { store.hasBinding(profile.id, profile.baseUrl) }.getOrDefault(false)
+            if (!bound) {
+                updateState {
+                    it.copy(
+                        copilot = it.copilot.copy(
+                            error = "模型「${profile.label}」在 $origin 尚未绑定 API Key。请到「模型与设置」选中该配置，保存仅属于此 profile + origin 的密钥。",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val preview = CopilotPreview(
+                profileId = profile.id,
+                profileLabel = profile.label,
+                baseUrl = base,
+                origin = origin,
+                model = profile.model,
+                question = sentence,
+                evidence = emptyList(),
+                taskId = prepared.taskId.ifBlank { AiTaskContracts.TASK_COPILOT_EXPLAIN },
+                schema = prepared.schema,
+                version = prepared.version,
+                messages = prepared.messages,
+                temperature = prepared.temperature,
+                maxTokens = prepared.maxTokens,
+                egress = prepared.egress,
+                destinationUrl = "$base/chat/completions",
+            )
+            updateState {
+                it.copy(
+                    copilot = it.copilot.copy(
+                        hits = emptyList(),
+                        totalPassages = 0,
+                        noEvidence = false,
+                        preview = preview,
+                        confirmOpen = true,
+                        error = null,
+                    ),
+                )
+            }
+        }
+    }
+
     fun cancelCopilotConfirm() {
         updateState { it.copy(copilot = it.copilot.copy(confirmOpen = false, preview = null)) }
     }
@@ -2112,6 +2336,7 @@ class CompanionViewModel(
             outcome = outcome,
             usage = usage,
             elapsedMs = elapsedMs,
+            taskId = preview.taskId,
         )
         val result = runCatching {
             withContext(NonCancellable + Dispatchers.IO) {
@@ -2272,6 +2497,9 @@ class CompanionViewModel(
                 val key = withContext(Dispatchers.IO) { store.loadBinding(preview.profileId, preview.baseUrl) }
                     ?: throw AiClientException("该 profile + origin 的绑定密钥已不存在，已取消发送。请重新保存密钥。")
                 callStartedAt = System.nanoTime()
+                // Local-only redaction (研序): emails, phones, ID numbers and IPs never leave the
+                // device; the replacement map lives only for this one outbound request.
+                val outboundMessages = RedactionRules.redactMessages(preview.messages).messages
                 val result = aiClient.chatStream(
                     settings = AiSettings(
                         provider = "custom",
@@ -2282,7 +2510,7 @@ class CompanionViewModel(
                         enabled = true,
                     ),
                     apiKey = key,
-                    messages = preview.messages,
+                    messages = outboundMessages,
                     onDelta = { delta ->
                         updateState { state ->
                             val c = state.copilot
@@ -2363,7 +2591,11 @@ class CompanionViewModel(
             val verifyOutcome = try {
                 Result.success(
                     withContext(Dispatchers.IO) {
-                        repository.aiVerifyCopilot(answer, preview.egress.passageIds)
+                        if (preview.taskId == AiTaskContracts.TASK_COPILOT_EXPLAIN) {
+                            repository.aiVerifyExplain(answer, preview.egress.passageIds)
+                        } else {
+                            repository.aiVerifyCopilot(answer, preview.egress.passageIds)
+                        }
                     },
                 )
             } catch (e: CancellationException) {
@@ -2397,7 +2629,8 @@ class CompanionViewModel(
                             copilot = c.copy(
                                 verifying = false,
                                 verification = null,
-                                verificationError = "引用校验失败：${describeFailure(failure)}",
+                                verificationError = (if (preview.taskId == AiTaskContracts.TASK_COPILOT_EXPLAIN) "精讲校验失败：" else "引用校验失败：") +
+                                    describeFailure(failure),
                             ),
                         )
                     }
