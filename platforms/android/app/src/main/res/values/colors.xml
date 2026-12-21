@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- SciArk warm-paper palette; mirrors src/renderer/src/styles/base.css (voyage theme). -->
-    <color name="sciark_paper">#F2EFE6</color>
-    <color name="sciark_ink">#17201C</color>
-    <color name="ic_launcher_background">#244D40</color>
+    <!-- SciArk Meridian palette; mirrors ui/theme/Color.kt and docs/design/UI-REDESIGN.md. -->
+    <color name="sciark_paper">#F1F0EA</color>
+    <color name="sciark_ink">#111C24</color>
+    <color name="sciark_primary">#1B4D63</color>
+    <color name="ic_launcher_background">#1B4D63</color>
 </resources>

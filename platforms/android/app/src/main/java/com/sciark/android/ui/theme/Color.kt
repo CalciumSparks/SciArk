@@ -2,38 +2,80 @@ package com.sciark.android.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// SciArk “voyage” 浅色色板。数值直接取自
-// src/renderer/src/styles/base.css，保证原生端与 legacy desktop 参考端一致。
-val Paper = Color(0xFFF2EFE6)
-val PaperRaised = Color(0xFFF8F5EC)
-val PaperDeep = Color(0xFFE9E4D6)
-val PaperWarm = Color(0xFFEDE7D7)
-val PaperWhite = Color(0xFFFFFDF7)
+// SciArk「Meridian · 子午线」浅色色板。规格见 docs/design/UI-REDESIGN.md。
+// 新代码使用语义名（Canvas / Surface / Primary / Beacon / Iris / Ember / Moss）；
+// 底部保留 0.22 及以前的 token 名作为别名，使既有页面与外层组件随主题一起换肤。
 
-val Ink = Color(0xFF17201C)
-val InkSoft = Color(0xFF33443B)
-val InkFaint = Color(0xFF5F6E63)
-val Muted = Color(0xFF78847C)
+// ── Surfaces ────────────────────────────────────────────────────────────────────
+val Canvas = Color(0xFFF1F0EA)
+val Surface = Color(0xFFFAF9F5)
+val SurfaceRaised = Color(0xFFFFFFFF)
+val SurfaceSunk = Color(0xFFE8E6DE)
+val SurfaceAlt = Color(0xFFEDEBE3)
 
-val Line = Color(0xFFD6CFBF)
-val LineSoft = Color(0xFFE2DCCD)
-val LineStrong = Color(0xFFBFB6A4)
+// ── Text ────────────────────────────────────────────────────────────────────────
+val Ink = Color(0xFF111C24)
+val InkSoft = Color(0xFF2F3D46)
+val InkFaint = Color(0xFF46565F)
+val Muted = Color(0xFF5A6971)
 
-val Pine = Color(0xFF244D40)
-val PineDeep = Color(0xFF18372D)
-val PineSoft = Color(0xFFE3EBE4)
+// ── Lines ───────────────────────────────────────────────────────────────────────
+val Line = Color(0xFFD5D2C7)
+val LineSoft = Color(0xFFE3E0D6)
+val LineStrong = Color(0xFFB8B4A6)
 
-val Rust = Color(0xFFC84B31)
-val RustSoft = Color(0xFFF3E3DC)
-val RustDeep = Color(0xFF5C1C0E)
+// ── Primary: Meridian Navy ──────────────────────────────────────────────────────
+val Primary = Color(0xFF1B4D63)
+val PrimaryDeep = Color(0xFF0F3444)
+val PrimaryBright = Color(0xFF2C6C87)
+val PrimarySoft = Color(0xFFDBEAF0)
+val PrimarySoftStrong = Color(0xFFC4DDE7)
 
-val Signal = Color(0xFFD9ED72)
-val SignalDark = Color(0xFFA6BC35)
-val SignalSoft = Color(0xFFF0F6CD)
+// ── Ember: errors, destructive actions, conflicts ───────────────────────────────
+val Ember = Color(0xFFB8492A)
+val EmberDeep = Color(0xFF8A341A)
+val EmberSoft = Color(0xFFF7E4DB)
 
-val Sky = Color(0xFF6C8FA3)
-val SkySoft = Color(0xFFE6EDF0)
-val SkyDeep = Color(0xFF233E4B)
+// ── Beacon: attention signals (current step, evidence marks) ────────────────────
+val Beacon = Color(0xFFE8B23C)
+val BeaconDeep = Color(0xFF805B10)
+val BeaconSoft = Color(0xFFFBF1D6)
 
-val Gold = Color(0xFFB08D57)
-val GoldSoft = Color(0xFFF1E9DA)
+// ── Iris: AI copilot and AI suggestions ─────────────────────────────────────────
+val Iris = Color(0xFF5B54A3)
+val IrisDeep = Color(0xFF3C3778)
+val IrisSoft = Color(0xFFEAE8F7)
+
+// ── Moss: success, active evidence, verified citations ──────────────────────────
+val Moss = Color(0xFF2F7350)
+val MossSoft = Color(0xFFDFEFE6)
+
+// ── Supporting tones ────────────────────────────────────────────────────────────
+val Gold = Color(0xFF9A732D)
+val GoldDeep = Color(0xFF7A5B24)
+val GoldSoft = Color(0xFFF4EBD9)
+
+val Sky = Color(0xFF3F7C94)
+val SkySoft = Color(0xFFE1EEF3)
+val SkyDeep = Color(0xFF1F4554)
+
+val Scrim = Color(0xB3101C24)
+
+// ── 0.22 compatibility aliases ──────────────────────────────────────────────────
+val Paper = Canvas
+val PaperRaised = Surface
+val PaperDeep = SurfaceSunk
+val PaperWarm = SurfaceAlt
+val PaperWhite = SurfaceRaised
+
+val Pine = Primary
+val PineDeep = PrimaryDeep
+val PineSoft = PrimarySoft
+
+val Rust = Ember
+val RustSoft = EmberSoft
+val RustDeep = EmberDeep
+
+val Signal = Beacon
+val SignalDark = BeaconDeep
+val SignalSoft = BeaconSoft

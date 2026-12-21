@@ -1,13 +1,13 @@
 package com.sciark.android.ui.theme
 
-import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Typography
 
-// 标题用系统衬线（Noto Serif / 宋体），正文用无衬线，标签用等宽字体。
-// 这一组合对应 legacy desktop 端的 --font-serif / --font-ui / --font-mono。
+// Meridian 字阶：展示/页面标题用系统衬线（Noto Serif CJK / 宋体）体现学术编辑气质，
+// 正文用系统无衬线保证小字号可读性，眉题、步骤号与元信息用等宽字体。
 private val Serif = FontFamily.Serif
 private val Sans = FontFamily.SansSerif
 private val Mono = FontFamily.Monospace
@@ -29,48 +29,48 @@ val SciArkTypography = Typography(
     ),
     displaySmall = TextStyle(
         fontFamily = Serif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 34.sp,
-        lineHeight = 42.sp,
-        letterSpacing = (-0.6).sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.5).sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = Serif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 30.sp,
-        lineHeight = 38.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
         letterSpacing = (-0.4).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = Serif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 26.sp,
-        lineHeight = 34.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.3).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = Serif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
-        lineHeight = 30.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 21.sp,
+        lineHeight = 29.sp,
         letterSpacing = (-0.2).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = Serif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 20.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 19.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.1).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
@@ -85,7 +85,7 @@ val SciArkTypography = Typography(
         fontFamily = Sans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 22.sp,
+        lineHeight = 23.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = Sans,
@@ -96,17 +96,17 @@ val SciArkTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.3.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = Mono,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,
-        letterSpacing = 1.sp,
+        letterSpacing = 1.1.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = Mono,
