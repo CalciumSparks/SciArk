@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -8,15 +10,27 @@ using Windows.UI;
 namespace SciArk.WinUI;
 
 /// <summary>
-/// Shell window: a 38px custom title bar on the paper palette plus a navigation frame. The app is
-/// unpackaged, so the AppWindow is obtained from the HWND and sized/centred explicitly.
+/// Shell window: a 44px custom title bar on the Meridian canvas plus a navigation frame. The app
+/// is unpackaged, so the AppWindow is obtained from the HWND and sized/centred explicitly. Window
+/// bounds persist to %LOCALAPPDATA%\SciArk\window-state.json so a session reopens where it ended,
+/// provided the saved rectangle still intersects a display work area.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
-    private const int PreferredWidth = 1240;
-    private const int PreferredHeight = 820;
-    private const int MinimumWidth = 960;
-    private const int MinimumHeight = 640;
+    private const int PreferredWidth = 1360;
+    private const int PreferredHeight = 860;
+    private const int MinimumWidth = 1080;
+    private const int MinimumHeight = 720;
+
+    private static readonly JsonSerializerOptions StateJson = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private AppWindow? _appWindow;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _saveTimer;
+    private bool _restoring;
 
     public MainWindow()
     {
@@ -30,11 +44,17 @@ public sealed partial class MainWindow : Window
         RootFrame.Navigate(typeof(LaunchPage));
     }
 
+    private static string StateFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SciArk",
+        "window-state.json");
+
     private void ConfigureWindow()
     {
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
+        _appWindow = appWindow;
 
         TryApplyTitleBarColors(appWindow);
 
@@ -51,13 +71,116 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        _restoring = true;
+        var restored = TryRestoreBounds(appWindow, windowId);
+        if (!restored)
+        {
+            ApplyDefaultBounds(appWindow, windowId);
+        }
+        _restoring = false;
+
+        _saveTimer = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _saveTimer.Interval = TimeSpan.FromMilliseconds(650);
+        _saveTimer.IsRepeating = false;
+        _saveTimer.Tick += (_, _) => SaveWindowState();
+        appWindow.Changed += (_, args) =>
+        {
+            if (!args.DidPositionChange && !args.DidSizeChange)
+            {
+                return;
+            }
+            if (_restoring || _saveTimer is null)
+            {
+                return;
+            }
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        };
+        Closed += (_, _) =>
+        {
+            _saveTimer?.Stop();
+            SaveWindowState();
+        };
+    }
+
+    private static void ApplyDefaultBounds(AppWindow appWindow, WindowId windowId)
+    {
         var display = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
         var work = display.WorkArea;
-        var width = Math.Min(PreferredWidth, Math.Max(MinimumWidth, work.Width - 80));
-        var height = Math.Min(PreferredHeight, Math.Max(MinimumHeight, work.Height - 80));
+        var width = Math.Min(PreferredWidth, Math.Max(MinimumWidth, work.Width - 16));
+        var height = Math.Min(PreferredHeight, Math.Max(MinimumHeight, work.Height - 16));
         var x = work.X + Math.Max(0, (work.Width - width) / 2);
         var y = work.Y + Math.Max(0, (work.Height - height) / 2);
         appWindow.MoveAndResize(new RectInt32(x, y, width, height));
+    }
+
+    private static bool TryRestoreBounds(AppWindow appWindow, WindowId windowId)
+    {
+        try
+        {
+            var path = StateFilePath;
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+            var state = JsonSerializer.Deserialize<WindowBounds>(File.ReadAllText(path), StateJson);
+            if (state is null || state.Width < MinimumWidth || state.Height < MinimumHeight)
+            {
+                return false;
+            }
+
+            var anchor = new PointInt32(state.X + 64, state.Y + 32);
+            var display = DisplayArea.GetFromPoint(anchor, DisplayAreaFallback.None);
+            if (display is null)
+            {
+                display = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+            }
+            var work = display.WorkArea;
+
+            var width = Math.Min(state.Width, Math.Max(MinimumWidth, work.Width));
+            var height = Math.Min(state.Height, Math.Max(MinimumHeight, work.Height));
+            var x = Math.Clamp(state.X, work.X, Math.Max(work.X, work.X + work.Width - width));
+            var y = Math.Clamp(state.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - height));
+            appWindow.MoveAndResize(new RectInt32(x, y, width, height));
+            return true;
+        }
+        catch (Exception)
+        {
+            // Corrupt or unreadable state falls back to the default centred bounds.
+            return false;
+        }
+    }
+
+    private void SaveWindowState()
+    {
+        var appWindow = _appWindow;
+        if (appWindow is null)
+        {
+            return;
+        }
+        if (appWindow.Presenter is OverlappedPresenter presenter &&
+            presenter.State != OverlappedPresenterState.Restored)
+        {
+            // Keep the last restored rectangles instead of overwriting them with maximised ones.
+            return;
+        }
+        try
+        {
+            var bounds = new WindowBounds
+            {
+                X = appWindow.Position.X,
+                Y = appWindow.Position.Y,
+                Width = appWindow.Size.Width,
+                Height = appWindow.Size.Height
+            };
+            var path = StateFilePath;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(bounds, StateJson));
+        }
+        catch (Exception)
+        {
+            // Window state is a convenience; never surface IO failures to the user.
+        }
     }
 
     private static void TryApplyTitleBarColors(AppWindow appWindow)
@@ -70,11 +193,19 @@ public sealed partial class MainWindow : Window
         var titleBar = appWindow.TitleBar;
         titleBar.ButtonBackgroundColor = Colors.Transparent;
         titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        titleBar.ButtonForegroundColor = Color.FromArgb(255, 0x5F, 0x6E, 0x63);
-        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(255, 0x78, 0x84, 0x7C);
-        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(255, 0xE9, 0xE4, 0xD6);
-        titleBar.ButtonHoverForegroundColor = Color.FromArgb(255, 0x17, 0x20, 0x1C);
-        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(255, 0xD6, 0xCF, 0xBF);
-        titleBar.ButtonPressedForegroundColor = Color.FromArgb(255, 0x17, 0x20, 0x1C);
+        titleBar.ButtonForegroundColor = Color.FromArgb(255, 0x46, 0x56, 0x5F);
+        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(255, 0x5A, 0x69, 0x71);
+        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(255, 0xED, 0xEB, 0xE3);
+        titleBar.ButtonHoverForegroundColor = Color.FromArgb(255, 0x11, 0x1C, 0x24);
+        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(255, 0xD5, 0xD2, 0xC7);
+        titleBar.ButtonPressedForegroundColor = Color.FromArgb(255, 0x11, 0x1C, 0x24);
+    }
+
+    private sealed class WindowBounds
+    {
+        [JsonPropertyName("x")] public int X { get; set; }
+        [JsonPropertyName("y")] public int Y { get; set; }
+        [JsonPropertyName("width")] public int Width { get; set; }
+        [JsonPropertyName("height")] public int Height { get; set; }
     }
 }

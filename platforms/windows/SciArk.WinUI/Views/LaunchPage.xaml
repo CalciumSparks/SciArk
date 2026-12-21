@@ -2,76 +2,148 @@
     x:Class="SciArk.WinUI.Views.LaunchPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:SciArk.WinUI.Controls"
     xmlns:models="using:SciArk.WinUI.Models"
-    Background="{StaticResource PaperBrush}"
+    Background="{StaticResource CanvasBrush}"
     NavigationCacheMode="Disabled">
 
     <Grid>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <Grid Margin="56,40,56,44" MaxWidth="1040" HorizontalAlignment="Center">
+            <Grid Margin="56,40,56,44" MaxWidth="1080" HorizontalAlignment="Center">
                 <StackPanel Spacing="28">
 
                     <!-- ===================================================== hero -->
-                    <StackPanel Spacing="14">
-                        <TextBlock Text="SCIARK / NATIVE DESKTOP" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="把研究搬进一间安静的工作室。"
-                                   Style="{StaticResource DisplayTitleTextStyle}"
-                                   MaxWidth="720"
-                                   HorizontalAlignment="Left" />
-                        <TextBlock MaxWidth="720"
-                                   HorizontalAlignment="Left"
-                                   Style="{StaticResource BodyTextStyle}"
-                                   Text="Windows 原生预览。课题由 Rust 核心 sciark_core.dll 持有，桌面壳只负责呈现与操作；核心缺失时会给出明确提示，而不是把窗口关掉。" />
+                    <Grid ColumnSpacing="44">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="360" />
+                        </Grid.ColumnDefinitions>
 
-                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
-                            <Button x:Name="NewProjectButton"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    Content="新建课题"
-                                    Click="OnNewProjectClick" />
-                            <Button x:Name="OpenProjectButton"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Content="打开 .sciarkproj 文件"
-                                    Click="OnOpenProjectFileClick" />
-                            <Button x:Name="RetryButton"
-                                    Style="{StaticResource GhostButtonStyle}"
-                                    Content="重新检测核心"
-                                    Click="OnRetryClick" />
-                        </StackPanel>
-
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Border x:Name="StatusPill"
-                                    Background="{StaticResource GoldSoftBrush}"
-                                    CornerRadius="3"
-                                    Padding="9,4"
-                                    VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" Spacing="7">
-                                    <Ellipse x:Name="StatusDot"
-                                             Width="6"
-                                             Height="6"
-                                             Fill="{StaticResource GoldBrush}"
-                                             VerticalAlignment="Center" />
-                                    <TextBlock x:Name="StatusPillText"
-                                               Text="检测 NativeCore…"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               Foreground="{StaticResource InkSoftBrush}"
-                                               VerticalAlignment="Center" />
+                        <StackPanel Spacing="16">
+                            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                <controls:BrandMark MarkSize="52" VerticalAlignment="Center" />
+                                <StackPanel Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="SCIARK · 桌面研究工作台"
+                                               Style="{StaticResource EyebrowTextStyle}" />
+                                    <TextBlock Text="Windows 桌面端 · 本地优先"
+                                               Style="{StaticResource CaptionTextStyle}" />
                                 </StackPanel>
-                            </Border>
-                            <TextBlock x:Name="DataDirText"
-                                       Style="{StaticResource CaptionTextStyle}"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <TextBlock Text="把研究，安放在一处。"
+                                       FontFamily="{StaticResource SerifFontFamily}"
+                                       FontSize="38"
+                                       LineHeight="54"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource InkBrush}"
+                                       TextWrapping="Wrap"
+                                       MaxWidth="560"
+                                       HorizontalAlignment="Left" />
+
+                            <TextBlock MaxWidth="540"
+                                       HorizontalAlignment="Left"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       Text="从案头、发现、研读，到综合、成稿与复核，都在同一处安静完成。课题与资料保存在你的电脑上，离线也能打开；核心尚未就绪时会说明原因，而不是把窗口关掉。" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+                                <Button x:Name="NewProjectButton"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Click="OnNewProjectClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:IconView Kind="add"
+                                                           IconSize="16"
+                                                           Tint="{StaticResource PaperWhiteBrush}"
+                                                           VerticalAlignment="Center" />
+                                        <TextBlock Text="新建课题"
+                                                   Foreground="{StaticResource PaperWhiteBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="OpenProjectButton"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Click="OnOpenProjectFileClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:IconView Kind="book"
+                                                           IconSize="16"
+                                                           Tint="{StaticResource InkSoftBrush}"
+                                                           VerticalAlignment="Center" />
+                                        <TextBlock Text="打开 .sciarkproj 文件"
+                                                   Foreground="{StaticResource InkSoftBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="RetryButton"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Click="OnRetryClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:IconView Kind="refresh"
+                                                           IconSize="15"
+                                                           Tint="{StaticResource InkFaintBrush}"
+                                                           VerticalAlignment="Center" />
+                                        <TextBlock Text="重新检测核心"
+                                                   Foreground="{StaticResource InkFaintBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
                         </StackPanel>
-                    </StackPanel>
+
+                        <Border Grid.Column="1"
+                                Background="{StaticResource SurfaceRaisedBrush}"
+                                BorderBrush="{StaticResource LineSoftBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="22"
+                                VerticalAlignment="Top">
+                            <StackPanel Spacing="14">
+                                <TextBlock Text="核心与数据" Style="{StaticResource FormLabelTextStyle}" />
+
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Border x:Name="StatusPill"
+                                            Background="{StaticResource BeaconSoftBrush}"
+                                            BorderBrush="{StaticResource BeaconBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="11"
+                                            Padding="10,5"
+                                            VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                            <Ellipse x:Name="StatusDot"
+                                                     Width="7"
+                                                     Height="7"
+                                                     Fill="{StaticResource BeaconBrush}"
+                                                     VerticalAlignment="Center" />
+                                            <TextBlock x:Name="StatusPillText"
+                                                       Text="检测 NativeCore…"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource BeaconDeepBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="数据目录" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock x:Name="DataDirText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <Border Style="{StaticResource DividerBorderStyle}" />
+
+                                <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                           Text="数据只保存在这台电脑上，不会上传云端。若核心缺失或本地数据无法打开，页面会说明原因并给出处理方式。" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
 
                     <!-- ============================================ core missing banner -->
                     <Border x:Name="CoreBanner"
                             Visibility="Collapsed"
-                            Background="{StaticResource GoldSoftBrush}"
-                            BorderBrush="{StaticResource GoldBrush}"
+                            Background="{StaticResource BeaconSoftBrush}"
+                            BorderBrush="{StaticResource BeaconBrush}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="12"
                             Padding="18">
                         <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
@@ -79,31 +151,30 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <Border Width="26"
-                                    Height="26"
-                                    CornerRadius="13"
-                                    Background="{StaticResource GoldBrush}"
+                            <Border Width="28"
+                                    Height="28"
+                                    CornerRadius="14"
+                                    Background="{StaticResource BeaconBrush}"
                                     VerticalAlignment="Top">
-                                <TextBlock Text="!"
-                                           FontWeight="Bold"
-                                           FontSize="13"
-                                           Foreground="{StaticResource PaperWhiteBrush}"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
+                                <controls:IconView Kind="alert"
+                                                   IconSize="16"
+                                                   Tint="{StaticResource InkBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
                             </Border>
 
                             <StackPanel Grid.Column="1" Spacing="9">
                                 <TextBlock x:Name="CoreBannerTitle"
-                                           Text="NativeCore 尚未就绪"
+                                           Text="核心尚未就绪"
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource InkBrush}" />
                                 <TextBlock x:Name="CoreBannerMessage" Style="{StaticResource BodyTextStyle}" />
 
-                                <Border Background="{StaticResource PaperWhiteBrush}"
+                                <Border Background="{StaticResource SurfaceRaisedBrush}"
                                         BorderBrush="{StaticResource LineSoftBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="5"
+                                        CornerRadius="8"
                                         Padding="10,8">
                                     <ScrollViewer MaxHeight="108" VerticalScrollBarVisibility="Auto">
                                         <TextBlock x:Name="CorePathsText" Style="{StaticResource MonoTextStyle}" />
@@ -114,9 +185,18 @@
                                     <Button Content="复制搜索路径"
                                             Style="{StaticResource GhostButtonStyle}"
                                             Click="OnCopyPathsClick" />
-                                    <Button Content="重新检测"
-                                            Style="{StaticResource GhostButtonStyle}"
-                                            Click="OnRetryClick" />
+                                    <Button Style="{StaticResource GhostButtonStyle}"
+                                            Click="OnRetryClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <controls:IconView Kind="refresh"
+                                                               IconSize="14"
+                                                               Tint="{StaticResource InkFaintBrush}"
+                                                               VerticalAlignment="Center" />
+                                            <TextBlock Text="重新检测"
+                                                       Foreground="{StaticResource InkFaintBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
@@ -125,10 +205,10 @@
                     <!-- ======================================= storage recovery banner -->
                     <Border x:Name="StorageBanner"
                             Visibility="Collapsed"
-                            Background="{StaticResource PaperWarmBrush}"
-                            BorderBrush="{StaticResource GoldBrush}"
+                            Background="{StaticResource BeaconSoftBrush}"
+                            BorderBrush="{StaticResource BeaconBrush}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="12"
                             Padding="18">
                         <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
@@ -136,22 +216,21 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <Border Width="26"
-                                    Height="26"
-                                    CornerRadius="13"
-                                    Background="{StaticResource GoldBrush}"
+                            <Border Width="28"
+                                    Height="28"
+                                    CornerRadius="14"
+                                    Background="{StaticResource BeaconBrush}"
                                     VerticalAlignment="Top">
-                                <TextBlock Text="!"
-                                           FontWeight="Bold"
-                                           FontSize="13"
-                                           Foreground="{StaticResource PaperWhiteBrush}"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
+                                <controls:IconView Kind="alert"
+                                                   IconSize="16"
+                                                   Tint="{StaticResource InkBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
                             </Border>
 
                             <StackPanel Grid.Column="1" Spacing="10">
                                 <Grid>
-                                    <TextBlock Text="课题数据库无法打开"
+                                    <TextBlock Text="本地数据暂时无法打开"
                                                FontSize="14"
                                                FontWeight="SemiBold"
                                                Foreground="{StaticResource InkBrush}" />
@@ -166,7 +245,7 @@
 
                                 <TextBlock x:Name="StorageExplanationText"
                                            Style="{StaticResource BodyTextStyle}"
-                                           Text="核心无法打开或写入本地 SQLite 数据库。这通常来自受控文件夹访问（Windows 安全中心）或目录权限；请选择一个可写目录后重试，不需要重启应用。" />
+                                           Text="核心无法打开或写入本地数据。这通常来自受控文件夹访问（Windows 安全中心）或目录权限；请选择一个可写目录后重试，不需要重启应用。" />
 
                                 <Grid ColumnSpacing="12" RowSpacing="6">
                                     <Grid.ColumnDefinitions>
@@ -184,7 +263,7 @@
                                                Style="{StaticResource MonoTextStyle}"
                                                TextWrapping="Wrap" />
 
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="数据库文件" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="数据文件" Style="{StaticResource FormLabelTextStyle}" />
                                     <TextBlock Grid.Row="1" Grid.Column="1" x:Name="StorageDbPathText"
                                                Style="{StaticResource MonoTextStyle}"
                                                TextWrapping="Wrap" />
@@ -194,10 +273,10 @@
                                                Style="{StaticResource BodyTextStyle}" />
                                 </Grid>
 
-                                <Border Background="{StaticResource PaperWhiteBrush}"
+                                <Border Background="{StaticResource SurfaceRaisedBrush}"
                                         BorderBrush="{StaticResource LineSoftBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="5"
+                                        CornerRadius="8"
                                         Padding="10,8">
                                     <TextBlock x:Name="StorageDetailText"
                                                Style="{StaticResource MonoTextStyle}"
@@ -236,39 +315,51 @@
                     <!-- ============================================== operation error -->
                     <Border x:Name="OpErrorBar"
                             Visibility="Collapsed"
-                            Background="{StaticResource RedSoftBrush}"
-                            BorderBrush="{StaticResource RedBrush}"
+                            Background="{StaticResource EmberSoftBrush}"
+                            BorderBrush="{StaticResource EmberBrush}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="12"
                             Padding="14,10">
                         <StackPanel Orientation="Horizontal" Spacing="10">
-                            <TextBlock Text="!"
-                                       FontWeight="Bold"
-                                       Foreground="{StaticResource RedBrush}"
-                                       VerticalAlignment="Top" />
+                            <controls:IconView Kind="alert"
+                                               IconSize="16"
+                                               Tint="{StaticResource EmberBrush}"
+                                               VerticalAlignment="Top" />
                             <TextBlock x:Name="OpErrorText"
                                        Style="{StaticResource BodyTextStyle}"
-                                       Foreground="{StaticResource RedBrush}" />
+                                       Foreground="{StaticResource EmberDeepBrush}" />
                         </StackPanel>
                     </Border>
 
                     <!-- ================================================= recents -->
-                    <StackPanel Spacing="14">
+                    <StackPanel Spacing="16">
                         <Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="最近课题"
-                                           Style="{StaticResource PageTitleTextStyle}"
-                                           FontSize="18" />
-                                <TextBlock x:Name="ProjectCountText"
-                                           Style="{StaticResource CaptionTextStyle}"
-                                           VerticalAlignment="Center"
-                                           Text="—" />
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="继续研究" Style="{StaticResource EyebrowTextStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Text="最近课题"
+                                               Style="{StaticResource PageTitleTextStyle}"
+                                               FontSize="22" />
+                                    <TextBlock x:Name="ProjectCountText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               VerticalAlignment="Center"
+                                               Text="—" />
+                                </StackPanel>
                             </StackPanel>
-                            <Button Content="刷新"
-                                    HorizontalAlignment="Right"
+                            <Button HorizontalAlignment="Right"
                                     VerticalAlignment="Center"
                                     Style="{StaticResource GhostButtonStyle}"
-                                    Click="OnRetryClick" />
+                                    Click="OnRetryClick">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <controls:IconView Kind="refresh"
+                                                       IconSize="14"
+                                                       Tint="{StaticResource InkFaintBrush}"
+                                                       VerticalAlignment="Center" />
+                                    <TextBlock Text="刷新"
+                                               Foreground="{StaticResource InkFaintBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <ItemsControl x:Name="RecentList" ItemsSource="{x:Bind Cards}">
@@ -284,35 +375,42 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
-                                            <Border Width="40"
-                                                    Height="40"
-                                                    CornerRadius="6"
-                                                    Background="{StaticResource PaperWarmBrush}"
-                                                    BorderBrush="{StaticResource LineSoftBrush}"
+                                            <Border Width="44"
+                                                    Height="44"
+                                                    CornerRadius="12"
+                                                    Background="{StaticResource PrimarySoftBrush}"
+                                                    BorderBrush="{StaticResource PrimarySoftStrongBrush}"
                                                     BorderThickness="1"
                                                     VerticalAlignment="Top">
                                                 <TextBlock Text="{x:Bind Badge}"
                                                            FontFamily="{StaticResource DisplayFontFamily}"
-                                                           FontSize="16"
+                                                           FontSize="17"
                                                            FontWeight="SemiBold"
-                                                           Foreground="{StaticResource PineDeepBrush}"
+                                                           Foreground="{StaticResource PrimaryDeepBrush}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center" />
                                             </Border>
 
                                             <StackPanel Grid.Column="1" Spacing="5">
-                                                <StackPanel Orientation="Horizontal" Spacing="9">
+                                                <Grid ColumnSpacing="9">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
                                                     <TextBlock Text="{x:Bind Title}"
                                                                FontSize="15"
                                                                FontWeight="SemiBold"
                                                                Foreground="{StaticResource InkBrush}"
+                                                               TextWrapping="NoWrap"
                                                                TextTrimming="CharacterEllipsis"
-                                                               MaxWidth="430" />
-                                                    <Border Style="{StaticResource ChipBorderStyle}">
+                                                               VerticalAlignment="Center" />
+                                                    <Border Grid.Column="1"
+                                                            Style="{StaticResource ChipBorderStyle}"
+                                                            Background="{StaticResource PrimarySoftBrush}">
                                                         <TextBlock Text="{x:Bind StageLabel}"
                                                                    Style="{StaticResource ChipTextStyle}" />
                                                     </Border>
-                                                </StackPanel>
+                                                </Grid>
                                                 <TextBlock Text="{x:Bind Question}"
                                                            Style="{StaticResource BodyTextStyle}"
                                                            MaxLines="2"
@@ -322,15 +420,15 @@
                                             </StackPanel>
 
                                             <StackPanel Grid.Column="2"
-                                                        Spacing="6"
+                                                        Spacing="8"
                                                         HorizontalAlignment="Right">
                                                 <TextBlock Text="{x:Bind UpdatedLine}"
                                                            Style="{StaticResource CaptionTextStyle}"
                                                            HorizontalAlignment="Right" />
-                                                <TextBlock Text="→"
-                                                           FontSize="15"
-                                                           Foreground="{StaticResource InkFaintBrush}"
-                                                           HorizontalAlignment="Right" />
+                                                <controls:IconView Kind="chevronRight"
+                                                                   IconSize="16"
+                                                                   Tint="{StaticResource InkFaintBrush}"
+                                                                   HorizontalAlignment="Right" />
                                             </StackPanel>
                                         </Grid>
                                     </Button>
@@ -341,8 +439,20 @@
                         <Border x:Name="EmptyState"
                                 Visibility="Collapsed"
                                 Style="{StaticResource CardBorderStyle}"
-                                Padding="30,34">
-                            <StackPanel Spacing="8" HorizontalAlignment="Center">
+                                CornerRadius="12"
+                                Padding="32,36">
+                            <StackPanel Spacing="10" HorizontalAlignment="Center">
+                                <Border Width="44"
+                                        Height="44"
+                                        CornerRadius="22"
+                                        Background="{StaticResource PrimarySoftBrush}"
+                                        HorizontalAlignment="Center">
+                                    <controls:IconView Kind="library"
+                                                       IconSize="20"
+                                                       Tint="{StaticResource PrimaryDeepBrush}"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" />
+                                </Border>
                                 <TextBlock x:Name="EmptyStateTitle"
                                            Text="还没有课题"
                                            Style="{StaticResource SectionTitleTextStyle}"
@@ -357,8 +467,8 @@
                     </StackPanel>
 
                     <!-- ================================================== footer -->
-                    <Grid Margin="0,6,0,0">
-                        <TextBlock Text="NativeCore 契约 v1 · Windows 原生预览（M1 + M2 文献雷达 / 文献库）"
+                    <Grid Margin="0,4,0,0">
+                        <TextBlock Text="SciArk · Windows 桌面端 · 数据保存在本机"
                                    Style="{StaticResource CaptionTextStyle}" />
                         <TextBlock x:Name="ContractText"
                                    HorizontalAlignment="Right"
@@ -379,7 +489,8 @@
                     MaxHeight="720"
                     VerticalAlignment="Center"
                     HorizontalAlignment="Center"
-                    Style="{StaticResource DialogBorderStyle}">
+                    Style="{StaticResource DialogBorderStyle}"
+                    CornerRadius="14">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Spacing="16">
 
@@ -388,15 +499,18 @@
                                 <TextBlock Text="新建课题"
                                            Style="{StaticResource PageTitleTextStyle}"
                                            FontSize="21" />
-                                <TextBlock Text="课题会立刻写入本地核心数据库；文件夹与导出稍后可以补齐。"
+                                <TextBlock Text="课题会立刻保存到本地，文件夹与导出稍后可以补齐。"
                                            Style="{StaticResource CaptionTextStyle}" />
                             </StackPanel>
-                            <Button Content="✕"
-                                    HorizontalAlignment="Right"
+                            <Button HorizontalAlignment="Right"
                                     VerticalAlignment="Top"
                                     Style="{StaticResource CircleGhostButtonStyle}"
                                     Click="OnCancelCreateClick"
-                                    ToolTipService.ToolTip="关闭" />
+                                    ToolTipService.ToolTip="关闭">
+                                <controls:IconView Kind="close"
+                                                   IconSize="16"
+                                                   Tint="{StaticResource InkFaintBrush}" />
+                            </Button>
                         </Grid>
 
                         <Border Style="{StaticResource DividerBorderStyle}" />
@@ -465,7 +579,7 @@
 
                         <TextBlock x:Name="FormErrorText"
                                    Visibility="Collapsed"
-                                   Foreground="{StaticResource RedBrush}"
+                                   Foreground="{StaticResource EmberBrush}"
                                    Style="{StaticResource CaptionTextStyle}" />
 
                         <StackPanel Orientation="Horizontal"
@@ -480,7 +594,9 @@
                                     Style="{StaticResource PrimaryButtonStyle}"
                                     Click="OnCreateProjectClick">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="创建课题" VerticalAlignment="Center" />
+                                    <TextBlock Text="创建课题"
+                                               Foreground="{StaticResource PaperWhiteBrush}"
+                                               VerticalAlignment="Center" />
                                     <ProgressRing x:Name="CreateProgress"
                                                   Width="14"
                                                   Height="14"

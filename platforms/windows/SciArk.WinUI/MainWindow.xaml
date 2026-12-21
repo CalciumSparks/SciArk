@@ -1,11 +1,12 @@
 <Window
     x:Class="SciArk.WinUI.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:SciArk.WinUI.Controls">
 
-    <Grid Background="{StaticResource PaperBrush}">
+    <Grid Background="{StaticResource CanvasBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="38" />
+            <RowDefinition Height="44" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -16,21 +17,9 @@
               Background="Transparent"
               Padding="16,0,150,0">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Border Width="18"
-                        Height="18"
-                        CornerRadius="4"
-                        Background="{StaticResource PineBrush}"
-                        VerticalAlignment="Center">
-                    <TextBlock Text="S"
-                               FontFamily="{StaticResource DisplayFontFamily}"
-                               FontSize="10"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource PaperWhiteBrush}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center" />
-                </Border>
+                <controls:BrandMark MarkSize="22" VerticalAlignment="Center" />
                 <TextBlock Text="SciArk"
-                           FontSize="12.5"
+                           FontSize="13"
                            FontWeight="SemiBold"
                            Foreground="{StaticResource InkBrush}"
                            VerticalAlignment="Center" />
@@ -38,7 +27,7 @@
                         Height="12"
                         Background="{StaticResource LineStrongBrush}"
                         VerticalAlignment="Center" />
-                <TextBlock Text="科研方舟 · Windows 原生预览"
+                <TextBlock Text="科研方舟 · 子午线工作台"
                            FontSize="11.5"
                            Foreground="{StaticResource MutedBrush}"
                            VerticalAlignment="Center" />
