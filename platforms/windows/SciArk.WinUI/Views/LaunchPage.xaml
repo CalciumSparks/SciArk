@@ -137,6 +137,51 @@
                         </Border>
                     </Grid>
 
+                    <!-- ==================================================== quick start -->
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel Spacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <controls:IconView Kind="compass"
+                                                   IconSize="17"
+                                                   Tint="{StaticResource PrimaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                <TextBlock Text="第一次使用 SciArk？三步上手"
+                                           Style="{StaticResource SectionTitleTextStyle}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="01 · 建课题、收文献" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   Text="点「新建课题」；进入后在左侧「02 发现」检索并收入文献，在「03 研读」摘录证据卡。" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="02 · 连接 TokenDance 账户" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   Text="打开「模型与隐私」→ 直接点「连接 TokenDance 账户」（会自动保存聊天配置）→ 在浏览器授权。无需手动填写 API Key。" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="03 · 使用证据副驾" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   Text="回到课题，在右侧「证据副驾」选择聊天配置，即可检索证据并回答、审阅当前段或逐句精讲；发送前会确认范围并本地脱敏。" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                       Text="进入课题后，可随时点击左下角「使用指南」查看完整步骤。" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- ============================================ core missing banner -->
                     <Border x:Name="CoreBanner"
                             Visibility="Collapsed"

@@ -104,6 +104,13 @@
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Spacing="4">
                     <Border Style="{StaticResource DividerBorderStyle}" Margin="4,0,4,8" />
+                    <Button Click="OnGuideClick" Style="{StaticResource GhostButtonStyle}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="compass" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="使用指南" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <Button Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -618,6 +625,9 @@
                         <ComboBox x:Name="CopilotProfileBox" Style="{StaticResource FieldComboBoxStyle}"
                                   DisplayMemberPath="Label" PlaceholderText="选择聊天模型配置" />
                         <TextBlock x:Name="CopilotProfileHintText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                        <Button x:Name="CopilotSetupButton" Content="配置 TokenDance 聊天模型"
+                                Click="OnModelsClick" Style="{StaticResource SecondaryButtonStyle}"
+                                HorizontalAlignment="Stretch" Visibility="Collapsed" />
                     </StackPanel>
                 </Border>
 

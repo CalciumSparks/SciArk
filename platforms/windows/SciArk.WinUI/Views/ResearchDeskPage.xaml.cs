@@ -1531,9 +1531,16 @@ public sealed partial class ResearchDeskPage : Page
             ?? chatProfiles.FirstOrDefault(profile => profile.Id == previousId)
             ?? chatProfiles.FirstOrDefault();
         if (selectedProfile is not null) CopilotProfileBox.SelectedItem = selectedProfile;
+        var selectedHasKey = selectedProfile is not null && HasKeyForProfile(selectedProfile);
+        CopilotSetupButton.Visibility = chatProfiles.Count == 0 || !selectedHasKey ? Visibility.Visible : Visibility.Collapsed;
+        CopilotSetupButton.Content = chatProfiles.Count == 0
+            ? "连接 TokenDance 账户（新建聊天配置）"
+            : "连接 TokenDance 账户";
         CopilotProfileHintText.Text = chatProfiles.Count == 0
-            ? "尚未连接 TokenDance。请先在下方保存聊天配置，再点击「连接 TokenDance 账户」；授权成功后密钥会加密保存在本机。"
-            : "TokenDance 连接仅用于当前模型配置；发送前会显示主机、模型与证据范围并单独确认。密钥由本机 DPAPI 保护。";
+            ? "还没有聊天模型配置。点击下方「连接 TokenDance 账户」，在「模型与隐私」中自动保存聊天配置并完成浏览器授权。"
+            : !selectedHasKey
+                ? "当前聊天配置尚未连接 TokenDance。点击下方「连接 TokenDance 账户」完成授权；密钥会加密保存在本机。"
+                : "TokenDance 连接仅用于当前模型配置；发送前会显示主机、模型与证据范围并单独确认。密钥由本机 DPAPI 保护。";
 
         if (CopilotProfileBox.SelectedItem is DeskModelProfile selected)
         {
@@ -1640,7 +1647,7 @@ public sealed partial class ResearchDeskPage : Page
                 packProgressText.Text = "删除失败：" + ex.Message;
             }
         });
-        var labelBox = new TextBox { Text = "TokenDance", PlaceholderText = "TokenDance 配置名称", Style = St("FieldTextBoxStyle") };
+        var labelBox = new TextBox { Text = "TokenDance", PlaceholderText = "配置名称（默认 TokenDance）", Style = St("FieldTextBoxStyle") };
         var kindBox = new ComboBox { Style = St("FieldComboBoxStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
         kindBox.Items.Add(new ComboBoxItem { Content = "聊天模型（TokenDance）", Tag = "chat" });
         kindBox.Items.Add(new ComboBoxItem { Content = "嵌入模型", Tag = "embedding" });
@@ -1653,19 +1660,16 @@ public sealed partial class ResearchDeskPage : Page
         transportBox.SelectedIndex = 0;
         var baseUrlBox = new TextBox { Text = TokenDanceOAuth.BaseUrl, IsReadOnly = true, Style = St("FieldTextBoxStyle") };
         var modelBox = new TextBox { Text = TokenDanceOAuth.DefaultChatModel, PlaceholderText = "TokenDance 模型 ID", Style = St("FieldTextBoxStyle") };
-        var keyBox = new PasswordBox { PlaceholderText = "TokenDance OAuth 自动写入本机密钥库" };
-        var keyCaption = captionBlock("连接 TokenDance 账户后会自动安全保存密钥；不需要在此填写 API Key。");
-        void UpdateKeyEntryVisibility()
-        {
-            var tokenDanceEndpoint = transportBox.SelectedItem is ComboBoxItem { Tag: "openai" };
-            keyBox.Visibility = Visibility.Collapsed;
-            keyCaption.Visibility = tokenDanceEndpoint ? Visibility.Visible : Visibility.Collapsed;
-            baseUrlBox.Visibility = tokenDanceEndpoint ? Visibility.Visible : Visibility.Collapsed;
-        }
-        transportBox.SelectionChanged += (_, _) => UpdateKeyEntryVisibility();
-        UpdateKeyEntryVisibility();
-        var dialogStatus = Caption("非回环地址必须使用 HTTPS；切换主机后必须重新输入密钥。");
-        var saveButton = ActionButton("保存这套配置", "PrimaryButtonStyle", async (_, _) =>
+        var dialogStatus = Caption("默认无需手动填写 API Key：点击「连接 TokenDance 账户」后由浏览器授权，并把密钥写入本机 Windows DPAPI。");
+
+        string ProfileLabel() => string.IsNullOrWhiteSpace(labelBox.Text) ? "TokenDance" : labelBox.Text.Trim();
+        DeskModelProfile? FindExistingProfile(string kind, string transport, string label) =>
+            _profiles.FirstOrDefault(profile =>
+                profile.Kind == kind
+                && profile.Transport == transport
+                && string.Equals(profile.Label, label, StringComparison.OrdinalIgnoreCase));
+
+        var saveButton = ActionButton("保存聊天配置", "SecondaryButtonStyle", async (_, _) =>
         {
             try
             {
@@ -1676,32 +1680,26 @@ public sealed partial class ResearchDeskPage : Page
                     dialogStatus.Text = "聊天模型需使用 TokenDance 网关；本地 ONNX 只支持嵌入模型。";
                     return;
                 }
+                var label = ProfileLabel();
+                var model = transport == "local-onnx" && kind == "embedding" && string.IsNullOrWhiteSpace(modelBox.Text)
+                    ? LocalModelPacks.EmbeddingPackId
+                    : transport == "openai" && kind == "chat" && string.IsNullOrWhiteSpace(modelBox.Text)
+                        ? TokenDanceOAuth.DefaultChatModel
+                        : modelBox.Text.Trim();
                 var parameters = new Dictionary<string, object?>
                 {
-                    ["label"] = string.IsNullOrWhiteSpace(labelBox.Text) ? "TokenDance" : labelBox.Text.Trim(),
+                    ["label"] = label,
                     ["kind"] = kind,
                     ["transport"] = transport,
-                    ["model"] = transport == "local-onnx" && kind == "embedding" && string.IsNullOrWhiteSpace(modelBox.Text)
-                        ? LocalModelPacks.EmbeddingPackId
-                        : transport == "openai" && kind == "chat" && string.IsNullOrWhiteSpace(modelBox.Text)
-                            ? TokenDanceOAuth.DefaultChatModel
-                            : modelBox.Text.Trim()
+                    ["model"] = model
                 };
                 if (transport == "openai") parameters["baseUrl"] = TokenDanceOAuth.BaseUrl;
-                else if (!string.IsNullOrWhiteSpace(baseUrlBox.Text)) parameters["baseUrl"] = baseUrlBox.Text.Trim();
+                var existing = FindExistingProfile(kind, transport, label);
+                if (existing is not null) parameters["id"] = existing.Id;
                 var savedResult = await CoreAsync(() => App.Core.Invoke<DeskProfileSaveResult>("models.profiles.save", parameters));
                 var profile = savedResult.Profile;
-                if (transport == "openai" && !string.IsNullOrWhiteSpace(keyBox.Password))
-                {
-                    if (!SaveKeyForProfile(profile, keyBox.Password, out var keyError))
-                    {
-                        dialogStatus.Text = "本地密钥保存失败：" + keyError;
-                        return;
-                    }
-                    keyBox.Password = string.Empty;
-                }
-                dialogStatus.Text = transport == "openai"
-                    ? $"已保存 TokenDance 配置「{profile.Label}」。请使用「连接 TokenDance 账户」完成授权。"
+                dialogStatus.Text = transport == "openai" && kind == "chat"
+                    ? $"已保存聊天配置「{profile.Label}」。下一步：点击「连接 TokenDance 账户」完成浏览器授权。"
                     : $"已保存本地模型配置「{profile.Label}」。";
                 await LoadProfilesAsync();
             }
@@ -1710,31 +1708,29 @@ public sealed partial class ResearchDeskPage : Page
                 dialogStatus.Text = "保存失败：" + ErrorMessage(ex);
             }
         });
-        var connectTokenDanceButton = ActionButton("保存配置并连接 TokenDance", "SecondaryButtonStyle", async (_, _) =>
+        var connectTokenDanceButton = ActionButton("连接 TokenDance 账户", "PrimaryButtonStyle", async (_, _) =>
         {
             if (kindBox.SelectedItem is not ComboBoxItem { Tag: "chat" } ||
                 transportBox.SelectedItem is not ComboBoxItem { Tag: "openai" })
             {
-                dialogStatus.Text = "TokenDance 授权需要聊天模型和 OpenAI 兼容传输。";
+                dialogStatus.Text = "TokenDance 授权需要「聊天模型」和「TokenDance 网关」。请先切回这两项再连接。";
                 return;
             }
             try
             {
-                var baseUrl = TokenDanceOAuth.BaseUrl;
-                if (!baseUrl.TrimEnd('/').Equals(TokenDanceOAuth.BaseUrl, StringComparison.OrdinalIgnoreCase))
+                var label = ProfileLabel();
+                var parameters = new Dictionary<string, object?>
                 {
-                    dialogStatus.Text = "TokenDance OAuth 只适用于 TokenDance 网关地址。";
-                    return;
-                }
-                var saved = await CoreAsync(() => App.Core.Invoke<DeskProfileSaveResult>("models.profiles.save", new Dictionary<string, object?>
-                {
-                    ["label"] = string.IsNullOrWhiteSpace(labelBox.Text) ? "TokenDance" : labelBox.Text.Trim(),
+                    ["label"] = label,
                     ["kind"] = "chat",
                     ["transport"] = "openai",
                     ["baseUrl"] = TokenDanceOAuth.BaseUrl,
                     ["model"] = string.IsNullOrWhiteSpace(modelBox.Text) ? TokenDanceOAuth.DefaultChatModel : modelBox.Text.Trim(),
-                }));
-                dialogStatus.Text = "请在浏览器中完成 TokenDance 授权…";
+                };
+                var existing = FindExistingProfile("chat", "openai", label);
+                if (existing is not null) parameters["id"] = existing.Id;
+                var saved = await CoreAsync(() => App.Core.Invoke<DeskProfileSaveResult>("models.profiles.save", parameters));
+                dialogStatus.Text = $"已保存聊天配置「{saved.Profile.Label}」，请在浏览器中完成 TokenDance 授权…";
                 var key = await TokenDanceOAuth.AuthorizeAsync();
                 if (!SaveKeyForProfile(saved.Profile, key, out var keyError))
                 {
@@ -1742,47 +1738,134 @@ public sealed partial class ResearchDeskPage : Page
                     return;
                 }
                 await LoadProfilesAsync();
-                dialogStatus.Text = $"TokenDance 已连接，密钥已使用 DPAPI 保存到本机配置「{saved.Profile.Label}」。";
+                dialogStatus.Text = $"TokenDance 已连接！配置「{saved.Profile.Label}」的密钥已使用 DPAPI 保存；回到课题后在右侧「证据副驾」选择它即可使用。";
             }
             catch (Exception ex)
             {
                 dialogStatus.Text = "TokenDance 连接失败：" + ErrorMessage(ex);
             }
         });
+
+        void UpdateProfileEditor()
+        {
+            var kindTag = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+            var transportTag = (transportBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai";
+            var tokenDanceEndpoint = transportTag == "openai";
+            saveButton.Content = kindTag switch
+            {
+                "chat" => "保存聊天配置",
+                "embedding" => "保存嵌入配置",
+                _ => "保存模型配置"
+            };
+            baseUrlBox.Visibility = tokenDanceEndpoint ? Visibility.Visible : Visibility.Collapsed;
+            baseUrlBox.Text = tokenDanceEndpoint ? TokenDanceOAuth.BaseUrl : string.Empty;
+            modelBox.PlaceholderText = kindTag == "embedding" && !tokenDanceEndpoint
+                ? LocalModelPacks.EmbeddingPackId
+                : "TokenDance 模型 ID（默认 deepseek-flash-latest）";
+            connectTokenDanceButton.IsEnabled = kindTag == "chat" && tokenDanceEndpoint;
+        }
+        kindBox.SelectionChanged += (_, _) => UpdateProfileEditor();
+        transportBox.SelectionChanged += (_, _) => UpdateProfileEditor();
+        UpdateProfileEditor();
+
         var existingPanel = new StackPanel { Spacing = 4 };
         foreach (var profile in _profiles)
         {
             existingPanel.Children.Add(Caption($"• {profile.Label} · {profile.Kind} · {profile.Transport} · {profile.Model}" +
                 (profile.Transport == "openai" ? $" · {profile.BaseUrl} · {(HasKeyForProfile(profile) ? "已保存密钥" : "无密钥")}" : string.Empty)));
         }
-        if (_profiles.Count == 0) existingPanel.Children.Add(Caption("尚无配置。"));
+        if (_profiles.Count == 0) existingPanel.Children.Add(Caption("尚无配置。直接点击上面的「连接 TokenDance 账户」即可自动创建并保存一套聊天配置。"));
+
+        var quickGuide = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                captionBlock("第一次连接 TokenDance？三步完成"),
+                Caption("① 保持「用途：聊天模型（TokenDance）」与「传输：TokenDance 网关」，配置名称默认 TokenDance 即可。"),
+                Caption("② 点击「连接 TokenDance 账户」——会自动保存聊天配置并打开浏览器授权；也可以先点「保存聊天配置」。"),
+                Caption("③ 在浏览器确认授权后回到 SciArk；下方「已有配置」会显示「已保存密钥」，到课题右侧「证据副驾」选择它即可提问。"),
+            }
+        };
         var content = new StackPanel
         {
             Spacing = 8,
-            Width = 440,
+            Width = 460,
             Children =
             {
+                new Border { Style = St("SunkCardBorderStyle"), Padding = new Thickness(14), Child = quickGuide },
+                captionBlock("新建 / 更新聊天配置"),
+                captionBlock("配置名称"), labelBox,
+                captionBlock("用途"), kindBox,
+                captionBlock("传输"), transportBox,
+                captionBlock("TokenDance 网关地址"), baseUrlBox,
+                captionBlock("模型 ID"), modelBox,
+                connectTokenDanceButton,
+                saveButton,
+                dialogStatus,
+                new Border { Style = St("DividerBorderStyle") },
                 captionBlock("已有配置"),
                 existingPanel,
                 Caption("TokenDance OAuth · S256 PKCE · X-App-URL 归因 · 密钥仅由 Windows DPAPI 保管"),
+                new Border { Style = St("DividerBorderStyle") },
                 captionBlock("副驾预算"),
                 captionBlock("每日 Token 预算（0 = 不限制）"), budgetBox, saveBudgetButton, budgetStatus,
+                new Border { Style = St("DividerBorderStyle") },
                 captionBlock("本地 ONNX 模型包（可选 · 嵌入检索）"),
                 Caption("multilingual-e5-small · MIT 许可 · 384 维 · 固定修订 614241f6 · 5 个文件逐一锁定大小与 SHA-256，总计约 130 MB，仅从 Hugging Face 官方仓库下载。"),
-                Caption("安装后新增配置：用途选「嵌入模型」→ 传输选「本地 ONNX 模型包」→ 模型填 multilingual-e5-small-qint8（留空自动填入）→ Base URL 与 API Key 留空。"),
-                packStatusText, packDownloadButton, packVerifyButton, packDeleteButton, packProgressText,
-                dialogStatus
+                Caption("安装后新增配置：用途选「嵌入模型」→ 传输选「本地 ONNX 模型包」→ 模型填 multilingual-e5-small-qint8（留空自动填入）→ 网关地址留空。"),
+                packStatusText, packDownloadButton, packVerifyButton, packDeleteButton, packProgressText
             }
         };
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = "模型与隐私",
-            Content = new ScrollViewer { Content = content, MaxHeight = 560, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Content = new ScrollViewer { Content = content, MaxHeight = 600, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             CloseButtonText = "完成"
         };
         await dialog.ShowAsync();
         await LoadProfilesAsync();
+    }
+
+    private async void OnGuideClick(object sender, RoutedEventArgs e)
+    {
+        var guide = new StackPanel
+        {
+            Spacing = 10,
+            Width = 480,
+            Children =
+            {
+                Txt("按下面的顺序，约 3 分钟就能从空课题走到可用的证据副驾。", "BodyTextStyle"),
+                captionBlock("01 新建课题"),
+                Caption("在启动页点击「新建课题」，填写标题和研究问题即可；所有内容保存在本机。也可以打开已有的 .sciarkproj 文件。"),
+                captionBlock("02 收入文献并摘录证据"),
+                Caption("在左侧「02 发现」检索并收入文献；到「03 研读」检索原文段落，把需要的句子存为证据卡。证据副驾只引用这些本机材料。"),
+                captionBlock("03 连接 TokenDance 账户（AI 功能）"),
+                Caption("点击左侧或右上角的「模型与隐私」。新手直接用默认值即可：配置名称 TokenDance、用途「聊天模型（TokenDance）」、传输「TokenDance 网关」、模型 deepseek-flash-latest。"),
+                Caption("然后点击「连接 TokenDance 账户」：SciArk 会自动保存这套聊天配置并打开浏览器；在 TokenDance 页面确认授权后回到 SciArk，「已有配置」会显示「已保存密钥」。也可以先点「保存聊天配置」再连接。"),
+                Caption("如果想完全离线，可在「模型与隐私」中安装本地 ONNX 嵌入模型包；或在本地模型包安装后新建嵌入配置。"),
+                captionBlock("04 使用证据副驾"),
+                Caption("回到课题，在右侧「证据副驾」选择刚连接的聊天配置。可以「检索证据并回答」「审阅当前段」或「逐句精讲」。每次发送前都会显示主机、模型和发送范围，由你确认：正文中的邮箱、手机号、证件号和 IP 会先在本机脱敏。"),
+                captionBlock("05 综合、成稿与复核"),
+                Caption("在「04 综合」确认断言—证据连接；在「05 成稿」编辑结构化章节，修订会自动保存；在「06 复核」运行本地规则检查。AI 的建议只会进入「建议收件箱」，不会直接改稿。"),
+                captionBlock("遇到问题"),
+                Caption("页面右下角状态行会说明最近一次操作结果。密钥只保存在 Windows DPAPI 或 Android Keystore，不会写入课题数据库；可在「模型与隐私」中重新连接或设置每日 Token 预算。")
+            }
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "使用指南",
+            Content = new ScrollViewer
+            {
+                Content = guide,
+                MaxHeight = 560,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            },
+            CloseButtonText = "知道了"
+        };
+        await dialog.ShowAsync();
     }
 
     private async void OnToolsClick(object sender, RoutedEventArgs e)
