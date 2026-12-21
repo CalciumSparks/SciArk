@@ -10,10 +10,10 @@
 | PubMed | 题录、摘要、PMC 链接 | 部分 OA | 无需 | 使用 NCBI E-utilities |
 | OpenAlex | 题录、摘要倒排索引、OA 状态、主题 | 链接 | 无需 | 服务偶尔 503，客户端会单源降级 |
 | DOAJ | 开放获取期刊文章题录 | 部分 OA | 无需 | 经 DOAJ 收录筛选 |
-| Semantic Scholar | 题录、摘要、引用、开放 PDF | 部分 OA | 可选 | 共享速率限制严格，默认关闭 |
-| Google Scholar | 网页题录 | 取决于来源 | 无需 | 可能要求人机验证；验证时明确提示，不伪造结果 |
-| Google Research | Google 机构论文题录 | 链接 | 无需 | 通过 OpenAlex 机构过滤检索，不抓取验证页 |
-| 校园订阅来源（30 个） | 校园会话内网页题录 | 取决于学校订阅 | 校园登录 | 需先登录校园通道；CNKI / 万方 / Google Scholar 三个来源由隐藏浏览器自动检索，其余订阅库会提示从学校门户手动进入 |
+| Semantic Scholar | 题录、摘要、引用、开放 PDF | 部分 OA | 无需 | 默认开启；共享速率限制严格，429 会显示为单源失败 |
+| Google Scholar | 网页题录 | 取决于来源 | 无需 | 公开结果 HTML；遇到人机验证/CAPTCHA 明确提示并停止该源，不绕过、不伪造结果 |
+| Google Research | Google 机构论文题录 | 链接 | 无需 | 通过 OpenAlex 机构过滤检索 Google 机构论文，不抓取验证页 |
+| 校园订阅来源（30 个） | 校园会话内网页题录 | 取决于学校订阅 | 校园登录 | 需在隔离校园窗口登录；客户端按学校 WebVPN 模板打开入口，19 个带 `{q}` 的源直接加载检索结果，14 个纯入口页通过共享页面桥在站点自己的检索框内提交检索；登录墙/验证码会暂停并交由用户手动完成 |
 
 所有来源都直接由主进程访问，没有 SciArk 代理服务器。
 
@@ -28,16 +28,16 @@ SciArk 内置 `resources/campus/university-wvpn.json`，来自对「WakeUp 唤�
 
 在「设置 → 校园通道」选择学校后，SciArk 自动填入该校 WebVPN 门户，并为 30 个数据库派生入口；校园检索直接使用派生模板，手动填写的模板优先覆盖。
 
-### 校园隐藏检索通道
+### 校园网登录与聚合检索
 
-1. 在「设置 → 校园通道」搜索并选择学校（或手动填写 WebVPN / 图书馆门户）；选择学校后会自动填入门户地址。
-2. 打开校园通道，用学校账号登录；cookie 保存在独立的 `persist:sciark-campus` 分区，SciArk 不读取账号密码。
-3. 在文献雷达勾选具体的校园订阅来源并检索。智能检索检测到已登录的校园会话时，会自动把 30 个校园来源全部纳入候选。
-4. 三个可自动检索的来源（CNKI / 万方 / Google Scholar）由后台隐藏窗口复用同一登录会话加载检索页：优先提取结果 DOM；页面结构变化时，AI 只从当前可见正文提取题录，不编造记录。
-5. 其余订阅库（Web of Science、ScienceDirect、SciFinder、Wiley、ACS、RSC、IEEE、电子书/音视频库等）没有统一公开检索入口，会返回「从学校数据库门户手动进入」的提示，不伪造结果。
-6. 若落到登录页、验证码或人机验证页，会返回明确提示；零结果也会说明原因。
-
-校园检索同时注册为 Pi 能力 `literature.campusSearch`，可通过研究代理的 `sciark_call` 调用。
+1. 在 Windows「发现」或 Android「发现 → 校园认证」选择学校（或使用工作区中的校园入口）。内核用全国高校入口库的 WebVPN 模板为 30 个数据库派生入口，默认地址来自 `resources/campus/database-map.json`。
+2. 点击「校园网登录 / 在应用内登录」，在隔离的 WebView 配置目录中完成学校 SSO/MFA。SciArk 不读取账号、密码、Cookie 或令牌；客户端只记录状态、来源与确认时间（`campus-session.json`）。
+3. 在校园源列表中勾选需要的数据库：
+   - 带 `{q}` 的 19 个来源（CNKI、万方、ScienceDirect、Wiley、ACS、RSC、IEEE、维普、超星等）直接把 URL 编码后的检索词代入模板并加载结果页；
+   - 14 个纯入口来源（Web of Science、SciFinder、国研网、北大法宝、方正、知网空间等）打开入口页后，由共享页面桥 `platforms/shared/campus-page.js` 的 `autoSearch(query)` 填写站点自己的可见检索框并触发其搜索控件；
+   - 共享页面桥提供 CNKI、万方、Google Scholar、ScienceDirect、Wiley、ACS、RSC、IEEE 等适配器与通用结构提取，只读取当前页公开题录；若识别到登录页、验证码或没有检索框，会停止并提示用户手动完成，不绕过访问控制，也不编造记录。
+4. 聚合检索会把免费来源（9 个）与勾选的校园数据库结果合并、按 DOI/题名去重，并展示逐源报告；校园窗口按来源顺序打开，遇到登录/验证码暂停，完成手动验证后可点「继续自动检索」。
+5. AI 智能检索由共享内核的 `literature.expand` / `literature.rank` 任务契约生成提示词并做确定性校验：模型把研究问题改写为中英文检索式，聚合结果最多 30 篇候选的标题/摘要参与相关度排序与中文理由分析；模型调用、密钥存储和出站确认留在 Windows/Android 客户端。未配置模型或调用失败时明确标记并使用本地关键词回退，不伪造 AI 结果。
 
 ## 其他免费资源（浏览器使用）
 
@@ -52,21 +52,16 @@ SciArk 内置 `resources/campus/university-wvpn.json`，来自对「WakeUp 唤�
 
 ## 需要学校订阅的来源
 
-以下资源不在 SciArk 默认抓取范围内。用户可通过自己的校园 VPN 在浏览器中正常访问：
-
-- 中国知网 CNKI、万方、维普、读秀。
-- Web of Science、Scopus。
-- ScienceDirect、Wiley Online Library、SpringerLink、JSTOR、EBSCO。
-- ProQuest Dissertations & Theses Global (PQDT)。
+校园网可访问的来源已纳入 `literature.campusSources` 与客户端的聚合检索（见上文清单：Web of Science、知识视界智库系统、优秀传统文化视频库、ScienceDirect、知心心理资源平台、研知科研支持数据库、SciFinder、CNKI、智博平台、WILEY、掌阅精选、国研网、ACS、京东读书专业版、高校财经数据库、RSC、北大法宝、书香中国、IEEE Electronic Library (IEL)、维普期刊、QQ阅读、万方数据、化学工业出版社电子图书馆、国道博硕论文库--DDS、超星图书、Metel国道教学资源库、电子工业出版社（知阅）在线电子书、外文电子图书、懒人听书线上资源、方正图书）。此外 Scopus、SpringerLink、JSTOR、EBSCO、PQDT 等未内置适配的订阅资源仍可在校园窗口中手动打开。
 
 SciArk 内置全国高校入口库（见上文），可直接选择学校；学校未收录时，也可以在「设置 → 校园通道」手动填写 WebVPN / 图书馆门户地址。无论哪种方式，都是：
 
-1. 打开隔离的校园浏览窗口。
-2. 让你登录自己的学校账号。
-3. 正常检索与导出 RIS/EndNote 题录。
-4. 回到 SciArk 导入题录，进入后续综述与写作。
+1. 打开隔离的校园浏览窗口并显示真实地址。
+2. 由你完成学校账号登录（含 SSO/MFA）。
+3. 通过站点自己的检索页读取公开题录、手动提取或导出 RIS/EndNote。
+4. 回到 SciArk 核验并导入题录，进入后续综述与写作。
 
-不提供：绕过登录、自动下载受限 PDF、抓取校园账号密码。
+不提供：绕过登录、处理验证码、自动下载受限 PDF、抓取校园账号密码或 Cookie。
 
 ## 开放获取不是“免费全文”的同义词
 

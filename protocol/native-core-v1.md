@@ -199,30 +199,40 @@ can open a library even when no database row exists.
 
 Result: `{ "sources": [ { "id", "name", "enabled", "campus", "reason"? } ] }`.
 
-All ids known to the legacy desktop client are listed so the UI can show them disabled with a
-reason. Native M2 enables only the two free, keyless providers:
+All ids are listed. All nine free, keyless providers are enabled and queried in parallel by
+default; the three campus channels remain disabled in the core because they need the user's
+own institutional browser session:
 
 | id | enabled | notes |
 | --- | --- | --- |
 | `crossref` | yes | Crossref REST API |
-| `openalex` | yes | OpenAlex API |
-| `europepmc`, `arxiv`, `pubmed`, `doaj` | no | planned for a later phase |
-| `semanticscholar`, `google-scholar`, `google-research` | no | require keys/scraping; not supported |
-| `campus-cnki`, `campus-wanfang`, `campus-scholar` | no, `campus: true` | require an institutional network |
+| `europepmc` | yes | Europe PMC REST search (life sciences) |
+| `arxiv` | yes | arXiv Atom API (preprints) |
+| `pubmed` | yes | NCBI E-utilities (esearch + esummary + efetch abstract) |
+| `openalex` | yes | OpenAlex API (including OA locations) |
+| `doaj` | yes | Directory of Open Access Journals API |
+| `semanticscholar` | yes | Semantic Scholar Graph API (429 reported as a source error) |
+| `google-scholar` | yes | Public Google Scholar result HTML; CAPTCHA/challenge pages stop with a clear error |
+| `google-research` | yes | Google institution papers via OpenAlex institution filter |
+| `campus-cnki`, `campus-wanfang`, `campus-scholar` | no, `campus: true` | require an institutional browser session; use `literature.campusSources` |
 
-`reason` is a short English string on disabled entries.
+`reason` is a short English string on disabled entries. No provider credentials, API keys,
+cookies or scraping bypasses are used.
 
 ### `literature.search`
 
 Params: `{ "query": string, "sources"?: string[], "limit"?: number }`.
 
 - `query` must contain at least 2 and at most 500 characters, else `invalid_params`.
-- `sources` defaults to `["crossref","openalex"]`; only enabled providers are accepted,
-  and an unknown or disabled id is `invalid_params`.
+- `sources` defaults to all nine enabled free providers (`crossref`, `europepmc`, `arxiv`,
+  `pubmed`, `openalex`, `doaj`, `semanticscholar`, `google-scholar`, `google-research`);
+  only enabled providers are accepted, and an unknown or disabled id is `invalid_params`.
 - `limit` defaults to 10 and must be an integer in `1..=50`, else `invalid_params`.
 - Validation happens before any network I/O.
-- Requests use a 15 s timeout and a descriptive `User-Agent`; no credentials, cookies,
-  or API keys are sent or stored.
+- Selected providers are queried in parallel with a 15 s per-request timeout and a descriptive
+  `User-Agent`; no credentials, cookies, or API keys are sent or stored.
+- Query cleanup strips Boolean/field operators and stopwords and adapts syntax for arXiv and
+  DOAJ. Each source reports `ok`, `empty` or `error`; a partial failure never fails the method.
 
 Result:
 
@@ -970,10 +980,11 @@ Result:
 - `searchUrl` is a template: `{q}` is replaced by the URL-encoded query. Database entries
   always carry their public entry or search URL; when the URL has no `{q}` placeholder it
   is only an entry page and `manual` is `true`.
-- `manual` is `true` for the 13 sources whose URL has no `{q}` placeholder (entry-only
-  pages): campus-db-1, -3, -10, -14, -15, -16, -20, -21, -22, -23, -25, -27 and -29.
-  Clients must not build a search URL for those; they open the page and let the user
-  paste the query. All other 20 entries are `manual: false`.
+- `manual` is `true` for the 14 sources whose URL has no `{q}` placeholder (entry-only
+  pages): campus-db-1, -3, -10, -14, -15, -16, -20, -21, -22, -23, -25, -27, -29 and -30.
+  For those, clients open the entry page and may fill/submit the site's own visible search box
+  through `sciarkCampus.autoSearch(query)` inside the user's campus session. All other 19 entries
+  substitute the URL-encoded query into `{q}`.
 - The catalogue carries no credentials, cookies, institutional tokens or WebVPN
   material, and `literature.campusSources` performs no network request. The 30
   subscription databases may still require the user's own institutional network.
@@ -1814,7 +1825,7 @@ Semantics:
   commit are **not deleted**, and the citation ledger is untouched — a restore is additive, never
   a database rollback.
 - `diff` shows only the state file, capped at 20,000 characters with `truncated:true`.
-- A restore whose export already matches the commit stages nothing: estored:true with
+- A restore whose export already matches the commit stages nothing: restored:true with
   commit:null and no Git failure.
 - Git is executed directly (no shell), with `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`; a missing
   Git binary is `invalid_params` with an explicit message. All Git failures keep the core error
@@ -1973,7 +1984,16 @@ matches; `error.data` carries `currentRevision` and `headRevisionId` for documen
   least one citation; for `copilot.explain` it takes the same payload shape, checks the three
   section headings and three structural parts (`missing_section` / `missing_part`) and validates
   any `[P#]` against `evidenceIds` (citations are optional when no evidence was sent); for
-  `review.paragraph` it takes `{ original, proposed }` and reports
+  `literature.expand` inputs are `{ query }` (2..=1000 characters) and returns a JSON output
+  contract for `{"english","chinese","concepts"}`; `ai.verify` takes `{ reply }` and requires a
+  parseable JSON object with a non-empty English or Chinese query and optional string concepts.
+  `literature.rank` inputs are `{ question, candidates:[{ index, title, authors?, year?, venue?,
+  abstract?, source? }] }` (1..=30 candidates, abstracts clipped to 420 characters) and returns a
+  JSON output contract for `{"summary","items":[{"index","score","reason"}]}`; `ai.verify` takes
+  `{ reply, candidateCount? }` and rejects missing items, unknown or duplicate indices, scores
+  outside `0..=1` and empty reasons. Clients perform the model transport, redact locally and
+  confirm the egress scope; a local keyword fallback is used when no model is configured.
+  For `review.paragraph` it takes `{ original, proposed }` and reports
   `citation_dropped|added`, `url_dropped|added`, `number_dropped|added`,
   `hedge_dropped|added` (classes: negation, possibility, reporting, limitation), `empty` or
   `unchanged`. `editor.createSuggestion` with `source:"ai"` rejects proposals that violate the
