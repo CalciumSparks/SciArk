@@ -20,7 +20,6 @@ public sealed partial class IconView : UserControl
     private const double DefaultIconSize = 18.0;
 
     private static readonly Regex TokenPattern = new(@"[A-Za-z]|-?\d*\.?\d+", RegexOptions.Compiled);
-    private static readonly Dictionary<string, Geometry> GeometryCache = new();
 
     public static readonly DependencyProperty KindProperty =
         DependencyProperty.Register(
@@ -167,15 +166,12 @@ public sealed partial class IconView : UserControl
 
     /// <summary>
     /// Parses the absolute SVG path subset used by <c>platforms/shared/icons.json</c>:
-    /// <c>M L H V C Q A Z</c> (uppercase). Results are cached by path string.
+    /// <c>M L H V C Q A Z</c> (uppercase).
+    /// Each call returns a fresh <see cref="PathGeometry"/>: a Geometry is a DependencyObject and
+    /// WinUI rejects assigning the same cached instance to more than one <c>Path.Data</c>.
     /// </summary>
     private static Geometry? BuildGeometry(string pathData)
     {
-        if (GeometryCache.TryGetValue(pathData, out var cached))
-        {
-            return cached;
-        }
-
         var tokens = new List<string>();
         foreach (Match match in TokenPattern.Matches(pathData))
         {
@@ -341,7 +337,6 @@ public sealed partial class IconView : UserControl
             }
         }
 
-        GeometryCache[pathData] = geometry;
         return geometry;
     }
 }
