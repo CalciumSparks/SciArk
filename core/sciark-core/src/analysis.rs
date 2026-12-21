@@ -1005,21 +1005,92 @@ fn extract_sample(text: &str) -> Option<String> {
         " samples",
     ] {
         if let Some(index) = lower.find(marker) {
-            let head = &lower[..index];
-            let digits: String = head
-                .chars()
-                .rev()
-                .take_while(|ch| ch.is_ascii_digit())
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+            let digits = digits_before_role(&lower[..index]);
             if !digits.is_empty() {
                 return Some(format!("n = {digits}"));
             }
         }
     }
     None
+}
+
+/// Read a count immediately before a role noun, tolerating up to two plain
+/// modifier words such as "180 shift workers" or "120 older adults". Stopwords
+/// and non-alphabetic tokens end the walk so unrelated nearby numbers (years,
+/// section labels) are never mistaken for sample sizes.
+fn digits_before_role(head: &str) -> String {
+    let mut offset = head.len();
+    let mut words = 0usize;
+    while words < 2 {
+        let trimmed = head[..offset].trim_end_matches([' ', '\t']);
+        if trimmed.is_empty()
+            || !trimmed.ends_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '-')
+        {
+            return String::new();
+        }
+        let word_start = trimmed
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| !ch.is_ascii_alphanumeric() && *ch != '-')
+            .map(|(index, ch)| index + ch.len_utf8())
+            .unwrap_or(0);
+        let word = &trimmed[word_start..];
+        if word.chars().all(|ch| ch.is_ascii_digit()) {
+            return word.to_string();
+        }
+        if !word.chars().all(|ch| ch.is_ascii_alphabetic() || ch == '-') {
+            return String::new();
+        }
+        if is_role_stopword(word) {
+            return String::new();
+        }
+        words += 1;
+        offset = word_start;
+    }
+    // The token before the modifiers must be a standalone count.
+    trailing_ascii_digits(&head[..offset])
+}
+
+fn trailing_ascii_digits(text: &str) -> String {
+    let trimmed = text.trim_end_matches([' ', '\t']);
+    trimmed
+        .chars()
+        .rev()
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
+fn is_role_stopword(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "the"
+            | "of"
+            | "in"
+            | "on"
+            | "at"
+            | "to"
+            | "for"
+            | "with"
+            | "from"
+            | "by"
+            | "and"
+            | "or"
+            | "we"
+            | "they"
+            | "were"
+            | "was"
+            | "are"
+            | "is"
+            | "study"
+            | "trial"
+            | "cohort"
+            | "group"
+            | "groups"
+    )
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -2124,7 +2195,16 @@ mod tests {
             extract_sample("A cohort of 300 patients was followed."),
             Some("n = 300".to_string())
         );
+        assert_eq!(
+            extract_sample("We used a randomized controlled trial of 180 shift workers."),
+            Some("n = 180".to_string())
+        );
+        assert_eq!(
+            extract_sample("We enrolled 120 older adults."),
+            Some("n = 120".to_string())
+        );
         assert_eq!(extract_sample("No numeric detail here."), None);
+        assert_eq!(extract_sample("In 2023, patients were enrolled."), None);
     }
 
     #[test]
