@@ -46,6 +46,7 @@ import com.sciark.android.ui.LanUiState
 import com.sciark.android.ui.TraceUiState
 import com.sciark.android.ui.VcsUiState
 import com.sciark.android.ui.LiteratureUiState
+import com.sciark.android.ui.LongformUiState
 import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.UpdateUiState
 import com.sciark.android.ui.WorkspaceState
@@ -112,6 +113,8 @@ fun WorkspaceScreen(
     onEditorSelectSection: (String) -> Unit,
     vcs: VcsUiState,
     onVcsRefresh: () -> Unit,
+    longform: LongformUiState,
+    onLongformRefresh: () -> Unit,
     onSelectModule: (String) -> Unit,
     onBack: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
@@ -198,6 +201,8 @@ fun WorkspaceScreen(
                 onEditorSelectSection = onEditorSelectSection,
                 vcs = vcs,
                 onVcsRefresh = onVcsRefresh,
+                longform = longform,
+                onLongformRefresh = onLongformRefresh,
                 onLiteratureQueryChange = onLiteratureQueryChange,
                 onToggleLiteratureSource = onToggleLiteratureSource,
                 onLiteratureLimitChange = onLiteratureLimitChange,
@@ -347,6 +352,8 @@ private fun ModuleBody(
     onEditorSelectSection: (String) -> Unit,
     vcs: VcsUiState,
     onVcsRefresh: () -> Unit,
+    longform: LongformUiState,
+    onLongformRefresh: () -> Unit,
     onLiteratureQueryChange: (String) -> Unit,
     onToggleLiteratureSource: (String) -> Unit,
     onLiteratureLimitChange: (Int) -> Unit,
@@ -468,6 +475,11 @@ private fun ModuleBody(
             onRefresh = onVcsRefresh,
         )
 
+        WorkModules.longform.id -> LongformScreen(
+            state = longform,
+            onRefresh = onLongformRefresh,
+        )
+
         else -> PlannedModule(module)
     }
 }
@@ -583,6 +595,7 @@ private fun nextStep(module: WorkModule): String = when (module.id) {
     WorkModules.analysis.id -> "M8 只读展示 analysis.list / coverage / get：规则运行、模型精修与保存由桌面端完成。"
     WorkModules.editor.id -> "M9 只读展示 editor.diagnostics / listSuggestions / provenance：建议生成、接受/拒绝与正文写回由桌面端完成。"
     WorkModules.vcs.id -> "M10 只读展示 vcs.status / log / events：仓库初始化、提交、差异与恢复由桌面端完成。"
+    WorkModules.longform.id -> "M11 只读展示 longform.get / progress / digests：蓝图生成、章节推进与摘要写入由桌面端完成。"
     else -> "该模块将在后续里程碑接入。"
 }
 
@@ -633,9 +646,7 @@ private fun SettingsModule(
         onEditorChange = onAiEditorChange,
         onSave = onAiSave,
         onReload = onAiReload,
-        onKeyDraftChange = onAiKeyDraftChange,
-        onSaveKey = onAiSaveKey,
-        onClearKey = onAiClearKey,
+        onBeginTokenDance = { null },
         onTest = onAiTest,
     )
 

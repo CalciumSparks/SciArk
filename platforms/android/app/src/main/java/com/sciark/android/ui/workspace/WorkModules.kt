@@ -20,6 +20,7 @@ enum class ModuleStatus(val label: String) {
     M8_ACTIVE("M8 可用"),
     M9_ACTIVE("M9 可用"),
     M10_ACTIVE("M10 可用"),
+    M11_ACTIVE("M11 可用"),
     PLANNED("规划中"),
     SETTINGS("本地设置"),
 }
@@ -133,6 +134,15 @@ object WorkModules {
         status = ModuleStatus.M10_ACTIVE,
     )
 
+    val longform = WorkModule(
+        id = "longform",
+        code = "M11",
+        title = "长文规划",
+        shortTitle = "规划",
+        description = "LG-1 长文蓝图、章节引用合同与计划进度：卷、章节、字数目标、证据预算与章节摘要；只读，规划生成与写作在桌面端完成",
+        status = ModuleStatus.M11_ACTIVE,
+    )
+
     val all: List<WorkModule> = listOf(
         overview,
         literature,
@@ -145,6 +155,7 @@ object WorkModules {
         analysis,
         editor,
         vcs,
+        // 0.22: longform left the Android navigation; generation and planning are Windows-only.
         settings,
     )
 

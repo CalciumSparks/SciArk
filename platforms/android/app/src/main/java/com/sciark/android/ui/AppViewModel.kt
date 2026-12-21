@@ -6,8 +6,10 @@ import android.content.Context
 import com.sciark.android.data.AiChatMessage
 import com.sciark.android.data.AiClient
 import com.sciark.android.data.AiClientException
+import com.sciark.android.data.AiKeyBinding
 import com.sciark.android.data.AiKeyException
 import com.sciark.android.data.AiKeyStore
+import com.sciark.android.data.TokenDanceOAuth
 import com.sciark.android.data.AiRefinement
 import com.sciark.android.data.AiRefinementException
 import com.sciark.android.data.AiSettingsEditor
@@ -56,6 +58,9 @@ import com.sciark.android.data.EditorDiagnosticsResult
 import com.sciark.android.data.EditorSuggestion
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
+import com.sciark.android.data.LongformBlueprint
+import com.sciark.android.data.LongformDigest
+import com.sciark.android.data.LongformProgress
 import com.sciark.android.data.NewProjectDraft
 import com.sciark.android.data.PaperAnnotation
 import com.sciark.android.data.PdfFiles
@@ -66,6 +71,7 @@ import com.sciark.android.data.VcsCommitEntry
 import com.sciark.android.data.VcsEvent
 import com.sciark.android.data.VcsStatus
 import com.sciark.android.data.ProjectRepository
+import com.sciark.android.data.ProjectFileImport
 import com.sciark.android.data.UpdateRules
 import com.sciark.android.BuildConfig
 import com.sciark.android.data.LanAndroidStores
@@ -135,6 +141,9 @@ private const val CAMPUS_SEARCH_DEBOUNCE_MS: Long = 350L
 /** M4.1 密钥库不可用时的中文提示：绝不退化为明文保存。 */
 private const val AI_KEY_UNAVAILABLE =
     "系统密钥库（Android Keystore）不可用，无法安全保存 AI 密钥；为避免泄露，不会改用明文保存。"
+
+/** Legacy AI settings use one logical profile id; keys stay bound to its saved origin as well. */
+private const val LEGACY_AI_PROFILE_ID = "legacy-ai"
 
 /** M4.3 账号标签邮箱：与 `lan.saveAccount` 的校验规则一致。 */
 private val EMAIL_PATTERN = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
@@ -247,7 +256,17 @@ class AppViewModel(
 
     /** M10：版本历史（status + log + events）整体加载的响应令牌。 */
     private var vcsLoadToken: Int = 0
+
+    /** M11：长文规划（get + progress + digests）整体加载的响应令牌。 */
+    private var longformLoadToken: Int = 0
     private var lanSummaryToken: Int = 0
+
+    /** 0.22: stale search / import / AI responses are dropped after a project switch. */
+    private var literatureToken: Int = 0
+    private var importToken: Int = 0
+    private var campusAiToken: Int = 0
+    /** Back requested while an autosave is still running: leave only after a clean save. */
+    private var leaveAfterSave: Boolean = false
 
     /** M4.3：发现结果按 deviceId 去重并在 15 秒后过期；只在协作页前台时运行。 */
     private val lanPeerRegistry = LanPeerRegistry()
@@ -282,46 +301,101 @@ class AppViewModel(
         }
     }
 
-    fun openProject(project: ProjectSummary) {
-        // 排版能力是内核级状态，换项目时沿用已有结果，避免重复探测与状态闪烁。
-        val typeset = _state.value.writing.typeset
-        // 模板目录是内核级只读数据，同样跨项目复用；对话框本身关闭。
-        val templates = _state.value.writing.templates.copy(open = false, error = null)
-        cancelAutosave()
-        _state.value = _state.value.copy(
-            workspace = WorkspaceState(
-                project = project,
-                moduleId = WorkModules.overview.id,
-            ),
-            // 换项目时清空上一次检索结果与文献库，避免把 A 项目的文献导入或展示到 B 项目。
-            literature = _state.value.literature.copy(
+    private fun bumpProjectGenerations() {
+        literatureToken += 1
+        importToken += 1
+        campusAiToken += 1
+        libraryLoadToken += 1
+        writingLoadToken += 1
+        pdfLoadToken += 1
+        annotationLoadToken += 1
+        versionsLoadToken += 1
+        citationsLoadToken += 1
+        citationNodesLoadToken += 1
+        bibliographyLoadToken += 1
+        jobsToken += 1
+        lanLoadToken += 1
+        lanSummaryToken += 1
+        traceLoadToken += 1
+        fullTextLoadToken += 1
+        analysisLoadToken += 1
+        editorLoadToken += 1
+        editorSectionToken += 1
+        vcsLoadToken += 1
+        longformLoadToken += 1
+    }
+
+    /** Single reset path for project switching/creation: every project-scoped slice is replaced. */
+    private fun enterProjectState(
+        current: AppUiState,
+        project: ProjectSummary,
+        notice: String? = current.notice,
+    ): AppUiState {
+        val typeset = current.writing.typeset
+        val templates = current.writing.templates.copy(open = false, error = null)
+        return current.copy(
+            workspace = WorkspaceState(project = project, moduleId = WorkModules.overview.id),
+            newProjectOpen = false,
+            campusBrowser = null,
+            literature = current.literature.copy(
+                query = "",
+                selectedSourceIds = current.literature.selectedSourceIds,
+                searching = false,
                 result = null,
                 selectedIndexes = emptySet(),
                 error = null,
+                importing = false,
                 importError = null,
             ),
             library = PapersLibraryUiState(projectId = project.id),
-            writing = WritingUiState(
-                projectId = project.id,
-                typeset = typeset,
-                templates = templates,
-            ),
-            // 校园浏览器属于上一个工作区，换项目时关闭，避免把 A 项目的页面提取结果导入 B 项目。
-            campusBrowser = null,
-            // M4.2：任务记录按项目隔离；换项目立即清空，进入模块时再向内核读取。
+            pdfImport = PdfImportUiState(),
+            risImport = RisImportUiState(),
+            pdfPreview = PdfPreviewUiState(),
+            writing = WritingUiState(projectId = project.id, typeset = typeset, templates = templates),
             jobs = JobsUiState(projectId = project.id),
-            // M7：全文记录同样按项目隔离，换项目清空，进入模块时再读取。
             fullText = FullTextUiState(projectId = project.id),
-            // M8：结构化分析与覆盖报告按项目隔离，换项目清空后重新读取。
             analysis = AnalysisUiState(projectId = project.id),
-            // M9：写作诊断按项目隔离，进入模块时再读取草稿、诊断、建议与溯源。
             editor = EditorUiState(projectId = project.id),
-            // M10：版本历史按项目隔离；仓库状态、提交与事件在进入模块时再读取。
             vcs = VcsUiState(projectId = project.id),
+            longform = LongformUiState(projectId = project.id),
+            campus = current.campus.copy(
+                schoolQuery = "",
+                searching = false,
+                searched = false,
+                total = 0,
+                schools = emptyList(),
+                searchError = null,
+                applyError = null,
+                clearConfirmOpen = false,
+                clearError = null,
+            ),
+            notice = notice,
         )
+    }
+
+    fun openProject(project: ProjectSummary) {
+        cancelAutosave()
+        leaveAfterSave = false
+        bumpProjectGenerations()
+        _state.value = enterProjectState(_state.value, project)
         loadStoredPapers(project.id)
         loadDrafts(project.id)
         loadTypesetStatus()
+    }
+
+    /** Called by the companion after projects.update so the workspace title/meta and launcher list stay in sync. */
+    fun replaceProject(project: ProjectSummary) {
+        val current = _state.value
+        val workspace = current.workspace ?: return
+        if (workspace.project.id != project.id) return
+        val projects = current.launch.projects
+            .map { if (it.id == project.id) project else it }
+            .distinctBy { it.id }
+            .sortedByDescending { it.updatedAt }
+        _state.value = current.copy(
+            workspace = workspace.copy(project = project),
+            launch = current.launch.copy(projects = projects),
+        )
     }
 
     fun openProjectById(id: String, fallback: ProjectSummary? = null) {
@@ -340,23 +414,27 @@ class AppViewModel(
         }
     }
 
-    /** 本项目文件是 SciArk 项目 JSON（ProjectSummary 形状），可直接导入工作区。 */
+    /** 本项目文件是 SciArk 项目 JSON（ProjectSummary 形状）：限 512 KiB，在工作线程解析。 */
     fun openProjectFile(content: String) {
         viewModelScope.launch {
-            val project = runCatching {
-                CoreContract.json.decodeFromString(ProjectSummary.serializer(), content)
-            }.getOrNull()
-            if (project == null) {
-                _state.value = _state.value.copy(notice = "无法读取项目文件：不是有效的 SciArk 项目 JSON")
+            val project = try {
+                withContext(Dispatchers.IO) { ProjectFileImport.decode(content) }
+            } catch (failure: Exception) {
+                _state.value = _state.value.copy(
+                    notice = failure.message ?: "无法读取项目文件：不是有效的 SciArk 项目 JSON",
+                )
                 return@launch
             }
-            runCatching {
+            val opened = runCatching {
                 withContext(Dispatchers.IO) { repository.openProject(project.id) }
-            }.onFailure {
+            }
+            if (opened.isFailure) {
                 // 外部项目文件可能来自其他设备，DemoCore 里没有对应记录；以文件内容为准进入工作区。
                 _state.value = _state.value.copy(
                     notice = "已打开项目文件「${project.title}」（内存预览，未写入项目库）",
                 )
+            } else {
+                _state.value = _state.value.copy(notice = null)
             }
             openProject(project)
         }
@@ -368,28 +446,19 @@ class AppViewModel(
             runCatching {
                 withContext(Dispatchers.IO) { repository.createProject(draft) }
             }.onSuccess { project ->
-                val projects = (_state.value.launch.projects + project)
+                val current = _state.value
+                val projects = (current.launch.projects + project)
                     .distinctBy { it.id }
                     .sortedByDescending { it.updatedAt }
-                val typeset = _state.value.writing.typeset
-                val templates = _state.value.writing.templates.copy(open = false, error = null)
                 cancelAutosave()
-                _state.value = _state.value.copy(
+                leaveAfterSave = false
+                bumpProjectGenerations()
+                val base = current.copy(
                     creating = false,
-                    launch = _state.value.launch.copy(projects = projects),
-                    workspace = WorkspaceState(
-                        project = project,
-                        moduleId = WorkModules.overview.id,
-                    ),
-                    library = PapersLibraryUiState(projectId = project.id),
-                    writing = WritingUiState(
-                        projectId = project.id,
-                        typeset = typeset,
-                        templates = templates,
-                    ),
-                    jobs = JobsUiState(projectId = project.id),
-                    notice = "项目「${project.title}」已创建",
+                    newProjectOpen = false,
+                    launch = current.launch.copy(projects = projects),
                 )
+                _state.value = enterProjectState(base, project, "项目「${project.title}」已创建")
                 // 新课题理论上没有文献与草稿，仍向内核读取一次，保持“真实数据、不臆造”的约定。
                 loadStoredPapers(project.id)
                 loadDrafts(project.id)
@@ -403,13 +472,52 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Leaving a workspace never silently drops pending autosave: dirty/saving drafts are
+     * flushed first and navigation completes only after a clean save. Failures keep the user here.
+     */
     fun backToLaunch() {
+        if (_state.value.workspace == null) {
+            finishBackToLaunch()
+            return
+        }
+        val writing = _state.value.writing
+        val editor = writing.editor
+        if (writing.restoring) {
+            showNotice("正在恢复历史版本，请稍候")
+            return
+        }
+        if (writing.saving) {
+            leaveAfterSave = true
+            return
+        }
+        if (editor != null && editor.dirty) {
+            leaveAfterSave = true
+            saveDraft()
+            if (_state.value.writing.saving) return
+            // Validation failed (for example blank title): stay and show the save error.
+            leaveAfterSave = false
+            return
+        }
+        finishBackToLaunch()
+    }
+
+    private fun finishBackToLaunch() {
+        leaveAfterSave = false
         cancelAutosave()
         _state.value = _state.value.copy(
             workspace = null,
             newProjectOpen = false,
             campusBrowser = null,
         )
+    }
+
+    private fun maybeFinishLeaveAfterSave() {
+        if (!leaveAfterSave) return
+        val writing = _state.value.writing
+        if (writing.saving || writing.restoring) return
+        if (writing.editor?.dirty == true) return
+        finishBackToLaunch()
     }
 
     fun openNewProject() {
@@ -476,6 +584,10 @@ class AppViewModel(
         if (moduleId == WorkModules.vcs.id) {
             // M10：版本历史只读；初始化、提交、差异与恢复在桌面端完成。
             loadVcs()
+        }
+        if (moduleId == WorkModules.longform.id) {
+            // M11：长文规划只读；蓝图生成、章节推进与摘要写入在桌面端完成。
+            loadLongform()
         }
     }
 
@@ -913,6 +1025,76 @@ class AppViewModel(
             status = status,
             commits = log.getOrNull()?.commits.orEmpty(),
             events = events.getOrNull()?.events.orEmpty(),
+            warnings = warnings,
+        )
+    }
+
+    /**
+     * M11：读取长文蓝图、计划进度与章节摘要。
+     *
+     * `longform.get` 在课题还没有规划时返回 null 蓝图，这不是失败；progress 的 built=false
+     * 同样如实展示。digests 的失败按条件退化为提示，不拖垮整页。
+     */
+    fun loadLongform(force: Boolean = false) {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val current = _state.value.longform
+        if (current.loading && !force) return
+        if (!force && current.loaded && current.projectId == projectId) return
+        longformLoadToken += 1
+        val token = longformLoadToken
+        _state.value = _state.value.copy(
+            longform = current.copy(projectId = projectId, loading = true, error = null),
+        )
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { loadLongformBundle(projectId) }
+            }
+            if (token != longformLoadToken) return@launch
+            result.onSuccess { bundle ->
+                _state.value = _state.value.copy(
+                    longform = LongformUiState(
+                        projectId = projectId,
+                        blueprint = bundle.blueprint,
+                        progress = bundle.progress,
+                        digests = bundle.digests,
+                        loaded = true,
+                        error = bundle.warnings.joinToString("；").ifEmpty { null },
+                    ),
+                )
+            }.onFailure { failure ->
+                // 蓝图与进度都读不到时保留空状态并如实展示原因，绝不伪造计划。
+                _state.value = _state.value.copy(
+                    longform = LongformUiState(
+                        projectId = projectId,
+                        loaded = false,
+                        error = describe(failure),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** M11：并发取 blueprint + progress + digests；摘要失败退化为提示。 */
+    private suspend fun loadLongformBundle(projectId: String): LongformBundle = coroutineScope {
+        val blueprintResult = async { repository.longformGet(projectId) }
+        val progressResult = async { repository.longformProgress(projectId) }
+        val digestsResult = async {
+            runCatching { repository.longformDigests(projectId, CoreContract.DEFAULT_LONGFORM_DIGEST_LIMIT) }
+        }
+        val blueprint = blueprintResult.await()
+        val progress = progressResult.await()
+        val digests = digestsResult.await()
+        val warnings = buildList {
+            val digestFailure = digests.exceptionOrNull()
+            if (digestFailure != null) {
+                add("章节摘要读取失败：${describe(digestFailure)}")
+            }
+        }
+        LongformBundle(
+            blueprint = blueprint.blueprint,
+            progress = progress,
+            digests = digests.getOrNull()?.digests.orEmpty(),
             warnings = warnings,
         )
     }
@@ -1554,6 +1736,7 @@ class AppViewModel(
         }
         reconcileCampusSession()
         val allowlist = campusAllowlist()
+        campusAiToken += 1
         _state.value = _state.value.copy(
             campusBrowser = CampusBrowserUiState(
                 url = url,
@@ -1569,6 +1752,7 @@ class AppViewModel(
     }
 
     fun closeCampusBrowser() {
+        campusAiToken += 1
         _state.value = _state.value.copy(campusBrowser = null)
     }
 
@@ -1587,6 +1771,7 @@ class AppViewModel(
 
     fun markCampusProbeStarted() {
         val browser = _state.value.campusBrowser ?: return
+        campusAiToken += 1
         _state.value = _state.value.copy(
             campusBrowser = browser.copy(
                 probing = true,
@@ -1777,7 +1962,7 @@ class AppViewModel(
                         settings = settings,
                         editor = AiSettingsEditor.from(settings),
                         loadError = null,
-                        hasKey = aiKeyConfigured(),
+                        hasKey = aiKeyConfigured(settings.baseUrl),
                     ),
                 )
             }.onFailure { failure ->
@@ -1821,7 +2006,8 @@ class AppViewModel(
                         saving = false,
                         settings = saved,
                         editor = AiSettingsEditor.from(saved),
-                        saveNotice = "已保存 AI 设置；API Key 不会发给共享内核。",
+                        hasKey = aiKeyConfigured(saved.baseUrl),
+                        saveNotice = "已保存 AI 设置；API Key 不会发给共享内核，且仅绑定保存密钥时的服务 origin，地址变更后需重新保存。",
                     ),
                 )
             }.onFailure { failure ->
@@ -1841,6 +2027,83 @@ class AppViewModel(
         )
     }
 
+    fun beginAiTokenDanceOAuth(): String? {
+        val ai = _state.value.ai
+        if (!ai.settings.baseUrl.trimEnd('/').equals(TokenDanceOAuth.BASE_URL, ignoreCase = true)) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = "先保存 TokenDance 网关设置，再连接账户。"))
+            return null
+        }
+        return runCatching { TokenDanceOAuth.createAuthorization() }
+            .onSuccess { auth ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        tokenDanceVerifier = auth.verifier,
+                        tokenDanceCodeDraft = "",
+                        keyError = null,
+                        keyNotice = "已打开 TokenDance 授权页。授权完成后复制授权码并返回此处。",
+                    ),
+                )
+            }
+            .onFailure { failure ->
+                _state.value = _state.value.copy(ai = ai.copy(keyError = "创建 TokenDance 授权请求失败：${describe(failure)}"))
+            }
+            .getOrNull()?.url
+    }
+
+    fun updateAiTokenDanceCodeDraft(value: String) {
+        _state.value = _state.value.copy(
+            ai = _state.value.ai.copy(tokenDanceCodeDraft = value, keyError = null, keyNotice = null),
+        )
+    }
+
+    fun exchangeAiTokenDanceCode() {
+        val ai = _state.value.ai
+        if (ai.tokenDanceBusy) return
+        val verifier = ai.tokenDanceVerifier
+        if (verifier.isNullOrBlank()) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = "授权流程已失效，请重新连接 TokenDance。"))
+            return
+        }
+        val code = ai.tokenDanceCodeDraft.trim()
+        if (code.isEmpty()) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = "请粘贴 TokenDance 授权码。"))
+            return
+        }
+        val store = aiKeyStore
+        if (store == null) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = AI_KEY_UNAVAILABLE))
+            return
+        }
+        if (!ai.settings.baseUrl.trimEnd('/').equals(TokenDanceOAuth.BASE_URL, ignoreCase = true)) {
+            _state.value = _state.value.copy(ai = ai.copy(keyError = "当前旧版 AI 设置不是 TokenDance 网关，请先保存 TokenDance 设置。"))
+            return
+        }
+        _state.value = _state.value.copy(ai = ai.copy(tokenDanceBusy = true, keyError = null, keyNotice = null))
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val key = TokenDanceOAuth.exchangeCode(code, verifier)
+                    store.saveBinding(LEGACY_AI_PROFILE_ID, ai.settings.baseUrl, key)
+                }
+            }.onSuccess {
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(
+                        tokenDanceBusy = false,
+                        tokenDanceVerifier = null,
+                        tokenDanceCodeDraft = "",
+                        hasKey = true,
+                        keyError = null,
+                        keyNotice = "TokenDance 已连接，密钥已使用 Android Keystore 加密保存。",
+                    ),
+                )
+            }.onFailure { failure ->
+                _state.value = _state.value.copy(
+                    ai = _state.value.ai.copy(tokenDanceBusy = false, keyError = "TokenDance 授权失败：${describe(failure)}"),
+                )
+            }
+        }
+    }
+
     fun saveAiKey() {
         val ai = _state.value.ai
         if (ai.keySaving) return
@@ -1854,17 +2117,19 @@ class AppViewModel(
             _state.value = _state.value.copy(ai = ai.copy(keyError = "API Key 不能为空。"))
             return
         }
+        val baseUrl = ai.settings.baseUrl
         _state.value = _state.value.copy(ai = ai.copy(keySaving = true, keyError = null, keyNotice = null))
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { store.save(key) }
+                withContext(Dispatchers.IO) { store.saveBinding(LEGACY_AI_PROFILE_ID, baseUrl, key) }
             }.onSuccess {
                 _state.value = _state.value.copy(
                     ai = _state.value.ai.copy(
                         keySaving = false,
                         keyDraft = "",
                         hasKey = true,
-                        keyNotice = "已使用 Android Keystore（AES/GCM）加密保存 API Key。",
+                        keyNotice = "已使用 Android Keystore（AES/GCM）加密保存 API Key；仅绑定 " +
+                            AiKeyBinding.describe(LEGACY_AI_PROFILE_ID, baseUrl) + "。",
                     ),
                 )
             }.onFailure { failure ->
@@ -1886,10 +2151,14 @@ class AppViewModel(
             _state.value = _state.value.copy(ai = ai.copy(keyError = AI_KEY_UNAVAILABLE))
             return
         }
+        val baseUrl = ai.settings.baseUrl
         _state.value = _state.value.copy(ai = ai.copy(keySaving = true, keyError = null, keyNotice = null))
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { store.clear() }
+                withContext(Dispatchers.IO) {
+                    store.clearBinding(LEGACY_AI_PROFILE_ID, baseUrl)
+                    store.clear()
+                }
             }.onSuccess {
                 _state.value = _state.value.copy(
                     ai = _state.value.ai.copy(
@@ -1903,7 +2172,7 @@ class AppViewModel(
                 _state.value = _state.value.copy(
                     ai = _state.value.ai.copy(
                         keySaving = false,
-                        hasKey = aiKeyConfigured(),
+                        hasKey = aiKeyConfigured(baseUrl),
                         keyError = "清除 API Key 失败：${describe(failure)}",
                     ),
                 )
@@ -1922,8 +2191,9 @@ class AppViewModel(
         _state.value = _state.value.copy(ai = ai.copy(testing = true, test = null, testError = null))
         viewModelScope.launch {
             runCatching {
-                val key = withContext(Dispatchers.IO) { store.load() }
-                    ?: throw AiClientException("尚未配置 API Key，请先保存密钥。")
+                val key = withContext(Dispatchers.IO) {
+                    store.loadBinding(LEGACY_AI_PROFILE_ID, ai.settings.baseUrl)
+                } ?: throw AiClientException("当前服务地址尚未绑定 API Key，请先保存密钥。")
                 val result = withContext(Dispatchers.IO) {
                     aiClient.chat(
                         ai.settings,
@@ -2103,6 +2373,11 @@ class AppViewModel(
         val probe = current.probe ?: return
         val proposal = current.proposal ?: return
         if (current.aiRefining) return
+        val token = ++campusAiToken
+        val projectId = _state.value.workspace?.project?.id
+        val expectedSourceId = current.sourceId
+        val expectedPageUrl = current.pageUrl
+        val expectedProjectId = current.projectId
         if (!ai.settings.enabled) {
             _state.value = _state.value.copy(
                 campusBrowser = current.copy(aiRefineError = "AI 细化未启用：请先在设置中启用 AI 并保存。"),
@@ -2119,14 +2394,18 @@ class AppViewModel(
         )
         viewModelScope.launch {
             runCatching {
-                val key = withContext(Dispatchers.IO) { store.load() }
-                    ?: throw AiRefinementException("尚未保存 API Key：请先在设置中保存密钥。")
+                val key = withContext(Dispatchers.IO) {
+                    store.loadBinding(LEGACY_AI_PROFILE_ID, ai.settings.baseUrl)
+                } ?: throw AiRefinementException("当前服务地址尚未绑定 API Key：请先在设置中保存密钥。")
                 val reply = withContext(Dispatchers.IO) {
                     aiClient.chat(ai.settings, key, AiRefinement.messages(probe))
                 }
                 AiRefinement.apply(reply.content, probe, proposal.schema, ai.settings.model) to reply.elapsedMs
             }.onSuccess { (result, elapsedMs) ->
                 val latest = _state.value.campusBrowser ?: return@onSuccess
+                if (!isCurrentCampusRefine(token, projectId, expectedProjectId, expectedSourceId, expectedPageUrl, latest)) {
+                    return@onSuccess
+                }
                 _state.value = _state.value.copy(
                     campusBrowser = latest.copy(
                         aiRefining = false,
@@ -2137,6 +2416,9 @@ class AppViewModel(
                 )
             }.onFailure { failure ->
                 val latest = _state.value.campusBrowser ?: return@onFailure
+                if (!isCurrentCampusRefine(token, projectId, expectedProjectId, expectedSourceId, expectedPageUrl, latest)) {
+                    return@onFailure
+                }
                 _state.value = _state.value.copy(
                     campusBrowser = latest.copy(
                         aiRefining = false,
@@ -2147,8 +2429,22 @@ class AppViewModel(
         }
     }
 
-    private fun aiKeyConfigured(): Boolean =
-        runCatching { aiKeyStore?.has() == true }.getOrDefault(false)
+    /** AI refine results are accepted only for the same project, browser window and page URL. */
+    private fun isCurrentCampusRefine(
+        token: Int,
+        workspaceProjectId: String?,
+        browserProjectId: String,
+        sourceId: String,
+        pageUrl: String,
+        latest: CampusBrowserUiState,
+    ): Boolean = token == campusAiToken &&
+        _state.value.workspace?.project?.id == workspaceProjectId &&
+        latest.projectId == browserProjectId &&
+        latest.sourceId == sourceId &&
+        latest.pageUrl == pageUrl
+
+    private fun aiKeyConfigured(baseUrl: String = _state.value.ai.settings.baseUrl): Boolean =
+        runCatching { aiKeyStore?.hasBinding(LEGACY_AI_PROFILE_ID, baseUrl) == true }.getOrDefault(false)
 
     /** 把浏览器里提取到的文献收入当前课题（复用 `papers.import`）。 */
     fun importCampusExtracted() {
@@ -2215,11 +2511,13 @@ class AppViewModel(
     fun searchLiterature() {
         val literature = _state.value.literature
         if (literature.searching) return
+        val projectId = _state.value.workspace?.project?.id ?: return
         val query = literature.query.trim()
         if (query.length < 2) {
             updateLiterature { it.copy(error = "检索词至少需要 2 个字符") }
             return
         }
+        val token = ++literatureToken
         updateLiterature {
             it.copy(searching = true, error = null, result = null, selectedIndexes = emptySet())
         }
@@ -2233,10 +2531,17 @@ class AppViewModel(
                     )
                 }
             }.onSuccess { result ->
+                // Generation + project guard: a late response from project A can never paint project B.
+                if (token != literatureToken || _state.value.workspace?.project?.id != projectId) {
+                    return@onSuccess
+                }
                 updateLiterature {
                     it.copy(searching = false, result = result, selectedIndexes = emptySet())
                 }
             }.onFailure { failure ->
+                if (token != literatureToken || _state.value.workspace?.project?.id != projectId) {
+                    return@onFailure
+                }
                 updateLiterature {
                     it.copy(searching = false, error = "检索失败：${describe(failure)}")
                 }
@@ -2283,6 +2588,8 @@ class AppViewModel(
             updateLiterature { it.copy(importError = "请先选择要收入课题的文献") }
             return
         }
+        val token = ++importToken
+        val searchToken = literatureToken
         updateLiterature { it.copy(importing = true, importError = null) }
         viewModelScope.launch {
             runCatching {
@@ -2290,19 +2597,27 @@ class AppViewModel(
                     repository.importPapers(workspace.project.id, records)
                 }
             }.onSuccess { imported ->
-                updateLiterature { it.copy(importing = false, selectedIndexes = emptySet()) }
-                if (_state.value.workspace?.project?.id == workspace.project.id) {
-                    _state.value = _state.value.copy(
-                        notice = if (imported.duplicates > 0) {
-                            "已收入 ${imported.imported} 篇文献，跳过 ${imported.duplicates} 篇重复记录"
-                        } else {
-                            "已收入 ${imported.imported} 篇文献"
-                        },
-                    )
-                    // 收入成功后重新读取 `papers.list`，让雷达显示课题内真实总篇数与题录。
-                    loadStoredPapers(workspace.project.id, force = true)
+                if (token != importToken || searchToken != literatureToken ||
+                    _state.value.workspace?.project?.id != workspace.project.id
+                ) {
+                    return@onSuccess
                 }
+                updateLiterature { it.copy(importing = false, selectedIndexes = emptySet()) }
+                _state.value = _state.value.copy(
+                    notice = if (imported.duplicates > 0) {
+                        "已收入 ${imported.imported} 篇文献，跳过 ${imported.duplicates} 篇重复记录"
+                    } else {
+                        "已收入 ${imported.imported} 篇文献"
+                    },
+                )
+                // 收入成功后重新读取 `papers.list`，让雷达显示课题内真实总篇数与题录。
+                loadStoredPapers(workspace.project.id, force = true)
             }.onFailure { failure ->
+                if (token != importToken || searchToken != literatureToken ||
+                    _state.value.workspace?.project?.id != workspace.project.id
+                ) {
+                    return@onFailure
+                }
                 updateLiterature {
                     it.copy(importing = false, importError = "导入失败：${describe(failure)}")
                 }
@@ -3497,7 +3812,9 @@ class AppViewModel(
                     },
                 )
                 if (editedMeanwhile) scheduleAutosave()
+                maybeFinishLeaveAfterSave()
             }.onFailure { failure ->
+                leaveAfterSave = false
                 if (!isCurrentWriting(workspace.project.id, writingLoadToken)) return@onFailure
                 _state.value = _state.value.copy(
                     writing = _state.value.writing.copy(
@@ -3609,7 +3926,9 @@ class AppViewModel(
             )
             // 自动保存期间若又有输入，重新排队下一轮。
             if (editedMeanwhile) scheduleAutosave()
+            maybeFinishLeaveAfterSave()
         }.onFailure { failure ->
+            leaveAfterSave = false
             if (token != autosaveToken || !isCurrentWriting(projectId, writingLoadToken)) {
                 return@onFailure
             }
@@ -3779,6 +4098,42 @@ class AppViewModel(
             ),
         )
         viewModelScope.launch {
+            // Restoring must not lose unsaved editor text: persist it before the pre-restore snapshot,
+            // otherwise the snapshot (and the later restore) would capture stale database content.
+            if (editor.dirty) {
+                val savedBeforeRestore = runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.saveDraft(projectId, WritingDrafts.toSaveRequest(editor))
+                    }
+                }
+                if (!isCurrentWriting(projectId, token)) return@launch
+                val savedDocument = savedBeforeRestore.getOrNull()
+                if (savedDocument == null) {
+                    val current = _state.value.writing
+                    _state.value = _state.value.copy(
+                        writing = current.copy(
+                            restoring = false,
+                            versions = current.versions.copy(
+                                restoring = false,
+                                restoreError = "恢复前保存未保存修改失败，已取消恢复：${
+                                    describe(savedBeforeRestore.exceptionOrNull() ?: IllegalStateException("unknown"))
+                                }",
+                            ),
+                        ),
+                    )
+                    if (current.editor?.dirty == true) scheduleAutosave()
+                    return@launch
+                }
+                val current = _state.value.writing
+                if (current.editor == editor) {
+                    _state.value = _state.value.copy(
+                        writing = current.copy(
+                            editor = WritingDrafts.applySaved(editor, savedDocument),
+                            lastSavedAt = savedDocument.updatedAt,
+                        ),
+                    )
+                }
+            }
             val snapshotResult = runCatching {
                 withContext(Dispatchers.IO) {
                     repository.snapshotDraft(
@@ -5445,6 +5800,8 @@ data class AppUiState(
     val editor: EditorUiState = EditorUiState(),
     /** M10：课题本地版本库状态、提交记录与版本事件（只读）。 */
     val vcs: VcsUiState = VcsUiState(),
+    /** M11：长文蓝图、计划进度与章节摘要（只读）。 */
+    val longform: LongformUiState = LongformUiState(),
 )
 
 data class LaunchUiState(
@@ -5706,6 +6063,32 @@ private data class VcsBundle(
     val status: VcsStatus,
     val commits: List<VcsCommitEntry> = emptyList(),
     val events: List<VcsEvent> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+/**
+ * M11 LG-1 长文规划的界面状态。
+ *
+ * [blueprint] 来自 `longform.get`（课题未规划时为 null），[progress] 来自
+ * `longform.progress`（未建蓝图时 built=false），[digests] 来自 `longform.digests`；
+ * [error] 同时承载整页失败与摘要的局部失败说明。Android 只读：不生成蓝图、不推进章节、
+ * 不写摘要。
+ */
+data class LongformUiState(
+    val projectId: String = "",
+    val blueprint: LongformBlueprint? = null,
+    val progress: LongformProgress? = null,
+    val digests: List<LongformDigest> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+)
+
+/** M11：一次加载的结果包，只用于把 IO 结果送回主线程组装状态。 */
+private data class LongformBundle(
+    val blueprint: LongformBlueprint?,
+    val progress: LongformProgress,
+    val digests: List<LongformDigest> = emptyList(),
     val warnings: List<String> = emptyList(),
 )
 

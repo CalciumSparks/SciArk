@@ -1,6 +1,39 @@
-# SciArk Android（M1–M4.1，含 M2.2 PDF、M2.3a RIS 导入与 M2.4/M2.5 校园联动）
+# SciArk Android 0.22.0（伴侣客户端 · 案头 / 发现 / 研读 / 成稿 / 模型与设置）
 
-SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。
+SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。当前版本 **0.22.0 / versionCode 10**。
+
+## 0.22.0 伴侣客户端
+
+0.22 把 Android 从「Windows 全功能镜像 + 13 模块横向 chip 条」改为 **Windows 全流程 + Android 伴侣**。重负载（本地大模型、长文生成、Tectonic/LaTeX 编译、计算任务、版式 CNN）留在 Windows；Android 负责轻量的捕获、研读、证据审阅、带引用问答与短稿修订。
+
+底部五个空间取代旧的 13 模块导航（旧屏幕文件保留用于兼容/次要入口，不再出现在主导航）：
+
+- **案头**：通过 `projects.update` 编辑标题、领域、研究问题、摘要、研究阶段/类型；展示来自真实内核响应的文献、证据卡、断言关联、修订与段落索引指标，并给出下一步入口。
+- **发现**：复用现有文献雷达与校园浏览流程——跨源检索、收入当前课题、文献库、SAF PDF/RIS 导入、PDF 预览/标注与校园浏览器入口都保留在这里（作为次要完整流程）。
+- **研读**：`search.query` 在当前项目原文段落中检索；`index.status` / `index.sync` 显示与同步索引；`evidence.create/list/update/delete/revalidate` 管理证据卡（摘录、备注、标签、active/stale 状态，均来自内核真实响应）。
+- **成稿**：结构化文稿编辑器（`document.get/apply/patchSection/history/restore`）。标题、章节集合或 LaTeX 元数据变化走 `document.apply`，普通正文/章节标题 900 ms 防抖后走 `document.patchSection`，每次携带 `baseRevision` 做 CAS；冲突（内核 `conflict`）时保留本地文本并显示「重新载入最新版本」，绝不覆盖。待保存内容在应用 ON_STOP、离开工作区、打开恢复前都会先写入；恢复前先把当前未保存修改保存成新修订，`document.restore` 只追加新修订。保留轻量章节新增、修订历史/恢复确认、`editor.listSuggestions/editor.decide` 的接受/拒绝（接受后经 `document.apply kind=accept` 追加修订），以及 `claims.list/claims.decide` 的接受/拒绝。
+- **模型与设置**：`models.profiles.get/save/delete` 管理非机密模型配置（chat / embedding / rerank / layout，openai / local-onnx）。配置与模型选择不包含密钥。旧版 `ai.settings/ai.saveSettings` 的校园页面细化设置保留为可折叠的次要入口。
+
+### Copilot（案头 / 研读 / 成稿 的问 Copilot 按钮）
+
+1. 输入问题，先在当前项目上执行 `search.query`（top 8 候选）。
+2. 没有命中时明确显示「未发现相关原文段落」，**不向任何外部服务发送**；没有启用的 chat 配置或该 profile+origin 未绑定密钥时也明确报错且不发送。
+3. 有命中时弹出出站确认对话框：列出目标 Base URL + `/chat/completions`、profile/model/origin、问题与将发送的段落清单/字符数。提示词只包含用户问题与至多 5 条、单条 ≤1200 字符、合计 ≤5000 字符的命中段落，不发送文稿、未命中段落、文献库或项目档案；API Key 只作为请求头。
+4. 确认后才由客户端直连用户配置的 OpenAI 兼容 chat 端点（`AiClient`，HTTPS 除外仅 loopback，响应体最多 1 MiB）。回答显示在对话框中并解析有效的 `[S#]` 引用；若无有效引用会提醒核对原文。每次请求绑定 generation/copilot token，关闭对话框或切项目后的迟到响应会被丢弃。
+
+### 密钥与端点安全
+
+- `EndpointPolicy` 统一要求 HTTPS，仅 `localhost` / `127.0.0.1` / `[::1]` 允许 http://；拒绝带用户名/密码、查询或片段的 Base URL。保存模型配置（`ModelProfileRules`）、旧版 AI 设置与 `AiClient` 发起请求前都会校验。
+- 新模型的 API Key 使用 Android Keystore（AES/GCM）加密后按 **profile id + 规范化 origin** 分槽保存（`AiKeyStore.saveBinding/hasBinding/loadBinding/clearBinding`，存储键为 SHA-256(profile+origin)）。修改主机、端口或 profile 后旧密钥不会复用；旧版 AI 设置同样以 `legacy-ai @ origin` 绑定。密钥不进入 UI 状态之外的内核、配置 JSON 或日志。
+- `AiClient` 对成功/错误响应体做硬上限（默认 1 MiB）读取；明文远端 http 在联网前拒绝。旧版 AI 设置的服务商下拉使用 `AiSettingsRules.applyProviderSelection`，切换服务商时同步替换该服务商的 Base URL 与模型默认值。
+- 默认服务商为 TokenDance。选择 TokenDance 网关后可使用授权码 + S256 PKCE 连接账户，授权码由用户从浏览器复制回应用。TokenDance 请求带 `X-App-URL` 归因头，并根据 `TokenDance-Recovery-Action` 显示余额、密钥或周期额度恢复提示。
+
+### 数据层与状态修复
+
+- 新增 DTO 与参数构造：`data/WorkspaceContracts.kt`、`CoreContract`（projects.update、document.*、revisions.*、index.*、search.query、evidence.*、claims.*、models.profiles.*、editor.decide）与 `ProjectRepository` 对应方法。DemoCore 对未实现的新能力诚实返回 `unsupported`（`projects.update` 与内存项目更新除外），不伪造文稿/证据/检索结果。
+- 新建项目成功后关闭新建表单（`newProjectOpen = false`）；切换/创建项目统一走 `enterProjectState + bumpProjectGenerations` 重置所有项目级状态并推进加载令牌；文献搜索/导入、校园 AI 细化等迟到响应通过 generation/token 丢弃；AI 细化还校验项目、浏览器 source 与 pageUrl。
+- 项目 JSON 导入限 512 KiB（`ProjectFileImport` 在 IO 线程有界读取和解析），启动页文件选择器不在主线程 `readBytes`；旧写作舱的离开/恢复也改为先保存未保存文本（`backToLaunch` 等自动保存成功后才离开，`restoreVersion` 先写入当前离线编辑再创建恢复前快照）。
+- 构建/测试：`platforms/android> .\gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 21，Android SDK Platform 35 / Build-Tools 35.0.0）。新增测试覆盖 DTO/仓库 RPC、文稿 CAS 规则、Copilot 边界与引用、profile+origin 密钥绑定、端点策略、响应上限与项目文件导入。
 
 - **M1**：原生启动页（最近项目、打开项目文件、新建研究项目）与工作区壳。
 - **M2**：JNI 接入真实共享内核，并在工作区加入「文献雷达」：读取数据源目录、跨源检索、
@@ -1077,7 +1110,7 @@ rust `#C84B31`，界面强调色为松绿而不是默认紫色。字体使用系
   - 公告只含设备名、可选账号标签与项目数量；不发送项目标题、文献或正文。
   - Android 只发现、加入、读摘要、撤销本机授权；托管项目、生成加入码、转让所有权
     与任何写入/同步都只在桌面端。摘要不含文献全文、批注内容或文件。
-  - 桌面端宿主本轮并行落地（Windows `LanHostService`、Linux `sciark-gtk/src/app/lan/`）。
+  - 桌面端宿主本轮并行落地（Windows `LanHostService`；旧 Linux 客户端已于 0.22.0 移除）。
     两端对签名原文里的“path”理解不同：Windows 按含查询串的请求目标验签，Linux 只按
     `/sciark-lan/v1/summary` 验签，契约文本没有写死。Android 先按含查询串的目标签名，
     收到 401 再用纯 path 重试一次（有单测覆盖），两种宿主都能联调；跨端真机联调未在本轮
@@ -1177,3 +1210,24 @@ unsigned release；只有 release 构建整体失败才回退 debug。版本以 
 - 截图：`docs/screenshots/m10-versions.png` 与 `m10-versions-events.png`（模拟器
   emulator-5554，「版本控制演示」项目）。
 - 边界：只读；没有 Git 时无法查看历史提交，只有事件账本；不访问任何网络。
+
+## 长文规划（M11）
+
+模块 `M11`「长文规划」只读展示 LG-1 长文蓝图、计划完成度与章节摘要：契约在
+`data/LongformContracts.kt`，参数构造在 `CoreContract`（`longformGetParams` /
+`longformProgressParams` / `longformDigestsParams`），数据访问在 `ProjectRepository`
+（`longform.get` / `longform.progress` / `longform.digests`），中文文案在
+`ui/LongformFormat.kt`，页面在 `ui/workspace/LongformScreen.kt`。
+
+- 进度卡：`N 章 · 已完成 k`、已写字数 / 目标字数、百分比进度条（夹取 0..100）、章节计数
+  （计划中 / 撰写中 / 已完成）、引用预算与「下一章」；未建蓝图时 `built=false`，页面提示到桌面端生成。
+- 章节列表：按 `order` 排序，行内展示标题、状态、目标 / 已写字数、`sectionKey`、引用预算与
+  `purpose`；摘要列表按 newest first 展示 `summary`、引用数、字数与 `HH:mm`。为控制渲染量最多
+  显示 200 章 / 50 条摘要，超出时在卡片头注明总数。
+- 解码要点：`longform.get` 在课题未规划时返回 `{"blueprint": null}`，[LongformBlueprintResult.blueprint]
+  可空；`progress.nextChapter` 可缺省；摘要 `limit` 默认 20、内核上限 100。
+- 验证：`gradlew testDebugUnitTest assembleDebug` **36 套件 / 372 用例 / 0 失败**
+  （新增 `LongformContractsTest` 9 项）；调试 APK 56,856,805 B，SHA256
+  `EA623954A5069EA850BEFB53606A8AE2FA8B78D309AF08C4E05BFC0B90F599C8`；core/JNI 均为 0.21.0。
+- 边界：只读；Android 不生成蓝图、不推进章节状态、不写摘要，规划由桌面端
+  `longform.build` / `save` / `chapter` / `digest` 维护后随课题库同步；不访问任何网络。

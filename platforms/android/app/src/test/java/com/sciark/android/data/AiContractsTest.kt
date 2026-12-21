@@ -14,9 +14,9 @@ class AiContractsTest {
     @Test
     fun `default settings match the protocol`() {
         val settings = AiSettings()
-        assertEquals("deepseek", settings.provider)
-        assertEquals("https://api.deepseek.com/v1", settings.baseUrl)
-        assertEquals("deepseek-chat", settings.model)
+        assertEquals("tokendance", settings.provider)
+        assertEquals("https://tokendance.space/gateway/v1", settings.baseUrl)
+        assertEquals("deepseek-flash-latest", settings.model)
         assertEquals(0.7, settings.temperature, 0.0001)
         assertEquals(2048, settings.maxTokens)
         assertFalse(settings.enabled)
@@ -26,9 +26,9 @@ class AiContractsTest {
     fun `settings serialize camelCase keys only`() {
         val json = CoreContract.json.encodeToString(AiSettings.serializer(), AiSettings())
         val obj = CoreContract.json.parseToJsonElement(json).jsonObject
-        assertEquals("deepseek", obj["provider"]!!.jsonPrimitive.content)
-        assertEquals("https://api.deepseek.com/v1", obj["baseUrl"]!!.jsonPrimitive.content)
-        assertEquals("deepseek-chat", obj["model"]!!.jsonPrimitive.content)
+        assertEquals("tokendance", obj["provider"]!!.jsonPrimitive.content)
+        assertEquals("https://tokendance.space/gateway/v1", obj["baseUrl"]!!.jsonPrimitive.content)
+        assertEquals("deepseek-flash-latest", obj["model"]!!.jsonPrimitive.content)
         assertEquals(0.7, obj["temperature"]!!.jsonPrimitive.content.toDouble(), 0.0001)
         assertEquals("2048", obj["maxTokens"]!!.jsonPrimitive.content)
         assertEquals("false", obj["enabled"]!!.jsonPrimitive.content)
@@ -80,7 +80,7 @@ class AiContractsTest {
     @Test
     fun `validate rejects unknown provider`() {
         assertEquals(
-            "provider 必须是 deepseek、openai 或 custom",
+            "provider 必须是 TokenDance、DeepSeek、OpenAI 或自定义兼容服务",
             AiSettingsRules.validate(AiSettings(provider = "anthropic")),
         )
     }
@@ -90,7 +90,7 @@ class AiContractsTest {
         assertNotNull(AiSettingsRules.validate(AiSettings(baseUrl = "api.deepseek.com/v1")))
         assertNotNull(AiSettingsRules.validate(AiSettings(baseUrl = "https://")))
         assertNotNull(AiSettingsRules.validate(AiSettings(baseUrl = "https://example.com/" + "x".repeat(300))))
-        assertNull(AiSettingsRules.validate(AiSettings(baseUrl = "http://10.0.2.2:18765/v1")))
+        assertNotNull(AiSettingsRules.validate(AiSettings(baseUrl = "http://10.0.2.2:18765/v1")))
     }
 
     @Test
@@ -115,7 +115,7 @@ class AiContractsTest {
             AiSettingsEditor(maxTokens = "0").error(),
         )
         assertEquals(
-            "provider 必须是 deepseek、openai 或 custom",
+            "provider 必须是 TokenDance 或兼容服务",
             AiSettingsEditor(provider = "other").error(),
         )
         assertEquals(
@@ -128,7 +128,7 @@ class AiContractsTest {
     fun `editor roundtrips settings`() {
         val settings = AiSettings(
             provider = "custom",
-            baseUrl = "http://10.0.2.2:18765/v1",
+            baseUrl = "http://127.0.0.1:18765/v1",
             model = "stub-chat",
             temperature = 1.05,
             maxTokens = 99,

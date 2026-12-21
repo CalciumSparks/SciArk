@@ -37,9 +37,9 @@ data class SaveAiSettingsParams(
  * temperature / maxTokens 在发送前夹到协议范围，避免把明显越界的值递给内核。
  */
 object AiSettingsRules {
-    const val DEFAULT_PROVIDER: String = "deepseek"
-    const val DEFAULT_BASE_URL: String = "https://api.deepseek.com/v1"
-    const val DEFAULT_MODEL: String = "deepseek-chat"
+    const val DEFAULT_PROVIDER: String = "tokendance"
+    const val DEFAULT_BASE_URL: String = "https://tokendance.space/gateway/v1"
+    const val DEFAULT_MODEL: String = "deepseek-flash-latest"
     const val DEFAULT_TEMPERATURE: Double = 0.7
     const val DEFAULT_MAX_TOKENS: Int = 2048
     const val DEFAULT_ENABLED: Boolean = false
@@ -51,9 +51,10 @@ object AiSettingsRules {
     const val MIN_MAX_TOKENS: Int = 1
     const val MAX_MAX_TOKENS: Int = 32768
 
-    val PROVIDERS: List<String> = listOf("deepseek", "openai", "custom")
+    val PROVIDERS: List<String> = listOf("tokendance", "deepseek", "openai", "custom")
 
     fun providerLabel(provider: String): String = when (provider.trim().lowercase()) {
+        "tokendance" -> "TokenDance"
         "deepseek" -> "DeepSeek"
         "openai" -> "OpenAI"
         "custom" -> "自定义（OpenAI 兼容）"
@@ -73,7 +74,7 @@ object AiSettingsRules {
     fun validate(raw: AiSettings): String? {
         if (!raw.temperature.isFinite()) return "temperature 必须是数字"
         val provider = raw.provider.trim().lowercase()
-        if (provider !in PROVIDERS) return "provider 必须是 deepseek、openai 或 custom"
+        if (provider !in PROVIDERS) return "provider 必须是 TokenDance、DeepSeek、OpenAI 或自定义兼容服务"
         val baseUrl = raw.baseUrl.trim()
         validateBaseUrl(baseUrl)?.let { return it }
         val model = raw.model.trim()
@@ -90,17 +91,24 @@ object AiSettingsRules {
 
     private fun validateBaseUrl(baseUrl: String): String? {
         if (baseUrl.isEmpty()) return "baseUrl 不能为空"
-        if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
-            return "baseUrl 必须以 http:// 或 https:// 开头"
-        }
         if (baseUrl.length > MAX_BASE_URL_LENGTH) {
             return "baseUrl 不能超过 $MAX_BASE_URL_LENGTH 个字符"
         }
-        val authority = baseUrl.substringAfter("://", "")
-        if (authority.isEmpty() || authority.startsWith("/") || authority.contains(' ')) {
-            return "baseUrl 不是合法的 HTTP(S) 地址"
-        }
-        return null
+        return EndpointPolicy.validateBaseUrl(baseUrl)
+    }
+
+    /**
+     * Selecting another provider also switches the endpoint/model to that provider's defaults.
+     * Custom clears both fields so the previous provider's URL/model is never silently reused.
+     */
+    fun applyProviderSelection(editor: AiSettingsEditor, provider: String): AiSettingsEditor {
+        val normalized = provider.trim().lowercase()
+        val preset = ProviderDefaults.forProvider(normalized)
+        return editor.copy(
+            provider = normalized,
+            baseUrl = preset?.baseUrl.orEmpty(),
+            model = preset?.model.orEmpty(),
+        )
     }
 
     /** 把服务端返回值夹回合法范围：旧版本内核多给的字段/数值不应让界面崩溃。 */
@@ -139,18 +147,14 @@ data class AiSettingsEditor(
         val maxTokensValue = maxTokens.trim().toIntOrNull() ?: return "maxTokens 必须是整数"
         if (maxTokensValue < 1 || maxTokensValue > 32768) return "maxTokens 必须在 1 到 32768 之间"
         if (provider.trim().lowercase() !in AiSettingsRules.PROVIDERS) {
-            return "provider 必须是 deepseek、openai 或 custom"
+            return "provider 必须是 TokenDance 或兼容服务"
         }
         val baseUrlValue = baseUrl.trim()
-        if (!baseUrlValue.startsWith("http://") && !baseUrlValue.startsWith("https://")) {
-            return "baseUrl 必须以 http:// 或 https:// 开头"
-        }
+        if (baseUrlValue.isEmpty()) return "baseUrl 不能为空"
         if (baseUrlValue.length > AiSettingsRules.MAX_BASE_URL_LENGTH) {
             return "baseUrl 不能超过 ${AiSettingsRules.MAX_BASE_URL_LENGTH} 个字符"
         }
-        if (baseUrlValue.substringAfter("://", "").let { it.isEmpty() || it.startsWith("/") }) {
-            return "baseUrl 不是合法的 HTTP(S) 地址"
-        }
+        EndpointPolicy.validateBaseUrl(baseUrlValue)?.let { return it }
         val modelValue = model.trim()
         if (modelValue.isEmpty()) return "model 不能为空"
         if (modelValue.length > AiSettingsRules.MAX_MODEL_LENGTH) {
@@ -193,6 +197,13 @@ data class AiChatRequest(
     val temperature: Double,
     @SerialName("max_tokens") val maxTokens: Int,
     val stream: Boolean = false,
+    @SerialName("stream_options") val streamOptions: AiStreamOptions? = null,
+)
+
+/** Requests the trailing usage-only chunk from OpenAI-compatible streaming responses. */
+@Serializable
+data class AiStreamOptions(
+    @SerialName("include_usage") val includeUsage: Boolean = true,
 )
 
 @Serializable
@@ -220,4 +231,34 @@ data class AiChatResult(
     val model: String,
     val usage: AiUsage = AiUsage(),
     val elapsedMs: Long = 0,
+)
+
+/** OpenAI-compatible SSE chunk: choices[0].delta.content carries one streamed text fragment. */
+@Serializable
+data class AiStreamDelta(
+    val role: String? = null,
+    val content: String? = null,
+)
+
+@Serializable
+data class AiStreamChoice(
+    val index: Int = 0,
+    val delta: AiStreamDelta? = null,
+    @SerialName("finish_reason") val finishReason: String? = null,
+)
+
+@Serializable
+data class AiStreamError(
+    val message: String = "",
+    val type: String = "",
+    val code: String? = null,
+)
+
+@Serializable
+data class AiStreamChunk(
+    val id: String = "",
+    val model: String = "",
+    val choices: List<AiStreamChoice> = emptyList(),
+    val usage: AiUsage? = null,
+    val error: AiStreamError? = null,
 )

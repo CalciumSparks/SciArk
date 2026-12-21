@@ -1,15 +1,14 @@
 package com.sciark.android.ui.workspace
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,7 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.AiSettingsRules
@@ -57,15 +56,19 @@ internal fun AiSettingsSection(
     onEditorChange: (AiSettingsEditor) -> Unit,
     onSave: () -> Unit,
     onReload: () -> Unit,
-    onKeyDraftChange: (String) -> Unit,
-    onSaveKey: () -> Unit,
-    onClearKey: () -> Unit,
+    onKeyDraftChange: (String) -> Unit = {},
+    onSaveKey: () -> Unit = {},
+    onClearKey: () -> Unit = {},
+    onBeginTokenDance: () -> String? = { null },
+    onTokenDanceCodeDraftChange: (String) -> Unit = {},
+    onExchangeTokenDanceCode: () -> Unit = {},
     onTest: () -> Unit,
 ) {
+    val context = LocalContext.current
     SectionHeader(
         index = "M4.1",
         title = "AI",
-        description = "OpenAI 兼容接口；密钥只保存在本机 Keystore",
+        description = "默认使用 TokenDance 的 OpenAI 兼容网关；密钥只保存在本机 Keystore",
     )
     Spacer(Modifier.height(10.dp))
     SectionCard {
@@ -82,22 +85,17 @@ internal fun AiSettingsSection(
 
             else -> {
                 val editor = ai.editor
-                ProviderPicker(editor = editor, onEditorChange = onEditorChange)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = editor.baseUrl,
-                    onValueChange = { onEditorChange(editor.copy(baseUrl = it)) },
-                    label = { Text("Base URL") },
-                    placeholder = { Text("https://api.deepseek.com/v1") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                TintedNote(
+                    "TokenDance 网关：${editor.baseUrl}",
+                    PineSoft,
+                    PineDeep,
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = editor.model,
                     onValueChange = { onEditorChange(editor.copy(model = it)) },
-                    label = { Text("Model") },
-                    placeholder = { Text("deepseek-chat") },
+                    label = { Text("TokenDance 模型 ID") },
+                    placeholder = { Text(AiSettingsRules.DEFAULT_MODEL) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -159,11 +157,16 @@ internal fun AiSettingsSection(
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = LineSoft)
                 Spacer(Modifier.height(10.dp))
-                ApiKeyEditor(
+                TokenDanceConnection(
                     ai = ai,
-                    onKeyDraftChange = onKeyDraftChange,
-                    onSaveKey = onSaveKey,
+                    onBeginTokenDance = onBeginTokenDance,
+                    onTokenDanceCodeDraftChange = onTokenDanceCodeDraftChange,
+                    onExchangeTokenDanceCode = onExchangeTokenDanceCode,
                     onClearKey = onClearKey,
+                    onOpenTokenDance = { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { Toast.makeText(context, "无法打开 TokenDance 授权页面", Toast.LENGTH_LONG).show() }
+                    },
                 )
 
                 Spacer(Modifier.height(12.dp))
@@ -176,90 +179,54 @@ internal fun AiSettingsSection(
 }
 
 @Composable
-private fun ProviderPicker(
-    editor: AiSettingsEditor,
-    onEditorChange: (AiSettingsEditor) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Text("服务商", style = MaterialTheme.typography.labelMedium, color = Muted)
-    Spacer(Modifier.height(4.dp))
-    Box {
-        OutlinedButton(
-            onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(AiSettingsRules.providerLabel(editor.provider), color = Ink)
-            Spacer(Modifier.weight(1f))
-            Text("▾", color = Muted)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            AiSettingsRules.PROVIDERS.forEach { provider ->
-                DropdownMenuItem(
-                    text = { Text(AiSettingsRules.providerLabel(provider)) },
-                    onClick = {
-                        expanded = false
-                        onEditorChange(editor.copy(provider = provider))
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ApiKeyEditor(
+private fun TokenDanceConnection(
     ai: AiUiState,
-    onKeyDraftChange: (String) -> Unit,
-    onSaveKey: () -> Unit,
+    onBeginTokenDance: () -> String?,
+    onTokenDanceCodeDraftChange: (String) -> Unit,
+    onExchangeTokenDanceCode: () -> Unit,
     onClearKey: () -> Unit,
+    onOpenTokenDance: (String) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("API Key", style = MaterialTheme.typography.bodyMedium, color = Ink)
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = if (ai.hasKey) "已配置" else "未配置",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (ai.hasKey) Pine else Rust,
-        )
-    }
+    Text("TokenDance 授权", style = MaterialTheme.typography.bodyMedium, color = Ink)
     Spacer(Modifier.height(6.dp))
-    OutlinedTextField(
-        value = ai.keyDraft,
-        onValueChange = onKeyDraftChange,
-        label = { Text(if (ai.hasKey) "输入新密钥（可覆盖）" else "粘贴 API Key") },
-        placeholder = { Text("只写不显，保存后仅显示「已配置」") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(),
+    Text(
+        if (ai.hasKey) "已连接 · 密钥加密保存在 Android Keystore。"
+        else "连接你的 TokenDance 账户。模型调用费用由你的账户余额承担。",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (ai.hasKey) Pine else InkFaint,
     )
-    Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(onClick = { onBeginTokenDance()?.let(onOpenTokenDance) }, enabled = !ai.tokenDanceBusy) {
+        Text(if (ai.tokenDanceBusy) "正在连接…" else if (ai.hasKey) "重新连接 TokenDance" else "连接 TokenDance 账户")
+    }
+    if (ai.tokenDanceVerifier != null) {
+        OutlinedTextField(
+            value = ai.tokenDanceCodeDraft,
+            onValueChange = onTokenDanceCodeDraftChange,
+            label = { Text("TokenDance 授权码") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         OutlinedButton(
-            onClick = onSaveKey,
-            enabled = !ai.keySaving && ai.keyDraft.isNotBlank(),
-        ) {
-            Text(if (ai.keySaving) "保存中…" else "保存密钥")
-        }
-        OutlinedButton(
-            onClick = onClearKey,
-            enabled = !ai.keySaving && ai.hasKey,
-        ) {
-            Text("清除密钥")
+            onClick = onExchangeTokenDanceCode,
+            enabled = !ai.tokenDanceBusy && ai.tokenDanceCodeDraft.isNotBlank(),
+        ) { Text(if (ai.tokenDanceBusy) "正在安全连接…" else "完成授权") }
+    }
+    if (ai.hasKey) {
+        OutlinedButton(onClick = onClearKey, enabled = !ai.keySaving && !ai.tokenDanceBusy) {
+            Text("断开 TokenDance")
         }
     }
     if (ai.keyError != null) {
         Spacer(Modifier.height(8.dp))
-        ErrorNotice(message = ai.keyError, title = "密钥操作失败")
+        ErrorNotice(message = ai.keyError, title = "TokenDance 连接失败")
     }
     if (ai.keyNotice != null) {
         Spacer(Modifier.height(8.dp))
         TintedNote(text = ai.keyNotice, container = PineSoft, contentColor = PineDeep)
     }
     Spacer(Modifier.height(6.dp))
-    NoteLine(
-        "密钥使用 Android Keystore（AES/GCM）加密后写入应用私有存储，" +
-            "不会写入共享内核、设置文件或日志；系统密钥库不可用时拒绝保存。",
-    )
+    NoteLine("授权前会打开 TokenDance 浏览器页面；密钥不会写入共享内核、设置文件或日志。")
 }
 
 @Composable
@@ -298,12 +265,11 @@ private fun ConnectionTester(
         Spacer(Modifier.height(8.dp))
         ErrorNotice(message = ai.testError, title = "连接测试失败")
     }
-    if (!ai.hasKey) {
-        Spacer(Modifier.height(6.dp))
-        TintedNote(
-            text = "尚未配置 API Key；连接测试不会发送任何请求。",
-            container = RustSoft,
-            contentColor = Rust,
-        )
-    }
+        if (!ai.hasKey) {
+            TintedNote(
+                text = "尚未连接 TokenDance；连接测试不会发送请求。",
+                container = RustSoft,
+                contentColor = Rust,
+            )
+        }
 }

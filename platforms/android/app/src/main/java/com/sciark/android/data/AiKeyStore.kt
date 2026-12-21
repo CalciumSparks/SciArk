@@ -1,6 +1,7 @@
 package com.sciark.android.data
 
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.security.GeneralSecurityException
 import java.util.Base64
 
@@ -74,9 +75,49 @@ class AiKeyStore(
     }
 
     fun save(key: String) {
-        val trimmed = key.trim()
-        if (trimmed.isEmpty()) throw AiKeyException("API Key 不能为空。")
+        val trimmed = validatePlaintext(key)
         if (!provider.available) throw AiKeyException(provider.unavailableReason)
+        values.put(KEY, encrypt(trimmed))
+    }
+
+    fun clear() {
+        values.clear(KEY)
+    }
+
+    // ── profile + origin bound keys (0.22 companion / Copilot) ─────────────
+
+    /** True only when a key was saved for this exact profile id and normalized origin. */
+    fun hasBinding(profileId: String, baseUrl: String): Boolean {
+        val key = AiKeyBinding.storageKey(profileId, baseUrl) ?: return false
+        return !values.get(key).isNullOrBlank()
+    }
+
+    /** Loads only the key bound to this profile id and origin; host changes never inherit old keys. */
+    fun loadBinding(profileId: String, baseUrl: String): String? {
+        val key = AiKeyBinding.storageKey(profileId, baseUrl) ?: return null
+        return decryptStored(key)
+    }
+
+    fun saveBinding(profileId: String, baseUrl: String, apiKey: String) {
+        val key = AiKeyBinding.storageKey(profileId, baseUrl)
+            ?: throw AiKeyException("无法绑定 API Key：模型配置缺少有效的 profile id 或服务 origin。")
+        val trimmed = validatePlaintext(apiKey)
+        if (!provider.available) throw AiKeyException(provider.unavailableReason)
+        values.put(key, encrypt(trimmed))
+    }
+
+    fun clearBinding(profileId: String, baseUrl: String) {
+        val key = AiKeyBinding.storageKey(profileId, baseUrl) ?: return
+        values.clear(key)
+    }
+
+    private fun validatePlaintext(input: String): String {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) throw AiKeyException("API Key 不能为空。")
+        return trimmed
+    }
+
+    private fun encrypt(trimmed: String): String {
         val cipher = provider.createCipher()
         val payload = try {
             cipher.encrypt(trimmed.toByteArray(StandardCharsets.UTF_8))
@@ -88,11 +129,34 @@ class AiKeyStore(
             throw AiKeyException("无法写入系统密钥库，AI 密钥未保存。", e)
         }
         if (payload.size <= IV_SIZE) throw AiKeyException("加密结果无效，AI 密钥未保存。")
-        values.put(KEY, Base64.getEncoder().encodeToString(payload))
+        return Base64.getEncoder().encodeToString(payload)
     }
 
-    fun clear() {
-        values.clear(KEY)
+    private fun decryptStored(storageKey: String): String? {
+        val encoded = values.get(storageKey) ?: return null
+        if (encoded.isBlank()) return null
+        if (!provider.available) throw AiKeyException(provider.unavailableReason)
+        val payload = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (e: IllegalArgumentException) {
+            throw AiKeyException("已保存的 AI 密钥格式无效，请重新保存。", e)
+        }
+        if (payload.size <= IV_SIZE) {
+            throw AiKeyException("已保存的 AI 密钥格式无效，请重新保存。")
+        }
+        val cipher = provider.createCipher()
+        val plaintext = try {
+            cipher.decrypt(payload)
+        } catch (e: AiKeyException) {
+            throw e
+        } catch (e: Exception) {
+            throw AiKeyException("无法读取已保存的 AI 密钥：系统密钥库拒绝解密（密钥可能已被重置），请重新保存。", e)
+        }
+        return try {
+            String(plaintext, StandardCharsets.UTF_8)
+        } catch (e: Exception) {
+            throw AiKeyException("无法读取已保存的 AI 密钥：内容不是有效的 UTF-8。", e)
+        }
     }
 
     companion object {
@@ -103,5 +167,28 @@ class AiKeyStore(
 
         /** CBC/ECB 之类的旧数据可能带别的 IV；这里只接受 GCM 的 12 字节 IV。 */
         fun isSupportedPayload(payload: ByteArray): Boolean = payload.size > IV_SIZE
+    }
+}
+/**
+ * Binding identity for an API key: sha256(profileId + canonical origin). Changing either the
+ * profile or the host (scheme/host/port) yields a different storage slot, so a key saved for
+ * one host can never be loaded for another unless the user saves it again.
+ */
+object AiKeyBinding {
+    private const val PREFIX: String = "ai.key.binding."
+
+    fun storageKey(profileId: String, baseUrl: String): String? {
+        val id = profileId.trim()
+        if (id.isEmpty()) return null
+        val origin = EndpointPolicy.originOf(baseUrl) ?: return null
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("sciark-ai-binding\u0000$id\u0000$origin".toByteArray(StandardCharsets.UTF_8))
+        return PREFIX + digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun describe(profileId: String, baseUrl: String): String {
+        val origin = EndpointPolicy.originOf(baseUrl) ?: "（无效地址）"
+        val shortId = profileId.trim().take(8).ifEmpty { "（未保存的模型）" }
+        return "profile $shortId @ $origin"
     }
 }
