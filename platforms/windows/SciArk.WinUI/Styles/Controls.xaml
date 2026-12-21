@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  SciArk typography, surfaces and interactive styles.
+  SciArk "Meridian" typography, surfaces and interactive styles for Windows.
 
-  Buttons share one template: a paper surface, a rounded hover overlay and content. Hover/pressed
-  states only vary the overlay opacity, so the same template works on paper and pine without
-  maintaining a brush per state. Stock WinUI violet is not used anywhere.
+  Buttons share one template: a surface, a rounded hover overlay and content. Hover/pressed
+  states only vary the overlay opacity, so the same template works on white cards and deep
+  Primary fills without maintaining a brush per state. Stock WinUI violet is not used anywhere.
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -17,24 +17,24 @@
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="CharacterSpacing" Value="80" />
-        <Setter Property="Foreground" Value="{StaticResource GoldBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource PrimaryBrightBrush}" />
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
     <Style x:Key="DisplayTitleTextStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
-        <Setter Property="FontSize" Value="32" />
+        <Setter Property="FontSize" Value="34" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="LineHeight" Value="44" />
+        <Setter Property="LineHeight" Value="46" />
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style x:Key="PageTitleTextStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
-        <Setter Property="FontSize" Value="23" />
+        <Setter Property="FontSize" Value="24" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="LineHeight" Value="32" />
+        <Setter Property="LineHeight" Value="34" />
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
@@ -68,9 +68,9 @@
     </Style>
 
     <Style x:Key="QuoteTextStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
-        <Setter Property="FontSize" Value="18" />
-        <Setter Property="LineHeight" Value="30" />
+        <Setter Property="FontFamily" Value="{StaticResource SerifFontFamily}" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="LineHeight" Value="29" />
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="IsTextSelectionEnabled" Value="True" />
@@ -85,31 +85,46 @@
         <Setter Property="IsTextSelectionEnabled" Value="True" />
     </Style>
 
+    <Style x:Key="MetricValueTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
+        <Setter Property="FontSize" Value="26" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+
     <!-- =====================================================================================
          Surfaces
          ===================================================================================== -->
     <Style x:Key="CardBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource PaperRaisedBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineSoftBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="Padding" Value="18" />
     </Style>
 
     <Style x:Key="SunkCardBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource PaperWarmBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceSunkBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineSoftBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="Padding" Value="18" />
     </Style>
 
     <Style x:Key="DialogBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource PaperWhiteBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="12" />
-        <Setter Property="Padding" Value="26" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Padding" Value="28" />
+    </Style>
+
+    <Style x:Key="FindingCardBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="16" />
     </Style>
 
     <Style x:Key="DividerBorderStyle" TargetType="Border">
@@ -119,31 +134,53 @@
     </Style>
 
     <Style x:Key="ChipBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource PineSoftBrush}" />
-        <Setter Property="CornerRadius" Value="3" />
-        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Background" Value="{StaticResource PrimarySoftBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="9,3" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="ChipTextStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{StaticResource PineDeepBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource PrimaryDeepBrush}" />
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
     <Style x:Key="SignalChipBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource SignalBrush}" />
-        <Setter Property="CornerRadius" Value="3" />
-        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Background" Value="{StaticResource BeaconSoftBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="9,3" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="SignalChipTextStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{StaticResource InkColor}" />
+        <Setter Property="Foreground" Value="{StaticResource BeaconDeepBrush}" />
         <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+
+    <Style x:Key="NeutralPillBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="9,3" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="NeutralPillTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource InkFaintBrush}" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+
+    <Style x:Key="QuoteChipBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource PrimarySoftStrongBrush}" />
+        <Setter Property="BorderThickness" Value="3,0,0,0" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="12,8" />
     </Style>
 
     <!-- =====================================================================================
@@ -154,8 +191,8 @@
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="16,9" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="16,10" />
+        <Setter Property="CornerRadius" Value="8" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -212,14 +249,14 @@
     </Style>
 
     <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource SurfaceButtonBaseStyle}">
-        <Setter Property="Background" Value="{StaticResource PineBrush}" />
-        <Setter Property="Foreground" Value="{StaticResource PaperWhiteBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource PineDeepBrush}" />
+        <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource SurfaceRaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource PrimaryDeepBrush}" />
         <Setter Property="Padding" Value="20,10" />
     </Style>
 
     <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource SurfaceButtonBaseStyle}">
-        <Setter Property="Background" Value="{StaticResource PaperRaisedBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="Foreground" Value="{StaticResource InkSoftBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineStrongBrush}" />
         <Setter Property="Padding" Value="18,10" />
@@ -239,20 +276,20 @@
         <Setter Property="Foreground" Value="{StaticResource InkSoftBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="Padding" Value="10,8" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="MinHeight" Value="34" />
+        <Setter Property="MinHeight" Value="36" />
     </Style>
 
     <Style x:Key="ProjectCardButtonStyle" TargetType="Button" BasedOn="{StaticResource SurfaceButtonBaseStyle}">
-        <Setter Property="Background" Value="{StaticResource PaperRaisedBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineSoftBrush}" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="12" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Padding" Value="18,16" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -276,26 +313,26 @@
          Inputs
          ===================================================================================== -->
     <Style x:Key="FieldTextBoxStyle" TargetType="TextBox">
-        <Setter Property="Background" Value="{StaticResource PaperWhiteBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="PlaceholderForeground" Value="{StaticResource MutedBrush}" />
         <Setter Property="FontSize" Value="13.5" />
         <Setter Property="MinHeight" Value="38" />
         <Setter Property="Padding" Value="11,8" />
-        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="SelectionHighlightColor" Value="{StaticResource PineBrush}" />
+        <Setter Property="SelectionHighlightColor" Value="{StaticResource PrimaryBrush}" />
     </Style>
 
     <Style x:Key="FieldComboBoxStyle" TargetType="ComboBox">
-        <Setter Property="Background" Value="{StaticResource PaperWhiteBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         <Setter Property="FontSize" Value="13.5" />
         <Setter Property="MinHeight" Value="38" />
         <Setter Property="Padding" Value="12,6" />
-        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
 
