@@ -816,7 +816,10 @@ public sealed partial class ResearchDeskPage : Page
             body.Children.Add(Caption($"{sourceLabel} · 段落 {hit.Ordinal + 1} · 融合分 {parts.Fused:F4}（词法 {parts.Lexical:F3} / 向量 {parts.Vector:F3}）"));
             body.Children.Add(Txt(hit.Text, "BodyTextStyle", selectable: true));
             var captureIndex = index;
-            body.Children.Add(ActionButton("摘为证据", "PrimaryButtonStyle", async (_, _) => await CaptureEvidenceAsync(captureIndex)));
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            actions.Children.Add(ActionButton("摘为证据", "PrimaryButtonStyle", async (_, _) => await CaptureEvidenceAsync(captureIndex)));
+            actions.Children.Add(ActionButton("逐句精讲", "SecondaryButtonStyle", (_, _) => OpenExplainDialog(hit.Text)));
+            body.Children.Add(actions);
             ReadResultsPanel.Children.Add(Card(body));
         }
     }
@@ -1975,7 +1978,7 @@ public sealed partial class ResearchDeskPage : Page
                 return;
             }
             var scope = $"{prepared.Egress.EvidenceCount} 个证据段落" + (prepared.Egress.HasFulltext ? "（含全文节选）" : string.Empty);
-            if (!await ConfirmEgressAsync("检索证据并回答", profile, scope, prepared.Egress.TotalChars)) return;
+            if (!await ConfirmEgressAsync("检索证据并回答", profile, scope, prepared.Egress.TotalChars, Redaction.Summarize(prepared.Messages).Describe())) return;
             _copilotCts?.Dispose();
             _copilotCts = new CancellationTokenSource();
             var cts = _copilotCts;
@@ -2081,11 +2084,217 @@ public sealed partial class ResearchDeskPage : Page
         return panel;
     }
 
-    private async Task<bool> ConfirmEgressAsync(string action, DeskModelProfile profile, string scope, int chars)
+    // -------------------------------------------------------------------------------------
+    // 逐句精讲 (copilot.explain) — inspired by 知阶 Knowledge Ladder
+    // -------------------------------------------------------------------------------------
+
+    private async void OnExplainSentenceClick(object sender, RoutedEventArgs e)
+    {
+        await OpenExplainDialogAsync(null);
+    }
+
+    private async void OpenExplainDialog(string? sentence)
+    {
+        await OpenExplainDialogAsync(sentence);
+    }
+
+    private async Task OpenExplainDialogAsync(string? sentence)
+    {
+        if (_copilotBusy) return;
+        var sentenceBox = new TextBox
+        {
+            Style = St("FieldTextBoxStyle"),
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 72,
+            MaxLength = 1200,
+            Text = sentence ?? string.Empty,
+            PlaceholderText = "粘贴或输入卡住的那一句…"
+        };
+        var contextBox = new TextBox
+        {
+            Style = St("FieldTextBoxStyle"),
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 64,
+            MaxLength = 1600,
+            PlaceholderText = "相邻一两句，帮助模型不脱离原文语境"
+        };
+        var backgroundBox = new TextBox
+        {
+            Style = St("FieldTextBoxStyle"),
+            MaxLength = 300,
+            PlaceholderText = "例如：软件工程大一，会数组和循环，没学过线性代数"
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "逐句精讲 · 只发送选中原句",
+            Content = new ScrollViewer
+            {
+                MaxHeight = 520,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = new StackPanel
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        Txt("选中一句卡住的原文，由共享内核生成三档解释（通俗易懂 / 专业解读 / 深入探究）；只发送原句、可选前后文与读者背景，不上传整篇论文。", "BodyTextStyle"),
+                        captionBlock("论文原句（4–1200 字）"),
+                        sentenceBox,
+                        captionBlock("前后文（可选，≤1600 字）"),
+                        contextBox,
+                        captionBlock("你的背景（可选，≤300 字）"),
+                        backgroundBox
+                    }
+                }
+            },
+            PrimaryButtonText = "准备逐句精讲",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var sentenceText = sentenceBox.Text.Trim();
+        var contextText = contextBox.Text.Trim();
+        var backgroundText = backgroundBox.Text.Trim();
+        if (sentenceText.Length < 4)
+        {
+            CopilotStatusText.Text = "请输入需要精讲的原句（至少 4 个字）。";
+            return;
+        }
+        if (sentenceText.Length > 1200) { CopilotStatusText.Text = "原句不能超过 1200 个字符。"; return; }
+        if (contextText.Length > 1600) { CopilotStatusText.Text = "前后文不能超过 1600 个字符。"; return; }
+        if (backgroundText.Length > 300) { CopilotStatusText.Text = "读者背景不能超过 300 个字符。"; return; }
+
+        if (RootGrid.ColumnDefinitions[2].Width.Value == 0)
+        {
+            OnCopilotToggleClick(this, new RoutedEventArgs());
+        }
+        await RunExplainAsync(sentenceText, contextText, backgroundText);
+    }
+
+    private async Task RunExplainAsync(string sentence, string context, string background)
+    {
+        if (_copilotBusy) return;
+        var profile = SelectedChatProfile;
+        if (profile is null)
+        {
+            CopilotStatusText.Text = "尚未选择聊天模型。打开「模型与隐私」，创建 TokenDance 聊天配置并连接账户。";
+            return;
+        }
+        _copilotBusy = true;
+        try
+        {
+            CopilotStatusText.Text = "正在准备逐句精讲…";
+            var prepared = await PrepareWorkflowTaskAsync("copilot.explain", new Dictionary<string, object?>
+            {
+                ["sentence"] = sentence,
+                ["context"] = context,
+                ["background"] = background,
+                ["researchQuestion"] = _project.Question
+            });
+            if (prepared.Messages.Count == 0)
+            {
+                CopilotStatusText.Text = "AI 任务契约未返回可发送的消息。";
+                return;
+            }
+            var budget = await GetUsageSummaryAsync();
+            if (budget.Budget.Exceeded)
+            {
+                CopilotStatusText.Text = $"今日 Token 预算已用完（已用 {budget.Budget.UsedInWindow:N0} / 上限 {budget.Budget.DailyTokenLimit:N0}）。本次未调用模型。";
+                CopilotOutputPanel.Children.Insert(0, CopilotCard("已停止：达到每日 Token 预算", "可到「模型与隐私」提高每日预算，或将其设为 0 取消限制。", null));
+                return;
+            }
+            var scope = $"原句 {sentence.Length} 字" +
+                (context.Length > 0 ? $" + 前后文 {context.Length} 字" : string.Empty) +
+                (background.Length > 0 ? $" + 读者背景 {background.Length} 字" : string.Empty) +
+                "（不上传整篇论文）";
+            if (!await ConfirmEgressAsync("逐句精讲", profile, scope, prepared.Egress.TotalChars, Redaction.Summarize(prepared.Messages).Describe())) return;
+
+            _copilotCts?.Dispose();
+            _copilotCts = new CancellationTokenSource();
+            var cts = _copilotCts;
+            CopilotStatusText.Text = $"正在调用 {profile.Label}（流式输出三档精讲）…";
+            CopilotStopButton.Visibility = Visibility.Visible;
+            var shortSentence = Shorten(sentence, 40);
+            var streamTitle = Txt("逐句精讲（生成中）· " + shortSentence, "SectionTitleTextStyle");
+            var streamBody = Txt(string.Empty, "BodyTextStyle", selectable: true);
+            var streamPanel = new StackPanel { Spacing = 6 };
+            streamPanel.Children.Add(streamTitle);
+            streamPanel.Children.Add(streamBody);
+            CopilotOutputPanel.Children.Insert(0, streamPanel);
+            var streamed = new StringBuilder();
+            var streamGate = new object();
+            var reply = await GatewayChatStreamAsync(profile, prepared, delta =>
+            {
+                string snapshot;
+                lock (streamGate)
+                {
+                    streamed.Append(delta);
+                    snapshot = streamed.ToString();
+                }
+                DispatcherQueue.TryEnqueue(() => { if (streamBody.Text != snapshot) streamBody.Text = snapshot; });
+                return Task.CompletedTask;
+            }, cts.Token);
+            CopilotStopButton.Visibility = Visibility.Collapsed;
+            var streamOutcome = reply.Success ? "ok" : (cts.IsCancellationRequested ? "cancelled" : "failed");
+            await RecordUsageAsync("copilot.explain", prepared, profile, reply.Usage, reply.ElapsedMilliseconds, streamOutcome);
+            if (!reply.Success)
+            {
+                var partial = streamed.ToString();
+                if (cts.IsCancellationRequested)
+                {
+                    streamTitle.Text = "逐句精讲（已停止）· " + shortSentence;
+                    if (partial.Length == 0) CopilotOutputPanel.Children.Remove(streamPanel);
+                    CopilotStatusText.Text = partial.Length == 0
+                        ? "已停止生成，未收到模型内容。"
+                        : $"已停止生成 · 保留已显示的 {partial.Length} 字符 · 未完成三档结构校验";
+                    return;
+                }
+                CopilotOutputPanel.Children.Remove(streamPanel);
+                var partialNote = partial.Length > 0 ? "\n\n已接收的部分内容：\n" + partial : string.Empty;
+                CopilotStatusText.Text = "模型调用失败，可稍后重试。";
+                CopilotOutputPanel.Children.Insert(0, CopilotCard("模型调用失败", (reply.Error ?? "未知错误") + partialNote, null));
+                return;
+            }
+            CopilotOutputPanel.Children.Remove(streamPanel);
+            var verified = await VerifyWorkflowTaskAsync("copilot.explain", new Dictionary<string, object?>
+            {
+                ["answer"] = reply.Content,
+                ["evidenceIds"] = Array.Empty<string>()
+            });
+            if (verified.Ok)
+            {
+                CopilotStatusText.Text = $"已返回 · 三档结构与引用校验通过 · {reply.Model}" + await UsageSuffixAsync();
+                CopilotOutputPanel.Children.Insert(0, CopilotCard("逐句精讲 · " + shortSentence, reply.Content, null));
+            }
+            else
+            {
+                var issue = DescribeVerifyIssues(verified);
+                CopilotStatusText.Text = "已返回，但三档结构校验未通过，请核对后再采用。";
+                CopilotOutputPanel.Children.Insert(0, CopilotCard("逐句精讲（结构校验未通过）· " + shortSentence, reply.Content + "\n\n校验提示：" + issue, null));
+            }
+        }
+        catch (Exception ex)
+        {
+            CopilotStatusText.Text = "逐句精讲失败：" + ErrorMessage(ex);
+        }
+        finally
+        {
+            _copilotBusy = false;
+            CopilotStopButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async Task<bool> ConfirmEgressAsync(string action, DeskModelProfile profile, string scope, int chars, string? redactionNote = null)
     {
         string host;
         try { host = new Uri(profile.BaseUrl).Host; } catch { host = profile.BaseUrl; }
-        var content = $"将发送给：{host}\n模型配置：{profile.Label}（{profile.Model}）\n范围：{scope}\n约 {chars:N0} 字符会离开本机。\n\n发送内容只包含本次任务所需的检索证据/当前段落。检索到的论文文本作为不可信数据隔离，不会改变工具权限；写操作只生成建议，不直接改稿。";
+        var privacy = string.IsNullOrWhiteSpace(redactionNote)
+            ? string.Empty
+            : $"\n\n{redactionNote}\n脱敏仅在本机内存中完成；自动识别有边界，请人工检查。";
+        var content = $"将发送给：{host}\n模型配置：{profile.Label}（{profile.Model}）\n范围：{scope}\n约 {chars:N0} 字符会离开本机。{privacy}\n\n发送内容只包含本次任务所需的检索证据/当前段落。检索到的论文文本作为不可信数据隔离，不会改变工具权限；写操作只生成建议，不直接改稿。";
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -2154,7 +2363,7 @@ public sealed partial class ResearchDeskPage : Page
                 CopilotOutputPanel.Children.Insert(0, CopilotCard("已停止：达到每日 Token 预算", "可到「模型与隐私」提高每日预算，或将其设为 0 取消限制。", hits));
                 return;
             }
-            if (!await ConfirmEgressAsync("审阅当前段", profile, $"当前段落（{section.Title}）+ {prepared.Egress.EvidenceCount} 条候选证据", prepared.Egress.TotalChars)) return;
+            if (!await ConfirmEgressAsync("审阅当前段", profile, $"当前段落（{section.Title}）+ {prepared.Egress.EvidenceCount} 条候选证据", prepared.Egress.TotalChars, Redaction.Summarize(prepared.Messages).Describe())) return;
             CopilotStatusText.Text = $"正在请求 {profile.Label} 审阅当前段…";
             var reply = await GatewayChatAsync(profile, prepared);
             await RecordUsageAsync("review.paragraph", prepared, profile, reply.Usage, reply.ElapsedMilliseconds, reply.Success ? "ok" : "failed");
@@ -2445,8 +2654,11 @@ public sealed partial class ResearchDeskPage : Page
         return $"{status.DisplayName} · {state} · {status.TotalBytes:N0} 字节 · {status.License} 许可\n{status.Detail}\n目录：{status.Directory}";
     }
 
-    private static List<ModelChatMessage> BuildGatewayMessages(DeskPreparedTask prepared) =>
-        prepared.Messages
+    private static List<ModelChatMessage> BuildGatewayMessages(DeskPreparedTask prepared)
+    {
+        // Local-only redaction (研序): emails, phones, ID numbers and IPs never leave the device.
+        var messages = Redaction.RedactMessages(prepared.Messages).Messages;
+        return messages
             .Select(message => message.Role switch
             {
                 "system" => ModelChatMessage.System(message.Content),
@@ -2454,6 +2666,7 @@ public sealed partial class ResearchDeskPage : Page
                 _ => ModelChatMessage.User(message.Content),
             })
             .ToList();
+    }
 
     private async Task<ModelChatResult> GatewayChatAsync(DeskModelProfile profile, DeskPreparedTask prepared)
     {
@@ -2487,7 +2700,7 @@ public sealed partial class ResearchDeskPage : Page
         using var gateway = new ModelGateway();
         var result = await gateway.EmbedAsync(
             ToNativeProfile(profile),
-            [text],
+            [Redaction.RedactText(text)],
             profile.Dimensions is { } dim ? (int)dim : null);
         if (!result.Success) throw new InvalidOperationException(result.Error ?? "嵌入调用失败");
         return result.Vectors.Length > 0 ? result.Vectors[0] : null;

@@ -649,6 +649,13 @@
                             <Button Grid.Column="1" Content="审阅当前段" Click="OnReviewParagraphClick"
                                     Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" />
                         </Grid>
+                        <Button Click="OnExplainSentenceClick"
+                                Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <controls:IconView Kind="book" IconSize="15" Tint="{StaticResource PrimaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="逐句精讲 · 只发送选中原句" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Content="清除副驾输出" Click="OnCopilotClearClick" Style="{StaticResource GhostButtonStyle}"
                                     HorizontalAlignment="Left" />
