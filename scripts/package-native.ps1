@@ -162,7 +162,15 @@ function Invoke-WindowsPackage([string]$Version) {
   $running = Get-Process -Name 'SciArk.WinUI' -ErrorAction SilentlyContinue
   if ($running) {
     Write-Host "停止运行中的 SciArk.WinUI（$($running.Count) 个进程）以释放发布目录。"
-    $running | Stop-Process -Force
+    foreach ($proc in $running) {
+      try {
+        Stop-Process -Id $proc.Id -Force -ErrorAction Stop
+      }
+      catch {
+        # 已退出但句柄尚未释放的僵尸进程无法结束，也不会占用发布目录。
+        Write-Host "跳过无法结束的进程 $($proc.Id)：$($_.Exception.Message)"
+      }
+    }
     Start-Sleep -Milliseconds 800
   }
 
