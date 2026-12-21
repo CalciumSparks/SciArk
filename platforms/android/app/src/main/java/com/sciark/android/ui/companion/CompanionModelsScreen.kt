@@ -104,18 +104,29 @@ fun ModelsScreen(
             title = "问答模型与密钥",
             description = "聊天模型使用 TokenDance 网关与账户授权，密钥加密保存在系统密钥库；本地 ONNX 嵌入配置不需要网络密钥。Android 仅承担轻量 Copilot 请求。",
         )
+        SectionCard {
+            Text("三步连接 TokenDance 账户", style = MaterialTheme.typography.titleSmall, color = Ink)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "① 点下方「新建聊天配置」：默认名称 TokenDance、类型聊天模型、网关固定，无需改动。\n" +
+                    "② 点「保存聊天配置」：保存后页面下方会出现「连接 TokenDance 账户」按钮。\n" +
+                    "③ 点「连接 TokenDance 账户」：在浏览器确认授权，把页面显示的授权码粘贴回来并点「完成授权」。",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSoft,
+            )
+        }
 
         // ── Profiles ────────────────────────────────────────────────────────────────
         SectionHeader(
-            index = "TokenDance",
-            title = "连接 TokenDance 账户",
-            description = "使用浏览器 OAuth 授权，模型调用从你的 TokenDance 账户扣费；SciArk 将密钥加密保存在系统密钥库。",
+            index = "第一步",
+            title = "新建并保存聊天配置",
+            description = "首次使用保持默认设置即可：名称 TokenDance、类型聊天模型、OpenAI 兼容 TokenDance 网关。",
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onReloadProfiles, enabled = !state.profilesLoading) {
                 Text(if (state.profilesLoading) "读取中…" else "刷新模型配置")
             }
-            OutlinedButton(onClick = onNewProfile, enabled = state.profileEditor == null) { Text("新建模型配置") }
+            OutlinedButton(onClick = onNewProfile, enabled = state.profileEditor == null) { Text("新建聊天配置") }
         }
         if (state.profilesError != null) ErrorNotice(
             message = state.profilesError,
@@ -128,7 +139,7 @@ fun ModelsScreen(
         }
         if (!state.profilesLoading && state.profiles.isEmpty() && state.profilesError == null) {
             TintedNote(
-                "还没有模型配置。新建聊天配置后连接 TokenDance；密钥会通过 OAuth 创建并安全保存在本机，不需要手动填写 API Key。",
+                "还没有模型配置。点「新建聊天配置」并保存，再到下方「连接 TokenDance 账户」完成授权；密钥通过 OAuth 创建并安全保存在本机，不需要手动填写 API Key。",
                 GoldSoft,
                 InkSoft,
             )
@@ -294,15 +305,20 @@ fun ModelsScreen(
         }
 
         // ── Profile + TokenDance account ───────────────────────────────────────────────
-        SectionHeader(index = "账户连接", title = "TokenDance 授权")
+        SectionHeader(index = "第二步", title = "连接 TokenDance 账户")
         val keyProfile = state.profiles.firstOrNull { it.id == state.chatProfileId && it.transport == ModelProfileRules.TRANSPORT_OPENAI }
             ?: state.profiles.firstOrNull { it.kind == ModelProfileRules.KIND_CHAT && it.transport == ModelProfileRules.TRANSPORT_OPENAI }
         if (keyProfile == null) {
-            TintedNote(
-                "没有可连接的聊天配置。新建聊天配置后，在这里连接 TokenDance 账户。",
-                GoldSoft,
-                InkSoft,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TintedNote(
+                    "还没有可连接的聊天配置。先点下面按钮新建并保存聊天配置，这里就会出现「连接 TokenDance 账户」按钮。",
+                    GoldSoft,
+                    InkSoft,
+                )
+                OutlinedButton(onClick = onNewProfile, enabled = state.profileEditor == null) {
+                    Text("新建 TokenDance 聊天配置")
+                }
+            }
         } else {
             SectionCard {
                 Text("当前聊天配置", style = MaterialTheme.typography.labelMedium, color = Muted)
@@ -426,10 +442,22 @@ private fun ProfileEditorCard(
 ) {
     SectionCard {
         Text(
-            if (editor.id == null) "新建模型配置" else "编辑模型配置",
+            if (editor.id == null) {
+                if (editor.kind == ModelProfileRules.KIND_CHAT) "新建聊天配置" else "新建模型配置"
+            } else {
+                "编辑模型配置"
+            },
             style = MaterialTheme.typography.titleSmall,
             color = Ink,
         )
+        if (editor.kind == ModelProfileRules.KIND_CHAT) {
+            Spacer(Modifier.height(6.dp))
+            TintedNote(
+                "首次连接 TokenDance 保持默认名称、类型和网关即可，直接点「保存聊天配置」；保存后到页面下方「第二步 · 连接 TokenDance 账户」完成授权。",
+                GoldSoft,
+                InkSoft,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = editor.label,
@@ -546,7 +574,11 @@ private fun ProfileEditorCard(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryActionButton(
-                text = if (editor.saving) "保存中…" else "保存模型配置",
+                text = when {
+                    editor.saving -> "保存中…"
+                    editor.kind == ModelProfileRules.KIND_CHAT -> "保存聊天配置"
+                    else -> "保存模型配置"
+                },
                 onClick = onSave,
                 enabled = !editor.saving,
                 modifier = Modifier.weight(1f),

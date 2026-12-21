@@ -1462,7 +1462,7 @@ class CompanionViewModel(
         updateState {
             it.copy(
                 profileEditor = ProfileEditorState(
-                    label = "",
+                    label = "TokenDance",
                     kind = ModelProfileRules.KIND_CHAT,
                     transport = ModelProfileRules.TRANSPORT_OPENAI,
                     baseUrl = preset?.baseUrl.orEmpty(),
@@ -1573,7 +1573,11 @@ class CompanionViewModel(
                         profiles = profiles,
                         profileEditor = null,
                         profilesError = null,
-                        profilesNotice = "已保存模型配置「${saved.label}」",
+                        profilesNotice = if (saved.kind == ModelProfileRules.KIND_CHAT) {
+                            "已保存聊天配置「${saved.label}」，请在下方「第二步 · 连接 TokenDance 账户」点「连接 TokenDance 账户」。"
+                        } else {
+                            "已保存模型配置「${saved.label}」"
+                        },
                         chatProfileId = if (shouldActivate) saved.id else it.chatProfileId,
                         keyProfileId = if (saved.kind == ModelProfileRules.KIND_CHAT && it.keyProfileId == saved.id) saved.id else it.keyProfileId,
                     )
