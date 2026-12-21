@@ -44,13 +44,13 @@ SciArk 的核心承诺是「从问题到成稿，让每一步都能回到原文�
 | **super-anon-sci** 论文侦探与零幻觉引用门禁 | 双轨复核（数据/事实轨 + 逻辑/论证轨）；GRIM/GRIMMER/statcheck/表格算术/引文保真/中性措辞检查；**四条发现格式**：分级与原文锚点、客观证据、替代性良性解释、可操作核查建议；严禁指控性措辞；交付前必须过引用与中性 lint | 新增 06 复核站与核心 `review.run`：finding 固定含 `severity / anchor / observation / alternative / question`；数字溯源、断言状态、绝对化词、指控性措辞、局限讨论等 8 类确定性检查；界面只呈现「观察 / 可能的合理解释 / 建议核查」 |
 | **knowledge-workbench（知识工作台）** | 笔记、截图与文档归档；按来源检索原文；文件夹汇总；把选题任务分享出去并保留出处 | 强调「每个证据卡可回到来源段落」的来源徽标与定位；复核卡片以原文短摘录为锚点；后续扩展归档与汇总时沿用同一卡片语言 |
 | **zhishi（智识）** Windows 本地 AI 操作插件 | 安全边界默认拒绝、失败闭锁、目标漂移拦截、急停（双击 Esc）、操作后回读核验 | 副驾发送前逐次确认与停止生成保持显眼；复核明确标注「本地规则 · 不上传正文」；模型与隐私中的预算/密钥边界继续使用显式状态行 |
-| **研序（hackathon-2026）** 协作与审阅状态 | 把审阅意见拆成可处置的状态（待处理 / 已解决 / 需补材料 / 误报），保留批注与分工 | 复核 finding 的 `disposition` 五态（待处理、已处理、需补材料、误报、无法核验）与每条备注；处置随课题持久化，重复复核不丢失进度 |
+| **知阶 Knowledge Ladder（HackFlows·2026）** 论文逐句精讲 AStudio Skill + MCP 插件 | 句子级而非整篇级的阅读帮助：选中卡住的原句 → 结合上下文与读者背景生成**三档解释**（通俗易懂 / 专业解读 / 深入探究）→ 结果卡片在侧栏展示「这句话在说什么 / 拆开看 / 前置与关联概念」并可一键回到原句；**显式授权**只发送选中片段与必要上下文，不上传整篇论文、不读本地密钥；Skill 负责教学策略与输出格式，MCP 负责选区授权、任务隔离、过期/迟到结果丢弃与回写；不打断阅读 | 研读空间与副驾新增「逐句精讲」模式：核心任务 `copilot.explain` 统一编译三档提示并只核算原句/前后文/读者背景的出站范围；Windows 研读命中卡片与副驾面板、Android 研读命中卡片与 Copilot 对话框均可进入；`ai.verify` 校验三档小节与三问结构；流式输出、可停止、只读不改稿 |
+| **研序 · 通用科研工作台（HackFlows·2026）** 整理、脱敏与统计核查 | 文献整理与出处核查（PDF/DOCX/MD/TXT、段落锚点、DOI 识别、Crossref/arXiv 查证，**未核实就标「未核实」、不补造参考文献**）；**浏览器端隐私脱敏**（邮箱、手机号、身份证号、IP、自定义名称/机构/项目名；只把脱敏文本交给服务端，还原映射仅在内存，识别有边界需人工检查）；实验对比与统计核查（分组样本量、百分比、p 值一致性，展示命中规则/观察值/建议，只给复核线索、不判断研究者意图）；结果可导出 JSON | 所有向外模型请求在客户端本机先脱敏（Windows `Models/Redaction.cs`、Android `data/RedactionRules.kt`），出站确认显示替换计数与「自动识别有边界，请人工检查」；`review.run` 的统计/引用规则只陈述观察与核查建议、不判断意图；发现站来源徽标与证据卡字面校验承载「未核实」语义；复核清单可导出为文本报告 |
 | **PaperLens（研鉴）** 审阅报告与进度处置 | 审阅进度可视化、按类汇总、可导出的审阅报告 | `review.run` 的 `summary`（分类/处置计数、已复核条数、章节/段落/断言/证据读数）与复核页四项读数、筛选器、「复制核对清单」导出 |
 | **对个数（duigeshu）** 确定性重算与人工确认 | 不依赖模型的重算核验，结果只分「吻合 / 不一致 / 无法核验」，最终由人决定 | `review.run` 的确定性规则（本地、无模型、重复执行结果一致）；处置里的「无法核验」；界面只列观察与核查问题，绝不自动改写正文 |
 | **AgentFlow** 预览分区与确认差异 | 先给可审阅的 diff / 预览，再让用户确认改动，而不是直接落盘 | AI 建议继续只进「建议收件箱」并做保真校验；复核页不提供「自动修改」，每条发现都要人工选择处置 |
 | **PaperProbe-LabTrace（labcourt）** 实验记录与可追溯证据 | 证据与原文/实验步骤绑定，记录可回溯 | finding 的 `anchor`（章节键、章节名、段落序号、原文摘录）与 fingerprint 指纹；复核结果可重复定位到同一段原文 |
 | **LocalMind ResearchVault（hackflow-qingdao）** 引文保真与审计报告 | 引文与来源逐字核对、生成审计报告、本地优先 | 证据卡摘录与来源字面一致、来源变化即标记待复核；复核清单可复制为审计式文本报告 |
-| **adventure-x 画廊项目**（两个链接） | 页面受 JS 人机校验保护，未能读取；未绕过校验，如后续能获取摘要再纳入 | — |
 
 ---
 
@@ -295,6 +295,22 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 
 **界面规则**：复核页只展示清单，不提供「自动修改」；每条卡片都保留三问结构（观察 / 合理解释 / 建议核查），底部说明「复核为确定性文本规则，不能替代同行评审或作者判断」。生成式 AI 相关复核（改写保真校验）仍留在成稿与副驾，使用 Iris 色，不混入本地规则复核。
 
+### 7.6 逐句精讲与发送前脱敏（0.23）
+
+**逐句精讲（知阶 Knowledge Ladder → `copilot.explain`）**：
+
+- **入口**：Android 研读命中卡片新增「逐句精讲」按钮，直接以该段落为原句打开逐句精讲；Copilot 对话框可在「证据问答 / 逐句精讲」间切换。Windows 研读结果卡片有「逐句精讲」，副驾面板底部也有「逐句精讲 · 只发送选中原句」。
+- **输入与边界**：原句 4–1200 字（必填）、前后文 ≤1600 字（可选）、读者背景 ≤300 字（可选，如「软件工程大一，会数组和循环，没学过线性代数」）；核心 `ai.tasks.prepare` 的 `copilot.explain` 只把这三项与可选的少量证据编入提示，**不发送整篇论文**；`egress` 除总字符数与可选证据计数外，还报告 `sentenceChars / contextChars / backgroundChars`。
+- **输出契约**：三档固定小节 `【通俗易懂】【专业解读】【深入探究】`，每档包含「这句话在说什么」「拆开看」「前置与关联概念」；引用证据时使用 `[P#]`。`ai.verify` 对 `copilot.explain` 检查三档小节（`missing_section`）、三问结构部分（`missing_part`）与 `[P#]` 是否落在实际发送的 `evidenceIds` 内；未发送证据时不强制引用。校验失败会在结果卡片上明确提示，不自动采纳。
+- **交互**：沿用统一出口确认（目标端点、模型、出站字符数、脱敏摘要），流式输出、可停止，停止后保留已接收部分并标注未完成校验；不写数据库、不修改文稿，作为只读辅助留在副驾输出面板。
+
+**发送前脱敏（研序 → 客户端本机规则）**：
+
+- Windows `Models/Redaction.cs` 与 Android `data/RedactionRules.kt` 在消息离开设备前把邮箱、中国大陆手机号、18 位身份证号与 IPv4 替换为 `[邮箱1]` / `[手机号1]` / `[证件号1]` / `[IP1]` 等占位符；同一请求内跨消息共享编号映射，保持指代一致。
+- 映射只存在于单次发送的内存中，不落盘、不上传；出口确认对话框显示「发送前脱敏：将替换 N 处（邮箱 … / 手机号 … / 证件号 … / IP …）」；未检测到时也如实说明。
+- 自动识别有边界（不猜测姓名、机构、项目名），因此出口确认仍保留人工复核提示；本地检索、证据卡、复核与数据库内容不受脱敏影响（只作用于外发消息与嵌入输入）。
+- 与 `review.run`、证据卡字面校验共同体现「未核实就如实标注、不编造参考文献与结论」的科研诚信原则。
+
 ### 7.4 启动页（Windows / Android）
 
 - **Windows**：两栏布局，最大宽 1120。左栏为品牌区：64px 标记、眉题 `SCIARK · 科研方舟`、展示标题「从问题到成稿，每一步都能回到原文的一句证据。」、说明文案、主按钮「新建课题」与次按钮「打开 .sciarkproj 文件」；右栏为「最近课题」列表（卡片：首字徽标、标题、阶段标签、研究问题摘要、领域/类型/更新时间、进入箭头）与刷新按钮。底部状态条显示核心状态胶囊、数据目录与版本。核心缺失与存储恢复横幅横跨两栏，保持在最上方。
@@ -339,16 +355,17 @@ Android 侧窗口相关规格：状态栏透明、浅色图标；导航栏底色
 | --- | --- | --- |
 | 共享图标源 | `platforms/shared/icons.json`、`scripts/gen-icons.mjs` | 24 栅格路径与生成器（Windows 字符串路径 + Android ImageVector） |
 | 核心复核 | `core/sciark-core/src/review.rs`、`dispatch.rs`、`workspace.rs`（迁移 `003_review_decisions`）、`tests/review_v1.rs`、`protocol/native-core-v1.md` | `review.run` / `review.decide` 确定性复核 RPC、处置存储与协议文档 |
+| 核心 AI 任务 | `core/sciark-core/src/ai.rs`、`tests/ai_tasks_v2.rs`、`protocol/native-core-v1.md` | 新增 `copilot.explain`（三档逐句精讲提示 + 出站核算 + 结构/引用校验），`ai.tasks.list` 同步暴露 |
 | Windows 主题 | `platforms/windows/SciArk.WinUI/Styles/Theme.xaml` | 新色值、旧键别名、框架控件 ThemeDictionaries |
 | Windows 控件 | `Styles/Controls.xaml`、`Styles/Icons.xaml`（生成）、`Controls/IconView.xaml(.cs)`、`Controls/BrandMark.xaml(.cs)`、`App.xaml` | 圆角/字号/发现卡样式、图标路径解析控件、品牌标记、图标字典合并 |
 | Windows 壳 | `MainWindow.xaml(.cs)` | 44px 标题栏品牌、1360×860 / 1080×720、位置持久化、标题栏配色 |
 | Windows 启动页 | `Views/LaunchPage.xaml` | 两栏布局、品牌标记与图标、文案 |
-| Windows 工作台 | `Views/ResearchDeskPage.xaml(.cs)`、`Models/ReviewModels.cs`、`Models/ResearchIntent.cs` | 232px 航线左栏、本地任务入口与步骤条、评审面板（统计/筛选/发现卡/处置/备注/清单）、快捷键、副驾面板 |
+| Windows 工作台 | `Views/ResearchDeskPage.xaml(.cs)`、`Models/ReviewModels.cs`、`Models/ResearchIntent.cs`、`Models/Redaction.cs` | 232px 航线左栏、本地任务入口与步骤条、评审面板（统计/筛选/发现卡/处置/备注/清单）、副驾逐句精讲（`copilot.explain`）、发送前脱敏与出口确认、快捷键、副驾面板 |
 | Android 主题 | `ui/theme/Color.kt`、`Theme.kt`、`Type.kt` | Meridian 色板与别名、圆角、字号 |
 | Android 图标 | `ui/theme/SciArkIcons.kt`（生成）、`components/SciArkComponents.kt` | ImageVector 图标、品牌标记、MetricTile / QuickEntryCard / 顶栏与导航组件 |
-| Android 航线 | `ui/companion/*`、`ui/launch/*`、`data/WorkspaceContracts.kt`、`data/ProjectRepository.kt`、`data/CoreContract.kt`、`data/DemoCore.kt` | 六站研究路线与五站底部导航、案头任务入口（`ResearchIntent`）、综合页、复核页（DTO + 仓库调用 + 处置/备注）、模型入口迁移、启动页 |
+| Android 航线 | `ui/companion/*`、`ui/launch/*`、`data/WorkspaceContracts.kt`、`data/ProjectRepository.kt`、`data/CoreContract.kt`、`data/DemoCore.kt`、`data/RedactionRules.kt` | 六站研究路线与五站底部导航、案头任务入口（`ResearchIntent`）、综合页、复核页（DTO + 仓库调用 + 处置/备注）、Copilot 双模式（证据问答 / 逐句精讲 `copilot.explain`）、发送前脱敏、模型入口迁移、启动页 |
 | Android 资源 | `res/values/colors.xml`、`themes.xml`、`drawable/ic_launcher_foreground.xml` | 启动背景、图标 |
-| 测试 | `core/sciark-core/tests/review_v1.rs`、`app/src/test/.../ReviewContractsTest.kt`、`ResearchIntentTest.kt` | 复核规则/处置/校验、Android 契约与本地路由单测 |
+| 测试 | `core/sciark-core/tests/review_v1.rs`、`ai_tasks_v2.rs`、`app/src/test/.../ReviewContractsTest.kt`、`ResearchIntentTest.kt`、`RedactionRulesTest.kt`、`CopilotExplainContractsTest.kt` | 复核规则/处置/校验、AI 任务契约、Android 契约与本地路由/脱敏单测 |
 
 兼容视图（`WorkspacePage`、`WritingCabinView` 等）不单独改版，它们引用同一批 token，随主题自动换肤。
 
@@ -356,7 +373,8 @@ Android 侧窗口相关规格：状态栏透明、浅色图标；导航栏底色
 
 ## 11. 验证记录
 
-- **Rust 核心**（Fedora WSL：`cargo test --workspace --offline`、`cargo fmt --all -- --check`、`cargo clippy -p sciark-core --all-targets --offline -- -D warnings`）：通过；`review_v1` 4 项集成测试覆盖确定性规则、校验与处置。
+- **Rust 核心**（Fedora WSL，已通过 rustup 安装 stable 1.100.1 + rustfmt + clippy，并添加 `x86_64-pc-windows-gnu` 目标）：`cargo test --workspace --offline`、`cargo fmt --all -- --check`、`cargo clippy -p sciark-core --all-targets --offline -- -D warnings` 通过；`review_v1` 4 项、`ai_tasks_v2` 10 项（含 `copilot.explain` 3 项）测试通过。
+- **Windows 原生核心**：使用 `x86_64-w64-mingw32-gcc` 链接器从 Fedora 交叉编译 `sciark_core.dll`（含 `review.run` / `review.decide` / `copilot.explain`），NativeCore Probe 218/219（唯一失败为与 Python 路径相关的既有环境检查），并替换进 Windows 发布包。
 - **Windows**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` — 0 警告 / 0 错误。
-- **Android**：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 17）— 测试与构建通过。
-- **已知环境限制**：`platforms/windows/SciArk.WinUI/sciark_core.dll` 需要在带 Windows Rust 工具链的机器上重新构建后才能提供 `review.run` / `review.decide`；旧 DLL 下复核页会显示明确错误提示。两个 adventure-x 画廊项目页受 JS 人机校验保护，未做绕过读取。
+- **Android**：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 17）— 测试与构建通过（含 `RedactionRulesTest` 与 `CopilotExplainContractsTest`）。
+- **已知环境限制**：`platforms/android/app/src/main/jniLibs/*/libsciark_jni.so` 需要在带 Android NDK 的环境重新编译后才能提供 `review.run` / `review.decide` / `copilot.explain`；旧 `.so` 下相关页面会显示明确错误提示。
