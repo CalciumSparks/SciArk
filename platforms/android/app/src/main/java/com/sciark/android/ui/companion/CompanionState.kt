@@ -1,0 +1,288 @@
+package com.sciark.android.ui.companion
+
+import com.sciark.android.data.AiChatMessage
+import com.sciark.android.data.AiEvidenceInput
+import com.sciark.android.data.AiTaskEgress
+import com.sciark.android.data.AiUsage
+import com.sciark.android.data.AiUsageRules
+import com.sciark.android.data.AiUsageSummary
+import com.sciark.android.data.AiVerifyResult
+import com.sciark.android.data.ClaimLinkDto
+import com.sciark.android.data.CompanionDocumentState
+import com.sciark.android.data.DocumentRevisionSummary
+import com.sciark.android.data.EditorSuggestion
+import com.sciark.android.data.EvidenceCardDto
+import com.sciark.android.data.IndexModelStat
+import com.sciark.android.data.ModelProfile
+import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.ReviewResultDto
+import com.sciark.android.data.SearchHit
+
+/**
+ * The research route: five daily destinations plus the pre-submission review gate. `MODELS`
+ * is a utility (reached from the top bar and the desk) rather than a workflow step, so the
+ * bottom navigation can carry the five workflow destinations.
+ */
+enum class CompanionSpace(val code: String, val label: String) {
+    DESK("01", "案头"),
+    DISCOVER("02", "发现"),
+    READING("03", "研读"),
+    SYNTHESIS("04", "综合"),
+    DRAFT("05", "成稿"),
+    REVIEW("06", "复核"),
+    MODELS("工具", "模型");
+
+    companion object {
+        /** Five daily destinations shown in the Android bottom navigation bar. */
+        val workflow: List<CompanionSpace> = listOf(DESK, DISCOVER, READING, SYNTHESIS, DRAFT)
+    }
+}
+
+fun reviewDispositionLabel(disposition: String): String = when (disposition) {
+    "resolved" -> "已处理"
+    "needs_material" -> "需补材料"
+    "false_positive" -> "误报"
+    "cannot_verify" -> "无法核验"
+    else -> "待处理"
+}
+
+data class DeskEditState(
+    val title: String = "",
+    val field: String = "",
+    val question: String = "",
+    val summary: String = "",
+    val researchType: String = "empirical",
+    val stage: String = "question",
+) {
+    companion object {
+        fun from(project: ProjectSummary): DeskEditState = DeskEditState(
+            title = project.title,
+            field = project.field,
+            question = project.question,
+            summary = project.summary,
+            researchType = project.researchType,
+            stage = project.stage,
+        )
+    }
+}
+
+data class IndexUiState(
+    val passages: Int = 0,
+    val vectors: Int = 0,
+    val models: List<IndexModelStat> = emptyList(),
+    val loaded: Boolean = false,
+    val loading: Boolean = false,
+    val syncing: Boolean = false,
+    val error: String? = null,
+)
+
+data class EvidenceComposerState(
+    val passageId: String,
+    val quote: String,
+    val note: String = "",
+    val tags: String = "",
+    val editingId: String? = null,
+)
+
+/** Core-prepared copilot.answer contract plus the selected chat profile destination. */
+data class CopilotPreview(
+    val profileId: String,
+    val profileLabel: String,
+    val baseUrl: String,
+    val origin: String,
+    val model: String,
+    val question: String,
+    val evidence: List<AiEvidenceInput>,
+    val taskId: String,
+    val schema: String,
+    val version: String,
+    val messages: List<AiChatMessage>,
+    val temperature: Double,
+    val maxTokens: Int,
+    val egress: AiTaskEgress,
+    val destinationUrl: String,
+)
+
+data class CopilotState(
+    val open: Boolean = false,
+    val question: String = "",
+    val searching: Boolean = false,
+    val searchError: String? = null,
+    val hits: List<SearchHit> = emptyList(),
+    val totalPassages: Int = 0,
+    val noEvidence: Boolean = false,
+    val preview: CopilotPreview? = null,
+    val confirmOpen: Boolean = false,
+    val asking: Boolean = false,
+    val generating: Boolean = false,
+    val stopped: Boolean = false,
+    val answer: String = "",
+    val error: String? = null,
+    val answeredPreview: CopilotPreview? = null,
+    val modelUsed: String = "",
+    val elapsedMs: Long = 0,
+    val usage: AiUsage? = null,
+    val verifying: Boolean = false,
+    val verification: AiVerifyResult? = null,
+    val verificationError: String? = null,
+    val usageSummary: AiUsageSummary? = null,
+    val accountingNote: String? = null,
+)
+
+data class ProfileEditorState(
+    val id: String? = null,
+    val label: String = "",
+    val kind: String = "chat",
+    val transport: String = "openai",
+    val baseUrl: String = "",
+    val model: String = "",
+    val enabled: Boolean = true,
+    val dimensions: String = "",
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
+data class CompanionUiState(
+    val projectId: String = "",
+    val space: CompanionSpace = CompanionSpace.DESK,
+    val project: ProjectSummary? = null,
+    // 案头
+    val desk: DeskEditState? = null,
+    val deskSaving: Boolean = false,
+    val deskError: String? = null,
+    val deskNotice: String? = null,
+    // 研读
+    val readingQuery: String = "",
+    val readingSearching: Boolean = false,
+    val readingHits: List<SearchHit> = emptyList(),
+    val readingTotalPassages: Int = 0,
+    val readingSearchError: String? = null,
+    val readingSearched: Boolean = false,
+    val index: IndexUiState = IndexUiState(),
+    val evidence: List<EvidenceCardDto> = emptyList(),
+    val evidenceLoading: Boolean = false,
+    val evidenceError: String? = null,
+    val evidenceBusyId: String? = null,
+    val evidenceNotice: String? = null,
+    val evidenceComposer: EvidenceComposerState? = null,
+    val evidenceSaving: Boolean = false,
+    val evidenceFormError: String? = null,
+    // 成稿
+    val document: CompanionDocumentState = CompanionDocumentState(),
+    val documentLoaded: Boolean = false,
+    val documentLoading: Boolean = false,
+    val documentError: String? = null,
+    val suggestions: List<EditorSuggestion> = emptyList(),
+    val suggestionsLoading: Boolean = false,
+    val suggestionsError: String? = null,
+    val suggestionBusyId: String? = null,
+    val suggestionsNotice: String? = null,
+    val claims: List<ClaimLinkDto> = emptyList(),
+    val claimsLoading: Boolean = false,
+    val claimsError: String? = null,
+    val claimBusyId: String? = null,
+    val claimsNotice: String? = null,
+    val revisions: List<DocumentRevisionSummary> = emptyList(),
+    val revisionsLoading: Boolean = false,
+    val revisionsError: String? = null,
+    val restoringRevisionId: String? = null,
+    // 模型与设置
+    val profiles: List<ModelProfile> = emptyList(),
+    val profilesLoading: Boolean = false,
+    val profilesError: String? = null,
+    val profileEditor: ProfileEditorState? = null,
+    val profileBusyId: String? = null,
+    val profilesNotice: String? = null,
+    val chatProfileId: String? = null,
+    val keyProfileId: String? = null,
+    val keyBound: Boolean = false,
+    val keyDraft: String = "",
+    val keyBusy: Boolean = false,
+    val keyError: String? = null,
+    val keyNotice: String? = null,
+    val tokenDanceCodeDraft: String = "",
+    val tokenDanceVerifier: String? = null,
+    val tokenDanceBusy: Boolean = false,
+    // Token 用量与每日预算
+    val usageSummary: AiUsageSummary? = null,
+    val usageSummaryLoading: Boolean = false,
+    val usageSummaryError: String? = null,
+    val budgetDraft: String = "",
+    val budgetDraftEdited: Boolean = false,
+    val budgetSaving: Boolean = false,
+    val budgetError: String? = null,
+    val budgetNotice: String? = null,
+    // 复核（本地确定性规则，review.run / review.decide）
+    val review: ReviewResultDto? = null,
+    val reviewLoading: Boolean = false,
+    val reviewError: String? = null,
+    val reviewDeciding: String? = null,
+    val reviewNotice: String? = null,
+    // Copilot
+    val copilot: CopilotState = CopilotState(),
+) {
+    fun activeChatProfile(): ModelProfile? =
+        profiles.firstOrNull { it.id == chatProfileId && it.kind == "chat" && it.enabled }
+}
+
+fun CompanionUiState.selectedSection(): com.sciark.android.data.DraftSection? =
+    document.selectedSection()
+
+fun CompanionUiState.keyProfile(): ModelProfile? = profiles.firstOrNull { it.id == keyProfileId }
+
+/** Pure transitions for the Copilot budget gate and accounting state. */
+object CopilotUsageRules {
+    fun blockedError(summary: AiUsageSummary): String? =
+        if (!summary.budget.exceeded) {
+            null
+        } else {
+            AiUsageRules.budgetExceededMessage(
+                used = summary.budget.usedInWindow,
+                limit = summary.budget.dailyTokenLimit,
+            )
+        }
+
+    fun withSummary(state: CopilotState, summary: AiUsageSummary): CopilotState =
+        state.copy(usageSummary = summary)
+
+    fun blockForBudget(state: CopilotState, summary: AiUsageSummary): CopilotState = state.copy(
+        usageSummary = summary,
+        confirmOpen = false,
+        preview = null,
+        asking = false,
+        generating = false,
+        stopped = false,
+        answeredPreview = null,
+        modelUsed = "",
+        elapsedMs = 0L,
+        usage = null,
+        verifying = false,
+        verification = null,
+        verificationError = null,
+        accountingNote = null,
+        error = AiUsageRules.budgetExceededMessage(
+            used = summary.budget.usedInWindow,
+            limit = summary.budget.dailyTokenLimit,
+        ),
+    )
+
+    fun blockForSummaryFailure(state: CopilotState, message: String): CopilotState = state.copy(
+        confirmOpen = false,
+        preview = null,
+        asking = false,
+        generating = false,
+        stopped = false,
+        answeredPreview = null,
+        modelUsed = "",
+        elapsedMs = 0L,
+        usage = null,
+        verifying = false,
+        verification = null,
+        verificationError = null,
+        accountingNote = null,
+        error = message,
+    )
+
+    fun withAccountingNote(state: CopilotState, note: String): CopilotState =
+        state.copy(accountingNote = note)
+}
