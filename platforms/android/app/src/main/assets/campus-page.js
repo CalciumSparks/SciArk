@@ -487,11 +487,11 @@
     },
     {
       id: 'wanfang',
-      probe: '.ResultList .Item, .normal-list .item',
+      probe: '.ResultList .Item, .normal-list .item, .normal-list .list-item',
       test: function (host) {
         return host.indexOf('wanfangdata') >= 0
       },
-      rows: '.ResultList .Item, .result-list .item, .normal-list .item',
+      rows: '.ResultList .Item, .result-list .item, .normal-list .item, .normal-list .list-item',
       map: function (row) {
         var link = first(row, ['.title a', 'a.title', 'h3 a'])
         return {
@@ -500,6 +500,44 @@
           authors: textList(row, ['.author', '.authors']),
           venue: textOf(first(row, ['.source', '.periodical'])),
           year: yearFrom(textOf(first(row, ['.date', '.year']))),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
+      id: 'acs',
+      probe: '.search-result__item, .articleList .articleList-item, .search-result__article',
+      test: function (host) {
+        return host.indexOf('pubs.acs.org') >= 0 || host.indexOf('acs.org') >= 0
+      },
+      rows: '.search-result__item, .articleList .articleList-item, .search-result__article',
+      map: function (row) {
+        var link = first(row, ['a.article-title', '.search-result__title a', 'h2 a', 'h3 a', 'a[href*="/doi/"]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.article__author', '.authors', '.author', '[class*="author" i]']),
+          venue: textOf(first(row, ['.article__journal', '.journal', '.source', '[class*="journal" i]'])),
+          year: yearFrom(textOf(row)),
+          doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
+        }
+      }
+    },
+    {
+      id: 'rsc',
+      probe: '.search-results-list li, .search-result-item, .result-item',
+      test: function (host) {
+        return host.indexOf('pubs.rsc.org') >= 0 || host.indexOf('rsc.org') >= 0
+      },
+      rows: '.search-results-list li, .search-result-item, .result-item',
+      map: function (row) {
+        var link = first(row, ['a[href*="/article/"]', '.title a', 'h3 a', 'a.title'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.authors', '.author', '[class*="author" i]']),
+          venue: textOf(first(row, ['.journal', '.source', '[class*="journal" i]'])),
+          year: yearFrom(textOf(row)),
           doi: clean((/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0], 100)
         }
       }
@@ -720,12 +758,181 @@
     }
   }
 
+  function isVisible(node) {
+    if (!node) return false
+    try {
+      var rect = node.getBoundingClientRect()
+      if (rect.width < 8 || rect.height < 8) return false
+      var style = window.getComputedStyle ? window.getComputedStyle(node) : null
+      if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
+      return true
+    } catch (error) {
+      return true
+    }
+  }
+
+  function safeClosest(node, selector) {
+    try {
+      return node && node.closest ? node.closest(selector) : null
+    } catch (error) {
+      return null
+    }
+  }
+
+  function findSearchInput() {
+    var nodes = document.querySelectorAll('input')
+    var best = null
+    var bestScore = 0
+    var skipTypes = {
+      password: true,
+      hidden: true,
+      checkbox: true,
+      radio: true,
+      submit: true,
+      button: true,
+      file: true,
+      image: true,
+      range: true,
+      color: true,
+      date: true,
+      number: true
+    }
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i]
+      var type = String(node.getAttribute('type') || 'text').toLowerCase()
+      if (skipTypes[type]) continue
+      if (!isVisible(node)) continue
+      var form = safeClosest(node, 'form')
+      if (form) {
+        if (form.querySelector('input[type="password"]')) continue
+        var action = String(form.getAttribute('action') || '').toLowerCase()
+        if (/login|signin|sign-in|signup|register|passport|sso|authserver/.test(action)) continue
+      }
+      var descriptor = [
+        node.getAttribute('name') || '',
+        node.id || '',
+        node.getAttribute('placeholder') || '',
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('title') || '',
+        node.className || ''
+      ].join(' ')
+      var score = 0
+      if (type === 'search') score += 50
+      if (/search|query|keyword|(^|\s)q(\s|$)|(^|\s)kw(\s|$)|(^|\s)wd(\s|$)|serch|检索|搜索|关键词|题名|主题/i.test(descriptor)) {
+        score += 30
+      }
+      if (form && String(form.getAttribute('role') || '').toLowerCase() === 'search') score += 20
+      if (form && /search/i.test(String(form.className || form.id || ''))) score += 15
+      if (safeClosest(node, '[role="search"], .search, [class*="search" i]')) score += 10
+      if (score > bestScore) {
+        bestScore = score
+        best = node
+      }
+    }
+    return best
+  }
+
+  function buttonText(node) {
+    if (!node) return ''
+    return clean(node.innerText || node.textContent || node.value || node.getAttribute('aria-label') || '', 80)
+  }
+
+  function findSearchButton(input) {
+    var form = safeClosest(input, 'form')
+    var scopes = []
+    if (form) scopes.push(form)
+    if (input.parentElement) scopes.push(input.parentElement)
+    if (input.parentElement && input.parentElement.parentElement) scopes.push(input.parentElement.parentElement)
+    for (var s = 0; s < scopes.length; s += 1) {
+      var candidates = []
+      try {
+        candidates = scopes[s].querySelectorAll(
+          'button, input[type="submit"], input[type="button"], [role="button"]'
+        )
+      } catch (error) {
+        candidates = []
+      }
+      var fallback = null
+      for (var i = 0; i < candidates.length && i < 28; i += 1) {
+        var candidate = candidates[i]
+        if (!isVisible(candidate)) continue
+        var type = String(candidate.getAttribute('type') || '').toLowerCase()
+        var text = buttonText(candidate)
+        if (/检索|搜索|查询|search|find|go|提交/i.test(text)) return candidate
+        if (!fallback && (type === 'submit' || candidate.tagName === 'BUTTON')) fallback = candidate
+      }
+      if (fallback) return fallback
+    }
+    return null
+  }
+
+  /**
+   * Fill the page's visible search box and trigger its own search control. This is an ordinary
+   * user-session search: login walls, CAPTCHA pages and password forms are never touched.
+   */
+  function autoSearch(query) {
+    var q = clean(query, 300)
+    if (!q) return { submitted: false, reason: 'empty-query' }
+    var records = collectRecords(2)
+    if (detectLoginWall(records.length)) return { submitted: false, reason: 'login-wall' }
+    if (detectCaptcha()) return { submitted: false, reason: 'captcha' }
+    var input = findSearchInput()
+    if (!input) return { submitted: false, reason: 'no-search-input' }
+    try {
+      input.focus()
+      var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')
+      if (setter && typeof setter.set === 'function') setter.set.call(input, q)
+      else input.value = q
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    } catch (error) {
+      return { submitted: false, reason: 'fill-failed' }
+    }
+    var button = findSearchButton(input)
+    if (button) {
+      try {
+        button.click()
+        return { submitted: true, reason: 'clicked', selector: selectorOf(input) }
+      } catch (error) {
+        /* fall through to form submit */
+      }
+    }
+    var form = safeClosest(input, 'form')
+    if (form) {
+      try {
+        if (typeof form.requestSubmit === 'function') form.requestSubmit()
+        else form.submit()
+        return { submitted: true, reason: 'form-submit', selector: selectorOf(input) }
+      } catch (error) {
+        /* fall through to keyboard */
+      }
+    }
+    try {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
+      )
+      input.dispatchEvent(
+        new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
+      )
+      return { submitted: true, reason: 'enter-key', selector: selectorOf(input) }
+    } catch (error) {
+      return { submitted: false, reason: 'submit-failed' }
+    }
+  }
+
+  function pageText(max) {
+    var cap = Math.min(60000, Math.max(1000, parseInt(max, 10) || 30000))
+    return clean(document.body && document.body.innerText, cap)
+  }
+
   window.sciarkCampus = {
     version: VERSION,
     probe: probe,
     extract: extract,
     fill: fill,
     submit: submit,
+    autoSearch: autoSearch,
+    pageText: pageText,
     normalizeRecord: normalizeRecord
   }
 })()
