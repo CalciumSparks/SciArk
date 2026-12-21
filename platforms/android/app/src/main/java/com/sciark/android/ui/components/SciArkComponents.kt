@@ -1,6 +1,7 @@
 package com.sciark.android.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,33 +38,158 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.ui.formatUpdatedAt
-import com.sciark.android.ui.theme.Gold
-import com.sciark.android.ui.theme.GoldSoft
+import com.sciark.android.ui.theme.Beacon
+import com.sciark.android.ui.theme.BeaconDeep
+import com.sciark.android.ui.theme.BeaconSoft
+import com.sciark.android.ui.theme.Ember
+import com.sciark.android.ui.theme.EmberSoft
+import com.sciark.android.ui.theme.Canvas
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
 import com.sciark.android.ui.theme.InkSoft
 import com.sciark.android.ui.theme.Line
 import com.sciark.android.ui.theme.LineSoft
 import com.sciark.android.ui.theme.Muted
-import com.sciark.android.ui.theme.Paper
-import com.sciark.android.ui.theme.PaperRaised
-import com.sciark.android.ui.theme.PaperWhite
-import com.sciark.android.ui.theme.Pine
-import com.sciark.android.ui.theme.PineDeep
-import com.sciark.android.ui.theme.PineSoft
-import com.sciark.android.ui.theme.Rust
-import com.sciark.android.ui.theme.RustSoft
-import com.sciark.android.ui.theme.SignalDark
+import com.sciark.android.ui.theme.Primary
+import com.sciark.android.ui.theme.PrimaryDeep
+import com.sciark.android.ui.theme.PrimarySoft
+import com.sciark.android.ui.theme.SciArkIcons
+import com.sciark.android.ui.theme.SciArkMarkVector
+import com.sciark.android.ui.theme.Surface
+import com.sciark.android.ui.theme.SurfaceAlt
+import com.sciark.android.ui.theme.SurfaceRaised
+
+@Composable
+fun SciArkMark(modifier: Modifier = Modifier, markSize: androidx.compose.ui.unit.Dp = 34.dp) {
+    Image(
+        imageVector = SciArkMarkVector,
+        contentDescription = "SciArk 科研方舟",
+        modifier = modifier.size(markSize),
+    )
+}
+
+/** 24dp 栅格线性图标（来自 SciArkIcons），统一尺寸与着色。 */
+@Composable
+fun SciArkIcon(
+    icon: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = InkSoft,
+    size: androidx.compose.ui.unit.Dp = 20.dp,
+) {
+    Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        tint = tint,
+        modifier = modifier.size(size),
+    )
+}
+
+/** 圆形或方形的图标按钮，用于顶栏与卡片右侧的次级操作。 */
+@Composable
+fun SciArkIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = InkSoft,
+    background: Color = Color.Transparent,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .background(background, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else Muted.copy(alpha = 0.6f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** 读数卡：等宽小标签 + 大号数字 + 一行说明；案头与复核页共用。 */
+@Composable
+fun MetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    accent: Color = Ink,
+) {
+    Column(
+        modifier = modifier
+            .background(SurfaceAlt, MaterialTheme.shapes.medium)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = accent, maxLines = 1)
+        if (hint != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = InkFaint, maxLines = 1)
+        }
+    }
+}
+
+/** 常用入口卡片：图标 + 标题 + 说明 + 进入箭头，用于案头的「下一步」。 */
+@Composable
+fun QuickEntryCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = Primary,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Surface, MaterialTheme.shapes.large)
+            .border(1.dp, LineSoft, MaterialTheme.shapes.large)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .background(accent.copy(alpha = 0.10f), MaterialTheme.shapes.medium),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Ink)
+            Spacer(Modifier.height(2.dp))
+            Text(description, style = MaterialTheme.typography.bodySmall, color = InkFaint)
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = SciArkIcons.ChevronRight,
+            contentDescription = null,
+            tint = Muted,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
 
 @Composable
 fun PaperBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
-        modifier = modifier.fillMaxSize().background(Paper),
+        modifier = modifier.fillMaxSize().background(Canvas),
         content = content,
     )
 }
@@ -77,55 +204,68 @@ fun SciArkTopBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Paper)
+            .background(Canvas)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = eyebrow,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Muted,
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (meta != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SciArkMark(markSize = 30.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkFaint,
+                        text = eyebrow,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (meta != null) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkFaint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                actions()
             }
-            actions()
-        }
         HorizontalDivider(color = LineSoft, thickness = 1.dp)
     }
 }
 
 @Composable
 fun BackButton(label: String = "返回", onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+        Icon(
+            imageVector = SciArkIcons.Back,
+            contentDescription = null,
+            tint = Primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(4.dp))
         Text(
-            text = "← $label",
+            text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = Pine,
+            color = Primary,
         )
     }
 }
 
 @Composable
-fun EyebrowLabel(text: String, color: Color = SignalDark) {
+fun EyebrowLabel(text: String, color: Color = BeaconDeep) {
     Text(text = text, style = MaterialTheme.typography.labelMedium, color = color)
 }
 
@@ -136,7 +276,7 @@ fun SignalRule(modifier: Modifier = Modifier) {
             Modifier
                 .width(34.dp)
                 .height(2.dp)
-                .background(SignalDark),
+                .background(BeaconDeep),
         )
         Box(
             Modifier
@@ -168,8 +308,8 @@ fun DemoCoreNotice(coreLabel: String) {
         color = InkSoft,
         modifier = Modifier
             .fillMaxWidth()
-            .background(GoldSoft, MaterialTheme.shapes.medium)
-            .border(1.dp, Gold, MaterialTheme.shapes.medium)
+            .background(BeaconSoft, MaterialTheme.shapes.medium)
+            .border(1.dp, Beacon, MaterialTheme.shapes.medium)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     )
 }
@@ -187,7 +327,7 @@ fun BigActionCard(
         onClick = onClick,
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = PaperRaised, contentColor = Ink),
+        colors = CardDefaults.cardColors(containerColor = Surface, contentColor = Ink),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, LineSoft),
     ) {
@@ -207,7 +347,7 @@ fun ProjectCard(project: ProjectSummary, onOpen: () -> Unit) {
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = PaperRaised, contentColor = Ink),
+        colors = CardDefaults.cardColors(containerColor = Surface, contentColor = Ink),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, LineSoft),
     ) {
@@ -221,8 +361,8 @@ fun ProjectCard(project: ProjectSummary, onOpen: () -> Unit) {
                 )
                 Pill(
                     text = ProjectMetadata.stageLabel(project.stage),
-                    container = PineSoft,
-                    contentColor = PineDeep,
+                    container = PrimarySoft,
+                    contentColor = PrimaryDeep,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -266,7 +406,7 @@ fun EmptyProjects(onNewProject: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(PaperRaised, MaterialTheme.shapes.large)
+            .background(Surface, MaterialTheme.shapes.large)
             .border(1.dp, Line, MaterialTheme.shapes.large)
             .padding(20.dp),
     ) {
@@ -293,16 +433,16 @@ fun ErrorNotice(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(RustSoft, MaterialTheme.shapes.medium)
-            .border(1.dp, Rust.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+            .background(EmberSoft, MaterialTheme.shapes.medium)
+            .border(1.dp, Ember.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
             .padding(14.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = Rust)
+        Text(title, style = MaterialTheme.typography.titleSmall, color = Ember)
         Spacer(Modifier.height(4.dp))
         Text(message, style = MaterialTheme.typography.bodySmall, color = InkSoft)
         if (onRetry != null) {
             TextButton(onClick = onRetry, contentPadding = PaddingValues(0.dp)) {
-                Text("重试", style = MaterialTheme.typography.labelLarge, color = Pine)
+                Text("重试", style = MaterialTheme.typography.labelLarge, color = Primary)
             }
         }
     }
@@ -317,7 +457,7 @@ fun LoadingProjects() {
         CircularProgressIndicator(
             modifier = Modifier.size(18.dp),
             strokeWidth = 2.dp,
-            color = Pine,
+            color = Primary,
         )
         Spacer(Modifier.width(12.dp))
         Text("正在读取项目库…", style = MaterialTheme.typography.bodyMedium, color = InkFaint)
@@ -327,7 +467,7 @@ fun LoadingProjects() {
 @Composable
 fun SectionHeader(index: String, title: String, description: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(index, style = MaterialTheme.typography.labelMedium, color = SignalDark)
+        Text(index, style = MaterialTheme.typography.labelMedium, color = BeaconDeep)
         Spacer(Modifier.width(10.dp))
         Text(
             text = title,
@@ -347,7 +487,7 @@ fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(PaperRaised, MaterialTheme.shapes.large)
+            .background(Surface, MaterialTheme.shapes.large)
             .border(1.dp, LineSoft, MaterialTheme.shapes.large)
             .padding(18.dp),
         content = content,
@@ -381,11 +521,11 @@ fun SelectChip(selected: Boolean, label: String, onClick: () -> Unit) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) PaperWhite else InkSoft,
+        color = if (selected) SurfaceRaised else InkSoft,
         modifier = Modifier
             .clickable(onClick = onClick)
-            .background(if (selected) Pine else PaperRaised, shape)
-            .border(1.dp, if (selected) Pine else Line, shape)
+            .background(if (selected) Primary else Surface, shape)
+            .border(1.dp, if (selected) Primary else Line, shape)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
@@ -403,8 +543,8 @@ fun PrimaryActionButton(
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(
-            containerColor = Pine,
-            contentColor = PaperWhite,
+            containerColor = Primary,
+            contentColor = SurfaceRaised,
             disabledContainerColor = Line,
             disabledContentColor = Muted,
         ),
