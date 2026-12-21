@@ -273,30 +273,28 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="服务商" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="模型服务" Style="{StaticResource FormLabelTextStyle}" />
                                         <ComboBox Grid.Row="0" Grid.Column="1"
                                                   x:Name="AiProviderBox"
                                                   Width="230"
                                                   HorizontalAlignment="Left"
                                                   Style="{StaticResource FieldComboBoxStyle}"
                                                   SelectionChanged="OnAiProviderChanged">
-                                            <ComboBoxItem Content="DeepSeek" Tag="deepseek" />
-                                            <ComboBoxItem Content="OpenAI" Tag="openai" />
-                                            <ComboBoxItem Content="自定义（OpenAI 兼容）" Tag="custom" />
+                                            <ComboBoxItem Content="TokenDance" Tag="tokendance" />
                                         </ComboBox>
 
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Base URL" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="TokenDance 网关" Style="{StaticResource FormLabelTextStyle}" />
                                         <TextBox Grid.Row="1" Grid.Column="1"
                                                  x:Name="AiBaseUrlBox"
                                                  Style="{StaticResource FieldTextBoxStyle}"
-                                                 TextChanged="OnAiBaseUrlChanged"
-                                                 PlaceholderText="https://api.deepseek.com/v1" />
+                                                 IsReadOnly="True"
+                                                 TextChanged="OnAiBaseUrlChanged" />
 
                                         <TextBlock Grid.Row="2" Grid.Column="0" Text="模型" Style="{StaticResource FormLabelTextStyle}" />
                                         <TextBox Grid.Row="2" Grid.Column="1"
                                                  x:Name="AiModelBox"
                                                  Style="{StaticResource FieldTextBoxStyle}"
-                                                 PlaceholderText="deepseek-chat" />
+                                                 PlaceholderText="deepseek-flash-latest" />
 
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="生成参数" Style="{StaticResource FormLabelTextStyle}" />
                                         <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="10">
@@ -324,15 +322,13 @@
                                                       OnContent="已启用"
                                                       OffContent="已停用" />
 
-                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="API 密钥" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="TokenDance" Style="{StaticResource FormLabelTextStyle}" />
                                         <StackPanel Grid.Row="5" Grid.Column="1" Spacing="5">
-                                            <PasswordBox x:Name="AiKeyBox"
-                                                         MinHeight="38"
-                                                         FontSize="13.5"
-                                                         Padding="11,8"
-                                                         CornerRadius="5"
-                                                         PasswordRevealMode="Hidden"
-                                                         PlaceholderText="sk-…（只写不显；留空表示不修改）" />
+                                            <Button x:Name="AiConnectTokenDanceButton"
+                                                    Content="连接 TokenDance 账户"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Visibility="Visible"
+                                                    Click="OnAiConnectTokenDanceClick" />
                                             <TextBlock x:Name="AiKeyStateText"
                                                        Style="{StaticResource CaptionTextStyle}"
                                                        TextWrapping="Wrap"
@@ -856,6 +852,9 @@
                         <views:FullTextView x:Name="FullTextPanel" Visibility="Collapsed" />
                         <views:VcsView x:Name="VcsPanel" Visibility="Collapsed" />
                         <views:AnalysisView x:Name="AnalysisPanel" Visibility="Collapsed" />
+
+                        <!-- ============================================ long form (LG-1) -->
+                        <views:LongformView x:Name="LongformPanel" Visibility="Collapsed" />
 
                         <!-- ============================================ M9 writing diagnostics -->
                         <views:EditorView x:Name="EditorPanel" Visibility="Collapsed" />

@@ -195,6 +195,7 @@ public static class WorkspaceModules
         new("12", "全文获取", "Full text", "按来源查看开放获取能力，以及本课题的全文记录与抓取尝试（只读）。", string.Empty),
         new("13", "结构化分析", "Analysis", "从题录与摘要生成结构化分析，并汇总主题覆盖（只读面；规则引擎在核心内）。", string.Empty),
         new("14", "写作诊断", "Writing", "段落诊断、规则建议与逐条接受；接受前不覆盖原文，拒绝只改状态。", string.Empty),
-        new("15", "版本控制", "Versions", "把课题草稿提交到本机 Git 仓库，查看历史、差异并恢复到某个版本。", string.Empty)
+        new("15", "版本控制", "Versions", "把课题草稿提交到本机 Git 仓库，查看历史、差异并恢复到某个版本。", string.Empty),
+        new("16", "长文规划", "Long form", "按章节查看长文蓝图、证据预算与写作摘要（LG-1）。", string.Empty)
     };
 }

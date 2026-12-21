@@ -143,6 +143,11 @@ public sealed class AiClient : IDisposable
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        if (Uri.TryCreate(normalized.BaseUrl, UriKind.Absolute, out var aiEndpoint)
+            && aiEndpoint.IdnHost.Equals("tokendance.space", StringComparison.OrdinalIgnoreCase))
+        {
+            request.Headers.TryAddWithoutValidation("X-App-URL", TokenDanceOAuth.AppUrl);
+        }
 
         using var timeoutCts = new CancellationTokenSource(DefaultTimeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
@@ -155,13 +160,22 @@ public sealed class AiClient : IDisposable
 
             if (!response.IsSuccessStatusCode)
             {
+                var recoveryAction = response.Headers.TryGetValues("TokenDance-Recovery-Action", out var values)
+                    ? values.FirstOrDefault()?.Trim()
+                    : null;
                 return new AiChatResult
                 {
                     Success = false,
                     Model = normalized.Model,
                     StatusCode = (int)response.StatusCode,
                     ElapsedMilliseconds = stopwatch.ElapsedMilliseconds,
-                    Error = DescribeHttpStatus((int)response.StatusCode),
+                    Error = recoveryAction switch
+                    {
+                        "top_up_balance" => "TokenDance 账户余额不足，请在 TokenDance 充值后重试。",
+                        "reauthorize_api_key" => "TokenDance 密钥已失效或额度用尽，请重新连接 TokenDance 账户。",
+                        "api_key_quota" => "TokenDance 密钥的周期额度已用完，请等待额度重置或重新连接账户。",
+                        _ => DescribeHttpStatus((int)response.StatusCode),
+                    },
                 };
             }
 

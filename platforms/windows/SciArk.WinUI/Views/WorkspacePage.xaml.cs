@@ -214,6 +214,7 @@ public sealed partial class WorkspacePage : Page
         var isAnalysis = module.Number == "13";
         var isEditor = module.Number == "14";
         var isVcs = module.Number == "15";
+        var isLongform = module.Number == "16";
         WorkbenchPanel.Visibility = isWorkbench ? Visibility.Visible : Visibility.Collapsed;
         LiteraturePanel.Visibility = isLiterature ? Visibility.Visible : Visibility.Collapsed;
         WritingPanel.Visibility = isWriting ? Visibility.Visible : Visibility.Collapsed;
@@ -224,7 +225,8 @@ public sealed partial class WorkspacePage : Page
         AnalysisPanel.Visibility = isAnalysis ? Visibility.Visible : Visibility.Collapsed;
         EditorPanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
         VcsPanel.Visibility = isVcs ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis || isEditor || isVcs
+        LongformPanel.Visibility = isLongform ? Visibility.Visible : Visibility.Collapsed;
+        PlaceholderPanel.Visibility = isWorkbench || isLiterature || isWriting || isLan || isCompute || isTrace || isFullText || isAnalysis || isEditor || isVcs || isLongform
             ? Visibility.Collapsed
             : Visibility.Visible;
 
@@ -287,7 +289,12 @@ public sealed partial class WorkspacePage : Page
             _ = OpenVcsPanelAsync();
         }
 
-        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis && !isEditor && !isVcs)
+        if (isLongform)
+        {
+            _ = OpenLongformPanelAsync();
+        }
+
+        if (!isWorkbench && !isLiterature && !isWriting && !isLan && !isCompute && !isTrace && !isFullText && !isAnalysis && !isEditor && !isVcs && !isLongform)
         {
             PlaceholderEyebrow.Text = $"MODULE {module.Number} / {module.English.ToUpperInvariant()}";
             PlaceholderNumberText.Text = module.Number;
@@ -422,6 +429,23 @@ public sealed partial class WorkspacePage : Page
         catch (Exception ex)
         {
             VcsPanel.ShowPanelError($"版本控制面板加载失败：{ex.Message}");
+        }
+    }
+
+    private async Task OpenLongformPanelAsync()
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await LongformPanel.OpenProjectAsync(_args.Project);
+        }
+        catch (Exception ex)
+        {
+            LongformPanel.ShowPanelError($"长文规划面板加载失败：{ex.Message}");
         }
     }
 
@@ -582,23 +606,26 @@ public sealed partial class WorkspacePage : Page
         }
 
         AiProviderBox.SelectedItem = matched ?? AiProviderBox.Items[0];
-        AiBaseUrlBox.Text = settings.BaseUrl ?? string.Empty;
+        AiBaseUrlBox.Text = TokenDanceOAuth.BaseUrl;
+        AiConnectTokenDanceButton.Visibility = Visibility.Visible;
         AiModelBox.Text = settings.Model ?? string.Empty;
         AiTemperatureBox.Text = settings.Temperature.ToString("0.##", CultureInfo.InvariantCulture);
         AiMaxTokensBox.Text = settings.MaxTokens.ToString(CultureInfo.InvariantCulture);
         AiEnabledSwitch.IsOn = settings.Enabled;
+        UpdateAiProviderUi();
         UpdateAiEndpointPreview();
     }
 
     private AiSettings? BuildSettingsFromUi()
     {
         var provider = (AiProviderBox.SelectedItem as ComboBoxItem)?.Tag as string;
-        if (!AiSettings.IsKnownProvider(provider))
+        if (!string.Equals(provider, "tokendance", StringComparison.OrdinalIgnoreCase))
         {
-            ShowAiStatus("请选择 deepseek、openai 或 custom。", error: true);
+            ShowAiStatus("当前仅支持 TokenDance。", error: true);
             return null;
         }
 
+        AiBaseUrlBox.Text = TokenDanceOAuth.BaseUrl;
         if (!TryReadDouble(AiTemperatureBox.Text, AiSettings.DefaultTemperature, out var temperature))
         {
             ShowAiStatus("温度需要是 0–2 之间的数字。", error: true);
@@ -666,22 +693,8 @@ public sealed partial class WorkspacePage : Page
 
     private void RefreshAiKeyState()
     {
-        if (!AiKeyStore.TryLoad(out var key, out var error))
-        {
-            AiKeyStateText.Text = "读取密钥状态失败：" + error;
-            AiKeyStateText.Foreground = ResourceBrush("RedBrush");
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            AiKeyStateText.Text = "尚未保存密钥。";
-            AiKeyStateText.Foreground = ResourceBrush("MutedBrush");
-            return;
-        }
-
-        AiKeyStateText.Text = "已保存密钥（DPAPI，当前用户）· ai-key.bin";
-        AiKeyStateText.Foreground = ResourceBrush("PineBrush");
+        AiKeyStateText.Text = "TokenDance 账户连接由「连接 TokenDance 账户」完成。";
+        AiKeyStateText.Foreground = ResourceBrush("MutedBrush");
     }
 
     private void ShowAiStatus(string message, bool error)
@@ -700,24 +713,64 @@ public sealed partial class WorkspacePage : Page
 
     private void OnAiBaseUrlChanged(object sender, TextChangedEventArgs e) => UpdateAiEndpointPreview();
 
+    private void UpdateAiProviderUi()
+    {
+        AiBaseUrlBox.IsReadOnly = true;
+        AiConnectTokenDanceButton.Visibility = Visibility.Visible;
+    }
+
     private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
     {
         var provider = (AiProviderBox.SelectedItem as ComboBoxItem)?.Tag as string;
-        if (provider is "deepseek" or "openai")
+        if (provider == "tokendance")
         {
-            var isDeepSeek = provider == "deepseek";
-            if (string.IsNullOrWhiteSpace(AiBaseUrlBox.Text))
-            {
-                AiBaseUrlBox.Text = isDeepSeek ? "https://api.deepseek.com/v1" : "https://api.openai.com/v1";
-            }
-
-            if (string.IsNullOrWhiteSpace(AiModelBox.Text))
-            {
-                AiModelBox.Text = isDeepSeek ? "deepseek-chat" : "gpt-4o-mini";
-            }
+            AiBaseUrlBox.Text = TokenDanceOAuth.BaseUrl;
+            if (string.IsNullOrWhiteSpace(AiModelBox.Text)) AiModelBox.Text = TokenDanceOAuth.DefaultChatModel;
         }
 
+        UpdateAiProviderUi();
         UpdateAiEndpointPreview();
+    }
+
+    private async void OnAiConnectTokenDanceClick(object sender, RoutedEventArgs e)
+    {
+        if (_aiBusy || BuildSettingsFromUi() is not { } settings) return;
+        if (settings.Provider != "tokendance" ||
+            !settings.BaseUrl.TrimEnd('/').Equals(TokenDanceOAuth.BaseUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            ShowAiStatus("TokenDance OAuth 需要 TokenDance 网关地址。", error: true);
+            return;
+        }
+
+        _aiBusy = true;
+        AiSaveButton.IsEnabled = false;
+        AiTestButton.IsEnabled = false;
+        AiConnectTokenDanceButton.IsEnabled = false;
+        try
+        {
+            var saved = await App.Core.AiSaveSettingsAsync(settings);
+            ApplyAiSettings(saved);
+            ShowAiStatus("请在系统浏览器中完成 TokenDance 授权…", error: false);
+            var key = await TokenDanceOAuth.AuthorizeAsync();
+            if (!AiKeyStore.TrySave(key, out var keyError))
+            {
+                ShowAiStatus("授权成功，但本机 DPAPI 密钥保存失败：" + keyError, error: true);
+                return;
+            }
+            RefreshAiKeyState();
+            ShowAiStatus("TokenDance 已连接，密钥已使用 Windows DPAPI 加密保存。", error: false);
+        }
+        catch (Exception ex)
+        {
+            ShowAiStatus("TokenDance 连接失败：" + ex.Message, error: true);
+        }
+        finally
+        {
+            _aiBusy = false;
+            AiSaveButton.IsEnabled = true;
+            AiTestButton.IsEnabled = true;
+            AiConnectTokenDanceButton.IsEnabled = true;
+        }
     }
 
     private async void OnAiSaveClick(object sender, RoutedEventArgs e)
@@ -734,20 +787,7 @@ public sealed partial class WorkspacePage : Page
         {
             var saved = await App.Core.AiSaveSettingsAsync(settings);
             ApplyAiSettings(saved);
-            var status = "设置已保存到 settings.json（不含密钥）。";
-            var pendingKey = AiKeyBox.Password;
-            if (!string.IsNullOrWhiteSpace(pendingKey))
-            {
-                if (!AiKeyStore.TrySave(pendingKey.Trim(), out var keyError))
-                {
-                    ShowAiStatus("设置已保存，但密钥写入失败：" + keyError, error: true);
-                    RefreshAiKeyState();
-                    return;
-                }
-
-                AiKeyBox.Password = string.Empty;
-                status += " 密钥已用 DPAPI 加密保存到本机。";
-            }
+            var status = "TokenDance 设置已保存到 settings.json（不含密钥）。";
 
             RefreshAiKeyState();
             ShowAiStatus(status, error: false);
@@ -770,15 +810,7 @@ public sealed partial class WorkspacePage : Page
 
     private void OnAiClearKeyClick(object sender, RoutedEventArgs e)
     {
-        if (!AiKeyStore.TryClear(out var error))
-        {
-            ShowAiStatus("清除密钥失败：" + error, error: true);
-            return;
-        }
-
-        AiKeyBox.Password = string.Empty;
-        RefreshAiKeyState();
-        ShowAiStatus("本机保存的 API 密钥已清除（settings.json 未受影响）。", error: false);
+        ShowAiStatus("TokenDance 密钥请在 TokenDance 账户页面管理；SciArk 不提供手动粘贴或导出。", error: false);
     }
 
     private async void OnAiTestClick(object sender, RoutedEventArgs e)
@@ -790,13 +822,13 @@ public sealed partial class WorkspacePage : Page
 
         if (!AiKeyStore.TryLoad(out var apiKey, out var keyError))
         {
-            ShowAiStatus("读取密钥失败：" + keyError, error: true);
+            ShowAiStatus("TokenDance 连接状态读取失败：" + keyError, error: true);
             return;
         }
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            ShowAiStatus("请先输入 API 密钥并保存；密钥只写入本机 DPAPI 文件。", error: true);
+            ShowAiStatus("请先连接 TokenDance 账户；连接测试不会发送请求。", error: true);
             return;
         }
 

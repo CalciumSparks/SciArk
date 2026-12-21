@@ -14,14 +14,14 @@ namespace SciArk.NativeCore;
 /// </summary>
 public sealed class AiSettings
 {
-    public const string DefaultProvider = "deepseek";
-    public const string DefaultBaseUrl = "https://api.deepseek.com/v1";
-    public const string DefaultModel = "deepseek-chat";
+    public const string DefaultProvider = "tokendance";
+    public const string DefaultBaseUrl = TokenDanceOAuth.BaseUrl;
+    public const string DefaultModel = TokenDanceOAuth.DefaultChatModel;
     public const double DefaultTemperature = 0.7;
     public const int DefaultMaxTokens = 2048;
 
     /// <summary>The provider values the contract accepts.</summary>
-    public static readonly string[] Providers = ["deepseek", "openai", "custom"];
+    public static readonly string[] Providers = ["tokendance", "deepseek", "openai", "custom"];
 
     [JsonPropertyName("provider")]
     public string Provider { get; set; } = DefaultProvider;
@@ -83,7 +83,7 @@ public sealed class AiSettings
         error = null;
         if (!IsKnownProvider(Provider))
         {
-            error = "未知的 AI 服务商。请选择 deepseek、openai 或 custom。";
+            error = "未知的 AI 服务商。请选择 TokenDance 或兼容服务。";
             return false;
         }
 

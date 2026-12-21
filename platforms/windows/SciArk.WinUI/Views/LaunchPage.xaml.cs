@@ -658,7 +658,7 @@ public sealed partial class LaunchPage : Page
 
     private void NavigateToWorkspace(ProjectSummary project, string? descriptorPath = null, string? initialModuleNumber = null)
     {
-        Frame.Navigate(typeof(WorkspacePage), new WorkspaceNavigationArgs(project, descriptorPath, initialModuleNumber));
+        Frame.Navigate(typeof(ResearchDeskPage), new WorkspaceNavigationArgs(project, descriptorPath, initialModuleNumber));
     }
 
     private void ResetCreateForm()

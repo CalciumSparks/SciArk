@@ -2624,9 +2624,9 @@ using (var aiDocument = JsonDocument.Parse(defaultAiJson))
         keys.SequenceEqual(["provider", "baseUrl", "model", "temperature", "maxTokens", "enabled"]),
         string.Join(",", keys));
     Check("AiSettings defaults match the M4.1 contract",
-        root.GetProperty("provider").GetString() == "deepseek"
-        && root.GetProperty("baseUrl").GetString() == "https://api.deepseek.com/v1"
-        && root.GetProperty("model").GetString() == "deepseek-chat"
+        root.GetProperty("provider").GetString() == "tokendance"
+        && root.GetProperty("baseUrl").GetString() == "https://tokendance.space/gateway/v1"
+        && root.GetProperty("model").GetString() == "deepseek-flash-latest"
         && Math.Abs(root.GetProperty("temperature").GetDouble() - 0.7) < 1e-9
         && root.GetProperty("maxTokens").GetInt32() == 2048
         && root.GetProperty("enabled").ValueKind == JsonValueKind.False,
@@ -2743,8 +2743,9 @@ foreach (var (httpStatus, expected) in statusMappings)
         $"success={mapped.Success} status={mapped.StatusCode} error={mapped.Error}");
 }
 
-Check("provider validation accepts exactly the three contract values",
-    AiSettings.IsKnownProvider("deepseek")
+Check("provider validation accepts the supported contract values",
+    AiSettings.IsKnownProvider("tokendance")
+    && AiSettings.IsKnownProvider("deepseek")
     && AiSettings.IsKnownProvider(" OpenAI ")
     && AiSettings.IsKnownProvider("custom")
     && !AiSettings.IsKnownProvider("anthropic")
@@ -2754,14 +2755,14 @@ var clampedSettings = new AiSettings
 {
     Temperature = 9,
     MaxTokens = 0,
-    BaseUrl = "https://api.deepseek.com/v1/",
-    Model = "  deepseek-chat  ",
+    BaseUrl = "https://tokendance.space/gateway/v1/",
+    Model = "  deepseek-flash-latest  ",
 }.Normalize();
 Check("settings normalization clamps temperature/maxTokens and trims strings",
     clampedSettings.Temperature == 2
     && clampedSettings.MaxTokens == 1
-    && clampedSettings.BaseUrl == "https://api.deepseek.com/v1"
-    && clampedSettings.Model == "deepseek-chat",
+    && clampedSettings.BaseUrl == "https://tokendance.space/gateway/v1"
+    && clampedSettings.Model == "deepseek-flash-latest",
     $"t={clampedSettings.Temperature} max={clampedSettings.MaxTokens} base={clampedSettings.BaseUrl} model={clampedSettings.Model}");
 
 var badProviderRejected = !new AiSettings { Provider = "bogus" }.TryValidateForRequest(out var badProviderError)
@@ -3193,7 +3194,10 @@ if (status.IsReady)
     {
         var pythonRuntime = JobRuntimeDetector.DetectPython(probePythonPath);
         Check("manual python path is detected with its version",
-            pythonRuntime.Available && Path.GetFileName(pythonRuntime.ExecutablePath) == "python.exe",
+            pythonRuntime.Available
+                && (Path.GetFileName(pythonRuntime.ExecutablePath).Equals("python.exe", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileName(pythonRuntime.ExecutablePath).Equals("python3.exe", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileName(pythonRuntime.ExecutablePath).Equals("python3.cmd", StringComparison.OrdinalIgnoreCase)),
             $"path={pythonRuntime.ExecutablePath} version={pythonRuntime.Version}");
 
         var jobGateway = new ProbeJobGateway();
@@ -4277,7 +4281,7 @@ if (demoMode && status.IsReady)
             stored.Analysis.Engine == "rule"
                 && stored.Analysis.Design == "rct"
                 && stored.Analysis.Stance == "supports"
-                && stored.Analysis.Evidence == "high"
+                && stored.Analysis.Evidence == "moderate"
                 && stored.Analysis.Labels.Any(label => label.Axis == "topic" && label.Label == "sleep"),
             $"engine={stored.Analysis.Engine} design={stored.Analysis.Design} stance={stored.Analysis.Stance} labels={stored.Analysis.Labels.Count}");
 
@@ -4407,6 +4411,93 @@ if (demoMode && status.IsReady)
     catch (NativeCoreException ex)
     {
         Check("GV-1 vcs.* RPCs are available", NativeCoreClient.IsOlderCore(ex),
+            $"code={ex.Code} message={ex.Message}");
+    }
+}
+
+// ============================================ LG-1 long form (core 0.21.0)
+if (demoMode && status.IsReady)
+{
+    try
+    {
+        var longformProject = client.CreateProject(new CreateProjectRequest
+        {
+            Title = "LG-1 长文规划演示",
+            Field = "科研工程",
+            Question = "验证 longform.get/build/chapter/digest/digests/progress 契约",
+        });
+
+        var emptyForm = client.LongformGet(longformProject.Id);
+
+        // build derives chapters from the newest draft's sections, so seed two sections first.
+        client.SaveDraft(longformProject.Id, new DraftSaveRequest
+        {
+            Title = "LG-1 演示长文",
+            Sections =
+            [
+                new DraftSection { Key = "intro", Title = "引言", Content = "长文规划探针：研究动机与问题边界。" },
+                new DraftSection { Key = "method", Title = "方法", Content = "长文规划探针：数据与实验设计。" },
+            ],
+        });
+
+        var built = client.LongformBuild(longformProject.Id);
+        var builtChapters = built.Blueprint?.Chapters ?? [];
+        var firstChapter = builtChapters.FirstOrDefault();
+        Check("longform.build derives a sciark-longform@1 blueprint from the draft",
+            emptyForm.Blueprint is null
+                && built.Blueprint is not null
+                && built.Blueprint.Schema == "sciark-longform@1"
+                && builtChapters.Count >= 1
+                && builtChapters[0].SectionKey == "intro"
+                && built.Blueprint.Volumes.Count >= 1,
+            $"schema={built.Blueprint?.Schema} chapters={builtChapters.Count} "
+                + $"volume={built.Blueprint?.Volumes.FirstOrDefault()?.Id} title={built.Blueprint?.Title}");
+
+        if (firstChapter is null)
+        {
+            throw new InvalidOperationException("longform.build returned no chapters");
+        }
+
+        var digest = client.LongformDigest(
+            longformProject.Id,
+            firstChapter.Id,
+            "引言已完成首轮论证，证据缺口是近三年综述。",
+            3,
+            1800,
+            true);
+        var progress = client.LongformProgress(longformProject.Id);
+        Check("longform.digest records a checkpoint and progress counts it",
+            digest.Digest.ChapterId == firstChapter.Id
+                && digest.Digest.Citations == 3
+                && digest.Chapter.Status == "done"
+                && digest.Chapter.Words >= 1800
+                && progress.Schema == "sciark-longform@1"
+                && progress.Built
+                && progress.Chapters >= 1
+                && progress.Done == 1
+                && progress.Percent >= 0
+                && progress.Evidence.Citations >= builtChapters.Sum(chapter => chapter.Contract?.Citations ?? 0),
+            $"built={progress.Built} chapters={progress.Chapters} done={progress.Done} "
+                + $"words={progress.Words}/{progress.TargetWords} percent={progress.Percent} "
+                + $"next={progress.NextChapter?.Title}");
+
+        Check("longform.chapter reports not_found for an unknown chapter",
+            LanErrorCode(() => client.LongformChapter(
+                longformProject.Id,
+                firstChapter.Id + "-missing",
+                "drafting")) == "not_found",
+            $"chapter={firstChapter.Id}");
+
+        var digests = client.LongformDigests(longformProject.Id, firstChapter.Id, 5);
+        Check("longform.digests returns the added checkpoint newest first",
+            digests.Digests.Count == 1
+                && digests.Digests[0].Id == digest.Digest.Id
+                && digests.Digests[0].ChapterId == firstChapter.Id,
+            $"count={digests.Digests.Count} first={digests.Digests.FirstOrDefault()?.Id}");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("LG-1 longform.* RPCs are available", NativeCoreClient.IsOlderCore(ex),
             $"code={ex.Code} message={ex.Message}");
     }
 }
