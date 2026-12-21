@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.UI;
@@ -17,6 +18,8 @@ namespace SciArk.WinUI;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+    // Logical sizes in DIPs; AppWindow works in physical pixels so these are scaled by the
+    // window's DPI (for example 1360x860 DIPs becomes 2720x1720 pixels at 200% scaling).
     private const int PreferredWidth = 1360;
     private const int PreferredHeight = 860;
     private const int MinimumWidth = 1080;
@@ -71,11 +74,14 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        var dpi = GetDpiForWindow(hwnd);
+        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
         _restoring = true;
-        var restored = TryRestoreBounds(appWindow, windowId);
+        var restored = TryRestoreBounds(appWindow, windowId, scale);
         if (!restored)
         {
-            ApplyDefaultBounds(appWindow, windowId);
+            ApplyDefaultBounds(appWindow, windowId, scale);
         }
         _restoring = false;
 
@@ -103,18 +109,27 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private static void ApplyDefaultBounds(AppWindow appWindow, WindowId windowId)
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    private static int ToPhysical(int dips, double scale) => (int)Math.Round(dips * scale);
+
+    private static void ApplyDefaultBounds(AppWindow appWindow, WindowId windowId, double scale)
     {
         var display = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
         var work = display.WorkArea;
-        var width = Math.Min(PreferredWidth, Math.Max(MinimumWidth, work.Width - 16));
-        var height = Math.Min(PreferredHeight, Math.Max(MinimumHeight, work.Height - 16));
+        var minWidth = ToPhysical(MinimumWidth, scale);
+        var minHeight = ToPhysical(MinimumHeight, scale);
+        var preferredWidth = ToPhysical(PreferredWidth, scale);
+        var preferredHeight = ToPhysical(PreferredHeight, scale);
+        var width = Math.Min(preferredWidth, Math.Max(minWidth, work.Width - 16));
+        var height = Math.Min(preferredHeight, Math.Max(minHeight, work.Height - 16));
         var x = work.X + Math.Max(0, (work.Width - width) / 2);
         var y = work.Y + Math.Max(0, (work.Height - height) / 2);
         appWindow.MoveAndResize(new RectInt32(x, y, width, height));
     }
 
-    private static bool TryRestoreBounds(AppWindow appWindow, WindowId windowId)
+    private static bool TryRestoreBounds(AppWindow appWindow, WindowId windowId, double scale)
     {
         try
         {
@@ -124,7 +139,9 @@ public sealed partial class MainWindow : Window
                 return false;
             }
             var state = JsonSerializer.Deserialize<WindowBounds>(File.ReadAllText(path), StateJson);
-            if (state is null || state.Width < MinimumWidth || state.Height < MinimumHeight)
+            var minWidth = ToPhysical(MinimumWidth, scale);
+            var minHeight = ToPhysical(MinimumHeight, scale);
+            if (state is null || state.Width < minWidth || state.Height < minHeight)
             {
                 return false;
             }
@@ -137,8 +154,8 @@ public sealed partial class MainWindow : Window
             }
             var work = display.WorkArea;
 
-            var width = Math.Min(state.Width, Math.Max(MinimumWidth, work.Width));
-            var height = Math.Min(state.Height, Math.Max(MinimumHeight, work.Height));
+            var width = Math.Min(state.Width, Math.Max(minWidth, work.Width));
+            var height = Math.Min(state.Height, Math.Max(minHeight, work.Height));
             var x = Math.Clamp(state.X, work.X, Math.Max(work.X, work.X + work.Width - width));
             var y = Math.Clamp(state.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - height));
             appWindow.MoveAndResize(new RectInt32(x, y, width, height));
