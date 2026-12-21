@@ -1001,11 +1001,34 @@ object CoreContract {
         put("limit", limit.coerceIn(1, MAX_VCS_LOG_LIMIT))
     }
 
+    /** M11 `longform.get` 参数：读取课题蓝图；没有规划时内核返回 null。 */
+    fun longformGetParams(projectId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+    }
+
+    /** M11 `longform.progress` 参数：计划完成度与计数。 */
+    fun longformProgressParams(projectId: String): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+    }
+
+    /** M11 `longform.digests` 参数：newest first，limit 夹取到 1..100。 */
+    fun longformDigestsParams(
+        projectId: String,
+        limit: Int = DEFAULT_LONGFORM_DIGEST_LIMIT,
+    ): JsonObject = buildJsonObject {
+        put("projectId", projectId.trim())
+        put("limit", limit.coerceIn(1, MAX_LONGFORM_DIGEST_LIMIT))
+    }
+
     const val MAX_BIBTEX_IDS: Int = 200
 
     /** M10：`vcs.log` / `vcs.events` 默认条数与内核上限（超出内核返回 invalid_params）。 */
     const val DEFAULT_VCS_LOG_LIMIT: Int = 50
     const val MAX_VCS_LOG_LIMIT: Int = 200
+
+    /** M11：`longform.digests` 默认条数与内核上限（超出内核返回 invalid_params）。 */
+    const val DEFAULT_LONGFORM_DIGEST_LIMIT: Int = 20
+    const val MAX_LONGFORM_DIGEST_LIMIT: Int = 100
 
     /** M9：`editor.listSuggestions` 默认条数与内核上限（超出内核返回 invalid_params）。 */
     const val DEFAULT_EDITOR_SUGGESTION_LIMIT: Int = 50
@@ -1021,6 +1044,323 @@ object CoreContract {
     /** M8：`analysis.list` 默认条数与内核上限（超出内核返回 invalid_params）。 */
     const val DEFAULT_ANALYSIS_LIMIT: Int = 50
     const val MAX_ANALYSIS_LIMIT: Int = 100
+
+    // ── 0.22 companion contracts ───────────────────────────────────────────
+
+    fun updateProjectParams(
+        projectId: String,
+        title: String? = null,
+        field: String? = null,
+        question: String? = null,
+        summary: String? = null,
+        researchType: String? = null,
+        stage: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        UpdateProjectParams.serializer(),
+        UpdateProjectParams(
+            projectId = projectId.trim(),
+            title = title,
+            field = field,
+            question = question,
+            summary = summary,
+            researchType = researchType,
+            stage = stage,
+        ),
+    ).jsonObject
+
+    fun documentGetParams(projectId: String, draftId: String? = null): JsonObject =
+        json.encodeToJsonElement(DocumentHistoryParams.serializer(), DocumentHistoryParams(
+            projectId = projectId.trim(),
+            draftId = draftId?.trim()?.ifEmpty { null },
+        )).jsonObject.let { obj ->
+            buildJsonObject {
+                put("projectId", obj["projectId"]!!)
+                obj["draftId"]?.let { put("draftId", it) }
+            }
+        }
+
+    fun documentApplyParams(
+        projectId: String,
+        baseRevision: Int,
+        draftId: String? = null,
+        title: String? = null,
+        sections: List<DraftSection>? = null,
+        latexSource: String? = null,
+        templateId: String? = null,
+        kind: String? = null,
+        label: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        DocumentApplyParams.serializer(),
+        DocumentApplyParams(
+            projectId = projectId.trim(),
+            draftId = draftId?.trim()?.ifEmpty { null },
+            title = title,
+            sections = sections,
+            latexSource = latexSource,
+            templateId = templateId,
+            baseRevision = baseRevision,
+            kind = kind,
+            label = label,
+        ),
+    ).jsonObject
+
+    fun documentPatchSectionParams(
+        projectId: String,
+        draftId: String,
+        sectionKey: String,
+        baseRevision: Int,
+        content: String,
+        title: String? = null,
+        kind: String? = null,
+        label: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        DocumentPatchSectionParams.serializer(),
+        DocumentPatchSectionParams(
+            projectId = projectId.trim(),
+            draftId = draftId,
+            sectionKey = sectionKey,
+            baseRevision = baseRevision,
+            title = title,
+            content = content,
+            kind = kind,
+            label = label,
+        ),
+    ).jsonObject
+
+    fun documentHistoryParams(projectId: String, draftId: String? = null, limit: Int? = null): JsonObject =
+        json.encodeToJsonElement(
+            DocumentHistoryParams.serializer(),
+            DocumentHistoryParams(projectId.trim(), draftId?.trim()?.ifEmpty { null }, limit?.coerceIn(1, 200)),
+        ).jsonObject
+
+    fun documentRestoreParams(
+        projectId: String,
+        revisionId: String,
+        baseRevision: Int,
+        draftId: String? = null,
+        label: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        DocumentRestoreParams.serializer(),
+        DocumentRestoreParams(
+            projectId = projectId.trim(),
+            draftId = draftId?.trim()?.ifEmpty { null },
+            revisionId = revisionId,
+            baseRevision = baseRevision,
+            label = label,
+        ),
+    ).jsonObject
+
+    fun searchQueryParams(
+        projectId: String,
+        query: String,
+        limit: Int? = null,
+        modelId: String? = null,
+        queryVector: List<Float>? = null,
+        paperId: String? = null,
+        sourceType: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        SearchQueryParams.serializer(),
+        SearchQueryParams(
+            projectId = projectId.trim(),
+            query = query.trim(),
+            limit = limit?.coerceIn(1, 50),
+            modelId = modelId?.trim()?.ifEmpty { null },
+            queryVector = queryVector,
+            paperId = paperId?.trim()?.ifEmpty { null },
+            sourceType = sourceType?.trim()?.ifEmpty { null },
+        ),
+    ).jsonObject
+
+    /** 0.22 shared AI task: typed copilot.answer inputs encoded without lossy field renaming. */
+    fun copilotAnswerInputs(
+        question: String,
+        researchQuestion: String,
+        evidence: List<AiEvidenceInput>,
+    ): JsonObject = json.encodeToJsonElement(
+        CopilotAnswerInputs.serializer(),
+        CopilotAnswerInputs(
+            question = question.trim(),
+            researchQuestion = researchQuestion.trim(),
+            evidence = evidence,
+        ),
+    ).jsonObject
+
+    /** 0.22 ai.tasks.prepare wrapper: { taskId, inputs }. */
+    fun aiTaskPrepareParams(taskId: String, inputs: JsonObject): JsonObject =
+        json.encodeToJsonElement(
+            AiTaskPrepareParams.serializer(),
+            AiTaskPrepareParams(taskId = taskId.trim(), inputs = inputs),
+        ).jsonObject
+
+    /** Convenience wrapper for the shared copilot.answer task. */
+    fun copilotAnswerPrepareParams(
+        question: String,
+        researchQuestion: String,
+        evidence: List<AiEvidenceInput>,
+    ): JsonObject = aiTaskPrepareParams(
+        AiTaskContracts.TASK_COPILOT_ANSWER,
+        copilotAnswerInputs(question, researchQuestion, evidence),
+    )
+
+    /** 0.22 ai.verify wrapper: { taskId, payload }. */
+    fun aiVerifyParams(taskId: String, payload: JsonObject): JsonObject =
+        json.encodeToJsonElement(
+            AiVerifyParams.serializer(),
+            AiVerifyParams(taskId = taskId.trim(), payload = payload),
+        ).jsonObject
+
+    /** copilot.answer verification payload: { answer, evidenceIds }. */
+    fun copilotAnswerVerifyParams(answer: String, evidenceIds: List<String>): JsonObject =
+        json.encodeToJsonElement(
+            CopilotAnswerVerifyPayload.serializer(),
+            CopilotAnswerVerifyPayload(answer = answer, evidenceIds = evidenceIds),
+        ).jsonObject
+
+    /** 0.22 `ai.usage.record` wrapper: sanitized fields with optional values omitted. */
+    fun aiUsageRecordParams(params: AiUsageRecordParams): JsonObject =
+        json.encodeToJsonElement(
+            AiUsageRecordParams.serializer(),
+            AiUsageRules.sanitizeRecordParams(params),
+        ).jsonObject
+
+    /** 0.22 `ai.usage.summary` wrapper: project scope plus optional inclusive lower bound. */
+    fun aiUsageSummaryParams(projectId: String? = null, since: String? = null): JsonObject =
+        json.encodeToJsonElement(
+            AiUsageSummaryParams.serializer(),
+            AiUsageSummaryParams(
+                projectId = projectId?.trim()?.ifEmpty { null },
+                since = since?.trim()?.ifEmpty { null },
+            ),
+        ).jsonObject
+
+    /** 0.22 `ai.budget.get` wrapper: no parameters, explicit empty object. */
+    fun aiBudgetGetParams(): JsonObject = JsonObject(emptyMap())
+
+    /** 0.22 `ai.budget.set` wrapper; rejects values outside 0..1_000_000_000 before dispatch. */
+    fun aiBudgetSetParams(dailyTokenLimit: Long): JsonObject {
+        val problem = AiUsageRules.validateDailyTokenLimitValue(dailyTokenLimit)
+        require(problem == null) { problem!! }
+        return json.encodeToJsonElement(
+            AiBudgetSetParams.serializer(),
+            AiBudgetSetParams(dailyTokenLimit = dailyTokenLimit),
+        ).jsonObject
+    }
+
+    fun evidenceCreateParams(
+        projectId: String,
+        passageId: String,
+        quote: String? = null,
+        note: String? = null,
+        tags: List<String>? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        CreateEvidenceParams.serializer(),
+        CreateEvidenceParams(projectId.trim(), passageId.trim(), quote, note, tags?.map { it.trim() }?.filter { it.isNotEmpty() }),
+    ).jsonObject
+
+    fun evidenceListParams(
+        projectId: String,
+        paperId: String? = null,
+        status: String? = null,
+        limit: Int? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        ListEvidenceParams.serializer(),
+        ListEvidenceParams(projectId.trim(), paperId?.trim()?.ifEmpty { null }, status?.trim()?.ifEmpty { null }, limit?.coerceIn(1, 200)),
+    ).jsonObject
+
+    fun evidenceUpdateParams(
+        projectId: String,
+        id: String,
+        note: String? = null,
+        tags: List<String>? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        UpdateEvidenceParams.serializer(),
+        UpdateEvidenceParams(projectId.trim(), id.trim(), note, tags?.map { it.trim() }?.filter { it.isNotEmpty() }),
+    ).jsonObject
+
+    fun evidenceIdParams(projectId: String, id: String): JsonObject = json.encodeToJsonElement(
+        EvidenceIdParams.serializer(),
+        EvidenceIdParams(projectId.trim(), id.trim()),
+    ).jsonObject
+
+    fun claimsCreateParams(
+        projectId: String,
+        draftId: String,
+        sectionKey: String,
+        blockIndex: Int,
+        claimText: String,
+        passageId: String,
+        evidenceCardId: String? = null,
+        relation: String? = null,
+        score: Double? = null,
+        modelId: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        CreateClaimParams.serializer(),
+        CreateClaimParams(
+            projectId = projectId.trim(),
+            draftId = draftId,
+            sectionKey = sectionKey,
+            blockIndex = blockIndex,
+            claimText = claimText,
+            passageId = passageId,
+            evidenceCardId = evidenceCardId?.trim()?.ifEmpty { null },
+            relation = relation,
+            score = score,
+            modelId = modelId,
+        ),
+    ).jsonObject
+
+    fun claimsListParams(
+        projectId: String,
+        draftId: String? = null,
+        status: String? = null,
+        limit: Int? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        ListClaimsParams.serializer(),
+        ListClaimsParams(projectId.trim(), draftId?.trim()?.ifEmpty { null }, status?.trim()?.ifEmpty { null }, limit?.coerceIn(1, 500)),
+    ).jsonObject
+
+    fun claimsDecideParams(projectId: String, id: String, decision: String): JsonObject =
+        json.encodeToJsonElement(
+            DecideClaimParams.serializer(),
+            DecideClaimParams(projectId.trim(), id.trim(), decision),
+        ).jsonObject
+
+    fun reviewRunParams(projectId: String, draftId: String? = null): JsonObject =
+        json.encodeToJsonElement(
+            ReviewRunParams.serializer(),
+            ReviewRunParams(projectId.trim(), draftId?.trim()?.ifEmpty { null }),
+        ).jsonObject
+
+    fun reviewDecideParams(
+        projectId: String,
+        fingerprint: String,
+        disposition: String,
+        note: String? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        ReviewDecideParams.serializer(),
+        ReviewDecideParams(
+            projectId = projectId.trim(),
+            fingerprint = fingerprint.trim(),
+            disposition = disposition.trim(),
+            note = note?.trim()?.ifEmpty { null },
+        ),
+    ).jsonObject
+
+    fun profilesSaveParams(params: SaveProfileParams): JsonObject =
+        json.encodeToJsonElement(SaveProfileParams.serializer(), params).jsonObject
+
+    fun profileDeleteParams(id: String): JsonObject =
+        json.encodeToJsonElement(DeleteProfileParams.serializer(), DeleteProfileParams(id.trim())).jsonObject
+
+    fun editorDecideParams(
+        projectId: String,
+        draftId: String? = null,
+        suggestionId: String,
+        decision: String,
+    ): JsonObject = json.encodeToJsonElement(
+        EditorDecideParams.serializer(),
+        EditorDecideParams(projectId.trim(), draftId?.trim()?.ifEmpty { null }, suggestionId.trim(), decision),
+    ).jsonObject
 }
 
 /** 新建项目表单的领域对象，与 Compose 无关，便于单元测试。 */

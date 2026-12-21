@@ -355,6 +355,106 @@ class ProjectRepository(
         serializer = AiSettingsResult.serializer(),
     ).settings
 
+    // ── 0.22 shared AI task contracts and deterministic verification ────────────────
+
+    /** Versioned AI tasks known to the core (copilot.answer, review.paragraph, ...). */
+    fun aiTasksList(): AiTasksListResult = call(
+        method = "ai.tasks.list",
+        serializer = AiTasksListResult.serializer(),
+    )
+
+    /** Prepare a versioned task: core validates inputs, bounds evidence and builds messages. */
+    fun aiTasksPrepare(taskId: String, inputs: JsonObject): AiPreparedTask = call(
+        method = "ai.tasks.prepare",
+        params = CoreContract.aiTaskPrepareParams(taskId, inputs),
+        serializer = AiPreparedTask.serializer(),
+    )
+
+    /** Prepare copilot.answer from the user's question, project question and retrieved hits. */
+    fun aiTasksPrepareCopilot(
+        question: String,
+        researchQuestion: String,
+        evidence: List<AiEvidenceInput>,
+    ): AiPreparedTask = call(
+        method = "ai.tasks.prepare",
+        params = CoreContract.copilotAnswerPrepareParams(question, researchQuestion, evidence),
+        serializer = AiPreparedTask.serializer(),
+    )
+
+    /** Run a deterministic output guard for a versioned task. */
+    fun aiVerify(taskId: String, payload: JsonObject): AiVerifyResult = call(
+        method = "ai.verify",
+        params = CoreContract.aiVerifyParams(taskId, payload),
+        serializer = AiVerifyResult.serializer(),
+    )
+
+    /** Verify copilot.answer citations against the ordered evidence passage ids actually sent. */
+    fun aiVerifyCopilot(answer: String, evidenceIds: List<String>): AiVerifyResult = call(
+        method = "ai.verify",
+        params = CoreContract.aiVerifyParams(
+            AiTaskContracts.TASK_COPILOT_ANSWER,
+            CoreContract.copilotAnswerVerifyParams(answer, evidenceIds),
+        ),
+        serializer = AiVerifyResult.serializer(),
+    )
+
+    // ── 0.22 AI usage ledger and daily token budget ──────────────────────────────────
+
+    /** Append one model-call accounting row; all token and elapsed values are clamped to the contract. */
+    fun aiUsageRecord(
+        projectId: String? = null,
+        taskId: String,
+        version: String? = null,
+        modelId: String = "",
+        promptTokens: Long = 0L,
+        completionTokens: Long = 0L,
+        totalTokens: Long = 0L,
+        elapsedMs: Long = 0L,
+        outcome: String = "ok",
+    ): AiUsageRecordResult = call(
+        method = "ai.usage.record",
+        params = CoreContract.aiUsageRecordParams(
+            AiUsageRecordParams(
+                projectId = projectId,
+                taskId = taskId,
+                version = version,
+                modelId = modelId,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                totalTokens = totalTokens,
+                elapsedMs = elapsedMs,
+                outcome = outcome,
+            ),
+        ),
+        serializer = AiUsageRecordResult.serializer(),
+    )
+
+    /** Usage totals plus the budget window evaluated by the core from `since` (inclusive). */
+    fun aiUsageSummary(projectId: String? = null, since: String? = null): AiUsageSummary = call(
+        method = "ai.usage.summary",
+        params = CoreContract.aiUsageSummaryParams(projectId, since),
+        serializer = AiUsageSummary.serializer(),
+    )
+
+    /** Read the persisted non-secret daily token limit (0 = unlimited). */
+    fun aiBudgetGet(): AiBudgetResult = call(
+        method = "ai.budget.get",
+        params = CoreContract.aiBudgetGetParams(),
+        serializer = AiBudgetResult.serializer(),
+    )
+
+    /** Persist the daily token limit (0 = unlimited). Invalid values fail before dispatch. */
+    fun aiBudgetSet(dailyTokenLimit: Long): AiBudgetResult {
+        AiUsageRules.validateDailyTokenLimitValue(dailyTokenLimit)?.let { problem ->
+            throw CoreException(code = "invalid_params", message = problem)
+        }
+        return call(
+            method = "ai.budget.set",
+            params = CoreContract.aiBudgetSetParams(dailyTokenLimit),
+            serializer = AiBudgetResult.serializer(),
+        )
+    }
+
     // ── M5.1：发布清单与更新检查（只读；不下载、不安装） ──────────────────────
 
     /** M5.1：读取已保存的发布清单地址；空串表示未配置。 */
@@ -634,6 +734,256 @@ class ProjectRepository(
         method = "vcs.events",
         params = CoreContract.vcsEventsParams(projectId, limit),
         serializer = VcsEvents.serializer(),
+    )
+
+    // ── M11 LG-1：长文规划（只读；蓝图生成、章节推进与摘要写入在桌面端） ──────
+
+    /** M11：课题蓝图（`longform.get`）；课题还没有规划时返回 null 蓝图。 */
+    fun longformGet(projectId: String): LongformBlueprintResult = call(
+        method = "longform.get",
+        params = CoreContract.longformGetParams(projectId),
+        serializer = LongformBlueprintResult.serializer(),
+    )
+
+    /** M11：计划完成度（`longform.progress`）；未建蓝图时 built=false、计数为 0。 */
+    fun longformProgress(projectId: String): LongformProgress = call(
+        method = "longform.progress",
+        params = CoreContract.longformProgressParams(projectId),
+        serializer = LongformProgress.serializer(),
+    )
+
+    /** M11：章节摘要（`longform.digests`），newest first。 */
+    fun longformDigests(
+        projectId: String,
+        limit: Int = CoreContract.DEFAULT_LONGFORM_DIGEST_LIMIT,
+    ): LongformDigestsResult = call(
+        method = "longform.digests",
+        params = CoreContract.longformDigestsParams(projectId, limit),
+        serializer = LongformDigestsResult.serializer(),
+    )
+
+    // ── 0.22 companion: project metadata, structured documents, evidence, search, claims ─────
+
+    fun updateProject(
+        projectId: String,
+        title: String? = null,
+        field: String? = null,
+        question: String? = null,
+        summary: String? = null,
+        researchType: String? = null,
+        stage: String? = null,
+    ): ProjectSummary = call(
+        method = "projects.update",
+        params = CoreContract.updateProjectParams(projectId, title, field, question, summary, researchType, stage),
+        serializer = ProjectSummary.serializer(),
+    )
+
+    fun documentGet(projectId: String, draftId: String? = null): DocumentEnvelope = call(
+        method = "document.get",
+        params = CoreContract.documentGetParams(projectId, draftId),
+        serializer = DocumentEnvelope.serializer(),
+    )
+
+    fun documentApply(params: DocumentApplyParams): DocumentEnvelope = call(
+        method = "document.apply",
+        params = CoreContract.documentApplyParams(
+            projectId = params.projectId,
+            baseRevision = params.baseRevision,
+            draftId = params.draftId,
+            title = params.title,
+            sections = params.sections,
+            latexSource = params.latexSource,
+            templateId = params.templateId,
+            kind = params.kind,
+            label = params.label,
+        ),
+        serializer = DocumentEnvelope.serializer(),
+    )
+
+    fun documentPatchSection(params: DocumentPatchSectionParams): DocumentEnvelope = call(
+        method = "document.patchSection",
+        params = CoreContract.documentPatchSectionParams(
+            projectId = params.projectId,
+            draftId = params.draftId,
+            sectionKey = params.sectionKey,
+            baseRevision = params.baseRevision,
+            content = params.content,
+            title = params.title,
+            kind = params.kind,
+            label = params.label,
+        ),
+        serializer = DocumentEnvelope.serializer(),
+    )
+
+    fun documentHistory(projectId: String, draftId: String? = null, limit: Int = 50): DocumentHistoryResult = call(
+        method = "document.history",
+        params = CoreContract.documentHistoryParams(projectId, draftId, limit),
+        serializer = DocumentHistoryResult.serializer(),
+    )
+
+    fun documentRestore(params: DocumentRestoreParams): DocumentEnvelope = call(
+        method = "document.restore",
+        params = CoreContract.documentRestoreParams(
+            projectId = params.projectId,
+            revisionId = params.revisionId,
+            baseRevision = params.baseRevision,
+            draftId = params.draftId,
+            label = params.label,
+        ),
+        serializer = DocumentEnvelope.serializer(),
+    )
+
+    fun revisionsList(projectId: String, draftId: String? = null, limit: Int = 50): DocumentHistoryResult =
+        documentHistory(projectId, draftId, limit)
+
+    fun revisionsRestore(params: DocumentRestoreParams): DocumentEnvelope = documentRestore(params)
+
+    fun indexSync(projectId: String): IndexSyncResult = call(
+        method = "index.sync",
+        params = CoreContract.documentGetParams(projectId),
+        serializer = IndexSyncResult.serializer(),
+    )
+
+    fun indexStatus(projectId: String): IndexStatusResult = call(
+        method = "index.status",
+        params = CoreContract.documentGetParams(projectId),
+        serializer = IndexStatusResult.serializer(),
+    )
+
+    fun indexPending(projectId: String, modelId: String, limit: Int? = null): IndexPendingResult = call(
+        method = "index.pending",
+        params = CoreContract.json.encodeToJsonElement(
+            IndexPendingParams.serializer(),
+            IndexPendingParams(projectId.trim(), modelId.trim(), limit?.coerceIn(1, 128)),
+        ).let { it as JsonObject },
+        serializer = IndexPendingResult.serializer(),
+    )
+
+    fun indexPutVectors(params: PutVectorsParams): PutVectorsResult = call(
+        method = "index.putVectors",
+        params = CoreContract.json.encodeToJsonElement(PutVectorsParams.serializer(), params).let { it as JsonObject },
+        serializer = PutVectorsResult.serializer(),
+    )
+
+    fun searchQuery(
+        projectId: String,
+        query: String,
+        limit: Int? = 8,
+        modelId: String? = null,
+        queryVector: List<Float>? = null,
+        paperId: String? = null,
+        sourceType: String? = null,
+    ): SearchResult = call(
+        method = "search.query",
+        params = CoreContract.searchQueryParams(projectId, query, limit, modelId, queryVector, paperId, sourceType),
+        serializer = SearchResult.serializer(),
+    )
+
+    fun evidenceCreate(params: CreateEvidenceParams): EvidenceCardDto = call(
+        method = "evidence.create",
+        params = CoreContract.evidenceCreateParams(
+            params.projectId, params.passageId, params.quote, params.note, params.tags,
+        ),
+        serializer = EvidenceCardDto.serializer(),
+    )
+
+    fun evidenceList(params: ListEvidenceParams): EvidenceListResult = call(
+        method = "evidence.list",
+        params = CoreContract.evidenceListParams(params.projectId, params.paperId, params.status, params.limit),
+        serializer = EvidenceListResult.serializer(),
+    )
+
+    fun evidenceUpdate(params: UpdateEvidenceParams): EvidenceCardDto = call(
+        method = "evidence.update",
+        params = CoreContract.evidenceUpdateParams(params.projectId, params.id, params.note, params.tags),
+        serializer = EvidenceCardDto.serializer(),
+    )
+
+    fun evidenceDelete(projectId: String, id: String): DeletedResult = call(
+        method = "evidence.delete",
+        params = CoreContract.evidenceIdParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    fun evidenceRevalidate(projectId: String, id: String): EvidenceCardDto = call(
+        method = "evidence.revalidate",
+        params = CoreContract.evidenceIdParams(projectId, id),
+        serializer = EvidenceCardDto.serializer(),
+    )
+
+    fun claimsCreate(params: CreateClaimParams): ClaimLinkDto = call(
+        method = "claims.create",
+        params = CoreContract.claimsCreateParams(
+            projectId = params.projectId,
+            draftId = params.draftId,
+            sectionKey = params.sectionKey,
+            blockIndex = params.blockIndex,
+            claimText = params.claimText,
+            passageId = params.passageId,
+            evidenceCardId = params.evidenceCardId,
+            relation = params.relation,
+            score = params.score,
+            modelId = params.modelId,
+        ),
+        serializer = ClaimLinkDto.serializer(),
+    )
+
+    fun claimsList(params: ListClaimsParams): ClaimsListResult = call(
+        method = "claims.list",
+        params = CoreContract.claimsListParams(params.projectId, params.draftId, params.status, params.limit),
+        serializer = ClaimsListResult.serializer(),
+    )
+
+    fun claimsDecide(projectId: String, id: String, decision: String): ClaimLinkDto = call(
+        method = "claims.decide",
+        params = CoreContract.claimsDecideParams(projectId, id, decision),
+        serializer = ClaimLinkDto.serializer(),
+    )
+
+    fun reviewRun(projectId: String, draftId: String? = null): ReviewResultDto = call(
+        method = "review.run",
+        params = CoreContract.reviewRunParams(projectId, draftId),
+        serializer = ReviewResultDto.serializer(),
+    )
+
+    fun reviewDecide(
+        projectId: String,
+        fingerprint: String,
+        disposition: String,
+        note: String? = null,
+    ): ReviewDecisionDto = call(
+        method = "review.decide",
+        params = CoreContract.reviewDecideParams(projectId, fingerprint, disposition, note),
+        serializer = ReviewDecisionDto.serializer(),
+    )
+
+    fun modelsProfilesGet(): ProfilesResult = call(
+        method = "models.profiles.get",
+        serializer = ProfilesResult.serializer(),
+    )
+
+    fun modelsProfileSave(params: SaveProfileParams): ModelProfile = call(
+        method = "models.profiles.save",
+        params = CoreContract.profilesSaveParams(params),
+        serializer = SaveProfileResult.serializer(),
+    ).profile
+
+    fun modelsProfileDelete(id: String): DeletedResult = call(
+        method = "models.profiles.delete",
+        params = CoreContract.profileDeleteParams(id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** M9 follow-up: accept/reject a pending suggestion; returns the updated suggestion and draft. */
+    fun editorDecide(
+        projectId: String,
+        draftId: String?,
+        suggestionId: String,
+        decision: String,
+    ): EditorDecideResult = call(
+        method = "editor.decide",
+        params = CoreContract.editorDecideParams(projectId, draftId, suggestionId, decision),
+        serializer = EditorDecideResult.serializer(),
     )
 
     private fun <T> call(

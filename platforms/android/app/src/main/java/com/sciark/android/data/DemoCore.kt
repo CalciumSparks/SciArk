@@ -73,6 +73,16 @@ class DemoCore(
                     createProject(parsed.params),
                 )
 
+                "projects.update" -> encode(
+                    ProjectSummary.serializer(),
+                    updateProject(parsed.params),
+                )
+
+                "models.profiles.get" -> encode(
+                    ProfilesResult.serializer(),
+                    ProfilesResult(emptyList()),
+                )
+
                 "settings.get" -> encode(Settings.serializer(), settings)
 
                 // M2 文献检索、M2.1 文献库与 M3 草稿依赖共享内核的联网实现与 SQLite 存储。
@@ -161,6 +171,30 @@ class DemoCore(
                     )
                 }
 
+                // 0.22 companion: documents/evidence/search/claims live in the shared Rust core.
+                // DemoCore never fabricates structured documents, evidence cards, search hits or claims.
+                "document.get", "document.apply", "document.patchSection",
+                "document.history", "document.restore", "revisions.list", "revisions.restore",
+                "index.sync", "index.status", "index.pending", "index.putVectors", "search.query",
+                "evidence.create", "evidence.list", "evidence.update", "evidence.delete", "evidence.revalidate",
+                "claims.create", "claims.list", "claims.decide", "editor.decide",
+                "review.run", "review.decide",
+                "models.profiles.save", "models.profiles.delete" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供结构化文稿、证据卡、段落检索、断言关联或模型配置写入；" +
+                            "请安装包含 libsciark_jni.so 的原生构建",
+                    )
+
+                // 0.22 AI usage/budget: the real core owns the SQLite ledger and settings.json budget.
+                // DemoCore has no persistent ledger, so it reports unsupported instead of faking totals.
+                "ai.usage.record", "ai.usage.summary", "ai.budget.get", "ai.budget.set" ->
+                    throw CoreException(
+                        code = "unsupported",
+                        message = "DemoCore 预览内核不提供 AI 用量账本与每日 Token 预算；" +
+                            "请安装包含 libsciark_jni.so 的原生构建",
+                    )
+
                 // M4.2 计算任务只在桌面端执行；DemoCore 没有真实运行记录，不伪造任务与日志。
                 "jobs.list", "jobs.get", "jobs.create", "jobs.cancel", "jobs.retry" ->
                     throw CoreException(
@@ -232,6 +266,28 @@ class DemoCore(
         )
         projects += project
         return project
+    }
+
+    private fun updateProject(params: JsonObject): ProjectSummary {
+        fun text(key: String): String? =
+            (params[key] as? JsonPrimitive)?.contentOrNull?.trim()
+        val current = projects.firstOrNull { it.id == text("id") || it.id == text("projectId") }
+            ?: throw CoreException("not_found", "没有找到要更新的项目")
+        val title = text("title") ?: current.title
+        if (title.isEmpty() || title.length > 200) {
+            throw CoreException("invalid_params", "title 必须为 1..=200 个字符")
+        }
+        val updated = current.copy(
+            title = title,
+            field = text("field") ?: current.field,
+            question = text("question") ?: current.question,
+            summary = text("summary") ?: current.summary,
+            researchType = text("researchType") ?: current.researchType,
+            stage = text("stage") ?: current.stage,
+            updatedAt = Instant.ofEpochMilli(now()).toString(),
+        )
+        projects[projects.indexOfFirst { it.id == current.id }] = updated
+        return updated
     }
 
     /**
