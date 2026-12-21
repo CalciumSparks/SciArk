@@ -1,0 +1,664 @@
+<Page
+    x:Class="SciArk.WinUI.Views.ResearchDeskPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:SciArk.WinUI.Controls"
+    Background="{StaticResource CanvasBrush}"
+    NavigationCacheMode="Disabled">
+
+    <Grid x:Name="RootGrid">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="232" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="0" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left rail: the six-step research route plus utilities. -->
+        <Border Grid.Column="0" Background="{StaticResource SurfaceColor}"
+                BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="0,0,1,0">
+            <Grid RowSpacing="8" Padding="12,16,12,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Spacing="10" Margin="4,0,4,4">
+                    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                        <controls:BrandMark MarkSize="26" VerticalAlignment="Center" />
+                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                            <TextBlock Text="SCIARK" Style="{StaticResource EyebrowTextStyle}" />
+                            <TextBlock Text="科研方舟" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Border Background="{StaticResource SurfaceRaisedBrush}"
+                            BorderBrush="{StaticResource LineSoftBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="12,10">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="RailProjectTitle" Style="{StaticResource SectionTitleTextStyle}"
+                                       FontSize="14" TextWrapping="Wrap" MaxLines="3" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border Style="{StaticResource ChipBorderStyle}" Padding="7,2">
+                                    <TextBlock x:Name="RailStageText" Style="{StaticResource ChipTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="RailModeText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Spacing="3" Margin="0,8,0,0">
+                    <TextBlock Text="研究路线 · 01—06" Style="{StaticResource EyebrowTextStyle}" Margin="8,0,0,6" />
+                    <Button x:Name="NavDeskButton" Tag="desk" Click="OnNavClick"
+                            Style="{StaticResource NavButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="compass" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="案头" VerticalAlignment="Center" />
+                            <TextBlock Text="01" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NavDiscoverButton" Tag="discover" Click="OnNavClick"
+                            Style="{StaticResource NavButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="search" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="发现" VerticalAlignment="Center" />
+                            <TextBlock Text="02" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NavReadButton" Tag="read" Click="OnNavClick"
+                            Style="{StaticResource NavButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="book" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="研读" VerticalAlignment="Center" />
+                            <TextBlock Text="03" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NavSynthesizeButton" Tag="synthesize" Click="OnNavClick"
+                            Style="{StaticResource NavButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="network" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="综合" VerticalAlignment="Center" />
+                            <TextBlock Text="04" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NavWriteButton" Tag="write" Click="OnNavClick"
+                            Style="{StaticResource NavButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="pen" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="成稿" VerticalAlignment="Center" />
+                            <TextBlock Text="05" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NavReviewButton" Tag="review" Click="OnNavClick"
+                            Style="{StaticResource NavButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="review" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="复核" VerticalAlignment="Center" />
+                            <TextBlock Text="06" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Spacing="4">
+                    <Border Style="{StaticResource DividerBorderStyle}" Margin="4,0,4,8" />
+                    <Button Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="sliders" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="模型与隐私" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="OnToolsClick" Style="{StaticResource GhostButtonStyle}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="beaker" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="工具与活动" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="OnBackClick" Style="{StaticResource GhostButtonStyle}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <controls:IconView Kind="back" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="返回启动页" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="RailFooterText" Style="{StaticResource CaptionTextStyle}"
+                               Margin="8,4,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main column -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="68" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border Background="{StaticResource SurfaceColor}" BorderBrush="{StaticResource LineSoftBrush}"
+                    BorderThickness="0,0,0,1" Padding="24,0">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="HeaderWorkspaceText" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkBrush}" />
+                        <TextBlock x:Name="HeaderMetaText" Style="{StaticResource CaptionTextStyle}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <controls:IconView Kind="sliders" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="模型与隐私" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CopilotToggleButton" Content="收起副驾" Click="OnCopilotToggleClick"
+                                Style="{StaticResource SecondaryButtonStyle}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer x:Name="ContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <Grid Margin="20,20,20,28" MaxWidth="1080">
+                    <StackPanel Spacing="20">
+
+                        <!-- DESK -->
+                        <StackPanel x:Name="DeskPanel" Spacing="16">
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="01 / 案头" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="把研究推进到下一步" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Text="先从一句话开始，再沿着研究路线往下走。所有 AI 结论都从这里的证据链出发。"
+                                           Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="今天想推进什么？" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="用一句话描述任务；本地关键词规则会把你送到对应的研究步骤，不调用任何模型。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="DeskTaskBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="例如：投稿前复核引用和数字，或 检索微塑料文献" />
+                                        <Button Grid.Column="1" Click="OnDeskTaskRunClick"
+                                                Style="{StaticResource PrimaryButtonStyle}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <controls:IconView Kind="send" IconSize="15" Tint="{StaticResource SurfaceRaisedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Text="开始" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="DeskTaskSuggestionsPanel" Orientation="Horizontal" Spacing="6" />
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="DeskTaskResultText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource InkFaintBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <Grid>
+                                        <TextBlock Text="研究路线" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock x:Name="RouteCurrentText" HorizontalAlignment="Right"
+                                                   Style="{StaticResource CaptionTextStyle}" />
+                                    </Grid>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="RouteStepsPanel" Orientation="Horizontal" Spacing="6" />
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="研究问题与范围" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="研究问题" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBox x:Name="DeskQuestionBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" />
+                                    <TextBlock Text="一句话摘要 / 范围边界" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBox x:Name="DeskSummaryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" />
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <ComboBox x:Name="DeskStageBox" Width="160" Style="{StaticResource FieldComboBoxStyle}">
+                                            <ComboBoxItem Content="选题" Tag="question" />
+                                            <ComboBoxItem Content="文献" Tag="literature" />
+                                            <ComboBoxItem Content="研究设计" Tag="design" />
+                                            <ComboBoxItem Content="数据" Tag="data" />
+                                            <ComboBoxItem Content="写作" Tag="writing" />
+                                            <ComboBoxItem Content="完成" Tag="done" />
+                                        </ComboBox>
+                                        <Button Content="保存课题信息" Click="OnSaveProjectClick"
+                                                Style="{StaticResource PrimaryButtonStyle}" />
+                                        <TextBlock x:Name="DeskSaveStatusText" Style="{StaticResource CaptionTextStyle}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="MetricPapersText" Style="{StaticResource MetricValueTextStyle}" />
+                                        <TextBlock Text="课题文献" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="MetricEvidenceText" Style="{StaticResource MetricValueTextStyle}" />
+                                        <TextBlock Text="证据卡" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="MetricClaimsText" Style="{StaticResource MetricValueTextStyle}" />
+                                        <TextBlock Text="断言连接" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="3" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="MetricRevisionsText" Style="{StaticResource MetricValueTextStyle}" />
+                                        <TextBlock Text="修订记录" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="接下来可以做什么" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <StackPanel x:Name="NextActionsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="证据读数" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock x:Name="DeskEvidenceSummaryText" Style="{StaticResource BodyTextStyle}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="DeskErrorText" Foreground="{StaticResource EmberBrush}"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- DISCOVER -->
+                        <StackPanel x:Name="DiscoverPanel" Spacing="16" Visibility="Collapsed">
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="02 / 发现" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="找到值得读的文献" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Text="检索 Crossref 与 OpenAlex，只把选中的记录收入当前课题。"
+                                           Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="DiscoverQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="例如：microplastics sedimentation" />
+                                        <Button Grid.Column="1" Content="检索文献" Click="OnDiscoverSearchClick"
+                                                Style="{StaticResource PrimaryButtonStyle}" />
+                                    </Grid>
+                                    <TextBlock x:Name="DiscoverStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="DiscoverResultsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="当前课题文献库" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <StackPanel x:Name="DiscoverLibraryPanel" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- READ -->
+                        <StackPanel x:Name="ReadPanel" Spacing="16" Visibility="Collapsed">
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="03 / 研读" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="从原文里取回证据" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Text="检索课题里的摘要与已存全文；摘录必须与来源字面一致。旧证据随来源变化自动过期。"
+                                           Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ReadQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="在项目摘要/全文中检索：概念、方法或原文短语" />
+                                        <Button Grid.Column="1" Content="检索段落" Click="OnReadSearchClick"
+                                                Style="{StaticResource PrimaryButtonStyle}" />
+                                    </Grid>
+                                    <ComboBox x:Name="ReadScopeBox" Style="{StaticResource FieldComboBoxStyle}" Width="220"
+                                              SelectedIndex="0" SelectionChanged="OnReadScopeChanged">
+                                        <ComboBoxItem Content="全部来源" Tag="all" />
+                                        <ComboBoxItem Content="仅摘要" Tag="abstract" />
+                                        <ComboBoxItem Content="仅全文" Tag="fulltext" />
+                                    </ComboBox>
+                                    <TextBlock x:Name="ReadSearchStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReadResultsPanel" Spacing="10" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="下一步" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="摘录并保存需要的证据后，去「综合」确认论点与来源；再把论证带进成稿。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <Button Content="前往综合  →" Tag="synthesize" Click="OnNavClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid>
+                                        <TextBlock Text="证据卡" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <TextBlock x:Name="ReadEvidenceCountText" HorizontalAlignment="Right"
+                                                   Style="{StaticResource CaptionTextStyle}" />
+                                    </Grid>
+                                    <TextBlock Text="点击检索结果里的「摘为证据」把整段设为证据，可稍后补充笔记与标签。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReadEvidencePanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- SYNTHESIZE -->
+                        <StackPanel x:Name="SynthesizePanel" Spacing="16" Visibility="Collapsed">
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="04 / 综合" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="把证据收束成论证" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Text="按论文梳理证据矩阵，逐条确认或拒绝断言连接；有争议的状态不会被隐藏。"
+                                           Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="下一步" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="逐条检查断言与证据后，进入成稿，把论证写进章节并保留修订。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <Button Content="前往成稿  →" Tag="write" Click="OnNavClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="证据矩阵" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock x:Name="SynthesizeSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="SynthesizeMatrixPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="断言—证据连接" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <StackPanel x:Name="SynthesizeClaimsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- WRITE -->
+                        <StackPanel x:Name="WritePanel" Spacing="16" Visibility="Collapsed">
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="05 / 成稿" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="在每个段落旁看见证据" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Text="结构化章节是唯一真源；每次保存都带修订前置条件，冲突时先展示差异而不是覆盖。"
+                                           Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="WriteTitleBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="文稿标题" TextChanged="OnWriteTitleChanged" />
+                                        <Button Grid.Column="1" Content="保存文稿" Click="OnWriteSaveClick"
+                                                Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Grid.Column="2" Content="新建文稿" Click="OnNewDraftClick"
+                                                Style="{StaticResource GhostButtonStyle}" />
+                                        <Button x:Name="WriteReloadButton" Grid.Column="3" Content="重新载入"
+                                                Click="OnWriteReloadClick" Style="{StaticResource GhostButtonStyle}"
+                                                Visibility="Collapsed" />
+                                    </Grid>
+                                    <Button Content="← 回到研读 · 核对原文" Tag="read" Click="OnNavClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" />
+                                    <TextBlock x:Name="WriteStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="WriteSectionsPanel" Orientation="Horizontal" Spacing="6" />
+                                    <TextBox x:Name="WriteEditorBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="300"
+                                             FontSize="15" TextChanged="OnWriteEditorChanged" />
+                                    <TextBlock x:Name="WriteMetaText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Click="OnReviewParagraphClick"
+                                                Style="{StaticResource SecondaryButtonStyle}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <controls:IconView Kind="sparkle" IconSize="15" Tint="{StaticResource IrisBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Text="把当前段交给副驾审阅" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Tag="review" Click="OnNavClick"
+                                                Style="{StaticResource PrimaryButtonStyle}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <controls:IconView Kind="review" IconSize="15" Tint="{StaticResource SurfaceRaisedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Text="提交前复核" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="AI 建议收件箱" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="只显示当前文稿的建议。采纳前会重新校验段落是否已变化；每一次采纳、拒绝都记入账本。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="WriteSuggestionsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="当前文稿的断言连接" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <StackPanel x:Name="WriteClaimsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="修订时间线" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="恢复旧版本会追加一条新修订，历史永不删除。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="WriteHistoryPanel" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- REVIEW -->
+                        <StackPanel x:Name="ReviewPanel" Spacing="16" Visibility="Collapsed">
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="06 / 复核" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="提交前，把论证再核一遍" Style="{StaticResource PageTitleTextStyle}" />
+                                <TextBlock Text="本地确定性检查，不调用模型：逐段核对引用、数字、中立表述、结构与证据状态。每条发现只陈述观察、可能的合理解释和建议核查的问题，是否采纳由你决定。"
+                                           Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="12">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="复核当前文稿" Style="{StaticResource SectionTitleTextStyle}" />
+                                            <TextBlock Text="规则完全在本机运行；处置意见与备注随课题保存。"
+                                                       Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Click="OnReviewRunClick" Style="{StaticResource PrimaryButtonStyle}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <controls:IconView Kind="refresh" IconSize="15" Tint="{StaticResource SurfaceRaisedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Text="运行复核" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="2" Content="复制核对清单" Click="OnCopyReviewChecklistClick"
+                                                Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Grid.Column="3" Content="回到成稿" Tag="write" Click="OnNavClick"
+                                                Style="{StaticResource GhostButtonStyle}" />
+                                    </Grid>
+                                    <TextBlock x:Name="ReviewStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ReviewNoticeText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource MossBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="ReviewErrorText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource EmberBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="ReviewTotalText" Style="{StaticResource MetricValueTextStyle}" Text="—" />
+                                        <TextBlock Text="发现总数" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="ReviewHighText" Style="{StaticResource MetricValueTextStyle}" Text="—" />
+                                        <TextBlock Text="高优先" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="ReviewReviewedText" Style="{StaticResource MetricValueTextStyle}" Text="—" />
+                                        <TextBlock Text="已处置" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="3" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="ReviewPendingText" Style="{StaticResource MetricValueTextStyle}" Text="—" />
+                                        <TextBlock Text="待处理" Style="{StaticResource CaptionTextStyle}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid>
+                                        <TextBlock Text="复核发现" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="ReviewFilterBox" HorizontalAlignment="Right" Width="190"
+                                                  Style="{StaticResource FieldComboBoxStyle}"
+                                                  SelectedIndex="0" SelectionChanged="OnReviewFilterChanged">
+                                            <ComboBoxItem Content="全部发现" Tag="all" />
+                                            <ComboBoxItem Content="仅高优先" Tag="high" />
+                                            <ComboBoxItem Content="待澄清" Tag="clarify" />
+                                            <ComboBoxItem Content="仅提示" Tag="note" />
+                                            <ComboBoxItem Content="仅待处理" Tag="pending" />
+                                            <ComboBoxItem Content="需补材料" Tag="needs_material" />
+                                        </ComboBox>
+                                    </Grid>
+                                    <TextBlock x:Name="ReviewSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ReviewDispositionText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock Text="每条发现按「观察 / 可能的合理解释 / 建议核查的问题」呈现；选择处置后立即保存，可随时改成其他处置。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReviewFindingsPanel" Spacing="10" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Evidence copilot -->
+        <Border Grid.Column="2" Background="{StaticResource SurfaceColor}"
+                BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="1,0,0,0">
+            <Grid RowSpacing="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="0,0,0,1" Padding="16,18,16,12">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <controls:IconView Kind="sparkle" IconSize="16" Tint="{StaticResource IrisBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="证据副驾" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                            <Border Background="{StaticResource IrisSoftBrush}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+                                <TextBlock Text="AI 辅助" FontSize="10.5" FontWeight="SemiBold"
+                                           Foreground="{StaticResource IrisDeepBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="CopilotScopeText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                        <ComboBox x:Name="CopilotProfileBox" Style="{StaticResource FieldComboBoxStyle}"
+                                  DisplayMemberPath="Label" PlaceholderText="选择聊天模型配置" />
+                        <TextBlock x:Name="CopilotProfileHintText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16,12,16,12">
+                    <StackPanel Spacing="12">
+                        <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="副驾做什么" Style="{StaticResource FormLabelTextStyle}" />
+                                <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                                           Text="• 检索证据并回答：只基于课题里命中的段落作答，并显示发送范围。&#x0a;• 审阅当前段：把当前段落与候选证据交给模型，返回一条修改建议，不直接改稿。&#x0a;• 写操作一律进入「建议收件箱」，由你逐条采纳。" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel x:Name="CopilotOutputPanel" Spacing="10" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Border Grid.Row="2" BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="0,1,0,0" Padding="12,10,12,12">
+                    <StackPanel Spacing="8">
+                        <TextBox x:Name="CopilotInputBox" Style="{StaticResource FieldTextBoxStyle}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
+                                 PlaceholderText="问这些文献的共同方法、矛盾或证据缺口…" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="检索证据并回答" Click="OnCopilotAskClick"
+                                    Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Stretch" />
+                            <Button Grid.Column="1" Content="审阅当前段" Click="OnReviewParagraphClick"
+                                    Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="清除副驾输出" Click="OnCopilotClearClick" Style="{StaticResource GhostButtonStyle}"
+                                    HorizontalAlignment="Left" />
+                            <Button x:Name="CopilotStopButton" Content="停止生成" Click="OnCopilotStopClick"
+                                    Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed" />
+                        </StackPanel>
+                        <TextBlock x:Name="CopilotStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

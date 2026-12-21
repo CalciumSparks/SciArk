@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+
+namespace SciArk.WinUI.Models;
+
+public sealed record ResearchIntentSuggestion(string Label, string Target);
+
+// Deterministic, local-only routing for the desk task entry. Mirrors Android's
+// `com.sciark.android.ui.companion.ResearchIntent`: no model is consulted, only a small keyword
+// table maps a phrase onto a research route. Unrecognised input returns null.
+public static class ResearchIntent
+{
+    public const string UnrecognizedMessage = "本地规则没有识别出对应的研究动作。可以试试：检索文献、摘录证据、裁决断言、继续成稿、提交前复核或连接模型。";
+
+    public static IReadOnlyList<ResearchIntentSuggestion> Suggestions { get; } =
+    [
+        new("检索文献", "discover"),
+        new("摘录段落证据", "read"),
+        new("裁决断言连接", "synthesize"),
+        new("继续成稿", "write"),
+        new("提交前复核", "review"),
+        new("连接模型", "models"),
+    ];
+
+    private static readonly (string Target, string[] Keywords)[] Rules =
+    [
+        ("review", ["复核", "核查", "审稿", "校对", "检查", "投稿前", "提交前"]),
+        ("synthesize", ["综合", "断言", "论证", "证据矩阵", "矩阵", "裁决", "确认连接"]),
+        ("read", ["研读", "摘录", "摘为证据", "证据卡", "证据", "段落", "原文", "全文"]),
+        ("write", ["成稿", "写作", "章节", "文稿", "继续写", "改稿", "润色"]),
+        ("discover", ["发现", "检索", "搜索", "文献", "找论文", "查文献", "收入"]),
+        ("models", ["模型", "密钥", "预算", "token", "设置", "账户", "TokenDance"]),
+    ];
+
+    public static string? Route(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
+        var text = input.Trim();
+        foreach (var (target, keywords) in Rules)
+        {
+            foreach (var keyword in keywords)
+            {
+                if (text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                {
+                    return target;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public static string RouteStepForStage(string? stage) => stage switch
+    {
+        "literature" => "discover",
+        "design" or "data" => "read",
+        "writing" => "write",
+        "done" => "review",
+        _ => "desk",
+    };
+}
