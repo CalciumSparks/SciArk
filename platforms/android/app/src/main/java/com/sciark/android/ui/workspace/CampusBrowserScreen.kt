@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sciark.android.data.CampusExtractResult
 import com.sciark.android.data.CampusLinks
@@ -104,6 +105,8 @@ fun CampusBrowserScreen(
     onBack: () -> Unit,
     onExtractStart: () -> Unit,
     onExtractRaw: (String?) -> Unit,
+    onAutoSearchRaw: (String?) -> Unit,
+    onResumeAutoSearch: () -> Unit,
     onProbeStart: () -> Unit,
     onProbeRaw: (String?) -> Unit,
     onImport: () -> Unit,
@@ -179,6 +182,50 @@ fun CampusBrowserScreen(
         view.evaluateJavascript(CampusPageBridge.probeScript()) { raw -> onLoginConfirmRaw(raw, currentUrl) }
     }
 
+    // 聚合检索：页面加载完成后自动填写检索框或提取结果；每次请求只执行一次。
+    var lastAutoKey by remember { mutableStateOf("") }
+    LaunchedEffect(
+        state.autoRequest,
+        state.autoPhase,
+        state.autoRunning,
+        state.autoPaused,
+        loading,
+        webView,
+    ) {
+        val view = webView ?: return@LaunchedEffect
+        if (!state.autoRunning || state.autoPaused || loading || state.autoRequest <= 0) {
+            return@LaunchedEffect
+        }
+        val key = "${state.url}|${state.autoRequest}|${state.autoPhase}"
+        if (lastAutoKey == key) return@LaunchedEffect
+        if (bridgeScript.isEmpty()) {
+            lastAutoKey = key
+            onAutoSearchRaw(null)
+            return@LaunchedEffect
+        }
+        when (state.autoPhase) {
+            "search" -> {
+                delay(800)
+                if (lastAutoKey == key) return@LaunchedEffect
+                lastAutoKey = key
+                view.evaluateJavascript(CampusPageBridge.injectScript(bridgeScript), null)
+                view.evaluateJavascript(CampusPageBridge.autoSearchScript(state.autoQuery)) { raw ->
+                    onAutoSearchRaw(raw)
+                }
+            }
+            "extract" -> {
+                delay(1600)
+                if (lastAutoKey == key) return@LaunchedEffect
+                lastAutoKey = key
+                onExtractStart()
+                view.evaluateJavascript(CampusPageBridge.injectScript(bridgeScript), null)
+                view.evaluateJavascript(CampusPageBridge.extractScript()) { raw ->
+                    onExtractRaw(raw)
+                }
+            }
+        }
+    }
+
     // 退出并清除后 ViewModel 会抬高 reloadCount：回到入口页，不携带旧页面状态。
     LaunchedEffect(state.reloadCount) {
         if (state.reloadCount <= 0) return@LaunchedEffect
@@ -242,6 +289,29 @@ fun CampusBrowserScreen(
             }
         }
 
+        state.autoMessage?.let { message ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (state.autoPaused) GoldSoft else PineSoft)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.autoPaused) Rust else PineDeep,
+                )
+                if (state.autoPaused && !state.extracting) {
+                    TextButton(
+                        onClick = onResumeAutoSearch,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text("继续自动检索", style = MaterialTheme.typography.labelLarge, color = PineDeep)
+                    }
+                }
+            }
+        }
+
         if (state.loginMode || session.record.state != CampusSessionState.UNAUTHENTICATED || session.blocked) {
             CampusSessionBar(
                 session = session,
@@ -297,6 +367,7 @@ fun CampusBrowserScreen(
         CampusActionBar(
             extracting = state.extracting,
             probing = state.probing,
+            autoRunning = state.autoRunning && !state.autoPaused,
             bridgeReady = bridgeScript.isNotEmpty(),
             onExtract = ::runExtract,
             onProbe = ::runProbe,
@@ -543,6 +614,7 @@ private fun CampusSessionBar(
 private fun CampusActionBar(
     extracting: Boolean,
     probing: Boolean,
+    autoRunning: Boolean,
     bridgeReady: Boolean,
     onExtract: () -> Unit,
     onProbe: () -> Unit,
@@ -553,12 +625,12 @@ private fun CampusActionBar(
                 PrimaryActionButton(
                     text = if (extracting) "正在提取…" else "提取文献",
                     onClick = onExtract,
-                    enabled = !extracting && !probing,
+                    enabled = !extracting && !probing && !autoRunning,
                     modifier = Modifier.width(150.dp),
                 )
                 TextButton(
                     onClick = onProbe,
-                    enabled = !extracting && !probing,
+                    enabled = !extracting && !probing && !autoRunning,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 ) {
                     if (probing) {

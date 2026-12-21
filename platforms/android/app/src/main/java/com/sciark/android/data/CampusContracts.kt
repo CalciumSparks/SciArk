@@ -169,6 +169,15 @@ data class CampusExtractRecord(
     val url: String = "",
 )
 
+/** Result of `window.sciarkCampus.autoSearch(query)`. */
+@Serializable
+data class CampusAutoSearchResult(
+    val submitted: Boolean = false,
+    /** clicked | form-submit | enter-key | login-wall | captcha | no-search-input | ... */
+    val reason: String = "",
+    val selector: String = "",
+)
+
 @Serializable
 data class CampusExtractResult(
     val url: String = "",
@@ -244,6 +253,28 @@ object CampusPageBridge {
         return sanitizeProbe(
             probe.copy(source = source, platformId = platformId, capturedAt = capturedAt),
         )
+    }
+
+    /** 解析 `autoSearch(query)` 的结果；登录墙、验证码和表单状态都如实返回。 */
+    fun parseAutoSearch(raw: String?): CampusAutoSearchResult {
+        val element = decodeJsValue(raw)
+            ?: throw CoreException("bridge_error", "自动检索没有返回结果，请等页面加载完成后重试。")
+        rejectBridgeError(element)
+        return try {
+            CoreContract.json.decodeFromJsonElement(CampusAutoSearchResult.serializer(), element)
+        } catch (e: SerializationException) {
+            throw CoreException("invalid_response", "自动检索结果不合法：${e.message ?: "解析失败"}")
+        }
+    }
+
+    /** 在入口页填写检索框并触发站点自己的搜索控件；不读取密码、不绕过登录/验证码。 */
+    fun autoSearchScript(query: String): String {
+        val literal = JsonPrimitive(query.trim()).toString()
+        return "(function(){try{" +
+            "if(!window.sciarkCampus||typeof window.sciarkCampus.autoSearch!=='function')" +
+            "{return JSON.stringify({error:'bridge-missing'});}" +
+            "return JSON.stringify(window.sciarkCampus.autoSearch($literal));" +
+            "}catch(e){return JSON.stringify({error:String(e&&e.message?e.message:e)});}})()"
     }
 
     /** 把 `extract(limit)` 的结果转成强类型对象。 */
@@ -344,7 +375,7 @@ object CampusPageBridge {
      * 提取结果 → `papers.import` 记录。
      * 年份 0 / 空字符串按未知处理；按 DOI（优先）或标题去重。
      */
-    fun toPaperRecords(result: CampusExtractResult): List<PaperRecord> {
+    fun toPaperRecords(result: CampusExtractResult, source: String = "campus"): List<PaperRecord> {
         val seen = mutableSetOf<String>()
         return result.records.mapNotNull { record ->
             val title = record.title.trim()
@@ -359,7 +390,7 @@ object CampusPageBridge {
                 doi = record.doi.trim().ifEmpty { null },
                 abstractText = record.abstractText.trim(),
                 url = record.url.trim().ifEmpty { null },
-                source = "campus",
+                source = source,
             )
         }
     }
@@ -431,10 +462,24 @@ object CampusPageBridge {
 }
 
 /** 校园源地址解析：优先用所选学校的 WebVPN 模板，否则退回目录里的通用地址。 */
+/** Resolved campus query target: URL already carrying the encoded query, or an entry page. */
+data class CampusQueryTarget(
+    val url: String,
+    val embeddedQuery: Boolean,
+)
+
 object CampusLinks {
     // Android 的 ICU 正则实现要求花括号成对转义（JVM 桌面实现较宽松），
     // 因此这里把 `}` 也转义，避免 CampusLinks 初始化时 PatternSyntaxException。
     private val PLACEHOLDER = Regex("\\{[^}]+\\}")
+
+    /** Map catalogue source ids to the core's `campus.school.templates` keys. */
+    fun templateKey(sourceId: String): String = when (sourceId) {
+        "campus-cnki" -> "cnki"
+        "campus-wanfang" -> "wanfang"
+        "campus-scholar" -> "scholar"
+        else -> sourceId
+    }
 
     /** 去掉模板里的 `{q}` 之类占位符；打开纯检索页由用户在页面内输入关键词。 */
     fun stripPlaceholder(url: String): String = url.replace(PLACEHOLDER, "").trim()
@@ -444,13 +489,41 @@ object CampusLinks {
         templates: Map<String, String>,
         fallback: String,
     ): String {
-        val derived = templates[sourceId]?.trim().orEmpty()
+        val derived = templates[templateKey(sourceId)]?.trim().orEmpty()
         return stripPlaceholder(derived.ifEmpty { fallback })
     }
 
     /** 该校园源是否有学校专属入口（决定界面上是否提示“通用地址”）。 */
     fun hasTemplate(sourceId: String, templates: Map<String, String>): Boolean =
-        !templates[sourceId]?.trim().isNullOrEmpty()
+        !templates[templateKey(sourceId)]?.trim().isNullOrEmpty()
+
+    /**
+     * Resolve a campus source for automated search. A `{q}` placeholder is replaced with the
+     * percent-encoded query; an entry-only page is returned as-is so the browser can fill and
+     * submit the site's own search field through `sciarkCampus.autoSearch`.
+     */
+    fun resolveForQuery(
+        sourceId: String,
+        templates: Map<String, String>,
+        fallback: String,
+        query: String,
+    ): CampusQueryTarget? {
+        val raw = templates[templateKey(sourceId)]?.trim().orEmpty().ifEmpty { fallback.trim() }
+        if (raw.isEmpty()) return null
+        val trimmed = query.trim()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8").replace("+", "%20")
+        val target = if (raw.contains("{q}")) {
+            raw.replace("{q}", encoded)
+        } else {
+            stripPlaceholder(raw)
+        }
+        val normalized = normalizeAddress(target)
+        if (!normalized.startsWith("https://") && !normalized.startsWith("http://")) return null
+        return CampusQueryTarget(
+            url = normalized,
+            embeddedQuery = raw.contains("{q}") && trimmed.isNotEmpty(),
+        )
+    }
 
     fun normalizeAddress(input: String): String {
         val trimmed = input.trim()

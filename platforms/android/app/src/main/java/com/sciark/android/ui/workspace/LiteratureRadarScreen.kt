@@ -56,6 +56,7 @@ import com.sciark.android.data.PdfFiles
 import com.sciark.android.data.PdfImportUiState
 import com.sciark.android.data.PdfPreviewUiState
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.RankedPaper
 import com.sciark.android.data.RisFiles
 import com.sciark.android.data.RisImportUiState
 import com.sciark.android.data.SourceReport
@@ -142,6 +143,8 @@ data class CampusCallbacks(
     val onLogout: () -> Unit = {},
     /** 清掉上一次确认/拦截的中文反馈。 */
     val onDismissSessionFeedback: () -> Unit = {},
+    /** 勾选/取消随聚合检索自动打开的校园数据库。 */
+    val onToggleCampusSource: (String) -> Unit = {},
 )
 
 /**
@@ -173,6 +176,7 @@ fun LiteratureRadarScreen(
     campus: CampusUiState,
     campusCallbacks: CampusCallbacks,
     session: CampusSessionUiState,
+    onSmartSearch: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -184,6 +188,10 @@ fun LiteratureRadarScreen(
             description = "跨源检索后逐条核验，再把可信条目收入「${project.title}」。",
         )
         DemoCoreNotice(coreLabel)
+        NoteLine(
+            "免费来源默认全部勾选并并行聚合；在「校园认证 → 查看校园源」勾选数据库后，聚合检索与 AI 智能检索会依次在隔离校园窗口自动打开并提取，" +
+                "遇到登录页或验证码会暂停等你手动完成。",
+        )
 
         SourceDirectory(
             sources = literature.sources,
@@ -197,6 +205,7 @@ fun LiteratureRadarScreen(
         CampusSchoolSection(
             campus = campus,
             sources = literature.campusSources,
+            selectedCampusSourceIds = literature.selectedCampusSourceIds,
             sourcesLoading = literature.campusSourcesLoading,
             sourcesError = literature.campusSourcesError,
             onRetrySources = onRetryCampusSources,
@@ -208,13 +217,33 @@ fun LiteratureRadarScreen(
             query = literature.query,
             limit = literature.limit,
             searching = literature.searching,
+            smartRunning = literature.smartRunning,
+            progress = literature.progress,
+            smartQueries = literature.smartQueries,
             onQueryChange = onQueryChange,
             onLimitChange = onLimitChange,
             onSearch = onSearch,
+            onSmartSearch = onSmartSearch,
         )
 
         literature.error?.let { message ->
             ErrorNotice(message = message, title = "检索失败")
+        }
+
+        literature.smartSummary.takeIf { it.isNotBlank() }?.let { summary ->
+            SectionCard {
+                EyebrowLabel("AI 自动分析")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft,
+                )
+            }
+        }
+
+        literature.campusBatchStatus?.takeIf { it.isNotBlank() && !literature.searching }?.let { status ->
+            TintedNote(text = status, container = PineSoft, contentColor = PineDeep)
         }
 
         val result = literature.result
@@ -222,6 +251,8 @@ fun LiteratureRadarScreen(
             SearchOutcome(
                 result = result,
                 sources = literature.sources,
+                campusSources = literature.campusSources,
+                smartDetails = literature.smartDetails,
                 selectedIndexes = literature.selectedIndexes,
                 importing = literature.importing,
                 importError = literature.importError,
@@ -358,6 +389,7 @@ private fun SourceRow(source: LiteratureSource, checked: Boolean, onToggle: () -
 private fun CampusSchoolSection(
     campus: CampusUiState,
     sources: List<CampusSource>,
+    selectedCampusSourceIds: Set<String>,
     sourcesLoading: Boolean,
     sourcesError: String?,
     onRetrySources: () -> Unit,
@@ -556,7 +588,8 @@ private fun CampusSchoolSection(
                     if (sources.isEmpty()) {
                         "内核未返回校园源目录。"
                     } else {
-                        "共 ${sources.size} 个已核验入口，在应用内浏览器打开；提取结果直接进入下方文献库。"
+                        "共 ${sources.size} 个已核验入口；已勾选 ${selectedCampusSourceIds.size} 个用于聚合自动检索。" +
+                            "在应用内浏览器打开后可手动提取，也可在「查看校园源」中勾选后随聚合检索自动打开。"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
@@ -599,12 +632,12 @@ private fun CampusSchoolSection(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Text(
-                        if (selected == null) {
+                        (if (selected == null) {
                             "未选择学校：将打开目录地址；在上方选择学校后会自动套用 WebVPN 模板。"
                         } else {
                             "已套用「${selected.name}」的 WebVPN 模板；登录在应用内窗口完成，" +
                                 "本机只记录状态、来源与确认时间（不保存 Cookie/令牌）。"
-                        },
+                        }) + " 勾选条目的数据库会随「聚合检索 / AI 智能检索」自动打开并提取，遇到登录页或验证码会暂停等你手动完成。",
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
@@ -628,6 +661,15 @@ private fun CampusSchoolSection(
                                     Text("无可用地址", style = MaterialTheme.typography.labelSmall, color = Rust)
                                 }
                             }
+                            Checkbox(
+                                checked = source.id in selectedCampusSourceIds,
+                                onCheckedChange = { callbacks.onToggleCampusSource(source.id) },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = Pine,
+                                    uncheckedColor = LineStrong,
+                                    checkmarkColor = PaperWhite,
+                                ),
+                            )
                             if (source.manual) {
                                 Pill(text = "手动", container = PaperDeep, contentColor = InkFaint)
                             }
@@ -771,10 +813,15 @@ private fun QueryPanel(
     query: String,
     limit: Int,
     searching: Boolean,
+    smartRunning: Boolean,
+    progress: String?,
+    smartQueries: List<String>,
     onQueryChange: (String) -> Unit,
     onLimitChange: (Int) -> Unit,
     onSearch: () -> Unit,
+    onSmartSearch: () -> Unit,
 ) {
+    var smartConfirmOpen by remember { mutableStateOf(false) }
     SectionCard {
         OutlinedTextField(
             value = query,
@@ -813,11 +860,71 @@ private fun QueryPanel(
                 )
             }
         }
-        PrimaryActionButton(
-            text = if (searching) "正在检索…" else "检索文献",
-            onClick = onSearch,
-            enabled = !searching,
-            modifier = Modifier.padding(top = 12.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PrimaryActionButton(
+                text = if (searching && !smartRunning) "正在检索…" else "聚合检索",
+                onClick = onSearch,
+                enabled = !searching && !smartRunning,
+                modifier = Modifier.weight(1f),
+            )
+            PrimaryActionButton(
+                text = if (smartRunning) "AI 分析中…" else "AI 智能检索",
+                onClick = { smartConfirmOpen = true },
+                enabled = !searching && !smartRunning,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (!progress.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (searching || smartRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = Pine,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    text = progress,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+        }
+        if (smartQueries.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "检索式：" + smartQueries.joinToString(" ｜ "),
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+    }
+    if (smartConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { smartConfirmOpen = false },
+            title = { Text("AI 智能检索与自动分析？") },
+            text = {
+                Text(
+                    "会把研究问题、改写后的检索词，以及最多 30 篇候选文献的标题与摘要发送到你在「模型与隐私」中配置的聊天服务；" +
+                        "不会发送 PDF 全文、校园登录状态或 Cookie。若模型未配置或调用失败，会如实回退到本地关键词排序。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        smartConfirmOpen = false
+                        onSmartSearch()
+                    },
+                ) { Text("确认并检索") }
+            },
+            dismissButton = {
+                TextButton(onClick = { smartConfirmOpen = false }) { Text("取消") }
+            },
         )
     }
 }
@@ -826,6 +933,8 @@ private fun QueryPanel(
 private fun SearchOutcome(
     result: LiteratureSearchResult,
     sources: List<LiteratureSource>,
+    campusSources: List<CampusSource>,
+    smartDetails: List<RankedPaper>,
     selectedIndexes: Set<Int>,
     importing: Boolean,
     importError: String?,
@@ -833,7 +942,7 @@ private fun SearchOutcome(
     onToggleAll: () -> Unit,
     onImport: () -> Unit,
 ) {
-    val sourceNames = sources.associate { it.id to it.name }
+    val sourceNames = sources.associate { it.id to it.name } + campusSources.associate { it.id to it.label }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -871,6 +980,8 @@ private fun SearchOutcome(
         result.results.forEachIndexed { index, paper ->
             PaperCard(
                 paper = paper,
+                sourceLabel = sourceNames[paper.source] ?: paper.source.ifBlank { "web" },
+                analysis = smartDetails.getOrNull(index),
                 selected = index in selectedIndexes,
                 onToggle = { onTogglePaper(index) },
             )
@@ -943,7 +1054,13 @@ private fun SourceReportRow(report: SourceReport, displayName: String) {
 }
 
 @Composable
-private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Unit) {
+private fun PaperCard(
+    paper: PaperRecord,
+    sourceLabel: String,
+    analysis: RankedPaper?,
+    selected: Boolean,
+    onToggle: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -970,7 +1087,7 @@ private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Uni
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill(
-                    text = paper.source.ifBlank { "web" },
+                    text = sourceLabel,
                     container = SkySoft,
                     contentColor = SkyDeep,
                 )
@@ -982,6 +1099,15 @@ private fun PaperCard(paper: PaperRecord, selected: Boolean, onToggle: () -> Uni
                         color = Muted,
                     )
                 }
+            }
+            if (analysis != null && analysis.reason.isNotBlank()) {
+                Text(
+                    text = "匹配度 " + String.format(java.util.Locale.ROOT, "%.2f", analysis.score) +
+                        " · " + analysis.reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PineDeep,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             Text(
                 text = paper.title,

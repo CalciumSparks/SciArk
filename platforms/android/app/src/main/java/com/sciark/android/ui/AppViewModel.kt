@@ -6,13 +6,20 @@ import android.content.Context
 import com.sciark.android.data.AiChatMessage
 import com.sciark.android.data.AiClient
 import com.sciark.android.data.AiClientException
+import com.sciark.android.data.AiChatResult
+import com.sciark.android.data.AiPreparedTask
+import com.sciark.android.data.AiVerifyResult
 import com.sciark.android.data.AiKeyBinding
 import com.sciark.android.data.AiKeyException
 import com.sciark.android.data.AiKeyStore
 import com.sciark.android.data.TokenDanceOAuth
 import com.sciark.android.data.AiRefinement
 import com.sciark.android.data.AiRefinementException
+import com.sciark.android.data.AiSettings
+import com.sciark.android.data.AiTaskContracts
 import com.sciark.android.data.AiSettingsEditor
+import com.sciark.android.data.AiUsage
+import com.sciark.android.data.AiUsageRules
 import com.sciark.android.data.AnnotationColors
 import com.sciark.android.data.AnnotationExport
 import com.sciark.android.data.AnnotationGeometry
@@ -56,7 +63,15 @@ import com.sciark.android.data.DraftSummary
 import com.sciark.android.data.DraftTemplate
 import com.sciark.android.data.EditorDiagnosticsResult
 import com.sciark.android.data.EditorSuggestion
+import com.sciark.android.data.LiteratureExpandPlan
+import com.sciark.android.data.LiteratureRankPlan
 import com.sciark.android.data.LiteratureSearchResult
+import com.sciark.android.data.LiteratureSmartSearch
+import com.sciark.android.data.ModelProfile
+import com.sciark.android.data.PaperRecord
+import com.sciark.android.data.RankedPaper
+import com.sciark.android.data.RedactionRules
+import com.sciark.android.data.SourceReport
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.LongformBlueprint
 import com.sciark.android.data.LongformDigest
@@ -120,6 +135,7 @@ import com.sciark.android.typeset.TypesetBuilder
 import com.sciark.android.typeset.TypesetOptions
 import com.sciark.android.ui.workspace.WorkModules
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -130,9 +146,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import java.io.File
 
 /** 学校检索防抖；与 legacy desktop 端保持一致，避免每次按键都打内核。 */
@@ -184,6 +203,36 @@ class AppViewModel(
             },
         )
     }
+    /** Aggregated literature search: pending free/AI state while the campus browser runs. */
+    private data class PendingLiteratureAggregation(
+        val token: Int,
+        val projectId: String,
+        val query: String,
+        val smart: Boolean,
+        val limit: Int,
+        val plan: LiteratureExpandPlan,
+        val freeRecords: List<PaperRecord>,
+        val freeReports: List<SourceReport>,
+        val totalBeforeDedupe: Int,
+        val notes: List<String>,
+        val modelExpandUsed: Boolean,
+        val profile: ModelProfile?,
+    )
+
+    private data class CampusBatchState(
+        val query: String,
+        val plan: LiteratureExpandPlan,
+        val sourceIds: List<String>,
+        var index: Int = 0,
+        val records: MutableList<PaperRecord> = mutableListOf(),
+        val reports: MutableList<SourceReport> = mutableListOf(),
+        var stepStartedAt: Long = System.currentTimeMillis(),
+    )
+
+    private var pendingLiteratureAggregation: PendingLiteratureAggregation? = null
+    private var campusBatch: CampusBatchState? = null
+    private var campusAutoRequestCounter: Int = 0
+
     private val _state = MutableStateFlow(
         AppUiState(
             coreLabel = repository.coreLabel,
@@ -1277,11 +1326,13 @@ class AppViewModel(
                 withContext(Dispatchers.IO) { repository.campusSources() }
             }.onSuccess { result ->
                 updateLiterature {
+                    val validIds = result.sources.map { source -> source.id }.toSet()
                     it.copy(
                         campusSources = result.sources,
                         campusSourcesLoading = false,
                         campusSourcesLoaded = true,
                         campusSourcesError = null,
+                        selectedCampusSourceIds = it.selectedCampusSourceIds.intersect(validIds),
                     )
                 }
                 // 目录刷新后重新核对本机会话：来源仍在校内则保留，否则如实降级。
@@ -1754,6 +1805,25 @@ class AppViewModel(
     fun closeCampusBrowser() {
         campusAiToken += 1
         _state.value = _state.value.copy(campusBrowser = null)
+        val batch = campusBatch
+        if (batch != null) {
+            campusBatch = null
+            pendingLiteratureAggregation?.let { pending ->
+                val reports = batch.reports.toMutableList()
+                if (batch.index < batch.sourceIds.size) {
+                    reports += SourceReport(
+                        source = batch.sourceIds[batch.index],
+                        status = "error",
+                        count = 0,
+                        ms = 0,
+                        message = "已关闭校园窗口，后续校园源未检索。",
+                    )
+                }
+                viewModelScope.launch {
+                    finalizeLiteratureAggregation(pending, batch.records.toList(), reports)
+                }
+            }
+        }
     }
 
     fun markCampusExtractStarted() {
@@ -1783,7 +1853,7 @@ class AppViewModel(
         )
     }
 
-    /** 处理 `sciarkCampus.extract(50)` 的原始回传值。 */
+    /** 处理 `sciarkCampus.extract(50)` 的原始回传值；聚合检索时自动推进校园批次。 */
     fun handleCampusExtract(raw: String?) {
         val browser = _state.value.campusBrowser ?: return
         runCatching { CampusPageBridge.parseExtract(raw) }
@@ -1795,6 +1865,24 @@ class AppViewModel(
                         extractError = null,
                     ),
                 )
+                if (browser.autoRunning && !browser.autoPaused && campusBatch != null) {
+                    when {
+                        result.records.isNotEmpty() -> completeCampusAutoStep(
+                            CampusPageBridge.toPaperRecords(result, browser.sourceId),
+                            null,
+                        )
+                        result.warning.contains("登录") -> pauseCampusBatch(
+                            "该来源停在登录页：请在校园窗口完成学校登录，然后点「继续自动检索」。",
+                        )
+                        result.warning.contains("验证码") -> pauseCampusBatch(
+                            "该来源出现验证码：请在校园窗口手动完成验证，然后点「继续自动检索」。",
+                        )
+                        !retryCampusAutoStep("extract") -> completeCampusAutoStep(
+                            emptyList(),
+                            result.warning.ifBlank { "结果页未识别到文献条目。" },
+                        )
+                    }
+                }
             }
             .onFailure { failure ->
                 _state.value = _state.value.copy(
@@ -1804,6 +1892,15 @@ class AppViewModel(
                         extractError = "文献提取失败：${describe(failure)}",
                     ),
                 )
+                if (browser.autoRunning && !browser.autoPaused && campusBatch != null) {
+                    if (!retryCampusAutoStep("extract")) {
+                        completeCampusAutoStep(
+                            emptyList(),
+                            "文献提取失败：${describe(failure)}",
+                            "error",
+                        )
+                    }
+                }
             }
     }
 
@@ -2508,42 +2605,663 @@ class AppViewModel(
         updateLiterature { it.copy(limit = limit, selectedIndexes = emptySet()) }
     }
 
+    fun toggleCampusAutoSource(id: String) {
+        updateLiterature {
+            val selected = it.selectedCampusSourceIds
+            it.copy(
+                selectedCampusSourceIds = if (id in selected) selected - id else selected + id,
+            )
+        }
+    }
+
     fun searchLiterature() {
+        startLiteratureSearch(smart = false)
+    }
+
+    fun smartSearchLiterature() {
+        startLiteratureSearch(smart = true)
+    }
+
+    private fun isLiteratureTokenCurrent(token: Int, projectId: String): Boolean =
+        token == literatureToken && _state.value.workspace?.project?.id == projectId
+
+    private suspend fun resolveLiteratureChatProfile(): ModelProfile? {
+        val store = aiKeyStore ?: return null
+        val profiles = try {
+            withContext(Dispatchers.IO) { repository.modelsProfilesGet().profiles }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val usable = profiles.firstOrNull { profile ->
+            profile.kind == "chat" &&
+                profile.enabled &&
+                profile.transport.equals("openai", ignoreCase = true) &&
+                profile.baseUrl.isNotBlank() &&
+                profile.model.isNotBlank() &&
+                runCatching { store.hasBinding(profile.id, profile.baseUrl) }.getOrDefault(false)
+        }
+        if (usable != null) return usable
+
+        val settings = try {
+            withContext(Dispatchers.IO) { repository.aiSettings() }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            null
+        }
+        if (settings != null && settings.enabled && settings.baseUrl.isNotBlank() && settings.model.isNotBlank() &&
+            runCatching { store.hasBinding(LEGACY_AI_PROFILE_ID, settings.baseUrl) }.getOrDefault(false)
+        ) {
+            return ModelProfile(
+                id = LEGACY_AI_PROFILE_ID,
+                label = "AI 设置",
+                kind = "chat",
+                transport = "openai",
+                baseUrl = settings.baseUrl,
+                model = settings.model,
+                enabled = true,
+            )
+        }
+        return null
+    }
+
+    private suspend fun literatureBudgetNotice(projectId: String): String? {
+        val summary = try {
+            withContext(Dispatchers.IO) {
+                repository.aiUsageSummary(projectId, AiUsageRules.localDayStartUtcIso())
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            return null
+        }
+        return if (summary.budget.exceeded) {
+            "今日 Token 预算已用完（已用 ${summary.budget.usedInWindow} / 上限 ${summary.budget.dailyTokenLimit}）"
+        } else {
+            null
+        }
+    }
+
+    private suspend fun callLiteratureModel(
+        profile: ModelProfile,
+        prepared: AiPreparedTask,
+    ): AiChatResult {
+        val store = aiKeyStore ?: throw AiClientException(AI_KEY_UNAVAILABLE)
+        val key = withContext(Dispatchers.IO) { store.loadBinding(profile.id, profile.baseUrl) }
+            ?: throw AiClientException("当前模型配置尚未绑定 API Key：请先在「模型与隐私」保存密钥。")
+        val outbound = RedactionRules.redactMessages(prepared.messages).messages
+        val settings = AiSettings(
+            provider = "custom",
+            baseUrl = profile.baseUrl,
+            model = profile.model,
+            temperature = prepared.temperature,
+            maxTokens = prepared.maxTokens,
+            enabled = true,
+        )
+        return aiClient.chat(settings, key, outbound)
+    }
+
+    private suspend fun recordLiteratureUsage(
+        projectId: String,
+        taskId: String,
+        prepared: AiPreparedTask,
+        profile: ModelProfile,
+        reply: AiChatResult?,
+        elapsedMs: Long,
+        outcome: String,
+    ) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                repository.aiUsageRecord(
+                    projectId = projectId,
+                    taskId = taskId,
+                    version = prepared.version,
+                    modelId = profile.id + ":" + profile.model,
+                    promptTokens = (reply?.usage?.promptTokens ?: 0).toLong(),
+                    completionTokens = (reply?.usage?.completionTokens ?: 0).toLong(),
+                    totalTokens = (reply?.usage?.totalTokens ?: 0).toLong(),
+                    elapsedMs = elapsedMs,
+                    outcome = outcome,
+                )
+            }
+        }
+    }
+
+    private fun describeAiViolations(result: AiVerifyResult): String =
+        result.violations
+            .take(6)
+            .joinToString("；") { if (it.detail.isBlank()) it.code else "${it.code}(${it.detail})" }
+            .ifEmpty { "输出不符合任务契约" }
+
+    private suspend fun expandLiteratureQuery(
+        projectId: String,
+        query: String,
+        profile: ModelProfile,
+        notes: MutableList<String>,
+    ): LiteratureExpandPlan? {
+        return try {
+            val prepared = withContext(Dispatchers.IO) {
+                repository.aiTasksPrepare(
+                    AiTaskContracts.TASK_LITERATURE_EXPAND,
+                    buildJsonObject { put("query", query) },
+                )
+            }
+            literatureBudgetNotice(projectId)?.let { notice ->
+                notes += "$notice，未调用模型改写检索式。"
+                return null
+            }
+            val reply = callLiteratureModel(profile, prepared)
+            recordLiteratureUsage(projectId, AiTaskContracts.TASK_LITERATURE_EXPAND, prepared, profile, reply, reply.elapsedMs, "ok")
+            val verify = withContext(Dispatchers.IO) {
+                repository.aiVerify(AiTaskContracts.TASK_LITERATURE_EXPAND, buildJsonObject { put("reply", reply.content) })
+            }
+            if (!verify.ok) {
+                notes += "检索式改写未通过契约校验（${describeAiViolations(verify)}），使用原检索词。"
+                return null
+            }
+            val plan = LiteratureSmartSearch.parseExpand(reply.content)
+            if (plan == null) {
+                notes += "模型返回的检索式无法解析，使用原检索词。"
+                return null
+            }
+            plan
+        } catch (c: CancellationException) {
+            throw c
+        } catch (failure: Throwable) {
+            notes += "检索式改写失败：${describe(failure)}"
+            null
+        }
+    }
+
+    private suspend fun rankLiteratureWithModel(
+        projectId: String,
+        query: String,
+        candidates: List<PaperRecord>,
+        profile: ModelProfile,
+        notes: MutableList<String>,
+    ): LiteratureRankPlan? {
+        return try {
+            val candidateObjects = LiteratureSmartSearch.buildRankCandidates(candidates, candidates.size)
+            val prepared = withContext(Dispatchers.IO) {
+                repository.aiTasksPrepare(
+                    AiTaskContracts.TASK_LITERATURE_RANK,
+                    buildJsonObject {
+                        put("question", query)
+                        put("candidates", JsonArray(candidateObjects))
+                    },
+                )
+            }
+            literatureBudgetNotice(projectId)?.let { notice ->
+                notes += "$notice，未调用模型排序。"
+                return null
+            }
+            val reply = callLiteratureModel(profile, prepared)
+            recordLiteratureUsage(projectId, AiTaskContracts.TASK_LITERATURE_RANK, prepared, profile, reply, reply.elapsedMs, "ok")
+            val verify = withContext(Dispatchers.IO) {
+                repository.aiVerify(
+                    AiTaskContracts.TASK_LITERATURE_RANK,
+                    buildJsonObject {
+                        put("reply", reply.content)
+                        put("candidateCount", candidates.size)
+                    },
+                )
+            }
+            if (!verify.ok) {
+                notes += "模型排序未通过契约校验（${describeAiViolations(verify)}）。"
+                return null
+            }
+            val plan = LiteratureSmartSearch.parseRank(reply.content, candidates.size)
+            if (plan == null) {
+                notes += "模型排序结果无法解析。"
+                return null
+            }
+            plan
+        } catch (c: CancellationException) {
+            throw c
+        } catch (failure: Throwable) {
+            notes += "模型排序失败：${describe(failure)}"
+            null
+        }
+    }
+
+    private fun mergeLiteratureReport(map: MutableMap<String, SourceReport>, report: SourceReport) {
+        val existing = map[report.source]
+        if (existing == null) {
+            map[report.source] = report.copy()
+            return
+        }
+        fun rank(status: String): Int = when (status) {
+            "ok" -> 3
+            "empty" -> 2
+            else -> 1
+        }
+        val status = if (rank(report.status) > rank(existing.status)) report.status else existing.status
+        val parts = mutableListOf<String>()
+        existing.message?.takeIf { it.isNotBlank() }?.let { parts += it }
+        report.message?.takeIf { it.isNotBlank() && existing.message?.contains(it) != true }?.let { parts += it }
+        map[report.source] = existing.copy(
+            status = status,
+            count = existing.count + report.count,
+            ms = existing.ms + report.ms,
+            message = parts.joinToString("；").take(300).ifBlank { null },
+        )
+    }
+
+    private fun startLiteratureSearch(smart: Boolean) {
         val literature = _state.value.literature
-        if (literature.searching) return
+        if (literature.searching || literature.smartRunning) return
         val projectId = _state.value.workspace?.project?.id ?: return
         val query = literature.query.trim()
         if (query.length < 2) {
             updateLiterature { it.copy(error = "检索词至少需要 2 个字符") }
             return
         }
+        if (query.length > 500) {
+            updateLiterature { it.copy(error = "检索词不能超过 500 个字符") }
+            return
+        }
+        val freeIds = literature.sources
+            .filter { it.enabled && it.id in literature.selectedSourceIds }
+            .map { it.id }
+        val campusSelected = literature.campusSources.filter { it.id in literature.selectedCampusSourceIds }
+        if (freeIds.isEmpty() && campusSelected.isEmpty()) {
+            updateLiterature { it.copy(error = "请至少选择一个免费来源或校园数据库") }
+            return
+        }
         val token = ++literatureToken
         updateLiterature {
-            it.copy(searching = true, error = null, result = null, selectedIndexes = emptySet())
+            it.copy(
+                searching = true,
+                smartRunning = smart,
+                progress = if (smart) "准备 AI 智能检索…" else "正在聚合检索免费来源…",
+                error = null,
+                result = null,
+                selectedIndexes = emptySet(),
+                importError = null,
+                smartQueries = emptyList(),
+                smartSummary = "",
+                smartDetails = emptyList(),
+                smartModelUsed = false,
+                smartRankUsed = false,
+                campusBatchStatus = null,
+            )
         }
+        val limit = literature.limit.coerceIn(1, 50)
         viewModelScope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    repository.searchLiterature(
+            try {
+                var plan = LiteratureExpandPlan()
+                val notes = mutableListOf<String>()
+                var modelExpandUsed = false
+                var profile: ModelProfile? = null
+                if (smart) {
+                    updateLiterature { it.copy(progress = "正在读取聊天模型配置…") }
+                    profile = resolveLiteratureChatProfile()
+                    if (profile == null) {
+                        notes += "未配置可用的聊天模型或密钥：已使用本地关键词回退完成聚合与排序；到「模型与隐私」连接 TokenDance 后可启用 AI 改写与筛选。"
+                    } else {
+                        updateLiterature { it.copy(progress = "正在让 ${profile.label} 改写检索式…") }
+                        val expanded = expandLiteratureQuery(projectId, query, profile, notes)
+                        if (expanded != null) {
+                            plan = expanded
+                            modelExpandUsed = true
+                        }
+                    }
+                }
+                if (!isLiteratureTokenCurrent(token, projectId)) return@launch
+                val queries = if (smart) plan.queries(query).ifEmpty { listOf(query) } else listOf(query)
+                if (smart) updateLiterature { it.copy(smartQueries = queries, smartModelUsed = modelExpandUsed) }
+
+                val freeRecords = mutableListOf<PaperRecord>()
+                val reportMap = linkedMapOf<String, SourceReport>()
+                var totalBefore = 0
+                if (freeIds.isNotEmpty()) {
+                    for ((index, currentQuery) in queries.withIndex()) {
+                        updateLiterature {
+                            it.copy(progress = "正在聚合检索 ${freeIds.size} 个免费来源（${index + 1}/${queries.size}）：$currentQuery…")
+                        }
+                        val result = withContext(Dispatchers.IO) {
+                            repository.searchLiterature(currentQuery, freeIds, limit)
+                        }
+                        if (!isLiteratureTokenCurrent(token, projectId)) return@launch
+                        freeRecords += result.results
+                        totalBefore += result.totalBeforeDedupe
+                        for (report in result.reports) mergeLiteratureReport(reportMap, report)
+                    }
+                }
+
+                val pending = PendingLiteratureAggregation(
+                    token = token,
+                    projectId = projectId,
+                    query = query,
+                    smart = smart,
+                    limit = limit,
+                    plan = plan,
+                    freeRecords = freeRecords,
+                    freeReports = reportMap.values.toList(),
+                    totalBeforeDedupe = totalBefore,
+                    notes = notes,
+                    modelExpandUsed = modelExpandUsed,
+                    profile = profile,
+                )
+                if (campusSelected.isNotEmpty()) {
+                    pendingLiteratureAggregation = pending
+                    campusBatch = CampusBatchState(
                         query = query,
-                        sources = literature.selectedSourceIds.toList(),
-                        limit = literature.limit,
+                        plan = plan,
+                        sourceIds = campusSelected.map { it.id },
                     )
+                    openNextCampusBatchSource()
+                } else {
+                    finalizeLiteratureAggregation(pending, emptyList(), emptyList())
                 }
-            }.onSuccess { result ->
-                // Generation + project guard: a late response from project A can never paint project B.
-                if (token != literatureToken || _state.value.workspace?.project?.id != projectId) {
-                    return@onSuccess
+            } catch (c: CancellationException) {
+                throw c
+            } catch (failure: Throwable) {
+                if (token == literatureToken && _state.value.workspace?.project?.id == projectId) {
+                    updateLiterature {
+                        it.copy(
+                            searching = false,
+                            smartRunning = false,
+                            progress = null,
+                            error = "检索失败：${describe(failure)}",
+                        )
+                    }
                 }
+            }
+        }
+    }
+
+    private fun campusSourceQuery(source: CampusSource, batch: CampusBatchState): String =
+        if (source.group == "chinese" || source.group == "channel") {
+            batch.plan.chinese.ifBlank { batch.query }
+        } else {
+            batch.plan.english.ifBlank { batch.query }
+        }
+
+    private fun openNextCampusBatchSource() {
+        val batch = campusBatch ?: return
+        val projectId = pendingLiteratureAggregation?.projectId
+            ?: _state.value.workspace?.project?.id
+            ?: return
+        while (batch.index < batch.sourceIds.size) {
+            val sourceId = batch.sourceIds[batch.index]
+            val source = _state.value.literature.campusSources.firstOrNull { it.id == sourceId }
+            if (source == null) {
+                batch.reports += SourceReport(sourceId, "error", 0, 0, "校园源不存在或目录已更新。")
+                batch.index += 1
+                continue
+            }
+            val school = _state.value.campus.selected
+            val campusQuery = campusSourceQuery(source, batch)
+            val target = CampusLinks.resolveForQuery(
+                sourceId = sourceId,
+                templates = school?.templates.orEmpty(),
+                fallback = source.searchUrl,
+                query = campusQuery,
+            )
+            if (target == null) {
+                batch.reports += SourceReport(sourceId, "error", 0, 0, "该校园源没有可用地址。")
+                batch.index += 1
+                continue
+            }
+            reconcileCampusSession()
+            val allowlist = campusAllowlist()
+            val label = "自动检索 ${source.label}（${batch.index + 1}/${batch.sourceIds.size}）"
+            batch.stepStartedAt = System.currentTimeMillis()
+            campusAutoRequestCounter += 1
+            updateLiterature {
+                it.copy(
+                    campusBatchStatus = "正在校园窗口$label…",
+                    progress = "正在校园窗口$label…",
+                )
+            }
+            val current = _state.value
+            _state.value = current.copy(
+                campusBrowser = CampusBrowserUiState(
+                    url = target.url,
+                    sourceId = sourceId,
+                    sourceLabel = source.label,
+                    school = school?.name.orEmpty(),
+                    projectId = projectId,
+                    allowlistOrigins = allowlist.entries,
+                    pageUrl = target.url,
+                    autoQuery = campusQuery,
+                    autoPhase = if (target.embeddedQuery) "extract" else "search",
+                    autoRequest = campusAutoRequestCounter,
+                    autoRunning = true,
+                    autoPaused = false,
+                    autoRetries = 0,
+                    autoMessage = "$label：正在加载页面…",
+                ),
+            )
+            loadCampusPageSchemas()
+            return
+        }
+        completeCampusBatch()
+    }
+
+    private fun pauseCampusBatch(message: String) {
+        val browser = _state.value.campusBrowser ?: return
+        if (campusBatch == null) return
+        val current = _state.value
+        _state.value = current.copy(
+            campusBrowser = browser.copy(
+                autoRunning = false,
+                autoPaused = true,
+                autoMessage = message,
+            ),
+            literature = current.literature.copy(
+                campusBatchStatus = message,
+                progress = message,
+            ),
+        )
+    }
+
+    private fun retryCampusAutoStep(phase: String): Boolean {
+        val browser = _state.value.campusBrowser ?: return false
+        if (!browser.autoRunning || browser.autoPaused || browser.autoRetries >= 2) return false
+        campusAutoRequestCounter += 1
+        _state.value = _state.value.copy(
+            campusBrowser = browser.copy(
+                autoPhase = phase,
+                autoRequest = campusAutoRequestCounter,
+                autoRetries = browser.autoRetries + 1,
+                autoMessage = if (phase == "search") {
+                    "等待页面就绪，重试查找检索框…"
+                } else {
+                    "等待结果渲染，重试提取…"
+                },
+            ),
+        )
+        return true
+    }
+
+    /** Callback for `sciarkCampus.autoSearch(query)` while an aggregated campus step is active. */
+    fun handleCampusAutoSearchRaw(raw: String?) {
+        val browser = _state.value.campusBrowser ?: return
+        if (!browser.autoRunning || browser.autoPaused) return
+        val parsed = runCatching { CampusPageBridge.parseAutoSearch(raw) }.getOrNull()
+        if (parsed == null) {
+            if (retryCampusAutoStep("search")) return
+            pauseCampusBatch("自动检索未能执行：页面脚本没有返回结果。请手动检索后点「继续自动检索」。")
+            return
+        }
+        if (parsed.submitted) {
+            campusAutoRequestCounter += 1
+            _state.value = _state.value.copy(
+                campusBrowser = browser.copy(
+                    autoPhase = "extract",
+                    autoRequest = campusAutoRequestCounter,
+                    autoRetries = 0,
+                    autoMessage = "已提交检索，正在等待结果页…",
+                ),
+            )
+            return
+        }
+        when (parsed.reason) {
+            "login-wall" -> pauseCampusBatch("该来源停在登录页：请在校园窗口完成学校登录，然后点「继续自动检索」。")
+            "captcha" -> pauseCampusBatch("该来源出现验证码：请在校园窗口手动完成验证，然后点「继续自动检索」。")
+            "no-search-input" -> {
+                if (!retryCampusAutoStep("search")) {
+                    pauseCampusBatch("没有在入口页找到可用的检索框；请手动检索，或点「继续自动检索」重试。")
+                }
+            }
+            "empty-query" -> completeCampusAutoStep(emptyList(), "检索词为空。", "error")
+            else -> pauseCampusBatch("自动检索未提交（${parsed.reason}）；请手动检索后点「继续自动检索」。")
+        }
+    }
+
+    private fun completeCampusAutoStep(
+        records: List<PaperRecord>,
+        warning: String?,
+        forcedStatus: String? = null,
+    ) {
+        val batch = campusBatch ?: return
+        val browser = _state.value.campusBrowser ?: return
+        val sourceId = browser.sourceId
+        val elapsed = (System.currentTimeMillis() - batch.stepStartedAt).coerceAtLeast(0L)
+        val mapped = records.map { it.copy(source = sourceId) }
+        if (mapped.isNotEmpty()) {
+            batch.records += mapped
+            batch.reports += SourceReport(sourceId, "ok", mapped.size, elapsed, null)
+        } else {
+            batch.reports += SourceReport(
+                source = sourceId,
+                status = if (forcedStatus == "error") "error" else "empty",
+                count = 0,
+                ms = elapsed,
+                message = warning?.take(300),
+            )
+        }
+        batch.index += 1
+        if (batch.index >= batch.sourceIds.size) {
+            completeCampusBatch()
+        } else {
+            openNextCampusBatchSource()
+        }
+    }
+
+    private fun completeCampusBatch() {
+        val batch = campusBatch ?: return
+        campusBatch = null
+        val pending = pendingLiteratureAggregation ?: return
+        val current = _state.value
+        _state.value = current.copy(campusBrowser = null)
+        viewModelScope.launch {
+            finalizeLiteratureAggregation(pending, batch.records.toList(), batch.reports.toList())
+        }
+    }
+
+    /** Resume a campus batch paused on a login wall or CAPTCHA after the user finishes it manually. */
+    fun resumeCampusBatch() {
+        val browser = _state.value.campusBrowser ?: return
+        val batch = campusBatch ?: return
+        if (!browser.autoPaused) return
+        batch.stepStartedAt = System.currentTimeMillis()
+        openNextCampusBatchSource()
+    }
+
+    private suspend fun finalizeLiteratureAggregation(
+        pending: PendingLiteratureAggregation,
+        campusRecords: List<PaperRecord>,
+        campusReports: List<SourceReport>,
+    ) {
+        if (pendingLiteratureAggregation === pending) pendingLiteratureAggregation = null
+        if (!isLiteratureTokenCurrent(pending.token, pending.projectId)) return
+        try {
+            val merged = LiteratureSmartSearch.mergeAndDedupe(pending.freeRecords + campusRecords)
+            val rawCount = pending.freeRecords.size + campusRecords.size
+            val removed = (rawCount - merged.size).coerceAtLeast(0)
+            val notes = pending.notes.toMutableList()
+            var ranked: List<RankedPaper>
+            var summary = ""
+            var modelRankUsed = false
+            if (merged.isEmpty()) {
+                ranked = emptyList()
+            } else if (pending.smart && pending.profile != null) {
+                val localCandidates = LiteratureSmartSearch.heuristicRank(pending.query, merged)
+                    .take(LiteratureSmartSearch.MAX_RANK_CANDIDATES)
+                    .map { it.record }
                 updateLiterature {
-                    it.copy(searching = false, result = result, selectedIndexes = emptySet())
+                    it.copy(progress = "正在让 ${pending.profile.label} 分析 ${localCandidates.size} 篇候选文献…")
                 }
-            }.onFailure { failure ->
-                if (token != literatureToken || _state.value.workspace?.project?.id != projectId) {
-                    return@onFailure
+                val rankPlan = rankLiteratureWithModel(
+                    projectId = pending.projectId,
+                    query = pending.query,
+                    candidates = localCandidates,
+                    profile = pending.profile,
+                    notes = notes,
+                )
+                if (rankPlan != null && isLiteratureTokenCurrent(pending.token, pending.projectId)) {
+                    ranked = LiteratureSmartSearch.applyRankPlan(pending.query, localCandidates, rankPlan)
+                    summary = rankPlan.summary
+                    modelRankUsed = true
+                } else {
+                    ranked = LiteratureSmartSearch.heuristicRank(pending.query, localCandidates)
+                    summary = "未调用模型完成筛选：已按本地关键词匹配排序。"
                 }
+            } else {
+                ranked = LiteratureSmartSearch.heuristicRank(pending.query, merged)
+                if (pending.smart) summary = "AI 自动分析未调用模型：已完成本地关键词聚合、去重与排序。"
+            }
+            if (!isLiteratureTokenCurrent(pending.token, pending.projectId)) return
+            val shown = ranked.take(50)
+            val reports = pending.freeReports + campusReports
+            val result = LiteratureSearchResult(
+                query = pending.query,
+                results = shown.map { it.record },
+                reports = reports,
+                totalBeforeDedupe = rawCount,
+                duplicatesRemoved = removed,
+            )
+            val statusParts = mutableListOf("校园数据库 ${campusReports.size} 个 · 合并去重 $removed 条")
+            if (pending.smart) {
+                statusParts += if (pending.modelExpandUsed) "AI 已改写检索式" else "检索式本地回退"
+                statusParts += if (modelRankUsed) "AI 已分析排序" else "排序本地回退"
+            }
+            if (notes.isNotEmpty()) statusParts += notes.distinct().joinToString("；")
+            val batchStatus = statusParts.joinToString(" · ")
+            val summaryForUi = when {
+                !pending.smart -> ""
+                modelRankUsed -> summary
+                pending.modelExpandUsed -> "AI 已改写检索式；排序使用本地关键词回退" +
+                    (if (notes.isNotEmpty()) "（${notes.distinct().joinToString("；")}）" else "") + "。"
+                else -> summary.ifBlank { "AI 自动分析未调用模型：已完成本地关键词聚合、去重与排序。" } +
+                    (if (notes.isNotEmpty()) " ${notes.distinct().joinToString("；")}" else "")
+            }
+            updateLiterature {
+                it.copy(
+                    searching = false,
+                    smartRunning = false,
+                    progress = null,
+                    result = result,
+                    error = null,
+                    selectedIndexes = emptySet(),
+                    smartQueries = if (pending.smart) {
+                        pending.plan.queries(pending.query).ifEmpty { listOf(pending.query) }
+                    } else {
+                        emptyList()
+                    },
+                    smartSummary = summaryForUi,
+                    smartDetails = if (pending.smart) shown else emptyList(),
+                    smartModelUsed = pending.modelExpandUsed,
+                    smartRankUsed = modelRankUsed,
+                    campusBatchStatus = if (campusReports.isNotEmpty()) batchStatus else null,
+                )
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (failure: Throwable) {
+            if (isLiteratureTokenCurrent(pending.token, pending.projectId)) {
                 updateLiterature {
-                    it.copy(searching = false, error = "检索失败：${describe(failure)}")
+                    it.copy(
+                        searching = false,
+                        smartRunning = false,
+                        progress = null,
+                        error = "检索失败：${describe(failure)}",
+                    )
                 }
             }
         }
@@ -5827,13 +6545,23 @@ data class LiteratureUiState(
     val campusSourcesError: String? = null,
     val query: String = "",
     val selectedSourceIds: Set<String> = emptySet(),
+    val selectedCampusSourceIds: Set<String> = emptySet(),
     val limit: Int = 10,
     val searching: Boolean = false,
+    val smartRunning: Boolean = false,
+    val progress: String? = null,
     val result: LiteratureSearchResult? = null,
     val error: String? = null,
     val selectedIndexes: Set<Int> = emptySet(),
     val importing: Boolean = false,
     val importError: String? = null,
+    /** AI aggregated search analysis (queries, model summary and per-record reasons/scores). */
+    val smartQueries: List<String> = emptyList(),
+    val smartSummary: String = "",
+    val smartDetails: List<RankedPaper> = emptyList(),
+    val smartModelUsed: Boolean = false,
+    val smartRankUsed: Boolean = false,
+    val campusBatchStatus: String? = null,
 )
 
 /** M2.1 `papers.list` 的界面状态；只保存共享内核真实返回的课题文献。 */
@@ -6152,4 +6880,12 @@ data class CampusBrowserUiState(
     val loginMode: Boolean = false,
     /** 退出并清除后递增，触发 WebView 重新加载入口页。 */
     val reloadCount: Int = 0,
+    /** Aggregated search: automated campus step (search entry page or extract results). */
+    val autoQuery: String = "",
+    val autoPhase: String = "",
+    val autoRequest: Int = 0,
+    val autoRunning: Boolean = false,
+    val autoPaused: Boolean = false,
+    val autoRetries: Int = 0,
+    val autoMessage: String? = null,
 )

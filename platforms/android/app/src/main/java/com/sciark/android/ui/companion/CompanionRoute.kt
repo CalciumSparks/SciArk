@@ -427,8 +427,10 @@ private fun DiscoverySpace(viewModel: AppViewModel, appState: AppUiState, projec
                 onOpenLogin = viewModel::openCampusLogin,
                 onLogout = viewModel::logoutCampusSession,
                 onDismissSessionFeedback = viewModel::dismissCampusSessionFeedback,
+                onToggleCampusSource = viewModel::toggleCampusAutoSource,
             ),
             session = appState.campusSession,
+            onSmartSearch = viewModel::smartSearchLiterature,
         )
     }
 }

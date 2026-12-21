@@ -112,6 +112,8 @@ data class AiVerifyResult(
 object AiTaskContracts {
     const val TASK_COPILOT_ANSWER: String = "copilot.answer"
     const val TASK_COPILOT_EXPLAIN: String = "copilot.explain"
+    const val TASK_LITERATURE_EXPAND: String = "literature.expand"
+    const val TASK_LITERATURE_RANK: String = "literature.rank"
     const val SCHEMA_TASKS: String = "sciark-ai-tasks@1"
     const val MIN_EXPLAIN_SENTENCE_CHARS: Int = 4
     const val MAX_EXPLAIN_SENTENCE_CHARS: Int = 1200
