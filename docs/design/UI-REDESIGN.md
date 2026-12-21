@@ -376,5 +376,5 @@ Android 侧窗口相关规格：状态栏透明、浅色图标；导航栏底色
 - **Rust 核心**（Fedora WSL，已通过 rustup 安装 stable 1.100.1 + rustfmt + clippy，并添加 `x86_64-pc-windows-gnu` 目标）：`cargo test --workspace --offline`、`cargo fmt --all -- --check`、`cargo clippy -p sciark-core --all-targets --offline -- -D warnings` 通过；`review_v1` 4 项、`ai_tasks_v2` 10 项（含 `copilot.explain` 3 项）测试通过。
 - **Windows 原生核心**：使用 `x86_64-w64-mingw32-gcc` 链接器从 Fedora 交叉编译 `sciark_core.dll`（含 `review.run` / `review.decide` / `copilot.explain`），NativeCore Probe 218/219（唯一失败为与 Python 路径相关的既有环境检查），并替换进 Windows 发布包。
 - **Windows**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` — 0 警告 / 0 错误。
-- **Android**：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 17）— 测试与构建通过（含 `RedactionRulesTest` 与 `CopilotExplainContractsTest`）。
-- **已知环境限制**：`platforms/android/app/src/main/jniLibs/*/libsciark_jni.so` 需要在带 Android NDK 的环境重新编译后才能提供 `review.run` / `review.decide` / `copilot.explain`；旧 `.so` 下相关页面会显示明确错误提示。
+- **Android**：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 21）— 测试与构建通过（含 `RedactionRulesTest` 与 `CopilotExplainContractsTest`）；JNI 库已用 NDK r27 重新编译 `arm64-v8a` / `x86_64` 两个 ABI，包含 `review.run` / `review.decide` / `copilot.explain`。
+- **已知环境限制**：`platforms/android/app/src/main/jniLibs/*/libsciark_jni.so` 为构建产物且不随提交更新，干净检出后需按 `docs/DEV-SETUP.md` 重新交叉编译并替换，旧 `.so` 下相关页面会显示明确错误提示。

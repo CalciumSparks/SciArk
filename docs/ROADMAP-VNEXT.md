@@ -1,230 +1,121 @@
-# SciArk RoadMap vNext（原生阶段版）
+# SciArk RoadMap vNext
 
-> 状态：2026-12-04。旧版桌面端 客户端已退役，本路线图只面向 `core` + WinUI 3 / GTK 4 / Android 三端原生客户端。
-> 版本基线：core `0.15.0` / contract `1`，M1–M5.1 已完成（见 `docs/native/PARITY.md`）。
-> 原则：小步、可验证、少抽象；先内核契约与测试，再接客户端；每端没做的写入 PARITY。
+> Baseline: SciArk 0.22.0, native-core contract 1. This roadmap follows the current Windows research desk, Android companion, and shared Rust core. It replaces the earlier three-client plan, which still included the retired GTK client.
 
-## 0. 阶段划分
+## Product direction
 
-不标时间，只标阶段。在既有 FT / AN / ED 之外，GV / LG / BL 与连接器增强都挂在同一套课题数据、
-证据纪律、审计账本与 Rust 内核契约上。
+SciArk should keep each research claim traceable to source material, preserve user edits through conflicts and recovery, and make model-assisted changes reviewable before they affect a draft. Core owns persistent data and shared validation. Windows owns the full desktop workflow. Android provides the companion workflows supported by its UI and the same core contract.
 
-| 线 | 名称 | 一句话 |
-| --- | --- | --- |
-| FT | 全文与来源能力 | 从“有题录”到“有可验证全文”，并说明每个来源到底能拿到什么 |
-| AN | 分类与分析 | 题录/摘要/全文的结构化分析、卡片、覆盖度与研究地图 |
-| ED | 编辑器智能 | 内联建议、虚影文本、修改诊断；建议不覆盖原文 |
-| GV | 版本控制与分叉 | 课题级本地 Git、提交/回滚、分支/分叉/合并 |
-| LG | 长文规划与生成 | 蓝图、章节合同、证据预算、digest、断点续写 |
-| BL | 双语与文风 | 双语草稿、术语表、英文 humanizer、保真守卫 |
+Delivery is organized by dependency and verification gates rather than calendar estimates. An item is complete only when the contract, tests, client path, and documentation agree.
 
-## 1. 近期 1：连接器基线 + Papilot 式 PDF 审阅 + ClawsGo 式轨迹
+## Current status
 
-### 1.1 FT
-- 来源能力矩阵：声明每个来源的许可、速率、可发现字段、是否能合法拿到 PDF；`SourceMeta.access` 从 UI 提示升级为检索/取全文的实际约束。
-- 全文获取：直链 + 开放获取查询（Europe PMC 等）+ 用户手动下载；状态机 `queued → fetching → parsed | needs_manual | failed | cancelled`，失败必须有原因。
-- 新增全文发现连接器（只做元数据/摘要与免费全文链接发现，候选进 `fulltext_assets`，不绕过来源条款）：
-  OALib、HighWire、Intute、FindaRticles、Intechopen。
-- ar5iv 作为 **arXiv HTML 阅读后端**：arXiv 题录优先尝试 ar5iv HTML，保留公式与引用锚点；解析失败回退 PDF。
-- PDF 校验与归档：`%PDF` 头、大小上限、文本层下限、页数；原文件归档，不覆盖来源。
-
-### 1.2 AN
-- 题录 + 摘要多标签分类 v1（设计/主题/方向/人群/证据等级）；置信度与来源（规则/AI）显式。
-- 结构化论文分析：研究问题、设计、样本、方法、结论、局限、可复现性；缺失写“未报告”。
-- 文献卡片与主题覆盖报告：支持/混合/否定/不明确计数，缺口可导出。
-- 分类/分析卡片增加“关联代码”“复现入口”字段，由 CatalyzeX 连接器填充候选；用户确认后才写入课题库。
-- 新增只读/低风险能力：`connector.catalyzex.discover`、`connector.ar5iv.resolve`、`connector.oalib.search` 等；批量检索需确认。
-
-### 1.3 ED
-- **Papilot 式 PDF 批注修改**：写作舱 PDF 预览/全文阅读器支持划选句子、框选公式或图表并写下修改要求；
-  AI 解析为 LaTeX 源码定位，生成 diff **只进建议区**；用户逐条接受后才写入工作区；接受走词级 diff + commit + 运行帧。
-- **ClawsGo 式轨迹回放 v1**：运行轨迹面板按 `seq` 回放某次 `workflow_run` 的输入、工具调用、输出摘要、失败原因；
-  可跳转到对应 PDF 页、证据编号、草稿版本。
-- LaTeXdiff 作为外部对比入口：用户选择两份稿件，经确认后调用；结果以 diff 报告存入课题附件，不自动合并。
-- 本地 IntelliSense v1 / 轻量内联诊断 / 虚影文本 v0 / 建议审计与成本开关。
-
-### 1.4 GV
-- 课题级本地 Git 基线：初始化、提交、历史、diff、回滚（回滚前确认 + 自动安全提交）。
-- 只跟踪结构化导出与项目文件，忽略 `sciark.db*`、附件、快照、密钥、日志。
-- Papilot 的“独立工作树”纪律：AI 建议在**暂存分支/独立工作树**生成，接受后才合并到当前分支；合并前不触碰用户工作区。
-- 快照关联、忽略规则、审计事件（`vcs_events`）。
-
-### 1.5 LG
-- 蓝图与章节合同 v1：章节职责、证据预算、字数预算；分卷骨架；`digest` v1；断点续写。
-- 每节写作落 `workflow_runs`；未引用清单保留；主张—证据—页码可审计。
-- 不承诺“一键成书”。
-
-### 1.6 BL
-- 双语草稿与术语表 v1（zh-CN / en），引用键与文献不翻译。
-- 英文 humanizer v1 走 Academic-humanizer 纪律：六层检查、claim↔evidence、动词不强于证据；结果进建议区。
-- 中文去 AI 腔 v1 走 humanizer-zh 口径：清空话、重复、模板化表达，保留事实、确定程度与作者声音。
-- AI 味体检 v1 走 ai-flavor-audit 五层 29 信号：先量句均长/标准差、段长中位数/极差、三项并列密度、元话语密度，再给逐条定位与改写顺序。
-- 保真守卫：数字、引用、URL、`待补充` 逐项比对；不静默改写。
-- 双语 diff 沿用同一 diff/commit 机制。
-
-## 2. 中期 2：复现、图像与合规连接器 + 上下文感知审阅
-
-### FT / 复现
-- GitHub1s 代码浏览面板：题录关联代码后，侧栏只读 VS Code 式打开仓库/目录/文件搜索；不 clone、不执行。
-- Binder 复现入口：为关联仓库生成 `mybinder.org` 链接，外部浏览器打开；记录事件与仓库 commit/ref。
-- CatalyzeX 候选扩展到更多索引页；用户可标记“已确认关联/无关联”，反馈写入关联表或 `taxonomy_feedback`。
-- 更多开放仓储连接器与候选评分回退；浏览器辅助获取；批量持久任务。
-
-### AN / 研究地图
-- 全文分类、方法对比、共识/争议、研究地图快照与方向建议卡；可复现性维度（demo / 无公开代码）。
-- 方向建议卡接入 `research-idea-forge`：五类缺口、Idea 九字段（含杀死条件）、硬门槛与五维筛选、近邻核查计划、最小可行实验。
-- 材料包接入 `learn-from-materials`：书/PDF/网页→可追溯知识卡与方法论条目，区分材料依据、推断与外部核验。
-- 若代码仓库与论文方法描述冲突，标 `discrepancy`，由用户判断，不自动下结论。
-
-### ED / 审阅
-- Papilot 式审阅 v2：SyncTeX 回跳源码；排版前后 PDF 片段对照；逐条接受/拒绝/评论。
-- LaTeXdiff 集成增强：合并请求或外部回稿时提示对比，结果可转为逐条建议。
-- 段落“去 AI 腔”建议（`humanizer-zh` 口径），只进建议区并预览 diff。
-- 写作规则检查器 v1：对举、防御句、22⑥ 禁用句式、转折词缺失/硬加逐段打分，给出整句重构或整句删除建议；同一检查器供 BL 英文 side 与 LG 章节调用。
-- 图表工坊 v1：接入 `diagram-design` 图模板与 `scientific-figure-making` 房规，输出 SVG/PDF，图下自动带数据来源。
-- 色觉模拟：图表工坊本地预览（deuteranopia / protanopia / tritanopia 等），诊断“仅靠颜色区分”“红绿对比度不足”。
-- 上下文虚影、全文证据联动、参数提示/诊断/快速修复。
-
-### GV / 分叉
-- 分支、分叉、diff3、字段级合并、AI 合并预览（人工确认）。
-- 外部稿件对比结果关联分叉来源；分叉审计显示对比事件；冲突时可用 LaTeXdiff 辅助查看，但决策仍由用户确认。
-
-### LG
-- 分卷生成与修正循环、论证关系图、全局引用重编号、单节重试与预算门禁。
-- 论证关系图接入 `diagram-design`，图与主张、证据、章节合同绑定。
-- 远期按章节汇总 `ai-flavor-audit` 信号变化，出审计报告（只报告，不代改）。
-
-### BL
-- 双语一致性检查、逐段 humanizer、术语冲突处理；双语 PDF 审阅可指定“仅中文/仅英文/双语同步”。
-- 中文侧逐段走 humanizer-zh 口径，英文侧逐段走 academic-humanizer 六层法；两侧都先体检再改写。
-
-## 3. 远期 3：投稿前合规预检与完整性审计
-
-- **PDF 合规预检**：导出前按目标模板做本地可做的检查（字体嵌入、页面尺寸、超链接、元数据）；
-  IEEE PDF eXpress 等需账户的项生成“待外部检查清单”，引导用户自行上传；不保存凭据。
-- **ImageTwin 图像完整性预检**：用户显式确认后，将图像发送至其 ImageTwin 账户/API，风险报告存入课题附件；
-  报告关联图表与草稿版本；不内置 1.2 亿图库，不自动上传。
-- **色觉模拟报告**：图表配置保存时记录摘要；投稿前汇总“色觉风险 / 图像完整性风险 / PDF 合规风险”。
-- **ClawsGo 式回放 v2**：跨 `workflow_run` 的课题时间线回放（检索→全文→分析→写作→审阅→提交→外部检查）；
-  可筛选事件类型、跳转产物。
-- **AI 味与图表合规汇总**：按章节汇总 `ai-flavor-audit` 29 信号变化与图表来源检查，生成建议清单；不自动改写。
-- 合规审计报告：外部连接器调用记录、用户确认、零付费墙绕过声明、零自动上传声明。
-- 自适应来源图谱、撤回监控、全文自动抽取、三端对齐、个性化写作教练等长期项。
-
-## 4. 借鉴范式与连接器映射
-
-| 来源 | 机制 | 落点 | 边界 |
+| Area | Status | Delivered in 0.22.0 | Remaining work |
 | --- | --- | --- | --- |
-| ClawsGo | 原位动作、整轮可回放、环境/命令/文件/检索可追溯 | 轨迹查看器：按 seq 回放 `workflow_runs`、`fulltext_attempts`、`editor_events`、`vcs_events` | 不做云端无人值守；回放是本地审计，不是远程重跑；本地可无人值守运行 |
-| Papilot | PDF 上划选/框选写要求；接受前不写入；独立 Git 工作树 | PDF 批注 → 建议 diff → 逐条接受 → commit；SyncTeX 回跳 | 不复制完整代理运行时；AI 不直接改工作区 |
-| ar5iv | arXiv 转 HTML，保留公式/图/引用 | 全文阅读器 HTML 视图；失败回退 PDF | 仅 arXiv；解析失败不伪造 |
-| GitHub1s | 浏览器内只读 VS Code 式浏览 | 关联代码只读面板 | 只读；不 clone、不执行；不内置完整 IDE |
-| Binder | 在线构建运行环境 | 生成复现链接，外部打开；记录事件 | 不在应用内跑容器；不保证复现成功 |
-| ImageTwin | 图像重复/裁剪/翻转/拼接检测 | 图表工坊投稿前图像完整性预检 | 用户逐次确认；不自动上传；不内置图库 |
-| CatalyzeX | 发现论文关联代码 | 题录详情“关联代码发现” | 只发现，不 clone；不保证可运行 |
-| LaTeXdiff | 两份 LaTeX 差异 + tracked change | GV 外部稿件对比、ED 审阅辅助 | 外部调用需确认；不自动合并 |
-| IEEE PDF eXpress | camera-ready 合规检查 | 导出前本地预检 + 待外部检查清单 | 不替代官方；不保存凭据 |
-| Color Blindness Simulator | 色觉模拟 | 图表工坊本地预览与风险提示 | 近似模拟，不宣称医学级 |
-| OALib / HighWire / Intute / FindaRticles / Intechopen | 免费全文/索引 | FT 全文发现连接器 | 免费检索≠免费全文；不抓登录/付费全文 |
+| Core data safety | Substantially delivered | Additive migration ledger, pre-upgrade backups, document revisions and CAS, evidence and assertion traceability, conflict handling, usage accounting | Run current source through Fedora Rust checks, then close any failures before expanding contracts |
+| Research analysis | Delivered at baseline | Rule-based paper analysis, conservative evidence grades, coverage reporting, legacy database compatibility | Full-text analysis and research-map snapshots |
+| AI assistance | Delivered at baseline | Shared versioned task contracts, bounded evidence, output verification, streaming, cancellation, token budgets, client-side key storage | Cost estimates, Android parity review, additional independently testable tasks |
+| Windows research desk | Delivered at baseline | Discovery, reading, evidence, synthesis, drafting, suggestions, revision history, model settings | Restore prioritized legacy writing and PDF workflows into the new navigation |
+| Android companion | Delivered at baseline | Project, evidence, draft, suggestion, history, and AI companion flows | Long-form workflow parity and device-level acceptance |
+| Local semantic search | Delivered at baseline | Windows local ONNX embedding pack and OpenAI-compatible embedding support | Local reranking and layout detection remain optional follow-on work |
+| Full-text sourcing | Partial | Existing metadata, import, and full-text asset workflows | Source capability policy, lawful OA discovery, clearer retrieval outcomes |
+| Long-form planning | Partial | Core blueprint, chapter, digest, and progress contracts; client long-form surfaces exist | Validate persistence and recovery end to end across both clients |
+| Bilingual writing | Not started | — | Term base, aligned drafts, and meaning-preserving comparison |
+| Branching and merge | Deferred | Legacy core compatibility methods remain | Reconsider only after revision history and export workflows prove insufficient |
+| Connectors and audit | Not started | Existing source integrations and client confirmation patterns | Common registry and audit record for new external integrations |
+| Figure and submission checks | Not started | — | Local figure provenance and PDF preflight before account-based services |
 
-### 4.1 连接器注册表（首批）
+## Phase 0 — Close the 0.22 verification gate
 
-| id | 类型 | 模式 | 需账户 | 说明 |
-| --- | --- | --- | --- | --- |
-| `ar5iv` | 阅读后端 | read_only | 否 | arXiv HTML，可内置调用 |
-| `catalyzex` | 代码发现 | read_only | 否 | 只出候选仓库，用户确认后入库 |
-| `github1s` | 代码浏览 | external_open | 否 | 外部打开链接，不 clone |
-| `binder` | 复现入口 | external_open | 否 | 生成链接并记事件 |
-| `latexdiff` | 稿件对比 | user_confirmed | 否 | 本地/外部调用，需确认 |
-| `pdf-check` | 合规预检 | local | 否 | 本地字体/页面/超链接检查 |
-| `ieee-pdf-express` | 合规外部检查 | external_manual | 是 | 只生成待办清单 |
-| `imagetwin` | 图像完整性 | user_confirmed_upload | 是 | 逐次确认上传 |
-| `color-blind` | 色觉模拟 | local | 否 | 本地渲染 |
-| `oalib` 等 | 全文发现 | read_only | 否 | 元数据/摘要/免费链接 |
+### Rust execution from Fedora WSL
 
-统一要求：外部工具**只读调用、用户触发、结果可审计**；需账户的工具由用户触发并确认，SciArk 不保存第三方凭据；
-无需登录的工具可作为内置 tools 按需调用；所有调用写 `connector_events`（目标、参数摘要、返回状态、用户确认、结果附件），
-不记录正文与密钥。
+- Run `bash scripts/run-core-checks-fedora.sh` from the already-open Fedora terminal. The script runs format, offline workspace tests, and Clippy, and stores Cargo outputs in the Fedora home directory by default.
+- Keep the toolchain invocation inside the interactive Fedora shell. The current Codex/API-launched Windows process has no usable WSL logon session, although the user's Windows Terminal session works. This is an execution-context limitation, not evidence that Fedora or WSL is broken.
+- Record the exact test totals and resolve source failures before treating the Rust baseline as verified.
 
-### 4.2 Skill 能力合入（八项）
+### Client and packaging checks
 
-八项能力不新增产品线，全部并入既有六线。统一纪律是**先诊断、再建议、用户确认后才写入**：
-任何改写只进建议区，任何结论必须能回到证据，任何图必须能回到数据。
+- Run the Windows solution build and NativeCore Probe against a DLL built from the current Rust source.
+- Run Android unit tests and APK assembly on a supported JDK and SDK, then reconcile documented test counts with the generated test report.
+- Run release-manifest validation and verify the package contains the current native library and required WinUI resources.
+- Update verification notes only from results produced by the current tree. Do not use an old bundled DLL as proof for a core-source fix.
 
-| 能力 | 核心机制 | 落点（阶段） | 交付 | 不许越界 |
-| --- | --- | --- | --- | --- |
-| `academic-humanizer` | 英文学术六层法：通用 AI-tell → 学术专项 tells → 保留学术惯例 → claim↔evidence → 声音/期刊匹配 → 基金申请；中文按知网/万方/维普/朱雀/BestPaper/论文狗四档敏感维度校准 | BL-1（近期）、BL-2（中期） | 英文 humanizer v1、逐句改写、claim↔evidence 检查 | 不保证通过 AI 检测；数字/引用/样本量不动；动词不得强于证据 |
-| `humanizer-zh` | 清理空话、重复、模板化表达，保留事实、确定程度与作者声音 | ED-1 建议区（中期）、BL | 中文段落“去 AI 腔”建议、diff 预览 | 不判断作者身份；不用于规避检测或代写作弊 |
-| `ai-flavor-audit` | 五层 29 信号：语言 8、句法 6、段落 4、结构 5、论证 6；先量句均长与标准差、段长中位数与极差、三项并列密度、元话语密度，再按“论证→结构→段落→句法→语言”改写 | BL-1（近期）、LG 审计（远期） | “AI 味体检”报告 + 逐条定位 + 改写建议 | 体检是编辑建议，不是作者判定；数字与限定条件保持不动 |
-| `natural-language-writing` | 说明文“读一遍就懂”的硬规则：功能词标出句子在做什么；主谓、动宾之间不加逗号；禁对举、防御句与 22⑥ 句式；转折义“还得/还要”连同结构改写；段尾不写格言。改写流程固定为复述—重写—逐项检查 | ED-1 内联诊断与建议（近期）、LG 章节写作、BL 双语 | 规则检查器（20+ 类信号：逗号切主谓、防御句、对举、禁用句式、转折词缺失/硬加、链式推演收不住等）+ 整句重构建议 + 交稿检查清单 | 只改语言不改排版；不删数字、引用、勘误与例子；防御句整句删除，不许改写成提醒；正式稿不得出现内部汇报、开发历史或代理自称 |
-| `research-idea-forge` | 研究边界 → 五类缺口 → 九字段 Idea 卡（含杀死条件）→ 硬门槛 + 五维筛选 → 近邻文献核查 → 最小可行实验 → 提案；证据三级标记 | AN 方向建议卡（中期）、LG 开题（远期） | 方向卡 v1、近邻核查清单、提案草稿 | 零虚构引用；未核实的近邻工作标“待核实”；建议需用户确认 |
-| `learn-from-materials` | 书/PDF/幻灯片/网页/文本 → 可追溯知识库 + 交互学习页 + 方法库保存/检索/比较/应用；区分材料依据、推断与外部核验 | AN 材料分析（中期）、LG 方法库（中期） | 材料包→知识卡、方法论条目、学习页导出 | 不把推断写成材料依据；外部核验单独标注 |
-| `diagram-design` | 架构/流程/时序/状态/ERD/甘特/热力/雷达/树/泳道等可交互图；深浅色、动效、SVG/PNG/WebM 导出 | ED 图表工坊（中期）、LG 论证图（远期） | 图模板 v1、导出与数据来源脚注 | 图必须绑定数据/代码来源；不伪造数据与结构 |
-| `scientific-figure-making` | matplotlib 出版级图：柱/线/散点/热力/多面板，项目房规，印刷/矢量导出 | ED 图表工坊（中期）、LG 图版（远期） | 房规样式、PDF/SVG 导出、多面板模板 | 不含交互仪表盘；数据须能回溯证据或实验记录 |
+### Completion gate
 
-**合入后的近期增量（并入 1.3 ED 与 1.6 BL）**
-- BL-1 扩展为：双语草稿与术语表 + 英文 humanizer（六层法）+ 中文去 AI 腔 + AI 味体检（29 信号）。
-- ED-1 扩展为：内联诊断采用 `natural-language-writing` 检查清单，覆盖主谓/动宾逗号、对举、防御句、22⑥ 禁用句式、转折词缺失或硬加、链式推演收尾、段尾格言；对举给整句重构建议，防御句给整句删除建议，禁止用近义替换冒充改写。BL 英文 humanizer 与 LG 章节写作共用同一检查器与交稿清单。
-- 所有输出进建议区，逐条接受；接受走 diff、快照/commit 与运行帧。
-- 保真守卫逐项比对数字、引用、URL、`待补充`；任一不一致即拒绝应用。
+The phase is complete when Rust formatting, tests, and Clippy pass; Windows build and Probe pass with the matching core DLL; Android JVM tests and packaging pass; and README / release notes report the same versions and counts.
 
-**中期 2 增量**
-- AN：方向建议卡（Idea 九字段、杀死条件、五维筛选、近邻核查）；材料包→知识卡与方法库。
-- ED：图表工坊接入 `diagram-design` 图模板与 `scientific-figure-making` 房规，支持 SVG/PDF；段落“去 AI 腔”建议。
-- LG：论证关系图、图版编排；长文里的图与表统一走同一数据来源。
+## Phase 1 — Finish research provenance and source handling
 
-**远期 3 增量**
-- LG/ED 的 AI 味审计报告（按章节汇总 29 信号变化，只报告不代改）。
-- 投稿前汇总“图表合规 + 图像完整性 + 色觉风险 + AI 味体检”，全部为建议清单。
+### Full-text workflow
 
-## 5. 跨阶段约束（增量）
+- Add a source capability record describing supported metadata, abstract, open-access link, and full-text behavior, along with attribution and retrieval limits.
+- Keep user import, direct links, and recognized open repositories as separate retrieval paths. Store attempts and their outcomes so `needs_manual`, `failed`, and `cancelled` remain distinguishable.
+- Validate downloaded files before indexing. Keep original files immutable and preserve parse failures with actionable reasons.
+- Add connector discovery incrementally, beginning with stable public metadata or open-access APIs. Each connector needs fixtures, rate-limit handling, source attribution, and an explicit no-paywall-bypass boundary.
 
-| 约束 | 要求 |
-| --- | --- |
-| 外部工具接入 | 只读优先；需账户/API 的工具用户显式触发并确认；不保存第三方凭据 |
-| 不上传原则 | 除用户逐次确认的 ImageTwin/合规检查外，不自动上传 PDF/图像/草稿；Binder/GitHub1s 外部打开 |
-| 轨迹审计 | `connector_events` 记录目标、参数摘要、状态、确认、附件；不记正文与密钥 |
-| PDF 批注修改 | 接受前只在暂存区/独立工作树；接受走 diff + commit；AI 不直接触碰工作区 |
-| 改写建议 | 只进建议区；数字、引用、样本量、限定条件不得改变；动词不得强于证据；接受前必须看 diff |
-| AI 味体检 | 只报告信号与位置，不判定作者身份，不承诺通过任何检测；改写需用户逐条确认 |
-| 零虚构引用 | 方向卡、近邻核查、材料学习中的文献必须来自题录库或已核实来源；不确定标“待核实” |
-| 材料与图表溯源 | 知识卡标注“材料依据/推断/外部核验”；图与表必须绑定数据或实验记录，禁止手填数值 |
-| 回放边界 | 回放是审计视图，不是远程重跑；不承诺云端无人值守（本地无人值守可以） |
-| 合规红线 | 不抓知网/万方/WOS 全文；不绕订阅/验证码/DRM；免费检索≠免费全文 |
-| 三端 | 连接器以桌面为主；移动端只读或外部打开；PARITY 持续更新 |
+### Research synthesis
 
-## 6. 明确不做（增量）
+- Extend analysis from abstracts to indexed full text while retaining passage-level source references.
+- Add research-map snapshots for themes, methods, agreement, disagreement, and evidence gaps. Snapshots must preserve their source paper and analysis revisions.
+- Add code-repository association as a user-confirmed candidate. Browsing a repository must not execute or clone its code by default.
 
-- 不复制 ClawsGo 的云端无人值守模式，不做“睡前一句话、醒来整篇论文”的云端黑箱；**本地可无人值守运行**。
-- 不复制 Papilot 的完整代理运行时；只借鉴“PDF 上指点—暂存—接受”的交互与独立工作树纪律。
-- 不内置 GitHub1s/Binder/ImageTwin/IEEE PDF eXpress 的服务端实现；只做连接器、只读浏览或外部打开；
-  **无需登录的可作为内置 tools 放进安装包按需调用**。
-- 不自动上传图像到 ImageTwin、不自动调用外部 LaTeXdiff、不自动提交 IEEE 检查。
-- 不保证 Binder 复现成功、不保证 CatalyzeX 关联代码可运行、不保证 OALib/HighWire 全文可得。
-- 不宣称色觉模拟为医学级诊断；不宣称 PDF 预检替代官方 camera-ready 检查。
-- 不自动合并外部稿件；LaTeXdiff 只作审阅辅助。
-- 不自动执行仓库代码；不把“代码浏览”包装成“复现验证”。
-- 不宣称“降低 AI 检测率/通过检测”；不把 humanizer 包装成代写或规避工具。
-- 不生成不存在的近邻工作、研究方向或引用；不伪造图表数据与结构图来源。
-- 不把 AI 味体检当作作者判定或学术不端证据。
+### Completion gate
 
-## 7. 原生落地映射（工程视角）
+An imported or discovered source can be traced from its origin through retrieval, parsing, indexed passages, analysis, and any resulting evidence card. Tests cover unavailable sources, malformed files, cancellation, and stale source updates.
 
-| RoadMap 能力 | core 域/表 | 近期 RPC | 客户端 |
-| --- | --- | --- | --- |
-| 连接器与审计 | `connectors` + `connector_events` | `connector.registry`、`connector.record`、`connector.events` | 三端只读列表；桌面端触发 |
-| 运行轨迹 | `workflow_runs` + `run_frames` | `run.start`、`run.frame`、`run.finish`、`run.list`、`run.timeline` | WinUI 轨迹面板；GTK 只读 |
-| 全文 | `fulltext_assets` + `fulltext_attempts` | `fulltext.assets/attempts/enqueue` | 三端队列；桌面取全文 |
-| 建议 | `editor_suggestions` | `editor.diagnostics/suggest/list/accept/reject`（诊断规则集含 `natural-language-writing` 清单） | 桌面建议区；Android 只读 |
-| 版本 | `vcs_events` + 课题 Git | `vcs.init/commit/log/diff/restore` | 桌面完整；Android 只读 |
-| 长文/双语 | `longform_*`、`bilingual_*` | `longform.*`、`bilingual.*` | 桌面为主 |
+## Phase 2 — Strengthen drafting and long-form review
 
-近期 1 的实现顺序：连接器注册表与审计 → 运行轨迹 → 全文队列 → 建议区 → GV 基线 → LG/BL 骨架；
-每步先 core 测试，再接 WinUI，GTK/Android 按“只读或外部打开”补，并更新 PARITY。
+### Long-form reliability
 
-## 8. 验收门槛
+- Exercise blueprint rebuild, chapter ordering, digest recovery, and progress calculation through core integration tests and both client repositories.
+- Preserve chapter identity, status, word targets, and digest history when a plan is rebuilt. Make unavailable or stale evidence visible before a chapter is marked ready.
+- Add per-chapter evidence and citation budgets with clear user-visible accounting.
 
-- 每个新 RPC：契约文档 + core 测试 + 客户端可调用的最小入口；无入口的能力不标“完成”。
-- 每个连接器：注册表条目 + 审计事件 + 边界说明；需要账户/上传的必须有确认路径。
-- 每个阶段收口：`cargo test`、`dotnet build`、GTK build/test、Android JVM 测试全绿，截图与 PARITY 同步。
-- 写作规则建议的验收：防御句必须整句删除、对举必须整句重构、22⑥ 句式必须改写，抽查 20 条建议，用近义替换冒充改写或只拆句换词的计失败；正式稿不得出现开发历史、内部汇报与代理自称。
+### Review and diagnostics
+
+- Expand paragraph review into deterministic, opt-in writing diagnostics. Each result should cite the affected draft range and explain the rule that triggered it.
+- Keep generated rewrites in the existing suggestion workflow. Require a preview and preserve numeric, citation, URL, negation, and qualification details before accepting.
+- Restore PDF-linked review in small slices. Begin with selecting source text and creating an anchored suggestion. Add visual-region or equation interpretation only after text anchoring is robust.
+- Add replayable workflow summaries that link to source passages, evidence cards, and draft revisions. Store summaries and references, not secrets or unnecessary prompt bodies.
+
+### Bilingual writing
+
+- Add a project term base and aligned language variants without changing citation keys or source records.
+- Show a paragraph-level comparison for edits across language variants. Flag differences for review rather than silently harmonizing claims.
+- Reuse the same suggestion and fidelity checks used for single-language edits.
+
+### Completion gate
+
+Long-form planning and review survive restart, concurrent editing, and recovery. Every model-assisted edit can be inspected, accepted, rejected, and traced to its source context. Bilingual comparisons have tests for claims, numbers, citations, and terminology.
+
+## Phase 3 — Reproducibility and publication preparation
+
+- Add a read-only code association and external reproduction-link workflow with repository revision recorded by the user.
+- Add figure provenance records tying plotted values to evidence or experiment files. Provide accessible palettes and local color-vision previews with an explicit approximation notice.
+- Add local PDF preflight for page size, embedded fonts, links, and required metadata. Clearly separate local checks from publisher or account-based services.
+- Add an integrity report that summarizes stale sources, unresolved evidence links, unreviewed suggestions, figure provenance, and PDF preflight results for a selected draft revision.
+- Consider third-party image integrity or publisher integrations only after consent screens, data minimization, connector auditing, and failure recovery are implemented.
+
+### Completion gate
+
+Reports are reproducible from a selected draft revision, identify the input files and checks used, distinguish warnings from verified findings, and never claim to replace publisher review.
+
+## Deferred and excluded work
+
+- Linux/GTK is retired. It is outside this roadmap unless the product direction changes explicitly.
+- Do not build a cloud-hosted unattended research agent or claim that generated work is publication-ready without review.
+- Do not bypass paywalls, authentication, CAPTCHAs, or DRM. A free search result does not imply permission or availability to retrieve a full text.
+- Do not execute or clone associated research repositories as part of discovery.
+- Do not automatically upload drafts, PDFs, or figures to third-party services. Require a clear, per-action confirmation when an external upload is eventually supported.
+- Do not present writing-style signals as authorship or misconduct judgments, or promise evasion of AI-detection systems.
+- Keep project branching and field-level merge deferred while revision history, restore, and CAS satisfy tested recovery needs.
+
+## Engineering rules
+
+- Preserve the native-core v1 wire contract. Add fields and methods compatibly, and document migrations.
+- Keep SQLite writes in Rust core. Client-owned model calls, process execution, and secret storage stay in platform clients.
+- Test migration from representative older databases, including empty or missing optional columns.
+- For each new RPC, add protocol documentation, validation tests, client contract coverage, and a user-accessible workflow before marking it delivered.
+- Keep external integrations user-triggered, auditable, and minimal in the data they transmit.
+- Update Android and Windows parity notes when a workflow is added to only one client.
+- Do not mark a feature complete from a mock or stale binary alone. Include the exact verification command and current-tree result.

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /*
-  SciArk 发布清单生成/校验（M5.1）。
+  SciArk 发布清单生成/校验（Windows + Android）。
 
-  release/version.json 是版本唯一来源；本脚本只处理与它同版本的
-  release/SciArk-<version>-win-x64.zip / -linux-x64.tar.gz / -android.apk，
+  core/Cargo.toml 的 [workspace.package] 是版本唯一来源；本脚本只处理与它同版本的
+  release/SciArk-<version>-win-x64.zip / -android.apk，
   其余旧产物会打印“忽略”，不会混进 assets。
 
   用法：
@@ -24,7 +24,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RELEASE_DIR = path.join(ROOT, 'release');
-const VERSION_FILE = path.join(RELEASE_DIR, 'version.json');
 const MANIFEST_FILE = path.join(RELEASE_DIR, 'manifest.json');
 const CHECKSUMS_FILE = path.join(RELEASE_DIR, 'CHECKSUMS.txt');
 const NOTES_FILE = path.join(RELEASE_DIR, 'notes.md');
@@ -49,7 +48,7 @@ function usage() {
   return [
     '用法：node scripts/release-manifest.mjs [--check] [--notes <text> | --notes-file <path>]',
     '',
-    '默认读取 release/version.json 与 release/notes.md，写 release/manifest.json 和 release/CHECKSUMS.txt。',
+    '默认读取 core/Cargo.toml 与 release/notes.md，写 release/manifest.json 和 release/CHECKSUMS.txt。',
     '--check 只校验已有清单，不写文件。',
   ].join('\n');
 }
@@ -74,17 +73,13 @@ function sha256File(filePath) {
 }
 
 async function loadVersion() {
-  if (!(await exists(VERSION_FILE))) {
-    throw new Error(`缺少 ${path.relative(ROOT, VERSION_FILE)}。`);
+  const cargo = await readFile(path.join(ROOT, 'core', 'Cargo.toml'), 'utf8');
+  const section = cargo.match(/\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? '';
+  const version = section.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+  if (!version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error('core/Cargo.toml [workspace.package] version 必须是 MAJOR.MINOR.PATCH[-suffix]。');
   }
-  const parsed = JSON.parse(await readFile(VERSION_FILE, 'utf8'));
-  if (typeof parsed.version !== 'string' || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(parsed.version)) {
-    throw new Error('release/version.json 的 version 必须是 MAJOR.MINOR.PATCH[-suffix]。');
-  }
-  return {
-    version: parsed.version,
-    channel: typeof parsed.channel === 'string' && parsed.channel ? parsed.channel : 'stable',
-  };
+  return { version, channel: 'stable' };
 }
 
 async function readNotes() {
@@ -102,7 +97,6 @@ async function readNotes() {
 function expectedAssets(version) {
   return [
     ['windows', `SciArk-${version}-win-x64.zip`],
-    ['linux', `SciArk-${version}-linux-x64.tar.gz`],
     ['android', `SciArk-${version}-android.apk`],
   ];
 }
@@ -223,8 +217,8 @@ async function check() {
   }
 
   if (manifest.schema !== SCHEMA) errors.push(`schema 应为 ${SCHEMA}，实际 ${String(manifest.schema)}。`);
-  if (manifest.version !== version) errors.push(`manifest.version=${manifest.version}，release/version.json=${version}。`);
-  if (manifest.channel !== channel) errors.push(`manifest.channel=${manifest.channel}，release/version.json=${channel}。`);
+  if (manifest.version !== version) errors.push(`manifest.version=${manifest.version}，core/Cargo.toml=${version}。`);
+  if (manifest.channel !== channel) errors.push(`manifest.channel=${manifest.channel}，core/Cargo.toml=${channel}。`);
   if (typeof manifest.generatedAt !== 'string' || Number.isNaN(Date.parse(manifest.generatedAt))) {
     errors.push('generatedAt 不是合法时间戳。');
   }
@@ -240,7 +234,7 @@ async function check() {
     errors.push('assets 至少要有 1 个平台条目。');
   }
 
-  const knownPlatforms = new Set(['windows', 'linux', 'android']);
+  const knownPlatforms = new Set(['windows', 'android']);
   const assets = manifest.assets && typeof manifest.assets === 'object' ? manifest.assets : {};
   for (const [platform, asset] of Object.entries(assets)) {
     if (!knownPlatforms.has(platform)) {

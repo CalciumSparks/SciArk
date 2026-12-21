@@ -1,0 +1,131 @@
+# 本机开发环境（Windows 11 + Fedora WSL）
+
+本文记录 SciArk 完整开发环境在这台机器上的实际配置，便于复现与排障。所有路径均为本机真实路径；换机器时按同名变量替换。
+
+## 1. 工具链一览
+
+| 组件 | 位置 / 版本 | 用途 |
+| --- | --- | --- |
+| Git Bash / PowerShell 5.1 | 系统自带 | Windows 侧命令与打包脚本 |
+| Node.js | `v26.14.0`（npm `12.2.3`） | `scripts/gen-icons.mjs`、`scripts/release-manifest.mjs` |
+| .NET SDK | 系统 `11.0.100`；用户目录另装 `9.0.321`（`C:\Users\wenyu\.dotnet\sdk9`） | 构建 / 运行 WinUI 3 客户端（目标框架 `net9.0-windows10.0.19041.0`） |
+| JDK | Temurin 21 `C:\Android\tools\jdk21`（另有 Temurin 17 在 `C:\Users\wenyu\.jdks\temurin17`） | Gradle 8.10.2 / AGP 8.7 构建 Android |
+| Android SDK | `C:\Android\sdk`（platforms;android-35、build-tools;35.0.0、platform-tools、cmdline-tools） | Android 构建 |
+| WSL 发行版 | `FedoraLinux-45`（用户 `blueice`） | Rust 核心测试、交叉编译 |
+| rustup / Rust | rustup 1.29.4，stable `rustc 1.100.1`，组件 `rustfmt`、`clippy` | 核心开发 |
+| Rust 目标 | `x86_64-unknown-linux-gnu`、`x86_64-pc-windows-gnu`、`aarch64-linux-android`、`x86_64-linux-android` | 核心测试 / Windows DLL / Android JNI |
+| MinGW | `x86_64-w64-mingw32-gcc`（Fedora 包） | 链接 `sciark_core.dll` |
+| Android NDK | r27（27.0.12077973）`/home/blueice/android-ndk-r27`（Linux 版） | 交叉编译 `libsciark_jni.so` / `libsciark_env.so` |
+
+## 2. Windows 用户环境变量
+
+通过 `[Environment]::SetEnvironmentVariable(..., "User")` 持久化：
+
+| 变量 | 值 |
+| --- | --- |
+| `JAVA_HOME` | `C:\Android\tools\jdk21` |
+| `SCIARK_JAVA_HOME` | `C:\Android\tools\jdk21`（`scripts/package-native.ps1` 使用） |
+| `ANDROID_HOME` / `ANDROID_SDK_ROOT` | `C:\Android\sdk` |
+| `DOTNET_ROLL_FORWARD` | `Major`（系统仅装 .NET 8/10/11 运行时；让 `net9.0` 应用可运行） |
+| `Path`（用户） | 前置 `C:\Users\wenyu\.dotnet\sdk9` |
+
+`platforms/android/local.properties` 已写入 `sdk.dir=C:/Android/sdk`（被 `.gitignore` 忽略）。
+
+## 3. WSL Fedora 配置
+
+### 3.1 rustup
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+source "$HOME/.cargo/env"
+rustup component add rustfmt clippy
+rustup target add x86_64-pc-windows-gnu aarch64-linux-android x86_64-linux-android
+```
+
+`~/.bashrc` 与 `~/.profile` 已包含 `. "$HOME/.cargo/env"`。
+
+### 3.2 `~/.cargo/config.toml`
+
+```toml
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+
+[target.aarch64-linux-android]
+linker = "/home/blueice/android-ndk-r27/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+
+[target.x86_64-linux-android]
+linker = "/home/blueice/android-ndk-r27/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
+
+[env]
+CC_aarch64_linux_android = "/home/blueice/android-ndk-r27/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+AR_aarch64_linux_android = "/home/blueice/android-ndk-r27/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+CC_x86_64_linux_android = "/home/blueice/android-ndk-r27/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
+AR_x86_64_linux_android = "/home/blueice/android-ndk-r27/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+```
+
+### 3.3 Android NDK r27（Linux 版）
+
+```bash
+cd ~
+curl -L --fail -o android-ndk-r27-linux.zip https://dl.google.com/android/repository/android-ndk-r27-linux.zip
+unzip -q android-ndk-r27-linux.zip   # 解压为 ~/android-ndk-r27
+```
+
+## 4. 常用命令
+
+Windows（Git Bash）：
+
+```bash
+# Windows 客户端
+dotnet build platforms/windows/SciArk.Windows.sln -p:Platform=x64
+"/c/Users/wenyu/.dotnet/sdk9/dotnet.exe" build platforms/windows/SciArk.Windows.sln -p:Platform=x64
+
+# NativeCore Probe（真实 DLL；DOTNET_ROLL_FORWARD=Major 已持久化）
+SCIARK_DATA_DIR="$(pwd -W)/.research/probe-data" dotnet run --project platforms/windows/SciArk.NativeCore.Probe -c Debug
+
+# Android（新开终端已自动带 JAVA_HOME/ANDROID_HOME；也可显式指定）
+cd platforms/android
+JAVA_HOME='C:\Android\tools\jdk21' ./gradlew.bat --no-daemon testDebugUnitTest assembleDebug
+
+# 打包（Windows zip + Android apk + manifest）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1 -Platform all
+node scripts/release-manifest.mjs
+node scripts/release-manifest.mjs --check
+```
+
+WSL Fedora（`wsl -d FedoraLinux-45 -- bash -lc '…'`）：
+
+```bash
+# 核心检查（fmt / test / clippy）
+cd /mnt/c/Users/wenyu/Documents/Dev/SciArk
+scripts/run-core-checks-fedora.sh
+
+# Windows DLL（输出到 ~/sciark-target/x86_64-pc-windows-gnu/release/sciark_core.dll）
+cd core
+CARGO_TARGET_DIR=/home/blueice/sciark-target cargo build --release --target x86_64-pc-windows-gnu -p sciark-core --offline
+
+# Android JNI（输出到 ~/sciark-target/<abi>/release/libsciark_jni.so）
+CARGO_TARGET_DIR=/home/blueice/sciark-target cargo build --release -p sciark-jni --target aarch64-linux-android --offline
+CARGO_TARGET_DIR=/home/blueice/sciark-target cargo build --release -p sciark-jni --target x86_64-linux-android --offline
+```
+
+部署交叉编译产物：
+
+```bash
+cp /home/blueice/sciark-target/x86_64-pc-windows-gnu/release/sciark_core.dll \
+   /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/windows/SciArk.WinUI/sciark_core.dll
+cp /home/blueice/sciark-target/aarch64-linux-android/release/libsciark_jni.so \
+   /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/android/app/src/main/jniLibs/arm64-v8a/
+cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
+   /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/android/app/src/main/jniLibs/x86_64/
+```
+
+替换 `jniLibs/*.so` 后，Android 构建建议先 `gradlew.bat clean` 再打包，避免增量缓存留下旧原生库。
+
+## 5. 本机验证结果
+
+- 工作区全量验证：Windows `dotnet clean` 后重建（SDK 9.0.321，0 警告 / 0 错误）、Android `gradlew.bat --no-daemon clean testDebugUnitTest assembleDebug`（JDK 21）、`scripts/package-native.ps1 -Platform all` 与 `node scripts/release-manifest.mjs --check` 均通过。
+- 干净检出验证：使用 `git worktree` 在 `.research/repro-head` 检出提交历史后，三端最初均无法构建（核心缺 `ai_usage` / `model_profiles`，Windows 缺 `Models/ResearchDeskModels.cs`，Android 缺 `LongformContracts.kt` / `EndpointPolicy.kt`），原因是 0.22 重构当时尚未提交；提交这些变更后，干净检出可复现三端构建。
+- 原生二进制（`sciark_core.dll`、`jniLibs/**/libsciark_jni.so`）按仓库规则不提交，新检出的机器需按第 4 节重新交叉编译并部署。
+
+见 `docs/design/UI-REDESIGN.md` 第 11 节与根 `README.md`；核心命令均已在上述配置下实际运行通过。

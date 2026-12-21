@@ -1,18 +1,16 @@
-<#
-  SciArk 原生打包入口（M5.1）。
+﻿<#
+  SciArk 原生打包入口（Windows + Android）。
 
-  版本唯一来源是 release/version.json；脚本先核对 core / Android / GTK / WinUI 的版本，
-  不一致就以中文报错停止，避免打出“版本号对不上”的包。
+  版本唯一来源是 core/Cargo.toml 的 [workspace.package]；脚本先核对 core / Android / WinUI
+  的版本，不一致就以中文报错停止。Linux 客户端与打包链已移除。
 
   用法：
     pwsh -File scripts/package-native.ps1 -Platform all
     pwsh -File scripts/package-native.ps1 -Platform windows -Sign
-    pwsh -File scripts/package-native.ps1 -Platform linux -SkipBuild
     pwsh -File scripts/package-native.ps1 -Platform android
 
   产物：
     release/SciArk-<version>-win-x64.zip
-    release/SciArk-<version>-linux-x64.tar.gz
     release/SciArk-<version>-android.apk
     release/stage/                 中间目录，可随时删除
 
@@ -23,7 +21,7 @@
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet('all', 'windows', 'linux', 'android')]
+  [ValidateSet('all', 'windows', 'android')]
   [string]$Platform = 'all',
 
   # 跳过实际编译，只重新组装已有的构建输出。
@@ -38,14 +36,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $releaseDir = Join-Path $root 'release'
 $stageRoot = Join-Path $releaseDir 'stage'
-$versionFile = Join-Path $releaseDir 'version.json'
 
 $winuiProject = Join-Path $root 'platforms\windows\SciArk.WinUI\SciArk.WinUI.csproj'
 $winuiCoreDll = Join-Path $root 'platforms\windows\SciArk.WinUI\sciark_core.dll'
-$linuxCrate = Join-Path $root 'platforms\linux\sciark-gtk'
-$linuxBinary = Join-Path $linuxCrate 'target\release\sciark-gtk'
 $androidDir = Join-Path $root 'platforms\android'
-$wslDistro = 'FedoraLinux-43'
 
 function Write-Step([string]$Message) {
   Write-Host ''
@@ -54,16 +48,6 @@ function Write-Step([string]$Message) {
 
 function Get-Sha256([string]$Path) {
   (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
-}
-
-function ConvertTo-WslPath([string]$WindowsPath) {
-  $full = [System.IO.Path]::GetFullPath($WindowsPath)
-  if ($full -notmatch '^([A-Za-z]):\\(.*)$') {
-    throw "无法把路径转换为 WSL 路径：$WindowsPath"
-  }
-  $drive = $Matches[1].ToLowerInvariant()
-  $rest = $Matches[2] -replace '\\', '/'
-  return "/mnt/$drive/$rest"
 }
 
 function Get-CargoSectionVersion([string]$Path, [string]$Section) {
@@ -90,33 +74,28 @@ function Get-RegexVersion([string]$Path, [string]$Pattern) {
 }
 
 function Read-ReleaseVersion {
-  if (-not (Test-Path -LiteralPath $versionFile)) {
-    throw "缺少 $versionFile；请先创建 { ""version"": ""x.y.z"", ""channel"": ""stable"" }。"
+  $version = Get-CargoSectionVersion (Join-Path $root 'core\Cargo.toml') 'workspace.package'
+  if (-not $version) { throw '无法从 core/Cargo.toml [workspace.package] 读取版本号。' }
+  if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+    throw "core/Cargo.toml 的版本号 '$version' 不是 MAJOR.MINOR.PATCH[-suffix]。"
   }
-  $release = Get-Content -Raw -LiteralPath $versionFile | ConvertFrom-Json
-  if (-not $release.version) { throw "$versionFile 缺少 version 字段。" }
-  if ($release.version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
-    throw "$versionFile 的版本号 '$($release.version)' 不是 MAJOR.MINOR.PATCH[-suffix]。"
-  }
-  return $release
+  return [pscustomobject]@{ version = $version; channel = 'stable' }
 }
 
 function Assert-VersionsMatch([string]$Version) {
   $coreVersion = Get-CargoSectionVersion (Join-Path $root 'core\Cargo.toml') 'workspace.package'
   $androidVersion = Get-RegexVersion (Join-Path $androidDir 'app\build.gradle.kts') 'versionName\s*=\s*"([^"]+)"'
-  $gtkVersion = Get-CargoSectionVersion (Join-Path $linuxCrate 'Cargo.toml') 'package'
   $winuiVersion = Get-RegexVersion $winuiProject '<Version>\s*([^<]+?)\s*</Version>'
 
   $sources = @(
     [pscustomobject]@{ Name = 'core/Cargo.toml [workspace.package]'; Value = $coreVersion },
     [pscustomobject]@{ Name = 'platforms/android/app/build.gradle.kts versionName'; Value = $androidVersion },
-    [pscustomobject]@{ Name = 'platforms/linux/sciark-gtk/Cargo.toml version'; Value = $gtkVersion },
     [pscustomobject]@{ Name = 'platforms/windows/SciArk.WinUI/SciArk.WinUI.csproj <Version>'; Value = $winuiVersion }
   )
 
   $bad = @($sources | Where-Object { $_.Value -ne $Version })
   if ($bad.Count -eq 0) {
-    Write-Host "版本一致：$Version（release/version.json、core、Android、GTK、WinUI）" -ForegroundColor Green
+    Write-Host "版本一致：$Version（core、Android、WinUI）" -ForegroundColor Green
     return
   }
 
@@ -124,7 +103,7 @@ function Assert-VersionsMatch([string]$Version) {
       $value = if ($_.Value) { $_.Value } else { '<缺失>' }
       '  {0,-58} {1}' -f $_.Name, $value
     }) -join "`n"
-  throw "版本不一致，已停止打包。`n  release/version.json = $Version`n$detail`n请先把以上文件统一到 $Version 再运行。"
+  throw "版本不一致，已停止打包。`n  core/Cargo.toml = $Version`n$detail`n请先把以上文件统一到 $Version 再运行。"
 }
 
 function Invoke-WindowsSigning {
@@ -215,6 +194,23 @@ function Invoke-WindowsPackage([string]$Version) {
     throw "发布目录缺少 sciark_core.dll，且项目目录也没有：$winuiCoreDll"
   }
 
+  # WinUI 的非打包（WindowsPackageType=None）自包含发布在各个 SDK 版本里偶尔不会把
+  # XAML 资源索引复制到 publish 目录；缺少 SciArk.WinUI.pri 时应用会在 Microsoft.UI.Xaml.dll
+  # 启动阶段崩溃（0xc000027b / 80004005）。从同一 Release 构建输出补回，保证包与 Debug/Release
+  # 输出一样带有 PRI。
+  $priName = 'SciArk.WinUI.pri'
+  $stagePri = Join-Path $stage $priName
+  if (-not (Test-Path -LiteralPath $stagePri)) {
+    $priCandidates = @(
+      (Join-Path $root 'platforms\windows\SciArk.WinUI\bin\x64\Release\net9.0-windows10.0.19041.0\win-x64\SciArk.WinUI.pri'),
+      (Join-Path $root 'platforms\windows\SciArk.WinUI\bin\x64\Debug\net9.0-windows10.0.19041.0\win-x64\SciArk.WinUI.pri')
+    )
+    $priSource = $priCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $priSource) { throw "发布目录缺少 $priName，且 Release/Debug 输出中也没有可补回的 PRI 文件。" }
+    Write-Host "复制 WinUI 资源索引：$priSource -> $stagePri"
+    Copy-Item -LiteralPath $priSource -Destination $stagePri -Force
+  }
+
   $signed = Invoke-WindowsSigning -Files @($exe, $coreDll) -Requested:$Sign
 
   if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
@@ -228,54 +224,6 @@ function Invoke-WindowsPackage([string]$Version) {
   Write-Host "生成 $zip" -ForegroundColor Green
   Write-Host ("签名状态：{0}" -f $(if ($signed) { '已签名' } else { '未签名' }))
   return (Get-ArtifactSummary $zip)
-}
-
-function Invoke-LinuxPackage([string]$Version) {
-  Write-Step "Linux x64 - SciArk $Version"
-  $stage = Join-Path $stageRoot 'linux-x64'
-  $tarball = Join-Path $releaseDir "SciArk-$Version-linux-x64.tar.gz"
-
-  if (-not $SkipBuild) {
-    $wslCrate = ConvertTo-WslPath $linuxCrate
-    Write-Host "WSL ${wslDistro}: cd $wslCrate && cargo build --release"
-    & wsl -d $wslDistro -- bash -lc "cd '$wslCrate' && cargo build --release"
-    if ($LASTEXITCODE -ne 0) { throw "Linux cargo build 失败（exit $LASTEXITCODE）。" }
-  }
-  else {
-    Write-Host '跳过编译，复用 target/release/sciark-gtk。'
-  }
-
-  if (-not (Test-Path -LiteralPath $linuxBinary)) {
-    throw "缺少 Linux 构建产物：$linuxBinary（先运行 cargo build --release）"
-  }
-
-  New-CleanDirectory $stage
-  Copy-Item -LiteralPath $linuxBinary -Destination (Join-Path $stage 'sciark-gtk') -Force
-  Copy-Item -LiteralPath (Join-Path $linuxCrate 'README.md') -Destination (Join-Path $stage 'README.md') -Force
-
-  $desktop = @(
-    '[Desktop Entry]',
-    'Type=Application',
-    'Name=SciArk',
-    'Name[zh_CN]=智研方舟',
-    'Comment=Native Linux research workspace (GTK 4)',
-    'Exec=sciark-gtk',
-    'Terminal=false',
-    'Categories=Office;Education;Science;',
-    'StartupWMClass=sciark-gtk'
-  ) -join "`n"
-  Set-Content -LiteralPath (Join-Path $stage 'sciark-gtk.desktop') -Value ($desktop + "`n") -Encoding utf8NoBOM
-
-  if (Test-Path -LiteralPath $tarball) { Remove-Item -LiteralPath $tarball -Force }
-  $wslStage = ConvertTo-WslPath $stage
-  $wslTar = ConvertTo-WslPath $tarball
-  # 在 WSL 里打包，保留可执行位；README 里说明系统 GTK/WebKitGTK 依赖。
-  & wsl -d $wslDistro -- bash -lc "cd '$wslStage' && chmod +x sciark-gtk && tar -czf '$wslTar' ."
-  if ($LASTEXITCODE -ne 0) { throw "Linux tar.gz 打包失败（exit $LASTEXITCODE）。" }
-
-  Write-Host "生成 $tarball" -ForegroundColor Green
-  Write-Host '签名状态：未签名（Linux 包不做 GPG 签名）。'
-  return (Get-ArtifactSummary $tarball)
 }
 
 function Invoke-AndroidPackage([string]$Version) {
@@ -372,11 +320,9 @@ if (-not $SkipBuild) {
 $results = @()
 switch ($Platform) {
   'windows' { $results += Invoke-WindowsPackage $version }
-  'linux' { $results += Invoke-LinuxPackage $version }
   'android' { $results += Invoke-AndroidPackage $version }
   'all' {
     $results += Invoke-WindowsPackage $version
-    $results += Invoke-LinuxPackage $version
     $results += Invoke-AndroidPackage $version
   }
 }

@@ -1,70 +1,54 @@
-# 架构 / Architecture（原生单栈）
+# SciArk 0.22 架构
 
-> 本文描述 2026-12-04 之后的产品形态：三端原生客户端 + 共享 Rust 内核。
+## 形态
 
-## 1. 运行形态
-
-SciArk 由三端原生客户端 + 一个共享 Rust 内核组成。没有云端账户，也没有 SciArk 自建后端；
-课题数据保存在本地文件夹，模型调用由各端直接发起，内核只做数据与规则。
+Windows（WinUI 3，`platforms/windows`）与 Android（Jetpack Compose，`platforms/android`）共享 Rust 核心（`core/`）和课题 SQLite 数据库。Linux/GTK 客户端与打包链已删除。核心是唯一 SQLite 写入者、JSON 契约宿主和确定性算法层；客户端负责 UI、网络、模型调用、密钥保管与同意。
 
 ```text
-┌──────────────────────────────┐
-│ Windows: WinUI 3 + WebView2  │  C# / .NET 9 / Windows App SDK 1.8
-│ Linux:   GTK 4 + WebKitGTK 6 │  Rust
-│ Android: Compose + WebView   │  Kotlin
-└──────────────┬───────────────┘
-               │ 请求/响应：UTF-8 JSON（C ABI / JNI）
-┌──────────────▼───────────────┐
-│ sciark-core（Rust）           │
-│  · SQLite，迁移只增不删       │
-│  · 项目/文献/PDF/标注/写作    │
-│  · 校园目录/任务账本/协作/更新│
-│  · 无网络、无密钥、唯一写入者 │
-└──────────────────────────────┘
+WinUI 3 / Compose
+  五空间 UI · CAS 会话/修订 · 证据/断言界面 · 模型与隐私
+  ModelGateway (HTTP) / ModelKeyVault (DPAPI/Keystore) / 同意对话框
+                │ JSON / C ABI / JNI
+Rust Core
+  迁移+备份 · 文档/修订(CAS) · 段落/向量/BM25 混合检索 · 证据/断言账本
+  长文合并 · 建议账本(事务) · 规则分析 · 模型配置(非密钥)
+                │
+SQLite (+ backups/)
 ```
 
-## 2. 契约
+## 核心新增域（0.22.0）
 
-- 契约文件：[`protocol/native-core-v1.md`](../protocol/native-core-v1.md)（`contract 1`）。
-- 传输：单个 JSON 对象，UTF-8；桌面端经 C ABI，Android 经 JNI。
-- 错误：`{ok:false, error:{code, message, ...}}`。`code` 在 v1 内稳定，客户端按 `code` 分支，
-  不解析英文 `message`；`invalid_params` 额外带字段名。
-- 版本：`core.version` 返回 `version`、`contract`、`platform`；客户端只要求主版本契约一致。
+- **迁移**：`workspace::ensure_schema` 维护 `_sciark_migrations`。对已有 `projects` 表的库，在首次待应用迁移前做唯一命名的 `VACUUM INTO` 备份；迁移在 `BEGIN IMMEDIATE` 中检查和执行，兼容并发 FFI 调用。
+- **文档与修订**：在旧 `drafts` 表上追加新表，不删旧列。`document_meta(draft_id, project_id, revision, head_revision_id)` 存当前版本，`revisions` 存不可变快照（JSON + SHA-256）。所有新写路径要求 `baseRevision`，冲突返回 `conflict` 与当前版本。旧 `drafts.save`、`editor.decide` 维持 v1 行为；当已有文档历史时，编辑采纳追加修订。
+- **段落与检索**：`passages`、`passage_vectors` 为增量表。`index.sync` 从 `papers.abstract` 与 `fulltext_records.text` 生成 ≤1400 字符的确定性段落；未变段落保留 id，变更/删除段落使依赖证据 stale 并清向量。向量按 `modelId` 隔离，以 int8+scale BLOB 存储并校验来源 hash；`search.query` 用 BM25（CJK 二元组 + Unicode 词）与余弦/RRF 融合。
+- **证据与断言**：`evidence_cards` 校验引文是来源段落字面子串；`claim_links` 校验断言存在于目标草稿块并记录关系、分数、模型与状态。改动来源/段落会让相关记录 stale；用户显式确认才变为 accepted。
+- **模型配置**：`models.profiles.*` 存非密钥配置；`apiKey` 等未知字段被拒绝；OpenAI 兼容 URL 非回环必须 HTTPS（`ai.saveSettings` 同策略）。
+- **AI 用量与预算**：`ai_usage` 追加式账本记录 taskId/version/modelId/prompt/completion/total tokens/elapsedMs/outcome/createdAt；`ai.usage.summary` 按项目/任务/模型汇总并计算窗口预算（`since` 为 ISO UTC 下界）；`ai.budget.*` 在 `settings.json` 写 `aiBudget.dailyTokenLimit`（0 不限，保留其他键）。Windows 与 Android 均在发送前检查 `budget.exceeded`，完成后 `ai.usage.record`；流式请求附带 `stream_options.include_usage=true` 并从末帧 `usage` 记账，提供方未返回 usage 时本次记账为 0 tokens。Android 以设备本地自然日换算 UTC 作为 `since`，在成功/失败/取消（停止生成）时分别记 `ok|failed|cancelled`，记账失败不覆盖已有回答/停止状态；`CompanionModelsScreen` 提供每日预算读取/保存与今日用量展示，`DemoCore` 对 usage/budget RPC 诚实返回 unsupported。
+- **AI 任务契约**：`src/ai.rs` 新增 `ai.tasks.list` / `ai.tasks.prepare` / `ai.verify`。`copilot.answer` 与 `review.paragraph` 为核心版本化任务：输入校验并截断证据（单项 ≤900 字符、总量 ≤6000）、返回 system/user 消息、温度/token 上限、输出契约与 egress 字符统计。`ai.verify` 确定性验证回答的 `[P#]` 编号在给定证据范围内；审阅改写保持 `[P#]`、URL、数字集合一致，且否定/可能性/报道/限定四类认识标记不丢失不新增（"表明"↔"提示" 同属报道类可互换）。`editor.createSuggestion(source=ai)` 与 `editor.decide` 复用该守卫拒绝破坏保真的 AI 建议并把违规明细写入错误信息。段落切分和 `document.*` 写入统一 LF 换行。
+- **长文/规则修复**：长文重规划按 `sectionKey` 合并且不删 digest；保存/摘要/章节更新事务化；`order` 唯一非负并决定恢复指针。分析规则不再把设计关键词直接当高质量证据，处理否定；文献 DOI 冲突不合并。
 
-## 3. 内核边界
+## 客户端
 
-内核是唯一写入者，负责：
+### Windows
+- 新入口 `Views/ResearchDeskPage.xaml`：左侧五空间导航，默认折叠副驾（窄 DPI 下让出空间），展开时收起左栏。包含案头、发现、研读、综合、成稿与证据副驾。
+- `Models/ResearchDeskModels.cs`：新 RPC 的 UI 侧 DTO，显式 camelCase 映射。
+- `platforms/windows/SciArk.NativeCore/ModelGateway.cs`：OpenAI 兼容 chat/embeddings；禁用重定向、响应 2/16 MiB 上限、超时/取消、HTTPS 策略、错误不泄露密钥/响应体。
+- `ModelGateway.ChatStreamAsync`：SSE `stream:true` 流式聊天，逐 delta 回调、总字节与内容长度上限、调用方取消/超时、拒绝非 2xx/重定向；副驾回答用 `ai.tasks.prepare` 的共享提示词，流式显示并可在生成中停止，停止后保留部分文本且不标记为已校验；完成后调用 `ai.verify` 验证 `[P#]` 引用。
+- `ModelKeyVault.cs`：DPAPI CurrentUser，文件名/熵绑定 `profileId + origin`；支持 `SCIARK_MODEL_KEY_DIR` 显式覆盖用于受限环境/测试。
+- 成稿用 `document.patchSection` 单节自动保存（标题变化则整篇 CAS 保存）；冲突保留文本并显示「重新载入」；采纳建议前先冲刷未保存修改，并从核心重载。副驾改写有数字/引文/URL/否定词保真提示与拦截，只写「AI 建议收件箱」。
+- 成稿与研读的换行在客户端保存前归一化为 LF；dirty 判定在规范化空间比较，避免 WinUI TextBox 的 CR 换行导致保存成功后仍停留未保存状态。
+- 旧 `WorkspacePage` 等文件仍留在工程以保持兼容构建，但启动页只导航到 `ResearchDeskPage`；旧模块不再作为产品主流程。
 
-- 课题与最近项目索引；
-- 题录、PDF 字节、标注、引用与参考文献；
-- 草稿、模板、版本快照、自动保存；
-- 校园目录（编译期内嵌 `resources/campus/`）与页面结构规则；
-- 计算任务账本（只记账，不启动进程）；
-- 局域网协作记录（只存非密钥记录，密钥由客户端保管）；
-- 更新设置与只读清单检查（不下载、不安装）。
+### Android
+- 新入口 `ui/companion/` 采用 5 个底部目的地（案头/发现/研读/成稿/模型与设置）；旧 13 模块 `WorkspaceScreen` 不再路由。
+- 数据层新增 `WorkspaceContracts.kt` 及 Repository/CoreContract 方法；拆分/补充项目会话代际、请求 token、范围化状态重置、离开/恢复前冲刷、限大小离主线程导入。
+- `EndpointPolicy`、`AiClient` 响应大小上限与 HTTPS 策略、按 `profileId+origin` 绑定的 Keystore 密钥；模型配置 CRUD 与预设。
+- Android 副驾（`ui/companion/CopilotDialog.kt`、`CompanionViewModel.kt`、`data/AiTasks.kt`、`data/AiUsage.kt`、`AiClient.kt`）：问答经 `search.query` 后调用核心 `ai.tasks.prepare` 获取版本化消息、温度/token 上限与 egress；确认前读取 `ai.usage.summary` 检查本地自然日预算，超限则不调用模型并关闭确认框；确认发送后用 `AiClient.chatStream` 读取 SSE（`stream:true`、`stream_options.include_usage=true`、`data:` 帧末帧 `usage`、`[DONE]`、字节上限、协程取消断开连接），逐 delta 更新状态并支持 `stopCopilot()` 取消任务、保留部分文本并标注未完成引用校验；完成后调用 `ai.verify` 校验证据编号引用，并以不可取消方式调用 `ai.usage.record` 记账（失败只显示备注不覆盖回答/停止状态）。
+- `LocalModelPacks.cs`（NativeCore）：本地模型包目录/安装/校验与 ONNX 推理。当前目录含 `multilingual-e5-small-qint8`（来源 `intfloat/multilingual-e5-small` 固定修订 `614241f622f53c4eeff9890bdc4f31cfecc418b3`，MIT，384 维）；文件清单 5 项（config.json 653 / tokenizer_config.json 443 / special_tokens_map.json 167 / tokenizer.json 17,082,730 / model_qint8_avx512_vnni.onnx 118,346,824 字节，合计 135,430,817）逐一锁定 SHA-256。下载流式写入 `.part` 并同步哈希，符合大小与哈希后才原子改名；全部完成写 `pack-manifest.json`。`VerifyPack` 重新哈希并报告损坏文件；`DeletePack` 仅允许受管根目录内删除并卸载运行时；`ImportFromDirectory` 支持离线导入且仍校验哈希。`ModelGateway.EmbedAsync` 在 `transport=local-onnx` 时不需要密钥，调用 `LocalModelPacks.Embed`：`tokenizer.json` 的 XLM-R SentencePiece（BOS 0 / EOS 2，512 token 截断）→ ONNX `last_hidden_state` → 对序列做 mean pooling → L2 归一化。目录默认 `%LOCALAPPDATA%\SciArk\model-packs`，可用 `SCIARK_MODEL_PACK_DIR` 覆盖。模型文件按需下载，不随仓库或安装包分发。
+- 保留校园浏览器、文献雷达、PDF 预览/标注、原生 PDF 排版等既有入口作为伴侣能力；长文、本地大模型与本地重排/版面不在 Android 主流程。
 
-内核**不做**：HTTP 调用、模型调用、进程启动、密钥存储、账号密码/Cookie 保存。
+## 已知边界
 
-## 4. 客户端职责
-
-| 端 | UI | 密钥 | 网络 | 特有边界 |
-| --- | --- | --- | --- | --- |
-| Windows | WinUI 3 / XAML | DPAPI | HttpClient | WebView2 独立配置目录；Probe 覆盖真实内核往返 |
-| Linux | GTK 4 / Rust | 数据目录 0600 文件 | soup3 | 阅读器依赖 `pdfinfo`/`pdftoppm`；WSLg 截图验证 |
-| Android | Compose | Android Keystore | HttpURLConnection / 原生 Socket | 计算任务只读；局域网只加入不托管；桌面排版不支持 |
-
-## 5. 数据与迁移
-
-- 每个课题一个文件夹，含 `sciark.db`、`attachments/`、`snapshots/` 等。
-- 数据目录由用户选择并落地到 `native-data-dir.txt`（Windows）或等价配置；缺失时回退到默认路径。
-- 迁移只增列/增表，不删列、不重建；缺关键列报 `storage_error` 而不是“修”数据库。
-- 兼容旧版桌面端 数据形状（`projects` 表、`recent-projects.json`、`.sciarkproj`），
-  但不创建空库来掩盖存储失败。
-
-## 6. 安全与合规
-
-- 密钥永不进入内核、SQLite 或日志。
-- 校园登录由用户在应用内窗口完成；只记录 `state/origin/sourceId/lastCheckedAt` 四键。
-- 不绕过付费墙、订阅、验证码、DRM；不抓取知网/万方/WOS 全文。
-- 局域网配对与摘要是明文 HTTP，同网段可观察；Android 不做主机。
-- 发布产物未签名；无自动更新。
+- 本地 ONNX 模型包及模型下载/许可验证、CNN 版面检测与 RNN 节奏预测本版未交付；window 副驾可使用 OpenAI 兼容嵌入端点（含本机 Ollama 等）完成语义检索，断网时回退词法检索。
+- 旧 v1 的 `literature.search`、`vcs.*`、update 检查仍是核心中的兼容代码，不是新流程；新的模型/网络/进程逻辑不放入核心。
+- Windows 未做安装包重打；当前验证为 Debug 构建、Probe 与真实窗口手动流程。Android 未运行模拟器/仪器化测试，仅 JVM 测试 + debug APK 构建。
