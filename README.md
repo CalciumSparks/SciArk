@@ -11,7 +11,7 @@ SciArk 已重构为 **Windows 完整研究台 + Android 伴侣**，共享 Rust �
 | 空间 | Windows | Android 伴侣 |
 | --- | --- | --- |
 | **案头** | 编辑研究问题、摘要与阶段；查看文献/证据/断言/修订读数与下一步 | 编辑课题信息、查看进度，进入各工作流 |
-| **发现** | Crossref / OpenAlex 检索、收入课题、项目文献库 | 复用文献雷达、校园来源、PDF/RIS 导入 |
+| **发现** | 聚合 9 个免费来源与校园数据库检索、AI 智能检索、收入课题、项目文献库 | 复用文献雷达、校园来源、AI 智能检索、PDF/RIS 导入 |
 | **研读** | 检索课题摘要与全文，整段摘为证据，编辑笔记，失效复核，删除 | 段落检索、证据卡增删改、重验 |
 | **综合** | 证据矩阵、断言—证据连接确认/拒绝 | 断言连接查看与确认/拒绝 |
 | **成稿** | 结构化章节编辑、CAS 修订、AI 建议收件箱（采纳/拒绝）、修订时间线恢复 | 结构化章节轻量编辑、自动保存、建议处理、修订查看/恢复 |
@@ -33,13 +33,15 @@ SciArk 已重构为 **Windows 完整研究台 + Android 伴侣**，共享 Rust �
 - **AI 用量账本与每日 Token 预算**：核心新增 `ai.usage.record` / `ai.usage.summary` / `ai.budget.get` / `ai.budget.set`（迁移 `002_ai_usage`），只记录任务/模型/提示与补全 tokens/耗时/结果的非密钥元数据；预算存于 `settings.json → aiBudget.dailyTokenLimit`（0 = 不限制）。Windows 在每次发送前检查预算、完成后记账（流式请求 `stream_options.include_usage`，读取末帧 usage）；「模型与隐私」可编辑每日预算，状态行显示今日用量；达到上限时阻止发送且不调用模型。
 - **本地 ONNX 嵌入模型包**：Windows 新增 `LocalModelPacks`（NativeCore，ONNX Runtime 1.32 + Microsoft.ML.Tokenizers 3.0）：`multilingual-e5-small` int8 量化模型（MIT，384 维，mean pooling + L2 归一化）。「模型与隐私」可一键下载并校验模型包：固定 Hugging Face 修订 `614241f622f53c4eeff9890bdc4f31cfecc418b3`，5 个文件逐一锁定大小与 SHA-256（合计 135,430,817 字节），先写 `.part`、流式哈希校验通过后才改名为正式文件，并写 `pack-manifest.json`；支持「校验完整性」（重新哈希）与删除。新增嵌入配置选「本地 ONNX 模型包」、模型 id `multilingual-e5-small-qint8` 即可在本机完成查询/段落嵌入并写入 `passage_vectors`，无需 API Key 或网络上传；损坏/被篡改的模型包会被校验拒绝且不参与推理。
 - **跨客户端换行统一**：段落切分识别 LF/CRLF/CR 空行；`document.*` 写入与 Windows 编辑器保存统一规范化为 LF，修复 WinUI TextBox 的 CR 换行导致 AI 建议 `originalText` 不匹配及保存后 dirty 状态不清除的回归。
+- **聚合文献检索与 AI 智能检索**：核心 `literature.sources` / `literature.search` 默认并行查询 9 个免费来源（Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research），逐源报告 `ok/empty/error`、来源交错与 DOI/题名去重；新增 `literature.expand` / `literature.rank` AI 任务契约。Windows / Android 发现站支持勾选免费来源与 30 个校园数据库、在隔离校园窗口登录并自动检索（19 个 `{q}` 模板直入结果页，14 个入口页通过共享页面桥 `autoSearch` 填写站点检索框；登录墙/验证码会暂停，不绕过），并以模型扩写中英文检索式、对最多 30 篇候选排序并生成中文分析；无模型时回退本地关键词排序。
+- **规则分析样本量修复**：`analysis.run` 能识别「180 shift workers」「120 older adults」等带修饰词的角色名词前样本量，且不把年份等邻近数字误判为样本量。
 
 ## 当前验证
 
-- Core：0.22 基线曾记录 `cargo test --workspace` **497 passed / 0 failed**（35 个测试二进制）。当前工作区还有未提交的 Rust 改动，必须在已打开的 Fedora shell 运行 `bash scripts/run-core-checks-fedora.sh` 后，才能把该结果视为当前源码的验证结果。
-- Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；NativeCore Probe 325/325；`ModelGateway` 流式/取消/HTTPS 策略测试 harness 6/6 通过；新 ResearchDeskPage 在真实窗口验证了：新建课题、发现检索并收入、片段检索摘证据、嵌入向量索引与混合检索、发送确认、流式带引用回答与引用校验、停止生成保留部分文本、段落审阅（核心 `ai.tasks.prepare`/`ai.verify`）生成建议与断言连接、采纳后生成 `accept` 修订且不再误报保存冲突。
-- Android：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug` 成功；**43 个测试套件 / 423 个 JVM 测试 / 0 失败 / 0 错误 / 0 跳过**；debug APK 41,237,339 字节，SHA-256 `bfc48a029e046ea835190297dd908e74c7eacdffe671e9286f95fa2ee5ee6839`。
-- 发布打包：`scripts/package-native.ps1 -Platform windows|android` 已验证；Windows 自包含 zip 99,962,086 字节（含补回的 `SciArk.WinUI.pri` 与 onnxruntime 原生库，窗口启动冒烟通过），Android debug APK 41,237,339 字节；`node scripts/release-manifest.mjs --check` 通过（`release/manifest.json` 2057 字节）。
+- Core：`cargo fmt --all -- --check`、`cargo clippy --offline --all-targets -- -D warnings`、`cargo test --workspace --offline` 全通过；当前源码 **518 passed / 0 failed**（33 个测试二进制，另有 2 个空测试二进制）。
+- Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；NativeCore Probe **340/340**（含 `SCIARK_PROBE_LIBRARY=1 SCIARK_PROBE_DEMO=1`）；`ModelGateway` 流式/取消/HTTPS 策略测试 harness 6/6 通过；新 ResearchDeskPage 在真实窗口验证了：新建课题、发现检索并收入、片段检索摘证据、嵌入向量索引与混合检索、发送确认、流式带引用回答与引用校验、停止生成保留部分文本、段落审阅（核心 `ai.tasks.prepare`/`ai.verify`）生成建议与断言连接、采纳后生成 `accept` 修订且不再误报保存冲突。
+- Android：`gradlew.bat --no-daemon clean testDebugUnitTest assembleRelease` 成功；**49 个测试套件 / 453 个 JVM 测试 / 0 失败 / 0 错误 / 0 跳过**；未签名 release APK 40,802,949 字节，SHA-256 `34d63ffbc6a9d2749d2bcb38a0803c2e2d4ad583f460523cf8ba2adbf6021ee3`。
+- 发布打包：Windows 自包含 zip **99,859,553 字节**（515 条目，含 `SciArk.WinUI.pri`、最新 `sciark_core.dll` 与 onnxruntime 原生库，窗口启动冒烟标题「SciArk 科研方舟」），Android 未签名 release APK **40,802,949 字节**；`node scripts/release-manifest.mjs --check` 通过（`release/manifest.json` 1993 字节）。
 
 ## 仓库结构
 
