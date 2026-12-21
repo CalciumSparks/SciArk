@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:SciArk.WinUI.Controls"
+    xmlns:views="using:SciArk.WinUI.Views"
     Background="{StaticResource CanvasBrush}"
     NavigationCacheMode="Disabled">
 
@@ -308,7 +309,7 @@
                             <StackPanel Spacing="5">
                                 <TextBlock Text="02 / 发现" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="找到值得读的文献" Style="{StaticResource PageTitleTextStyle}" />
-                                <TextBlock Text="检索 Crossref 与 OpenAlex，只把选中的记录收入当前课题。"
+                                <TextBlock Text="聚合检索 Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar 与 Google Research；勾选校园数据库后，在隔离校园窗口登录并自动检索。AI 智能检索会改写出多组检索式，并按研究问题筛选排序，只把选中的记录收入当前课题。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
                             <Border Style="{StaticResource CardBorderStyle}">
@@ -317,13 +318,50 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBox x:Name="DiscoverQueryBox" Style="{StaticResource FieldTextBoxStyle}"
-                                                 PlaceholderText="例如：microplastics sedimentation" />
-                                        <Button Grid.Column="1" Content="检索文献" Click="OnDiscoverSearchClick"
-                                                Style="{StaticResource PrimaryButtonStyle}" />
+                                                 PlaceholderText="研究问题或检索词，例如：microplastics sedimentation" />
+                                        <Button x:Name="DiscoverSearchButton" Grid.Column="1" Content="聚合检索"
+                                                Click="OnDiscoverSearchClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="DiscoverSmartButton" Grid.Column="2" Content="AI 智能检索"
+                                                Click="OnDiscoverSmartSearchClick" Style="{StaticResource SecondaryButtonStyle}" />
                                     </Grid>
+                                    <TextBlock x:Name="DiscoverSourcesStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto"
+                                                  VerticalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="DiscoverFreeSourcesPanel" Orientation="Horizontal" Spacing="14" />
+                                    </ScrollViewer>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="DiscoverCampusToggleButton" Content="展开校园数据库（33）"
+                                                Click="OnDiscoverCampusToggleClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Content="校园网登录" Click="OnDiscoverCampusLoginClick"
+                                                Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <ScrollViewer x:Name="DiscoverCampusSourcesScroll" Visibility="Collapsed"
+                                                  MaxHeight="230" VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Spacing="6">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button Content="全选校园数据库" Click="OnDiscoverCampusSelectAllClick"
+                                                        Style="{StaticResource GhostButtonStyle}" />
+                                                <Button Content="清空校园数据库" Click="OnDiscoverCampusClearAllClick"
+                                                        Style="{StaticResource GhostButtonStyle}" />
+                                            </StackPanel>
+                                            <Grid x:Name="DiscoverCampusSourcesGrid" ColumnSpacing="12" RowSpacing="2" />
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="DiscoverCampusSessionText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <TextBlock x:Name="DiscoverStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="DiscoverQueriesText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <Border x:Name="DiscoverAnalysisBorder" Visibility="Collapsed"
+                                            Style="{StaticResource SunkCardBorderStyle}" Padding="10">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="AI 自动分析" Style="{StaticResource FormLabelTextStyle}" />
+                                            <TextBlock x:Name="DiscoverAnalysisText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock x:Name="DiscoverReportsText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <StackPanel x:Name="DiscoverResultsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
@@ -677,5 +715,11 @@
                 </Border>
             </Grid>
         </Border>
+        <views:CampusBrowserView x:Name="DiscoverCampusOverlay"
+                                 Grid.ColumnSpan="3"
+                                 Visibility="Collapsed"
+                                 CloseRequested="OnDiscoverCampusCloseRequested"
+                                 SessionChanged="OnDiscoverCampusSessionChanged"
+                                 PapersImported="OnDiscoverCampusPapersImported" />
     </Grid>
 </Page>

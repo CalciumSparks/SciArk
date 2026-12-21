@@ -470,11 +470,14 @@ if (status.IsReady)
         var sources = client.GetLiteratureSources();
         sourcesAvailable = true;
         Check("literature.sources returns at least one source", sources.Sources.Count > 0, $"{sources.Sources.Count} sources");
+        var enabledCount = sources.Sources.Count(source => source.Enabled);
+        Check("literature.sources enables the nine free providers", enabledCount >= 9, $"{enabledCount} enabled");
         try
         {
             var campus = client.GetCampusSources();
             Check("literature.campusSources returns 33 campus sources", campus.Sources.Count == 33, $"{campus.Sources.Count} sources");
             Check("campus catalogue has an openable URL", campus.Sources.Any(s => !string.IsNullOrWhiteSpace(s.SearchUrl)));
+            Check("campus catalogue labels 知识视界智库系统", campus.Sources.Any(s => s.Label.Contains("知识视界", StringComparison.Ordinal)), "campus-db-30");
         }
         catch (NativeCoreException ex)
         {
@@ -504,6 +507,28 @@ if (status.IsReady)
 
     if (sourcesAvailable)
     {
+        var expandOk = LiteratureSmartSearch.TryParseExpand(
+            "```json\n{\"english\":\"microplastics AND sedimentation\",\"chinese\":\"微塑料 沉积\",\"concepts\":[\"microplastics\"]}\n```",
+            out var expandPlan);
+        Check("LiteratureSmartSearch parses expand JSON", expandOk && expandPlan.Queries("原始问题").Count == 3);
+        var rankOk = LiteratureSmartSearch.TryParseRank(
+            "{\"summary\":\"分析\",\"items\":[{\"index\":0,\"score\":0.8,\"reason\":\"相关\"}]}",
+            1,
+            out var rankPlan);
+        Check("LiteratureSmartSearch validates rank JSON", rankOk && rankPlan.Items.Count == 1);
+        var merged = LiteratureSmartSearch.MergeAndDedupe(new[]
+        {
+            new PaperRecord { Title = "Paper one", Doi = "10.1/ABC", Source = "crossref", Abstract = "short" },
+            new PaperRecord { Title = "Paper one", Doi = "https://doi.org/10.1/abc", Source = "openalex", Abstract = "longer abstract" },
+        });
+        Check("LiteratureSmartSearch merges duplicates", merged.Count == 1 && merged[0].Abstract == "longer abstract");
+        var campusTarget = LiteratureSmartSearch.BuildCampusTarget(
+            new CampusSourceInfo { Id = "campus-cnki", Label = "CNKI", SearchUrl = "https://kns.cnki.net/kns?kw={q}" },
+            new CampusSchoolSelection { Templates = new Dictionary<string, string> { ["cnki"] = "https://wvpn.example.edu/https/token/kns?kw={q}" } },
+            "a b");
+        Check("LiteratureSmartSearch resolves campus template queries",
+            campusTarget is { EmbeddedQuery: true } && campusTarget.Url.Contains("kw=a%20b"),
+            campusTarget?.Url);
         Console.WriteLine("  NOTE  M2 literature methods are present; live network search is exercised by the WinUI app, not this probe.");
     }
 }

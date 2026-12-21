@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -47,6 +48,14 @@ public sealed partial class ResearchDeskPage : Page
     private bool _writeBusy;
     private bool _searchBusy;
     private bool _copilotBusy;
+    private bool _discoverSourcesLoading;
+    private bool _discoverSourcesLoaded;
+    private bool _discoverBusy;
+    private List<LiteratureSourceInfo> _discoverFreeSources = [];
+    private List<CampusSourceInfo> _discoverCampusSources = [];
+    private CampusSchoolSelection? _discoverSchool;
+    private readonly HashSet<string> _discoverSelectedFree = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _discoverSelectedCampus = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _copilotCts;
     private string _embeddingNote = string.Empty;
     private DispatcherQueueTimer? _autosaveTimer;
@@ -304,6 +313,7 @@ public sealed partial class ResearchDeskPage : Page
                 RenderDesk();
                 break;
             case "discover":
+                await EnsureDiscoverSourcesAsync();
                 await LoadPapersAsync();
                 RenderDiscoverLibrary();
                 break;
@@ -651,39 +661,683 @@ public sealed partial class ResearchDeskPage : Page
     }
 
     // -------------------------------------------------------------------------------------
-    // DISCOVER
+    // DISCOVER: aggregated free + campus search, campus login and AI analysis
     // -------------------------------------------------------------------------------------
 
-    private async void OnDiscoverSearchClick(object sender, RoutedEventArgs e)
+    private async Task EnsureDiscoverSourcesAsync()
     {
-        var query = DiscoverQueryBox.Text.Trim();
-        if (query.Length == 0)
-        {
-            DiscoverStatusText.Text = "请输入检索词。";
-            return;
-        }
-        DiscoverStatusText.Text = "正在检索 Crossref 与 OpenAlex…";
-        DiscoverResultsPanel.Children.Clear();
+        if (_discoverSourcesLoaded || _discoverSourcesLoading) return;
+        _discoverSourcesLoading = true;
+        DiscoverSourcesStatusText.Text = "正在读取文献来源目录…";
         try
         {
-            var result = await CoreAsync(() => App.Core.SearchLiterature(query, null, 10));
-            var reportText = string.Join(" · ", result.Reports.Select(r => $"{r.Source} {(r.Status == "ok" ? "正常" : r.Status)} {r.Count}"));
-            DiscoverStatusText.Text = $"返回 {result.Results.Count} 条（合并去重 {result.DuplicatesRemoved} 条）· {reportText}";
-            if (result.Results.Count == 0)
+            var free = await CoreAsync(() => App.Core.GetLiteratureSources());
+            var campus = await CoreAsync(() => App.Core.GetCampusSources());
+            CampusSchoolSelection? school = null;
+            try { school = await CoreAsync(() => App.Core.GetSelectedCampusSchool()); }
+            catch { /* older core or no school selected */ }
+
+            _discoverFreeSources = free.Sources.Where(source => source.Enabled && !source.Campus).ToList();
+            _discoverCampusSources = campus.Sources.ToList();
+            _discoverSchool = school;
+            if (_discoverSelectedFree.Count == 0)
             {
-                DiscoverResultsPanel.Children.Add(Caption("没有命中记录。可以换一组更具体的术语，或直接导入 RIS。"));
+                foreach (var source in _discoverFreeSources) _discoverSelectedFree.Add(source.Id);
+            }
+            _discoverSelectedFree.RemoveWhere(id => !_discoverFreeSources.Any(source => source.Id.Equals(id, StringComparison.OrdinalIgnoreCase)));
+            _discoverSelectedCampus.RemoveWhere(id => !_discoverCampusSources.Any(source => source.Id.Equals(id, StringComparison.OrdinalIgnoreCase)));
+            _discoverSourcesLoaded = true;
+            RenderDiscoverSources();
+            UpdateDiscoverCampusSessionText();
+        }
+        catch (Exception ex)
+        {
+            DiscoverSourcesStatusText.Text = "读取来源目录失败：" + ErrorMessage(ex);
+        }
+        finally
+        {
+            _discoverSourcesLoading = false;
+        }
+    }
+
+    private void RenderDiscoverSources()
+    {
+        DiscoverFreeSourcesPanel.Children.Clear();
+        foreach (var source in _discoverFreeSources)
+        {
+            var check = new CheckBox
+            {
+                Content = source.Name,
+                Tag = source.Id,
+                IsChecked = _discoverSelectedFree.Contains(source.Id),
+                MinWidth = 0,
+            };
+            check.Click += OnDiscoverSourceCheckClick;
+            DiscoverFreeSourcesPanel.Children.Add(check);
+        }
+
+        DiscoverCampusSourcesGrid.Children.Clear();
+        DiscoverCampusSourcesGrid.RowDefinitions.Clear();
+        for (var index = 0; index < _discoverCampusSources.Count; index++)
+        {
+            var source = _discoverCampusSources[index];
+            if (index % 2 == 0)
+            {
+                DiscoverCampusSourcesGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            var check = new CheckBox
+            {
+                Content = source.Label + (source.Manual ? " · 入口页" : string.Empty),
+                Tag = source.Id,
+                IsChecked = _discoverSelectedCampus.Contains(source.Id),
+                MinWidth = 0,
+            };
+            ToolTipService.SetToolTip(check, CampusLabels.SourceGroupLabel(source.Group) + " · " + (source.SearchUrl ?? "无入口地址"));
+            check.Click += OnDiscoverSourceCheckClick;
+            Grid.SetRow(check, index / 2);
+            Grid.SetColumn(check, index % 2);
+            DiscoverCampusSourcesGrid.Children.Add(check);
+        }
+
+        UpdateDiscoverSourceSummary();
+        DiscoverCampusToggleButton.Content = DiscoverCampusSourcesScroll.Visibility == Visibility.Visible
+            ? $"收起校园数据库（{_discoverCampusSources.Count}）"
+            : $"展开校园数据库（{_discoverCampusSources.Count}）";
+    }
+
+    private void UpdateDiscoverSourceSummary()
+    {
+        var freeCount = _discoverFreeSources.Count(source => _discoverSelectedFree.Contains(source.Id));
+        var campusCount = _discoverCampusSources.Count(source => _discoverSelectedCampus.Contains(source.Id));
+        DiscoverSourcesStatusText.Text =
+            $"已选 {freeCount}/{_discoverFreeSources.Count} 个免费聚合来源 · 已选 {campusCount}/{_discoverCampusSources.Count} 个校园数据库"
+            + (campusCount > 0 ? "（校园来源会在隔离校园窗口内完成登录与自动检索，不使用任何绕过方式）" : string.Empty);
+    }
+
+    private void OnDiscoverSourceCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string id } check) return;
+        if (_discoverCampusSources.Any(source => source.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (check.IsChecked == true) _discoverSelectedCampus.Add(id);
+            else _discoverSelectedCampus.Remove(id);
+        }
+        else
+        {
+            if (check.IsChecked == true) _discoverSelectedFree.Add(id);
+            else _discoverSelectedFree.Remove(id);
+        }
+        UpdateDiscoverSourceSummary();
+    }
+
+    private void OnDiscoverCampusToggleClick(object sender, RoutedEventArgs e)
+    {
+        DiscoverCampusSourcesScroll.Visibility = DiscoverCampusSourcesScroll.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        DiscoverCampusToggleButton.Content = DiscoverCampusSourcesScroll.Visibility == Visibility.Visible
+            ? $"收起校园数据库（{_discoverCampusSources.Count}）"
+            : $"展开校园数据库（{_discoverCampusSources.Count}）";
+    }
+
+    private void OnDiscoverCampusSelectAllClick(object sender, RoutedEventArgs e)
+    {
+        _discoverSelectedCampus.Clear();
+        foreach (var source in _discoverCampusSources) _discoverSelectedCampus.Add(source.Id);
+        RenderDiscoverSources();
+    }
+
+    private void OnDiscoverCampusClearAllClick(object sender, RoutedEventArgs e)
+    {
+        _discoverSelectedCampus.Clear();
+        RenderDiscoverSources();
+    }
+
+    private void UpdateDiscoverCampusSessionText()
+    {
+        try
+        {
+            CampusSessionStore.TryLoad(out var record, out var loadError);
+            var state = CampusSessionPolicy.Evaluate(record, DateTimeOffset.Now);
+            var school = _discoverSchool is null
+                ? "尚未选择学校（校园来源使用目录通用地址）"
+                : $"已选择学校：{_discoverSchool.Name}（{_discoverSchool.Templates.Count} 个 WebVPN 模板）";
+            DiscoverCampusSessionText.Text = $"校园网状态：{CampusSessionPolicy.Label(state)} · {school}"
+                + (string.IsNullOrWhiteSpace(loadError) ? string.Empty : " · " + loadError);
+        }
+        catch (Exception ex)
+        {
+            DiscoverCampusSessionText.Text = "校园网状态读取失败：" + ex.Message;
+        }
+    }
+
+    private (string SourceId, string Label, string Url)? ResolveDiscoverLoginTarget()
+    {
+        if (_discoverSchool is { } selection)
+        {
+            foreach (var key in new[] { "cnki", "wanfang", "scholar" })
+            {
+                if (selection.Templates.TryGetValue(key, out var template)
+                    && CampusLabels.ToOpenableUrl(template) is { } url)
+                {
+                    return (key, $"在应用内登录 · {selection.Name}", url);
+                }
+            }
+            foreach (var pair in selection.Templates.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (CampusLabels.ToOpenableUrl(pair.Value) is { } url)
+                {
+                    return (pair.Key, $"在应用内登录 · {selection.Name}", url);
+                }
+            }
+            foreach (var pair in selection.Entries)
+            {
+                if (CampusLabels.ToOpenableUrl(pair.Value) is { } url)
+                {
+                    return (pair.Key, $"在应用内登录 · {selection.Name}", url);
+                }
+            }
+            foreach (var root in selection.Roots)
+            {
+                var host = root.Trim();
+                if (host.Length == 0) continue;
+                var candidate = host.Contains("://", StringComparison.Ordinal) ? host : "https://" + host;
+                if (CampusLabels.ToOpenableUrl(candidate) is { } url)
+                {
+                    return ("campus-root", $"在应用内登录 · {selection.Name}", url);
+                }
+            }
+        }
+        foreach (var source in _discoverCampusSources)
+        {
+            if (CampusLabels.ToOpenableUrl(source.SearchUrl) is { } url)
+            {
+                return (source.Id, $"在应用内登录 · {source.Label}", url);
+            }
+        }
+        return null;
+    }
+
+    private async void OnDiscoverCampusLoginClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await EnsureDiscoverSourcesAsync();
+            var target = ResolveDiscoverLoginTarget();
+            if (target is not { } resolved)
+            {
+                DiscoverCampusSessionText.Text = "没有可用的校园入口：请先刷新校园来源，或在主要工作台选择学校。";
                 return;
             }
-            foreach (var record in result.Results)
+            var allowlist = CampusOriginAllowlist.Build(_discoverCampusSources, _discoverSchool);
+            DiscoverCampusOverlay.Visibility = Visibility.Visible;
+            await DiscoverCampusOverlay.OpenAsync(
+                resolved.Label,
+                resolved.Url,
+                _projectId,
+                resolved.SourceId,
+                allowlist,
+                _discoverSchool?.Name);
+        }
+        catch (Exception ex)
+        {
+            DiscoverCampusSessionText.Text = "打开校园窗口失败：" + ErrorMessage(ex);
+        }
+    }
+
+    private void OnDiscoverCampusCloseRequested(object? sender, EventArgs e)
+    {
+        DiscoverCampusOverlay.Visibility = Visibility.Collapsed;
+        UpdateDiscoverCampusSessionText();
+    }
+
+    private void OnDiscoverCampusSessionChanged(object? sender, EventArgs e) => UpdateDiscoverCampusSessionText();
+
+    private async void OnDiscoverCampusPapersImported(object? sender, CampusPapersImportedEventArgs e)
+    {
+        await LoadPapersAsync();
+        RenderDiscoverLibrary();
+    }
+
+    private string DiscoverSourceLabel(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return "未知来源";
+        var campus = _discoverCampusSources.FirstOrDefault(item => item.Id.Equals(source, StringComparison.OrdinalIgnoreCase));
+        return campus?.Label ?? UiText.LiteratureSourceLabel(source);
+    }
+
+    private DeskModelProfile? ResolveDiscoverChatProfile()
+    {
+        var selected = SelectedChatProfile;
+        if (selected is not null && selected.Kind == "chat" && selected.Enabled && HasKeyForProfile(selected))
+        {
+            return selected;
+        }
+        return _profiles.FirstOrDefault(profile => profile.Kind == "chat" && profile.Enabled && HasKeyForProfile(profile));
+    }
+
+    private async Task<string?> CheckDiscoverBudgetAsync()
+    {
+        try
+        {
+            var summary = await GetUsageSummaryAsync();
+            if (summary.Budget.Exceeded)
             {
-                var copy = record;
+                return $"今日 Token 预算已用完（已用 {summary.Budget.UsedInWindow:N0} / 上限 {summary.Budget.DailyTokenLimit:N0}）";
+            }
+        }
+        catch
+        {
+            // Budget accounting is best-effort when the core lacks the usage ledger.
+        }
+        return null;
+    }
+
+    private static string DiscoverReportStatusLabel(string? status) => status switch
+    {
+        "ok" => "正常",
+        "empty" => "无结果",
+        "error" => "失败",
+        _ => status ?? "未知",
+    };
+
+    private static void MergeDiscoverReport(
+        Dictionary<string, LiteratureSourceReport> reports,
+        LiteratureSourceReport report)
+    {
+        if (!reports.TryGetValue(report.Source, out var existing))
+        {
+            reports[report.Source] = new LiteratureSourceReport
+            {
+                Source = report.Source,
+                Status = report.Status,
+                Count = report.Count,
+                Ms = report.Ms,
+                Message = report.Message,
+            };
+            return;
+        }
+
+        existing.Count += report.Count;
+        existing.Ms += report.Ms;
+        static int Rank(string status) => status == "ok" ? 3 : status == "empty" ? 2 : 1;
+        if (Rank(report.Status) > Rank(existing.Status))
+        {
+            existing.Status = report.Status;
+        }
+        if (!string.IsNullOrWhiteSpace(report.Message)
+            && (existing.Message is null || !existing.Message.Contains(report.Message, StringComparison.Ordinal)))
+        {
+            existing.Message = string.IsNullOrWhiteSpace(existing.Message)
+                ? report.Message
+                : existing.Message + "；" + report.Message;
+            if (existing.Message.Length > 300) existing.Message = existing.Message[..300];
+        }
+    }
+
+    private async void OnDiscoverSearchClick(object sender, RoutedEventArgs e)
+        => await RunDiscoverSearchAsync(smart: false);
+
+    private async void OnDiscoverSmartSearchClick(object sender, RoutedEventArgs e)
+        => await RunDiscoverSearchAsync(smart: true);
+
+    private async Task RunDiscoverSearchAsync(bool smart)
+    {
+        if (_discoverBusy) return;
+        var query = DiscoverQueryBox.Text.Trim();
+        if (query.Length < 2 || query.Length > 500)
+        {
+            DiscoverStatusText.Text = "请输入 2 到 500 个字符的检索词或研究问题。";
+            return;
+        }
+
+        await EnsureDiscoverSourcesAsync();
+        var freeIds = _discoverFreeSources
+            .Where(source => source.Enabled && _discoverSelectedFree.Contains(source.Id))
+            .Select(source => source.Id)
+            .ToList();
+        var campusSelected = _discoverCampusSources
+            .Where(source => _discoverSelectedCampus.Contains(source.Id))
+            .ToList();
+        if (freeIds.Count == 0 && campusSelected.Count == 0)
+        {
+            DiscoverStatusText.Text = "请至少选择一个免费来源或校园数据库。";
+            return;
+        }
+
+        _discoverBusy = true;
+        DiscoverSearchButton.IsEnabled = false;
+        DiscoverSmartButton.IsEnabled = false;
+        DiscoverResultsPanel.Children.Clear();
+        DiscoverReportsText.Text = string.Empty;
+        DiscoverAnalysisBorder.Visibility = Visibility.Collapsed;
+        DiscoverAnalysisText.Text = string.Empty;
+        DiscoverQueriesText.Visibility = Visibility.Collapsed;
+        var notes = new List<string>();
+        var freeReports = new Dictionary<string, LiteratureSourceReport>(StringComparer.OrdinalIgnoreCase);
+        var campusReports = new List<LiteratureSourceReport>();
+        var rawFree = new List<PaperRecord>();
+        var rawCampus = new List<PaperRecord>();
+        var plan = new LiteratureExpandPlan { English = query, Chinese = query };
+        var modelExpandUsed = false;
+        var modelRankUsed = false;
+        var profile = smart ? ResolveDiscoverChatProfile() : null;
+
+        try
+        {
+            if (smart && profile is not null)
+            {
+                try
+                {
+                    var prepared = await PrepareWorkflowTaskAsync("literature.expand", new Dictionary<string, object?>
+                    {
+                        ["query"] = query,
+                    });
+                    var budgetNote = await CheckDiscoverBudgetAsync();
+                    if (budgetNote is not null)
+                    {
+                        notes.Add(budgetNote + "，未调用模型改写检索式。");
+                    }
+                    else if (!await ConfirmEgressAsync(
+                                 "AI 智能文献检索（改写检索式）",
+                                 profile,
+                                 "研究问题与检索词",
+                                 prepared.Egress.TotalChars,
+                                 "只发送检索问题；不会发送本地文献库、校园登录状态或 Cookie。"))
+                    {
+                        DiscoverStatusText.Text = "已取消发送：未调用模型，也未执行检索。";
+                        return;
+                    }
+                    else
+                    {
+                        DiscoverStatusText.Text = $"正在让 {profile.Label} 改写检索式…";
+                        var reply = await GatewayChatAsync(profile, prepared);
+                        await RecordUsageAsync("literature.expand", prepared, profile, reply.Usage, reply.ElapsedMilliseconds, reply.Success ? "ok" : "failed");
+                        if (!reply.Success)
+                        {
+                            notes.Add("检索式改写失败：" + (reply.Error ?? "未知错误"));
+                        }
+                        else
+                        {
+                            var verify = await VerifyWorkflowTaskAsync("literature.expand", new Dictionary<string, object?>
+                            {
+                                ["reply"] = reply.Content,
+                            });
+                            if (!verify.Ok)
+                            {
+                                notes.Add("检索式改写未通过契约校验（" + DescribeVerifyIssues(verify) + "），使用原检索词。");
+                            }
+                            else if (!LiteratureSmartSearch.TryParseExpand(reply.Content, out var parsed))
+                            {
+                                notes.Add("模型返回的检索式无法解析，使用原检索词。");
+                            }
+                            else
+                            {
+                                plan = parsed;
+                                modelExpandUsed = true;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    notes.Add("检索式改写失败：" + ErrorMessage(ex));
+                }
+            }
+            else if (smart)
+            {
+                notes.Add("未配置可用的聊天模型或密钥：已使用本地关键词回退完成聚合与排序；到「模型与隐私」连接 TokenDance 后可启用 AI 改写与筛选。");
+            }
+
+            var queries = smart ? plan.Queries(query) : [query];
+            DiscoverQueriesText.Text = (modelExpandUsed ? "AI 改写检索式：" : "检索式：") + string.Join(" ｜ ", queries);
+            DiscoverQueriesText.Visibility = Visibility.Visible;
+
+            if (freeIds.Count > 0)
+            {
+                for (var i = 0; i < queries.Count; i++)
+                {
+                    var currentQuery = queries[i];
+                    DiscoverStatusText.Text = $"正在聚合检索 {freeIds.Count} 个免费来源（{i + 1}/{queries.Count}）：{currentQuery}…";
+                    var result = await CoreAsync(() => App.Core.SearchLiterature(currentQuery, freeIds, 12));
+                    rawFree.AddRange(result.Results);
+                    foreach (var report in result.Reports)
+                    {
+                        MergeDiscoverReport(freeReports, report);
+                    }
+                }
+            }
+
+            if (campusSelected.Count > 0)
+            {
+                try { _discoverSchool = await CoreAsync(() => App.Core.GetSelectedCampusSchool()); }
+                catch { /* keep previous selection */ }
+                UpdateDiscoverCampusSessionText();
+                DiscoverCampusOverlay.Visibility = Visibility.Visible;
+                var stopForAction = false;
+                for (var i = 0; i < campusSelected.Count; i++)
+                {
+                    var source = campusSelected[i];
+                    if (!_discoverSelectedCampus.Contains(source.Id)) continue;
+                    var campusQuery = source.Group is "chinese" or "channel"
+                        ? (string.IsNullOrWhiteSpace(plan.Chinese) ? query : plan.Chinese)
+                        : (string.IsNullOrWhiteSpace(plan.English) ? query : plan.English);
+                    DiscoverStatusText.Text = $"正在校园窗口自动检索 {source.Label}（{i + 1}/{campusSelected.Count}）…";
+                    var watch = Stopwatch.StartNew();
+                    CampusSourceSearchOutcome outcome;
+                    try
+                    {
+                        outcome = await DiscoverCampusOverlay.SearchSourceAsync(source, _discoverSchool, campusQuery, 8);
+                    }
+                    catch (Exception ex)
+                    {
+                        outcome = new CampusSourceSearchOutcome
+                        {
+                            SourceId = source.Id,
+                            Label = source.Label,
+                            Status = "error",
+                            Warning = ErrorMessage(ex),
+                        };
+                    }
+                    watch.Stop();
+                    if (outcome.Status == "ok")
+                    {
+                        rawCampus.AddRange(outcome.Records);
+                        campusReports.Add(new LiteratureSourceReport
+                        {
+                            Source = source.Id,
+                            Status = "ok",
+                            Count = outcome.Records.Count,
+                            Ms = watch.ElapsedMilliseconds,
+                        });
+                    }
+                    else if (outcome.Status == "action")
+                    {
+                        campusReports.Add(new LiteratureSourceReport
+                        {
+                            Source = source.Id,
+                            Status = "error",
+                            Count = 0,
+                            Ms = watch.ElapsedMilliseconds,
+                            Message = outcome.Warning,
+                        });
+                        DiscoverCampusSessionText.Text = outcome.Warning;
+                        stopForAction = true;
+                        break;
+                    }
+                    else
+                    {
+                        campusReports.Add(new LiteratureSourceReport
+                        {
+                            Source = source.Id,
+                            Status = outcome.Status == "empty" ? "empty" : "error",
+                            Count = 0,
+                            Ms = watch.ElapsedMilliseconds,
+                            Message = outcome.Warning,
+                        });
+                    }
+                }
+                if (!stopForAction)
+                {
+                    DiscoverCampusOverlay.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            var merged = LiteratureSmartSearch.MergeAndDedupe(rawFree.Concat(rawCampus));
+            var removed = rawFree.Count + rawCampus.Count - merged.Count;
+            var ranked = new List<RankedPaper>();
+            var summary = string.Empty;
+            if (merged.Count > 0)
+            {
+                if (smart && profile is not null)
+                {
+                    var candidates = LiteratureSmartSearch.HeuristicRank(query, merged)
+                        .Take(30)
+                        .Select(item => item.Record)
+                        .ToList();
+                    var rankInputs = new Dictionary<string, object?>
+                    {
+                        ["question"] = query,
+                        ["candidates"] = LiteratureSmartSearch.BuildRankCandidates(candidates, candidates.Count),
+                    };
+                    try
+                    {
+                        var prepared = await PrepareWorkflowTaskAsync("literature.rank", rankInputs);
+                        var budgetNote = await CheckDiscoverBudgetAsync();
+                        if (budgetNote is not null)
+                        {
+                            notes.Add(budgetNote + "，未调用模型排序。");
+                        }
+                        else if (!await ConfirmEgressAsync(
+                                     "AI 文献筛选排序",
+                                     profile,
+                                     $"{candidates.Count} 篇候选文献的标题与摘要（摘要已截断）",
+                                     prepared.Egress.TotalChars,
+                                     "只发送候选题录与摘要；不会发送 PDF 全文、校园登录状态或 Cookie。"))
+                        {
+                            notes.Add("已跳过模型排序，使用本地关键词排序。");
+                        }
+                        else
+                        {
+                            DiscoverStatusText.Text = $"正在让 {profile.Label} 分析 {candidates.Count} 篇候选文献…";
+                            var reply = await GatewayChatAsync(profile, prepared);
+                            await RecordUsageAsync("literature.rank", prepared, profile, reply.Usage, reply.ElapsedMilliseconds, reply.Success ? "ok" : "failed");
+                            if (!reply.Success)
+                            {
+                                notes.Add("模型排序失败：" + (reply.Error ?? "未知错误"));
+                            }
+                            else
+                            {
+                                var verify = await VerifyWorkflowTaskAsync("literature.rank", new Dictionary<string, object?>
+                                {
+                                    ["reply"] = reply.Content,
+                                    ["candidateCount"] = candidates.Count,
+                                });
+                                if (!verify.Ok)
+                                {
+                                    notes.Add("模型排序未通过契约校验（" + DescribeVerifyIssues(verify) + "）。");
+                                }
+                                else if (!LiteratureSmartSearch.TryParseRank(reply.Content, candidates.Count, out var rankPlan))
+                                {
+                                    notes.Add("模型排序结果无法解析。");
+                                }
+                                else
+                                {
+                                    ranked = LiteratureSmartSearch.ApplyRankPlan(query, candidates, rankPlan);
+                                    summary = rankPlan.Summary;
+                                    modelRankUsed = true;
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        notes.Add("模型排序失败：" + ErrorMessage(ex));
+                    }
+                    if (!modelRankUsed)
+                    {
+                        ranked = LiteratureSmartSearch.HeuristicRank(query, candidates);
+                        summary = "未调用模型完成筛选：已按本地关键词匹配排序。";
+                    }
+                }
+                else
+                {
+                    ranked = LiteratureSmartSearch.HeuristicRank(query, merged);
+                }
+            }
+
+            if (smart)
+            {
+                DiscoverAnalysisBorder.Visibility = Visibility.Visible;
+                if (modelRankUsed)
+                {
+                    DiscoverAnalysisText.Text = summary;
+                }
+                else if (modelExpandUsed)
+                {
+                    DiscoverAnalysisText.Text = "AI 已改写检索式；排序使用本地关键词回退（"
+                        + (notes.Count > 0 ? string.Join("；", notes.Distinct()) : "未启用模型筛选") + "）。";
+                }
+                else
+                {
+                    DiscoverAnalysisText.Text = "AI 自动分析未调用模型：已完成本地关键词聚合、去重与排序。"
+                        + (notes.Count > 0 ? " " + string.Join("；", notes.Distinct()) : string.Empty);
+                }
+            }
+
+            var reportLines = freeReports.Values
+                .Select(report => $"{DiscoverSourceLabel(report.Source)}：{DiscoverReportStatusLabel(report.Status)} {report.Count} 条 · {report.Ms} ms"
+                    + (string.IsNullOrWhiteSpace(report.Message) ? string.Empty : $"（{report.Message}）"))
+                .Concat(campusReports.Select(report =>
+                    $"{DiscoverSourceLabel(report.Source)}：{DiscoverReportStatusLabel(report.Status)} {report.Count} 条 · {report.Ms} ms"
+                    + (string.IsNullOrWhiteSpace(report.Message) ? string.Empty : $"（{report.Message}）")))
+                .ToList();
+            DiscoverReportsText.Text = reportLines.Count == 0 ? string.Empty : "来源报告\n" + string.Join("\n", reportLines);
+
+            var statusParts = new List<string>
+            {
+                $"返回 {ranked.Count} 篇（原始 {rawFree.Count + rawCampus.Count} 条，合并去重 {removed} 条）免费来源 {freeReports.Count} 个 · 校园数据库 {campusReports.Count} 个",
+            };
+            if (smart)
+            {
+                statusParts.Add(modelExpandUsed ? "AI 已改写检索式" : "检索式本地回退");
+                statusParts.Add(modelRankUsed ? "AI 已分析排序" : "排序本地回退");
+            }
+            if (notes.Count > 0)
+            {
+                statusParts.Add(string.Join("；", notes.Distinct()));
+            }
+            DiscoverStatusText.Text = string.Join(" · ", statusParts);
+
+            if (ranked.Count == 0)
+            {
+                DiscoverResultsPanel.Children.Add(Caption("没有命中记录。可以换一组更具体的术语，或勾选校园数据库并先完成校园网登录。"));
+                return;
+            }
+
+            foreach (var rankedPaper in ranked.Take(50))
+            {
+                var copy = rankedPaper.Record;
                 var body = new StackPanel { Spacing = 5 };
                 body.Children.Add(Txt(copy.Title, "SectionTitleTextStyle", selectable: true));
-                var meta = string.Join(" · ", new[] { string.Join(", ", copy.Authors.Take(4)), copy.Year?.ToString(CultureInfo.InvariantCulture), copy.Venue }
-                    .Where(s => !string.IsNullOrWhiteSpace(s)));
-                body.Children.Add(Caption(meta));
+                var metaParts = new List<string>();
+                if (smart) metaParts.Add($"匹配度 {rankedPaper.Score:0.00}");
+                metaParts.Add(DiscoverSourceLabel(copy.Source));
+                metaParts.AddRange(new[]
+                {
+                    string.Join(", ", copy.Authors.Take(4)),
+                    copy.Year?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                    copy.Venue ?? string.Empty,
+                }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                body.Children.Add(Caption(string.Join(" · ", metaParts)));
+                if (smart && !string.IsNullOrWhiteSpace(rankedPaper.Reason))
+                {
+                    body.Children.Add(Txt("分析：" + rankedPaper.Reason, "CaptionTextStyle", selectable: true));
+                }
                 if (!string.IsNullOrWhiteSpace(copy.Abstract))
+                {
                     body.Children.Add(Txt(Shorten(copy.Abstract, 360), "CaptionTextStyle", selectable: true));
+                }
                 body.Children.Add(ActionButton("收入课题", "SecondaryButtonStyle", async (_, _) =>
                 {
                     try
@@ -702,6 +1356,12 @@ public sealed partial class ResearchDeskPage : Page
         catch (Exception ex)
         {
             DiscoverStatusText.Text = "检索失败：" + ErrorMessage(ex);
+        }
+        finally
+        {
+            _discoverBusy = false;
+            DiscoverSearchButton.IsEnabled = true;
+            DiscoverSmartButton.IsEnabled = true;
         }
     }
 

@@ -90,6 +90,7 @@ public sealed partial class CampusBrowserView : UserControl
     private WebView2? _webView;
     private CampusOriginAllowlist _allowlist = CampusOriginAllowlist.Empty;
     private bool _sessionBusy;
+    private TaskCompletionSource<bool>? _pendingNavigation;
 
     private CoreWebView2? Core => _webView?.CoreWebView2;
 
@@ -162,6 +163,255 @@ public sealed partial class CampusBrowserView : UserControl
         {
             await LoadSchemasAsync();
         }
+    }
+
+    /// <summary>
+    /// Runs an automated campus search inside the isolated campus browser profile: open the
+    /// resolved WebVPN/catalogue URL, fill and submit the page's own search control when the URL is
+    /// entry-only, then extract visible bibliographic records through the shared bridge. Login
+    /// walls and CAPTCHA pages stop immediately and leave the visible window for the user; nothing
+    /// is bypassed and no record is fabricated.
+    /// </summary>
+    public async Task<CampusSourceSearchOutcome> SearchSourceAsync(
+        CampusSourceInfo source,
+        CampusSchoolSelection? school,
+        string query,
+        int limit = 10)
+    {
+        var outcome = new CampusSourceSearchOutcome
+        {
+            SourceId = source.Id,
+            Label = source.Label,
+        };
+        var target = LiteratureSmartSearch.BuildCampusTarget(source, school, query);
+        if (target is null)
+        {
+            outcome.Status = "error";
+            outcome.Warning = "该校园源没有可用的校园网入口；请先选择学校或改用系统浏览器。";
+            return outcome;
+        }
+
+        outcome.Url = target.Url;
+        var safeLimit = Math.Clamp(limit, 1, 50);
+        var allowlist = CampusOriginAllowlist.Build([source], school);
+        _pendingNavigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var navigation = _pendingNavigation;
+
+        await OpenAsync(
+            target.Label,
+            target.Url,
+            _projectId ?? string.Empty,
+            target.SourceId,
+            allowlist,
+            school?.Name);
+
+        if (!_webViewReady || Core is null)
+        {
+            outcome.Status = "error";
+            outcome.Warning = string.IsNullOrWhiteSpace(BrowserErrorText.Text)
+                ? "校园窗口尚未就绪，无法自动检索。"
+                : BrowserErrorText.Text;
+            return outcome;
+        }
+
+        if (BlockedBanner.Visibility == Visibility.Visible)
+        {
+            outcome.Status = "error";
+            outcome.Warning = "该校园源地址不在校园白名单内，已拦截。";
+            return outcome;
+        }
+
+        if (BrowserErrorBorder.Visibility == Visibility.Visible)
+        {
+            outcome.Status = "error";
+            outcome.Warning = string.IsNullOrWhiteSpace(BrowserErrorText.Text)
+                ? "校园窗口加载失败。"
+                : BrowserErrorText.Text;
+            return outcome;
+        }
+
+        if (navigation is not null)
+        {
+            var completed = await Task.WhenAny(navigation.Task, Task.Delay(30_000));
+            if (!ReferenceEquals(completed, navigation.Task))
+            {
+                outcome.Status = "error";
+                outcome.Warning = "页面加载超时；校园窗口已保留，可稍后手动提取或重试。";
+                return outcome;
+            }
+
+            if (!navigation.Task.Result)
+            {
+                outcome.Status = "error";
+                outcome.Warning = "页面加载失败；请检查校园网登录状态或稍后重试。";
+                return outcome;
+            }
+        }
+
+        await Task.Delay(900);
+
+        if (!target.EmbeddedQuery)
+        {
+            var submitted = false;
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                if (await ProbeNeedsUserActionAsync(outcome))
+                {
+                    return outcome;
+                }
+
+                var queryJson = JsonSerializer.Serialize(query.Trim());
+                var autoRaw = await ExecuteBridgeAsync("sciarkCampus.autoSearch(" + queryJson + ")");
+                if (autoRaw is not null)
+                {
+                    CampusAutoSearchResult? auto = null;
+                    try
+                    {
+                        auto = JsonSerializer.Deserialize<CampusAutoSearchResult>(autoRaw, JsonOptions);
+                    }
+                    catch (JsonException)
+                    {
+                        // A navigation may have replaced the document mid-call; retry below.
+                    }
+
+                    if (auto?.Submitted == true)
+                    {
+                        submitted = true;
+                        break;
+                    }
+
+                    switch (auto?.Reason)
+                    {
+                        case "login-wall":
+                            outcome.Status = "action";
+                            outcome.NeedsUserAction = true;
+                            outcome.Warning = "该来源停在登录页：请先在校园窗口完成学校登录，再重新检索。";
+                            return outcome;
+                        case "captcha":
+                            outcome.Status = "action";
+                            outcome.NeedsUserAction = true;
+                            outcome.Warning = "该来源出现验证码：请在校园窗口手动完成验证，再重新检索。";
+                            return outcome;
+                        case "empty-query":
+                            outcome.Status = "error";
+                            outcome.Warning = "检索词为空。";
+                            return outcome;
+                        case "no-search-input":
+                            await Task.Delay(900);
+                            continue;
+                        case "fill-failed":
+                        case "submit-failed":
+                            outcome.Status = "empty";
+                            outcome.Warning = "页面的检索框无法自动填写；校园窗口已保留，可手动检索后提取。";
+                            return outcome;
+                    }
+                }
+
+                await Task.Delay(800);
+            }
+
+            if (!submitted)
+            {
+                outcome.Status = "empty";
+                outcome.Warning = "没有在入口页找到可用的检索框；校园窗口已保留，可手动检索或改用系统浏览器。";
+                return outcome;
+            }
+
+            // Give the search page a moment to start its own navigation / AJAX results.
+            await Task.Delay(1_600);
+        }
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(target.NeedsAutoSearch ? 12 : 8);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(700);
+            var raw = await ExecuteBridgeAsync($"sciarkCampus.extract({safeLimit})");
+            if (raw is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                var result = JsonSerializer.Deserialize<CampusExtractResult>(raw, JsonOptions);
+                if (result is null || result.Records.Count == 0)
+                {
+                    continue;
+                }
+
+                outcome.Records = result.Records
+                    .Where(record => !string.IsNullOrWhiteSpace(record.Title))
+                    .Select(record => new PaperRecord
+                    {
+                        Title = record.Title.Trim(),
+                        Authors = record.Authors?
+                            .Where(author => !string.IsNullOrWhiteSpace(author))
+                            .Select(author => author.Trim())
+                            .ToList() ?? [],
+                        Year = record.Year is > 0 ? record.Year : null,
+                        Venue = record.Venue?.Trim() ?? string.Empty,
+                        Doi = string.IsNullOrWhiteSpace(record.Doi) ? null : record.Doi.Trim(),
+                        Abstract = record.Abstract?.Trim() ?? string.Empty,
+                        Url = string.IsNullOrWhiteSpace(record.Url) ? null : record.Url.Trim(),
+                        Source = source.Id,
+                    })
+                    .Take(safeLimit)
+                    .ToList();
+                if (outcome.Records.Count > 0)
+                {
+                    outcome.Status = "ok";
+                    return outcome;
+                }
+            }
+            catch (JsonException)
+            {
+                // The document may be mid-navigation; the next poll re-injects the bridge.
+            }
+        }
+
+        if (await ProbeNeedsUserActionAsync(outcome))
+        {
+            return outcome;
+        }
+
+        outcome.Status = "empty";
+        outcome.Warning = "结果页没有识别到文献条目（页面可能仍在加载或结构未适配）；校园窗口已保留，可手动提取。";
+        return outcome;
+    }
+
+    private async Task<bool> ProbeNeedsUserActionAsync(CampusSourceSearchOutcome outcome)
+    {
+        var probeRaw = await ExecuteBridgeAsync("sciarkCampus.probe()");
+        if (probeRaw is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var probe = JsonSerializer.Deserialize<CampusPageProbe>(probeRaw, JsonOptions);
+            if (probe?.LoginWall == true)
+            {
+                outcome.Status = "action";
+                outcome.NeedsUserAction = true;
+                outcome.Warning = "该来源停在登录页：请先在校园窗口完成学校登录，再重新检索。";
+                return true;
+            }
+
+            if (probe?.Captcha == true)
+            {
+                outcome.Status = "action";
+                outcome.NeedsUserAction = true;
+                outcome.Warning = "该来源出现验证码：请在校园窗口手动完成验证，再重新检索。";
+                return true;
+            }
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        return false;
     }
 
     private void OnCoreWebView2Initialized(WebView2 sender, CoreWebView2InitializedEventArgs args)
@@ -359,6 +609,9 @@ public sealed partial class CampusBrowserView : UserControl
         }
 
         UpdateHistoryButtons();
+        var pendingNavigation = _pendingNavigation;
+        _pendingNavigation = null;
+        pendingNavigation?.TrySetResult(args.IsSuccess);
         if (!args.IsSuccess)
         {
             ShowBrowserError($"页面加载失败（{args.WebErrorStatus}）。可点「重新加载」，或改用「系统浏览器」。");

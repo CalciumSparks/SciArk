@@ -37,6 +37,26 @@ public sealed class CampusSourceOpenEventArgs : EventArgs
     public string? School { get; }
 }
 
+/// <summary>Outcome of one automated campus source search in the isolated browser session.</summary>
+public sealed class CampusSourceSearchOutcome
+{
+    public string SourceId { get; set; } = string.Empty;
+
+    public string Label { get; set; } = string.Empty;
+
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>ok | empty | action | error</summary>
+    public string Status { get; set; } = "empty";
+
+    public string Warning { get; set; } = string.Empty;
+
+    /// <summary>True when the user must finish login/CAPTCHA in the visible campus window.</summary>
+    public bool NeedsUserAction { get; set; }
+
+    public List<PaperRecord> Records { get; set; } = [];
+}
+
 /// <summary>One row of the campus school picker (<c>campus.searchSchools</c>).</summary>
 public sealed class CampusSchoolRow
 {

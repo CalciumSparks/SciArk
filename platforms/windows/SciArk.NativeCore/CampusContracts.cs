@@ -216,6 +216,17 @@ public sealed class CampusExtractedRecord
     [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
 }
 
+/// <summary>Outcome of <c>window.sciarkCampus.autoSearch(query)</c> in the campus browser.</summary>
+public sealed class CampusAutoSearchResult
+{
+    [JsonPropertyName("submitted")] public bool Submitted { get; set; }
+
+    /// <summary>clicked | form-submit | enter-key | login-wall | captcha | no-search-input | ...</summary>
+    [JsonPropertyName("reason")] public string Reason { get; set; } = string.Empty;
+
+    [JsonPropertyName("selector")] public string? Selector { get; set; }
+}
+
 public sealed class CampusExtractResult
 {
     [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;

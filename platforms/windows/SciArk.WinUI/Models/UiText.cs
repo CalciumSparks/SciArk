@@ -84,6 +84,13 @@ public static class UiText
         "crossref" => "Crossref",
         "openalex" => "OpenAlex",
         "europepmc" => "Europe PMC",
+        "arxiv" => "arXiv",
+        "pubmed" => "PubMed",
+        "doaj" => "DOAJ",
+        "semanticscholar" => "Semantic Scholar",
+        "google-scholar" => "Google Scholar",
+        "google-research" => "Google Research",
+        "campus" => "校园数据库",
         "manual" => "手动添加",
         _ => string.IsNullOrWhiteSpace(source) ? "未知来源" : source
     };
@@ -182,7 +189,7 @@ public static class WorkspaceModules
     {
         new("00", "研究工作台", "Workbench", "查看课题档案，确认原生核心已接管项目存储。", string.Empty),
         new("01", "研究航图", "Voyage", "把研究问题拆成可执行的阶段、任务与里程碑。", "M2"),
-        new("02", "文献雷达", "Radar", "从 Crossref 与 OpenAlex 检索文献，选中后收入当前课题。", string.Empty),
+        new("02", "文献雷达", "Radar", "聚合检索 9 个免费学术来源与校园数据库，AI 可改写检索式并筛选排序，选中后收入当前课题。", string.Empty),
         new("03", "方案设计", "Design", "研究方法、抽样与分析策略的设计台。", "M2"),
         new("04", "数据工作台", "Data", "数据集、变量与清洗记录的统一入口。", "M3"),
         new("05", "图表工坊", "Atlas", "可复现的图表草稿与导出。", "M3"),

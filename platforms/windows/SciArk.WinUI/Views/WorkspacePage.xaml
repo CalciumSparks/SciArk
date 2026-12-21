@@ -494,7 +494,7 @@
                                 <TextBlock Style="{StaticResource BodyTextStyle}"
                                            MaxWidth="700"
                                            HorizontalAlignment="Left"
-                                           Text="检索由 NativeCore 调用 Crossref 与 OpenAlex：网络、去重与来源报告都在核心里完成，这一页只负责呈现与选择。" />
+                                           Text="检索由 NativeCore 聚合 9 个免费学术来源并合并去重，来源报告随结果返回；勾选校园数据库后可在隔离校园窗口登录与自动检索，这一页只负责呈现与选择。" />
                             </StackPanel>
 
                             <!-- search console -->
