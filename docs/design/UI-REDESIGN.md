@@ -44,7 +44,13 @@ SciArk 的核心承诺是「从问题到成稿，让每一步都能回到原文�
 | **super-anon-sci** 论文侦探与零幻觉引用门禁 | 双轨复核（数据/事实轨 + 逻辑/论证轨）；GRIM/GRIMMER/statcheck/表格算术/引文保真/中性措辞检查；**四条发现格式**：分级与原文锚点、客观证据、替代性良性解释、可操作核查建议；严禁指控性措辞；交付前必须过引用与中性 lint | 新增 06 复核站与核心 `review.run`：finding 固定含 `severity / anchor / observation / alternative / question`；数字溯源、断言状态、绝对化词、指控性措辞、局限讨论等 8 类确定性检查；界面只呈现「观察 / 可能的合理解释 / 建议核查」 |
 | **knowledge-workbench（知识工作台）** | 笔记、截图与文档归档；按来源检索原文；文件夹汇总；把选题任务分享出去并保留出处 | 强调「每个证据卡可回到来源段落」的来源徽标与定位；复核卡片以原文短摘录为锚点；后续扩展归档与汇总时沿用同一卡片语言 |
 | **zhishi（智识）** Windows 本地 AI 操作插件 | 安全边界默认拒绝、失败闭锁、目标漂移拦截、急停（双击 Esc）、操作后回读核验 | 副驾发送前逐次确认与停止生成保持显眼；复核明确标注「本地规则 · 不上传正文」；模型与隐私中的预算/密钥边界继续使用显式状态行 |
-| **adventure-x 画廊项目链接** | （页面受 JS 人机校验保护，未能读取；如补充摘要再纳入） | — |
+| **研序（hackathon-2026）** 协作与审阅状态 | 把审阅意见拆成可处置的状态（待处理 / 已解决 / 需补材料 / 误报），保留批注与分工 | 复核 finding 的 `disposition` 五态（待处理、已处理、需补材料、误报、无法核验）与每条备注；处置随课题持久化，重复复核不丢失进度 |
+| **PaperLens（研鉴）** 审阅报告与进度处置 | 审阅进度可视化、按类汇总、可导出的审阅报告 | `review.run` 的 `summary`（分类/处置计数、已复核条数、章节/段落/断言/证据读数）与复核页四项读数、筛选器、「复制核对清单」导出 |
+| **对个数（duigeshu）** 确定性重算与人工确认 | 不依赖模型的重算核验，结果只分「吻合 / 不一致 / 无法核验」，最终由人决定 | `review.run` 的确定性规则（本地、无模型、重复执行结果一致）；处置里的「无法核验」；界面只列观察与核查问题，绝不自动改写正文 |
+| **AgentFlow** 预览分区与确认差异 | 先给可审阅的 diff / 预览，再让用户确认改动，而不是直接落盘 | AI 建议继续只进「建议收件箱」并做保真校验；复核页不提供「自动修改」，每条发现都要人工选择处置 |
+| **PaperProbe-LabTrace（labcourt）** 实验记录与可追溯证据 | 证据与原文/实验步骤绑定，记录可回溯 | finding 的 `anchor`（章节键、章节名、段落序号、原文摘录）与 fingerprint 指纹；复核结果可重复定位到同一段原文 |
+| **LocalMind ResearchVault（hackflow-qingdao）** 引文保真与审计报告 | 引文与来源逐字核对、生成审计报告、本地优先 | 证据卡摘录与来源字面一致、来源变化即标记待复核；复核清单可复制为审计式文本报告 |
+| **adventure-x 画廊项目**（两个链接） | 页面受 JS 人机校验保护，未能读取；未绕过校验，如后续能获取摘要再纳入 | — |
 
 ---
 
@@ -167,7 +173,7 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 
 ## 6. 图标系统
 
-一套 24 × 24 栅格、1.8px 圆头描边的线性图标，两端共用同一份路径数据（单一来源：`platforms/shared/icons.json`）。Windows 由 `Styles/Icons.xaml` 的 `Geometry` 资源 + `PathIcon` 渲染；Android 由 `ui/theme/SciArkIcons.kt` 的 `ImageVector` 渲染。
+一套 24 × 24 栅格、1.8px 圆头描边的线性图标，两端共用同一份路径数据（单一来源：`platforms/shared/icons.json`）。Windows 由 `Styles/Icons.xaml` 的路径字符串资源 + `Controls/IconView.xaml.cs` 解析为 `PathGeometry` 渲染（WinUI 3 没有公开的 `Geometry.Parse`，故在控件内实现 `M L H V C Q A Z` 绝对命令子集解析并缓存）；Android 由 `ui/theme/SciArkIcons.kt` 的 `ImageVector` 渲染。
 
 | 名称 | 用途 | 说明 |
 | --- | --- | --- |
@@ -204,7 +210,7 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 
 | 步骤 | 名称 | 用户目标 | Windows 内容 | Android 内容 |
 | --- | --- | --- | --- | --- |
-| 01 | 案头 | 定题与进度 | 研究问题/摘要/阶段编辑、四项读数、下一步建议、证据读数 | 进度读数、档案编辑、下一步卡片 |
+| 01 | 案头 | 定题与进度 | 研究问题/摘要/阶段编辑、本地任务入口、六站步骤条、四项读数、下一步建议、证据读数 | 欢迎区、本地任务入口（`ResearchIntent`）、六站步骤条、四项读数、档案编辑、常用入口卡片 |
 | 02 | 发现 | 检索与收入 | Crossref/OpenAlex 检索、文献库 | 文献雷达、校园来源、PDF/RIS 导入（复用既有页面） |
 | 03 | 研读 | 段落与证据 | 段落检索、摘为证据、证据卡管理 | 索引状态、段落检索、证据卡 |
 | 04 | 综合 | 论证与裁决 | 证据矩阵、断言—证据连接确认/拒绝 | **新增**：断言连接确认/拒绝（桌面完成 AI 建议生成） |
@@ -238,7 +244,9 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
   232px 左栏                     内容                                  340px 副驾（默认折叠）
 ```
 
-- **左栏 232px**：顶部分区为项目卡（标记 + 项目标题 + 阶段徽标）；中部为「研究航线」五个导航按钮：左侧图标、编号 + 名称、右侧计数徽标（文献/证据/断言/修订数，由案头读数同步），当前项 `PrimarySoft` 底 + 3px `Primary` 左缘条 + `PrimaryDeep` 前景；底部为工具区（模型与隐私、工具与活动、返回项目库），分隔线上方显示版本号。
+- **左栏 232px**：顶部分区为品牌标记与项目卡（项目标题 + 阶段徽标 + 本地优先说明）；中部为「研究航线」六个导航按钮（01 案头 … 06 复核），每个按钮为左侧图标 + 名称 + 右侧编号，当前项 `PrimarySoft` 底 + `PrimaryDeep` 前景；底部为工具区（模型与隐私、工具与活动、返回启动页），分隔线上方显示版本号。
+- **案头任务入口**：顶部「今天想推进什么？」输入框 + 开始按钮 + 六个建议 chip，由本地关键词规则 `ResearchIntent`（不调用模型）映射到对应航线步骤；下方是六站「研究路线」步骤条，按项目阶段高亮当前步骤。未识别的输入给出诚实的本地提示与建议，不假装理解。
+- **快捷键**：`Ctrl+1…6` 切换 01–06 站，`Ctrl+Shift+C` 展开/收起副驾，`Ctrl+K` 聚焦案头任务入口，`Esc` 停止正在进行的副驾生成。
 - **内容区**：最大宽度 1080，左右 24 留白；页面头包含眉题、标题、说明三段式。
 - **副驾面板 340px**，默认折叠；展开时左栏收起为 0，保证正文宽度 ≥ 640。面板头部使用 Iris 标识与 `sparkle` 图标。
 - **全局**：当前导航项左缘条、计数徽标、步骤用 Beacons 只在「当前步骤编号」出现。
@@ -248,9 +256,9 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 - **顶栏**：左侧品牌标记（36dp），中间项目标题 + 一行元信息（`01 案头 · 阶段 文献`），右侧一个 `sliders` 图标按钮进入「模型与隐私」；次级页面（项目库/新建）保留返回箭头。
 - **底部导航**：五个目的地（案头/发现/研读/综合/成稿），每项 = 22dp 图标 + 11sp 标签；选中项使用 `PrimarySoft` 胶囊底 + `PrimaryDeep` 图标文字，未选中 `Muted`；不再使用「代码 + 字符」。
 - **副驾入口**：右下角 56dp 圆形按钮，`Primary` 底 + 白色 `sparkle` 图标（不再是「问」字），点击打开 Copilot 对话框。
-- **案头**：顶部欢迎区（眉题 + 项目标题 + 阶段），「研究航线」步骤条（五个节点：图标 + 名称 + 当前节点琥珀点），进度读数四宫格（文献/证据/论证/修订），档案编辑卡，下一步卡片（带图标与 chevron）。
-- **综合**：断言卡片列表：状态徽标（待确认 BeaconSoft / 已接受 MossSoft / 已拒绝 EmberSoft）、断言文本、证据关系、分数、接受/拒绝按钮；空状态引导回到研读。
-- **复核**：顶部说明「本地规则复核 · 不上传正文」与重新复核按钮；读数条（高优先待核查 / 建议澄清 / 细节备忘 / 已检查段落）；筛选用分段 chip；问题卡片；空状态「未发现需要核对的问题」；正文没有可复核文稿时给出「去成稿创建文稿」。
+- **案头**：顶部欢迎区（眉题 + 项目标题 + 阶段），本地任务入口（一句话输入框 + 建议 chip + `ResearchIntent` 本地路由），「研究航线」步骤条（六个节点：编号 + 名称，按阶段高亮），进度读数四宫格（文献/证据/断言/修订），档案编辑卡，下一步与常用入口卡片（发现/研读/综合/成稿/复核/模型）。
+- **综合**：四项读数（证据卡 / 断言连接 / 待确认 / 已接受）+ 断言卡片列表：状态徽标（待确认 BeaconSoft / 已接受 MossSoft / 已拒绝 EmberSoft）、断言文本、证据关系、分数、接受/拒绝按钮；空状态引导回到研读。
+- **复核**：顶部说明「本地规则复核 · 不上传正文」与重新复核按钮；四项读数（发现总数 / 高优先 / 已处置 / 待处理）+ 处置分布；筛选 chip（全部 / 高优先 / 待澄清 / 提示 / 待处理 / 需补材料）；发现卡片按「观察 / 可能的合理解释 / 建议核查的问题」三问结构呈现，附原文摘录锚点、五态处置 chip 与备注对话框；成稿页的「提交前复核」卡片与案头入口都可进入，全屏返回成稿。
 
 ### 7.5 复核（Review）：对生成的论文做提交前核查
 
@@ -283,6 +291,8 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 
 类型严格限于 `invalid_params`（缺少 projectId、参数未知字段）与 `not_found`（课题或文稿不存在）。复核不写数据库、不产生修订，重复执行结果一致（除 `checkedAt`）。协议细节见 `protocol/native-core-v1.md`「复核」一节。
 
+**处置 `review.decide`**：输入 `{ projectId, fingerprint, disposition, note? }`，其中 `disposition` ∈ `pending` / `resolved` / `needs_material` / `false_positive` / `cannot_verify`，`note` 最长 1000 字；按 `(project_id, fingerprint)` 幂等 upsert 到迁移 `003_review_decisions` 的 `review_decisions` 表。处置不会改写 finding 的确定性内容，只记录人的判断；再次 `review.run` 时按 fingerprint 合并回显。Windows 与 Android 均提供「复制/导出复核清单」，把当前发现与处置整理成可粘贴的审计式文本。
+
 **界面规则**：复核页只展示清单，不提供「自动修改」；每条卡片都保留三问结构（观察 / 合理解释 / 建议核查），底部说明「复核为确定性文本规则，不能替代同行评审或作者判断」。生成式 AI 相关复核（改写保真校验）仍留在成稿与副驾，使用 Iris 色，不混入本地规则复核。
 
 ### 7.4 启动页（Windows / Android）
@@ -300,8 +310,8 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 | 默认尺寸 | 1360 × 860 逻辑像素（1440×900 屏幕留出任务栏与边距） |
 | 最小尺寸 | 1080 × 720（左栏 232 + 正文 640 + 副驾折叠余量） |
 | 首次位置 | 主显示器工作区居中 |
-| 位置记忆 | `%LOCALAPPDATA%\SciArk\window-state.json`：`{ "x", "y", "width", "height" }`；启动时校验：宽高不小于最小值、窗口矩形与任一显示器工作区交集 ≥ 120×80，否则丢弃并回到默认居中；移动/缩放后 500ms 防抖写入，关闭时再写一次 |
-| 标题栏 | 44px 高，内容延伸到标题栏；左侧 22px 标记 + `SciArk` + 分隔线 + `科研方舟`；右侧系统按钮区保留 150px 拖拽留白 |
+| 位置记忆 | `%LOCALAPPDATA%\SciArk\window-state.json`：`{ "x", "y", "width", "height" }`；启动时校验：宽高不小于最小值、保存位置锚点（x+64, y+32）仍在某块显示器内，否则丢弃并回到默认居中；越界矩形钳制回工作区；移动/缩放后 650ms 防抖写入，关闭时再写一次；最大化/最小化状态不覆盖上次恢复矩形 |
+| 标题栏 | 44px 高，内容延伸到标题栏；左侧 22px 标记 + `SciArk` + 分隔线 + `科研方舟 · 子午线工作台`；右侧系统按钮区保留 150px 拖拽留白 |
 | 标题栏按钮 | 透明底；前景 `InkFaint`；悬停底 `SurfaceSunk`；按下底 `Line`；非活动前景 `Muted` |
 | 窗口图标 | `Assets/SciArk.ico`（16/32/48/64/256 px，品牌标记），输出到可执行文件目录 |
 
@@ -327,16 +337,26 @@ Android 侧窗口相关规格：状态栏透明、浅色图标；导航栏底色
 
 | 层 | 文件 | 改动 |
 | --- | --- | --- |
-| 共享图标源 | `platforms/shared/icons.json`、`scripts/gen-icons.mjs` | 24 栅格路径与生成器 |
-| 核心复核 | `core/sciark-core/src/review.rs`、`dispatch.rs`、`tests/review_v1.rs`、`protocol/native-core-v1.md` | `review.run` 确定性复核 RPC |
+| 共享图标源 | `platforms/shared/icons.json`、`scripts/gen-icons.mjs` | 24 栅格路径与生成器（Windows 字符串路径 + Android ImageVector） |
+| 核心复核 | `core/sciark-core/src/review.rs`、`dispatch.rs`、`workspace.rs`（迁移 `003_review_decisions`）、`tests/review_v1.rs`、`protocol/native-core-v1.md` | `review.run` / `review.decide` 确定性复核 RPC、处置存储与协议文档 |
 | Windows 主题 | `platforms/windows/SciArk.WinUI/Styles/Theme.xaml` | 新色值、旧键别名、框架控件 ThemeDictionaries |
-| Windows 控件 | `Styles/Controls.xaml`、`Styles/Icons.xaml`（生成）、`Controls/IconView.cs`、`Controls/BrandMark.xaml` | 圆角/字号刷新、图标与品牌标记控件 |
-| Windows 壳 | `MainWindow.xaml(.cs)`、`App.xaml` | 标题栏品牌、默认/最小尺寸、位置持久化、图标 |
-| Windows 启动页 | `Views/LaunchPage.xaml(.cs)` | 两栏布局、标记、文案 |
-| Windows 工作台 | `Views/ResearchDeskPage.xaml(.cs)` | 左栏航线导航 + 计数、头部、副驾面板、文案 |
+| Windows 控件 | `Styles/Controls.xaml`、`Styles/Icons.xaml`（生成）、`Controls/IconView.xaml(.cs)`、`Controls/BrandMark.xaml(.cs)`、`App.xaml` | 圆角/字号/发现卡样式、图标路径解析控件、品牌标记、图标字典合并 |
+| Windows 壳 | `MainWindow.xaml(.cs)` | 44px 标题栏品牌、1360×860 / 1080×720、位置持久化、标题栏配色 |
+| Windows 启动页 | `Views/LaunchPage.xaml` | 两栏布局、品牌标记与图标、文案 |
+| Windows 工作台 | `Views/ResearchDeskPage.xaml(.cs)`、`Models/ReviewModels.cs`、`Models/ResearchIntent.cs` | 232px 航线左栏、本地任务入口与步骤条、评审面板（统计/筛选/发现卡/处置/备注/清单）、快捷键、副驾面板 |
 | Android 主题 | `ui/theme/Color.kt`、`Theme.kt`、`Type.kt` | Meridian 色板与别名、圆角、字号 |
-| Android 图标 | `ui/theme/SciArkIcons.kt`（生成）、`components/SciArkComponents.kt` | ImageVector 图标、品牌标记、顶栏/导航组件 |
-| Android 航线 | `ui/companion/*`、`ui/launch/*` | 五站底部导航 + 综合页 + 复核页 + 模型入口迁移 + 启动页 |
+| Android 图标 | `ui/theme/SciArkIcons.kt`（生成）、`components/SciArkComponents.kt` | ImageVector 图标、品牌标记、MetricTile / QuickEntryCard / 顶栏与导航组件 |
+| Android 航线 | `ui/companion/*`、`ui/launch/*`、`data/WorkspaceContracts.kt`、`data/ProjectRepository.kt`、`data/CoreContract.kt`、`data/DemoCore.kt` | 六站研究路线与五站底部导航、案头任务入口（`ResearchIntent`）、综合页、复核页（DTO + 仓库调用 + 处置/备注）、模型入口迁移、启动页 |
 | Android 资源 | `res/values/colors.xml`、`themes.xml`、`drawable/ic_launcher_foreground.xml` | 启动背景、图标 |
+| 测试 | `core/sciark-core/tests/review_v1.rs`、`app/src/test/.../ReviewContractsTest.kt`、`ResearchIntentTest.kt` | 复核规则/处置/校验、Android 契约与本地路由单测 |
 
 兼容视图（`WorkspacePage`、`WritingCabinView` 等）不单独改版，它们引用同一批 token，随主题自动换肤。
+
+---
+
+## 11. 验证记录
+
+- **Rust 核心**（Fedora WSL：`cargo test --workspace --offline`、`cargo fmt --all -- --check`、`cargo clippy -p sciark-core --all-targets --offline -- -D warnings`）：通过；`review_v1` 4 项集成测试覆盖确定性规则、校验与处置。
+- **Windows**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` — 0 警告 / 0 错误。
+- **Android**：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 17）— 测试与构建通过。
+- **已知环境限制**：`platforms/windows/SciArk.WinUI/sciark_core.dll` 需要在带 Windows Rust 工具链的机器上重新构建后才能提供 `review.run` / `review.decide`；旧 DLL 下复核页会显示明确错误提示。两个 adventure-x 画廊项目页受 JS 人机校验保护，未做绕过读取。
