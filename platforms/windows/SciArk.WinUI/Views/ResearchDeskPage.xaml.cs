@@ -142,7 +142,7 @@ public sealed partial class ResearchDeskPage : Page
         ApplyProjectHeader();
         var initialCopilotColumn = RootGrid.ColumnDefinitions[2];
         initialCopilotColumn.Width = new GridLength(0);
-        CopilotToggleButton.Content = "展开副驾";
+        CopilotToggleButton.Content = "展开 Copilot";
         await LoadProfilesAsync();
         await SwitchToAsync("desk", flush: false, reload: true);
     }
@@ -364,7 +364,7 @@ public sealed partial class ResearchDeskPage : Page
         // At narrow effective widths the rail yields space to the copilot instead of squeezing
         // the working document to a few characters per line.
         railColumn.Width = new GridLength(collapsed ? 0 : 232);
-        CopilotToggleButton.Content = collapsed ? "收起副驾" : "展开副驾";
+        CopilotToggleButton.Content = collapsed ? "收起 Copilot" : "展开 Copilot";
     }
 
     private void OnCopilotClearClick(object sender, RoutedEventArgs e)
@@ -515,7 +515,7 @@ public sealed partial class ResearchDeskPage : Page
             AddNextAction("继续当前文稿", "write", $"最新文稿修订 {_projectRevisions.Max(item => item.Revision)}，所有改动可回看。");
             AddNextAction("提交前复核", "review", "用本地确定性规则检查引用、数字、中立表述与证据状态，再决定每条发现如何处置。");
         }
-        AddNextAction("让副驾综合当前证据", "desk", "在右侧输入问题；发送范围会在发送前单独确认。", () =>
+        AddNextAction("让 Copilot 综合当前证据", "desk", "在右侧输入问题；发送范围会在发送前单独确认。", () =>
         {
             CopilotInputBox.Text = "请基于课题中的证据，总结已有共识、相互矛盾之处与仍然缺少的证据。每条结论必须标注来源。";
             CopilotInputBox.Focus(FocusState.Programmatic);
@@ -1629,7 +1629,7 @@ public sealed partial class ResearchDeskPage : Page
             }
             SynthesizeMatrixPanel.Children.Add(Card(body));
         }
-        RenderClaimsPanel(SynthesizeClaimsPanel, "还没有断言—证据连接。在「成稿」用副驾审阅一个段落，或让模型提出候选连接。");
+        RenderClaimsPanel(SynthesizeClaimsPanel, "还没有断言—证据连接。在「成稿」用 Copilot 审阅一个段落，或让模型提出候选连接。");
     }
 
     private void RenderWriteClaims()
@@ -2104,7 +2104,7 @@ public sealed partial class ResearchDeskPage : Page
         WriteSuggestionsPanel.Children.Clear();
         if (_suggestions.Count == 0)
         {
-            WriteSuggestionsPanel.Children.Add(Caption("没有待处理建议。可在编辑框里把光标放到某个段落后，点「把当前段交给副驾审阅」。"));
+            WriteSuggestionsPanel.Children.Add(Caption("没有待处理建议。可在编辑框里把光标放到某个段落后，点「把当前段交给 Copilot 审阅」。"));
             return;
         }
         foreach (var suggestion in _suggestions)
@@ -2398,7 +2398,7 @@ public sealed partial class ResearchDeskPage : Page
                     return;
                 }
                 await LoadProfilesAsync();
-                dialogStatus.Text = $"TokenDance 已连接！配置「{saved.Profile.Label}」的密钥已使用 DPAPI 保存；回到课题后在右侧「证据副驾」选择它即可使用。";
+                dialogStatus.Text = $"TokenDance 已连接！配置「{saved.Profile.Label}」的密钥已使用 DPAPI 保存；回到课题后在右侧「证据 Copilot」选择它即可使用。";
             }
             catch (Exception ex)
             {
@@ -2444,7 +2444,7 @@ public sealed partial class ResearchDeskPage : Page
                 captionBlock("第一次连接 TokenDance？三步完成"),
                 Caption("① 保持「用途：聊天模型（TokenDance）」与「传输：TokenDance 网关」，配置名称默认 TokenDance 即可。"),
                 Caption("② 点击「连接 TokenDance 账户」——会自动保存聊天配置并打开浏览器授权；也可以先点「保存聊天配置」。"),
-                Caption("③ 在浏览器确认授权后回到 SciArk；下方「已有配置」会显示「已保存密钥」，到课题右侧「证据副驾」选择它即可提问。"),
+                Caption("③ 在浏览器确认授权后回到 SciArk；下方「已有配置」会显示「已保存密钥」，到课题右侧「证据 Copilot」选择它即可提问。"),
             }
         };
         var content = new StackPanel
@@ -2468,7 +2468,7 @@ public sealed partial class ResearchDeskPage : Page
                 existingPanel,
                 Caption("TokenDance OAuth · S256 PKCE · X-App-URL 归因 · 密钥仅由 Windows DPAPI 保管"),
                 new Border { Style = St("DividerBorderStyle") },
-                captionBlock("副驾预算"),
+                captionBlock("Copilot 预算"),
                 captionBlock("每日 Token 预算（0 = 不限制）"), budgetBox, saveBudgetButton, budgetStatus,
                 new Border { Style = St("DividerBorderStyle") },
                 captionBlock("本地 ONNX 模型包（可选 · 嵌入检索）"),
@@ -2496,17 +2496,17 @@ public sealed partial class ResearchDeskPage : Page
             Width = 480,
             Children =
             {
-                Txt("按下面的顺序，约 3 分钟就能从空课题走到可用的证据副驾。", "BodyTextStyle"),
+                Txt("按下面的顺序，约 3 分钟就能从空课题走到可用的证据 Copilot。", "BodyTextStyle"),
                 captionBlock("01 新建课题"),
                 Caption("在启动页点击「新建课题」，填写标题和研究问题即可；所有内容保存在本机。也可以打开已有的 .sciarkproj 文件。"),
                 captionBlock("02 收入文献并摘录证据"),
-                Caption("在左侧「02 发现」检索并收入文献；到「03 研读」检索原文段落，把需要的句子存为证据卡。证据副驾只引用这些本机材料。"),
+                Caption("在左侧「02 发现」检索并收入文献；到「03 研读」检索原文段落，把需要的句子存为证据卡。证据 Copilot 只引用这些本机材料。"),
                 captionBlock("03 连接 TokenDance 账户（AI 功能）"),
                 Caption("点击左侧或右上角的「模型与隐私」。新手直接用默认值即可：配置名称 TokenDance、用途「聊天模型（TokenDance）」、传输「TokenDance 网关」、模型 deepseek-flash-latest。"),
                 Caption("然后点击「连接 TokenDance 账户」：SciArk 会自动保存这套聊天配置并打开浏览器；在 TokenDance 页面确认授权后回到 SciArk，「已有配置」会显示「已保存密钥」。也可以先点「保存聊天配置」再连接。"),
                 Caption("如果想完全离线，可在「模型与隐私」中安装本地 ONNX 嵌入模型包；或在本地模型包安装后新建嵌入配置。"),
-                captionBlock("04 使用证据副驾"),
-                Caption("回到课题，在右侧「证据副驾」选择刚连接的聊天配置。可以「检索证据并回答」「审阅当前段」或「逐句精讲」。每次发送前都会显示主机、模型和发送范围，由你确认：正文中的邮箱、手机号、证件号和 IP 会先在本机脱敏。"),
+                captionBlock("04 使用证据 Copilot"),
+                Caption("回到课题，在右侧「证据 Copilot」选择刚连接的聊天配置。可以「检索证据并回答」「审阅当前段」或「逐句精讲」。每次发送前都会显示主机、模型和发送范围，由你确认：正文中的邮箱、手机号、证件号和 IP 会先在本机脱敏。"),
                 captionBlock("05 综合、成稿与复核"),
                 Caption("在「04 综合」确认断言—证据连接；在「05 成稿」编辑结构化章节，修订会自动保存；在「06 复核」运行本地规则检查。AI 的建议只会进入「建议收件箱」，不会直接改稿。"),
                 captionBlock("遇到问题"),
@@ -2787,7 +2787,7 @@ public sealed partial class ResearchDeskPage : Page
         }
         catch (Exception ex)
         {
-            CopilotStatusText.Text = "副驾请求失败：" + ErrorMessage(ex);
+            CopilotStatusText.Text = "Copilot 请求失败：" + ErrorMessage(ex);
         }
         finally
         {

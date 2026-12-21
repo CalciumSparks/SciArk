@@ -268,7 +268,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                 ) {
                     Icon(
                         imageVector = SciArkIcons.Sparkle,
-                        contentDescription = "证据副驾",
+                        contentDescription = "证据 Copilot",
                         tint = SurfaceRaised,
                     )
                 }

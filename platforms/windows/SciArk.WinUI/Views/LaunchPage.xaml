@@ -171,9 +171,9 @@
                                 </Border>
                                 <Border Grid.Column="2" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
                                     <StackPanel Spacing="4">
-                                        <TextBlock Text="03 · 使用证据副驾" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Text="03 · 使用证据 Copilot" Style="{StaticResource FormLabelTextStyle}" />
                                         <TextBlock Style="{StaticResource CaptionTextStyle}"
-                                                   Text="回到课题，在右侧「证据副驾」选择聊天配置，即可检索证据并回答、审阅当前段或逐句精讲；发送前会确认范围并本地脱敏。" />
+                                                   Text="回到课题，在右侧「证据 Copilot」选择聊天配置，即可检索证据并回答、审阅当前段或逐句精讲；发送前会确认范围并本地脱敏。" />
                                     </StackPanel>
                                 </Border>
                             </Grid>

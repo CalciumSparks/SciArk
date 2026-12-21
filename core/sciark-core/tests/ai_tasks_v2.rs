@@ -99,7 +99,7 @@ fn prepare_answer_bounds_evidence_and_never_drops_fences() {
     assert!(messages[0]["content"]
         .as_str()
         .unwrap()
-        .contains("证据副驾"));
+        .contains("证据 Copilot"));
     let user = messages[1]["content"].as_str().unwrap();
     assert!(user.contains("<evidence>") && user.contains("</evidence>"));
     assert!(user.contains("[P1]") && user.contains("passage-0"));

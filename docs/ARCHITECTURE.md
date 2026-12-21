@@ -30,12 +30,12 @@ SQLite (+ backups/)
 ## 客户端
 
 ### Windows
-- 新入口 `Views/ResearchDeskPage.xaml`：左侧五空间导航，默认折叠副驾（窄 DPI 下让出空间），展开时收起左栏。包含案头、发现、研读、综合、成稿与证据副驾。
+- 新入口 `Views/ResearchDeskPage.xaml`：左侧五空间导航，默认折叠 Copilot（窄 DPI 下让出空间），展开时收起左栏。包含案头、发现、研读、综合、成稿与证据 Copilot。
 - `Models/ResearchDeskModels.cs`：新 RPC 的 UI 侧 DTO，显式 camelCase 映射。
 - `platforms/windows/SciArk.NativeCore/ModelGateway.cs`：OpenAI 兼容 chat/embeddings；禁用重定向、响应 2/16 MiB 上限、超时/取消、HTTPS 策略、错误不泄露密钥/响应体。
-- `ModelGateway.ChatStreamAsync`：SSE `stream:true` 流式聊天，逐 delta 回调、总字节与内容长度上限、调用方取消/超时、拒绝非 2xx/重定向；副驾回答用 `ai.tasks.prepare` 的共享提示词，流式显示并可在生成中停止，停止后保留部分文本且不标记为已校验；完成后调用 `ai.verify` 验证 `[P#]` 引用。
+- `ModelGateway.ChatStreamAsync`：SSE `stream:true` 流式聊天，逐 delta 回调、总字节与内容长度上限、调用方取消/超时、拒绝非 2xx/重定向；Copilot 回答用 `ai.tasks.prepare` 的共享提示词，流式显示并可在生成中停止，停止后保留部分文本且不标记为已校验；完成后调用 `ai.verify` 验证 `[P#]` 引用。
 - `ModelKeyVault.cs`：DPAPI CurrentUser，文件名/熵绑定 `profileId + origin`；支持 `SCIARK_MODEL_KEY_DIR` 显式覆盖用于受限环境/测试。
-- 成稿用 `document.patchSection` 单节自动保存（标题变化则整篇 CAS 保存）；冲突保留文本并显示「重新载入」；采纳建议前先冲刷未保存修改，并从核心重载。副驾改写有数字/引文/URL/否定词保真提示与拦截，只写「AI 建议收件箱」。
+- 成稿用 `document.patchSection` 单节自动保存（标题变化则整篇 CAS 保存）；冲突保留文本并显示「重新载入」；采纳建议前先冲刷未保存修改，并从核心重载。Copilot 改写有数字/引文/URL/否定词保真提示与拦截，只写「AI 建议收件箱」。
 - 成稿与研读的换行在客户端保存前归一化为 LF；dirty 判定在规范化空间比较，避免 WinUI TextBox 的 CR 换行导致保存成功后仍停留未保存状态。
 - 旧 `WorkspacePage` 等文件仍留在工程以保持兼容构建，但启动页只导航到 `ResearchDeskPage`；旧模块不再作为产品主流程。
 
@@ -43,12 +43,12 @@ SQLite (+ backups/)
 - 新入口 `ui/companion/` 采用 5 个底部目的地（案头/发现/研读/成稿/模型与设置）；旧 13 模块 `WorkspaceScreen` 不再路由。
 - 数据层新增 `WorkspaceContracts.kt` 及 Repository/CoreContract 方法；拆分/补充项目会话代际、请求 token、范围化状态重置、离开/恢复前冲刷、限大小离主线程导入。
 - `EndpointPolicy`、`AiClient` 响应大小上限与 HTTPS 策略、按 `profileId+origin` 绑定的 Keystore 密钥；模型配置 CRUD 与预设。
-- Android 副驾（`ui/companion/CopilotDialog.kt`、`CompanionViewModel.kt`、`data/AiTasks.kt`、`data/AiUsage.kt`、`AiClient.kt`）：问答经 `search.query` 后调用核心 `ai.tasks.prepare` 获取版本化消息、温度/token 上限与 egress；确认前读取 `ai.usage.summary` 检查本地自然日预算，超限则不调用模型并关闭确认框；确认发送后用 `AiClient.chatStream` 读取 SSE（`stream:true`、`stream_options.include_usage=true`、`data:` 帧末帧 `usage`、`[DONE]`、字节上限、协程取消断开连接），逐 delta 更新状态并支持 `stopCopilot()` 取消任务、保留部分文本并标注未完成引用校验；完成后调用 `ai.verify` 校验证据编号引用，并以不可取消方式调用 `ai.usage.record` 记账（失败只显示备注不覆盖回答/停止状态）。
+- Android Copilot（`ui/companion/CopilotDialog.kt`、`CompanionViewModel.kt`、`data/AiTasks.kt`、`data/AiUsage.kt`、`AiClient.kt`）：问答经 `search.query` 后调用核心 `ai.tasks.prepare` 获取版本化消息、温度/token 上限与 egress；确认前读取 `ai.usage.summary` 检查本地自然日预算，超限则不调用模型并关闭确认框；确认发送后用 `AiClient.chatStream` 读取 SSE（`stream:true`、`stream_options.include_usage=true`、`data:` 帧末帧 `usage`、`[DONE]`、字节上限、协程取消断开连接），逐 delta 更新状态并支持 `stopCopilot()` 取消任务、保留部分文本并标注未完成引用校验；完成后调用 `ai.verify` 校验证据编号引用，并以不可取消方式调用 `ai.usage.record` 记账（失败只显示备注不覆盖回答/停止状态）。
 - `LocalModelPacks.cs`（NativeCore）：本地模型包目录/安装/校验与 ONNX 推理。当前目录含 `multilingual-e5-small-qint8`（来源 `intfloat/multilingual-e5-small` 固定修订 `614241f622f53c4eeff9890bdc4f31cfecc418b3`，MIT，384 维）；文件清单 5 项（config.json 653 / tokenizer_config.json 443 / special_tokens_map.json 167 / tokenizer.json 17,082,730 / model_qint8_avx512_vnni.onnx 118,346,824 字节，合计 135,430,817）逐一锁定 SHA-256。下载流式写入 `.part` 并同步哈希，符合大小与哈希后才原子改名；全部完成写 `pack-manifest.json`。`VerifyPack` 重新哈希并报告损坏文件；`DeletePack` 仅允许受管根目录内删除并卸载运行时；`ImportFromDirectory` 支持离线导入且仍校验哈希。`ModelGateway.EmbedAsync` 在 `transport=local-onnx` 时不需要密钥，调用 `LocalModelPacks.Embed`：`tokenizer.json` 的 XLM-R SentencePiece（BOS 0 / EOS 2，512 token 截断）→ ONNX `last_hidden_state` → 对序列做 mean pooling → L2 归一化。目录默认 `%LOCALAPPDATA%\SciArk\model-packs`，可用 `SCIARK_MODEL_PACK_DIR` 覆盖。模型文件按需下载，不随仓库或安装包分发。
 - 保留校园浏览器、文献雷达、PDF 预览/标注、原生 PDF 排版等既有入口作为伴侣能力；长文、本地大模型与本地重排/版面不在 Android 主流程。
 
 ## 已知边界
 
-- 本地 ONNX 模型包及模型下载/许可验证、CNN 版面检测与 RNN 节奏预测本版未交付；window 副驾可使用 OpenAI 兼容嵌入端点（含本机 Ollama 等）完成语义检索，断网时回退词法检索。
+- 本地 ONNX 模型包及模型下载/许可验证、CNN 版面检测与 RNN 节奏预测本版未交付；window Copilot 可使用 OpenAI 兼容嵌入端点（含本机 Ollama 等）完成语义检索，断网时回退词法检索。
 - 旧 v1 的 `literature.search`、`vcs.*`、update 检查仍是核心中的兼容代码，不是新流程；新的模型/网络/进程逻辑不放入核心。
 - Windows 未做安装包重打；当前验证为 Debug 构建、Probe 与真实窗口手动流程。Android 未运行模拟器/仪器化测试，仅 JVM 测试 + debug APK 构建。

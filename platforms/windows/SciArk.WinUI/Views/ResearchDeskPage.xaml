@@ -166,7 +166,7 @@
                                 <TextBlock Text="模型与隐私" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="CopilotToggleButton" Content="收起副驾" Click="OnCopilotToggleClick"
+                        <Button x:Name="CopilotToggleButton" Content="收起 Copilot" Click="OnCopilotToggleClick"
                                 Style="{StaticResource SecondaryButtonStyle}" />
                     </StackPanel>
                 </Grid>
@@ -498,7 +498,7 @@
                                                 Style="{StaticResource SecondaryButtonStyle}">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <controls:IconView Kind="sparkle" IconSize="15" Tint="{StaticResource IrisBrush}" VerticalAlignment="Center" />
-                                                <TextBlock Text="把当前段交给副驾审阅" VerticalAlignment="Center" />
+                                                <TextBlock Text="把当前段交给 Copilot 审阅" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
                                         <Button Tag="review" Click="OnNavClick"
@@ -653,7 +653,7 @@
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <controls:IconView Kind="sparkle" IconSize="16" Tint="{StaticResource IrisBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="证据副驾" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                            <TextBlock Text="证据 Copilot" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
                             <Border Background="{StaticResource IrisSoftBrush}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
                                 <TextBlock Text="AI 辅助" FontSize="10.5" FontWeight="SemiBold"
                                            Foreground="{StaticResource IrisDeepBrush}" />
@@ -673,7 +673,7 @@
                     <StackPanel Spacing="12">
                         <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="副驾做什么" Style="{StaticResource FormLabelTextStyle}" />
+                                <TextBlock Text="Copilot 做什么" Style="{StaticResource FormLabelTextStyle}" />
                                 <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
                                            Text="• 检索证据并回答：只基于课题里命中的段落作答，并显示发送范围。&#x0a;• 审阅当前段：把当前段落与候选证据交给模型，返回一条修改建议，不直接改稿。&#x0a;• 写操作一律进入「建议收件箱」，由你逐条采纳。" />
                             </StackPanel>
@@ -705,7 +705,7 @@
                             </StackPanel>
                         </Button>
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="清除副驾输出" Click="OnCopilotClearClick" Style="{StaticResource GhostButtonStyle}"
+                            <Button Content="清除 Copilot 输出" Click="OnCopilotClearClick" Style="{StaticResource GhostButtonStyle}"
                                     HorizontalAlignment="Left" />
                             <Button x:Name="CopilotStopButton" Content="停止生成" Click="OnCopilotStopClick"
                                     Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed" />
