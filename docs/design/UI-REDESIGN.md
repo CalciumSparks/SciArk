@@ -36,6 +36,16 @@ SciArk 的核心承诺是「从问题到成稿，让每一步都能回到原文�
 | 手机端是「随身读与记」 | Android 把「研读」作为核心动作：检索段落 → 摘为证据 → 补充笔记；底部固定五站航线；副驾 FAB 使用 `sparkle` 图标；重活（长文生成、编译、计算）明确标注「在 Windows 完成」 |
 | 可信的本地性说明 | 启动页与页脚用一句学术化的本地优先说明（「课题库保存在本机，由共享内核读写」），替代内核与契约术语 |
 
+### 1.2 参考项目与借鉴
+
+| 参考 | 借鉴的创意 | 在本设计中的落点 |
+| --- | --- | --- |
+| **ResearchTrace（研迹）** 本地优先科研工作台 | 首页即任务入口（「输入你想做的」+ 常用入口 + 真实文献库读数）；文献搜索/资源库/分析分站；精读的「论文概览 · 批注 · 笔记 · 问答」；来源与核验状态诚实标注（待补证、仅摘要支持、待人工核对）；一键全流程与阶段进度 | 案头改为研究入口：研究问题置顶、研究航线步骤条、读数卡与「下一步」常用入口；文献结果用紧凑参考文献行并标注来源/年份；复核与证据状态使用明确的中文溯源标签（有效/待复核/待确认/已接受/已拒绝） |
+| **super-anon-sci** 论文侦探与零幻觉引用门禁 | 双轨复核（数据/事实轨 + 逻辑/论证轨）；GRIM/GRIMMER/statcheck/表格算术/引文保真/中性措辞检查；**四条发现格式**：分级与原文锚点、客观证据、替代性良性解释、可操作核查建议；严禁指控性措辞；交付前必须过引用与中性 lint | 新增 06 复核站与核心 `review.run`：finding 固定含 `severity / anchor / observation / alternative / question`；数字溯源、断言状态、绝对化词、指控性措辞、局限讨论等 8 类确定性检查；界面只呈现「观察 / 可能的合理解释 / 建议核查」 |
+| **knowledge-workbench（知识工作台）** | 笔记、截图与文档归档；按来源检索原文；文件夹汇总；把选题任务分享出去并保留出处 | 强调「每个证据卡可回到来源段落」的来源徽标与定位；复核卡片以原文短摘录为锚点；后续扩展归档与汇总时沿用同一卡片语言 |
+| **zhishi（智识）** Windows 本地 AI 操作插件 | 安全边界默认拒绝、失败闭锁、目标漂移拦截、急停（双击 Esc）、操作后回读核验 | 副驾发送前逐次确认与停止生成保持显眼；复核明确标注「本地规则 · 不上传正文」；模型与隐私中的预算/密钥边界继续使用显式状态行 |
+| **adventure-x 画廊项目链接** | （页面受 JS 人机校验保护，未能读取；如补充摘要再纳入） | — |
+
 ---
 
 ## 2. 品牌标记（Mark）
@@ -176,11 +186,12 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 | `add` | 新建、添加章节 | 加号 |
 | `close` | 关闭弹层 | 叉号 |
 | `check` | 确认、已通过 | 对勾 |
+| `review` | 06 复核、提交前检查 | 文稿 + 对勾 |
 | `alert` | 警告、核心缺失 | 三角感叹号 |
 | `history` | 修订、时间线 | 时钟回环 |
 | `quote` | 证据卡 | 引号 |
 | `stop` | 停止生成 | 实心方块 |
-| `tools` | 工具与活动 | 扳手与螺丝刀交叉的简化形 |
+| `beaker` | 工具与活动 | 实验烧瓶（科研语境替代扳手） |
 | `send` | 发送、收入 | 纸飞机 |
 
 规则：描边图标不使用实心填充（`stop`、记号内点除外）；同一按钮内图标与文字间距 6–8px；图标继承文字前景色；禁止再用 Unicode 字符充当图标。
@@ -197,11 +208,12 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 | 02 | 发现 | 检索与收入 | Crossref/OpenAlex 检索、文献库 | 文献雷达、校园来源、PDF/RIS 导入（复用既有页面） |
 | 03 | 研读 | 段落与证据 | 段落检索、摘为证据、证据卡管理 | 索引状态、段落检索、证据卡 |
 | 04 | 综合 | 论证与裁决 | 证据矩阵、断言—证据连接确认/拒绝 | **新增**：断言连接确认/拒绝（桌面完成 AI 建议生成） |
-| 05 | 成稿 | 写作与修订 | 结构化章节、自动保存、AI 建议收件箱、修订时间线 | 结构化章节编辑、建议处理、断言裁决、修订恢复 |
+| 05 | 成稿 | 写作与修订 | 结构化章节、自动保存、AI 建议收件箱、修订时间线 | 结构化章节编辑、建议处理、修订恢复 |
+| 06 | 复核 | 提交前核查 | 文稿复核：证据支撑、数字溯源、断言状态、绝对化表述、客观中性、局限讨论；问题卡片与导出式「复核清单」 | 同一套 `review.run` 核心规则的复核页（从成稿或案头的「提交前复核」进入，全屏返回成稿） |
 | 工具 | 模型与隐私 | 模型配置、密钥、Token 预算、数据目录 | 左栏底部工具按钮 + 头部快捷入口 | 顶栏右侧滑杆图标 / 案头「连接模型」卡片（不再占底部标签） |
 | 工具 | 工具与活动 | 计算任务、Git、长文、诊断等桌面工具 | 左栏底部工具按钮 | 不提供（重活留在 Windows） |
 
-**设计意图**：模型配置是低频维护性的工具，不应和「案头/发现/研读/综合/成稿」这些每天使用的研究步骤并列在底部导航里。Android 因此把第 4 个底部位置还原给「综合」，把「模型与隐私」移到顶栏图标和案头入口；这样两端的底部/侧边导航拥有相同的五个目的地。
+**设计意图**：模型配置是低频维护性的工具，不应和「案头/发现/研读/综合/成稿」这些每天使用的研究步骤并列在底部导航里。Android 因此把第 4 个底部位置还原给「综合」，把「模型与隐私」移到顶栏图标和案头入口；这样两端的底部/侧边导航拥有相同的五个日常目的地。Windows 左栏显示完整的六站航线（含 06 复核），Android 因底部导航最多五个目的地，把「复核」作为成稿与案头都可达的提交前流程页，编号仍为 06。
 
 ### 7.2 Windows 布局
 
@@ -238,6 +250,40 @@ Android 自适应图标（`ic_launcher_foreground.xml`）把上述比例放大�
 - **副驾入口**：右下角 56dp 圆形按钮，`Primary` 底 + 白色 `sparkle` 图标（不再是「问」字），点击打开 Copilot 对话框。
 - **案头**：顶部欢迎区（眉题 + 项目标题 + 阶段），「研究航线」步骤条（五个节点：图标 + 名称 + 当前节点琥珀点），进度读数四宫格（文献/证据/论证/修订），档案编辑卡，下一步卡片（带图标与 chevron）。
 - **综合**：断言卡片列表：状态徽标（待确认 BeaconSoft / 已接受 MossSoft / 已拒绝 EmberSoft）、断言文本、证据关系、分数、接受/拒绝按钮；空状态引导回到研读。
+- **复核**：顶部说明「本地规则复核 · 不上传正文」与重新复核按钮；读数条（高优先待核查 / 建议澄清 / 细节备忘 / 已检查段落）；筛选用分段 chip；问题卡片；空状态「未发现需要核对的问题」；正文没有可复核文稿时给出「去成稿创建文稿」。
+
+### 7.5 复核（Review）：对生成的论文做提交前核查
+
+复核是 06 站，回答「这篇由我（或 AI）生成的稿子，哪些地方需要我回去核对原文」。它借鉴 super-anon-sci 的双轨审查思路，全部在本地由核心确定性执行（不调用模型、不上传文本），沿用其**客观中性**铁律：只陈述可核验的观察，不指控作者，不给出「造假/抄袭」类结论。
+
+**核心 RPC `review.run`**：输入 `{ projectId, draftId? }`（缺省取最近文稿），输出 `{ schema: "sciark-review@1", projectId, draftId, checkedAt, summary, findings[] }`。每条 finding 固定包含：
+
+| 字段 | 含义 | 界面呈现 |
+| --- | --- | --- |
+| `severity` | `high` / `clarify` / `note` | 徽标：`高优先待核查`（EmberSoft/Ember）、`建议澄清`（BeaconSoft/BeaconDeep）、`细节备忘`（SurfaceAlt/InkFaint） |
+| `category` | `citation` / `statistics` / `logic` / `language` / `structure` | 分类 chip + 图标 |
+| `title` | 一句话问题类型 | 卡片标题 |
+| `anchor` | `{ sectionKey, sectionTitle, paragraphIndex, snippet }`（`paragraphIndex = -1` 表示不锚定到段落） | 眉题：`章节名 · ¶段落` + 等宽摘录 |
+| `observation` | **客观复核证据**：确定性检查到的文本事实（引用的词、数字、状态） | 「观察」字段 |
+| `alternative` | **替代性良性解释**：不涉及不端行为的合理解释 | 「可能的合理解释」字段 |
+| `question` | **可操作的核查建议 / 给作者的澄清问题** | 「建议核查」字段 |
+
+**确定性检查项（v1）**：
+
+| 检查 | category | 默认 severity | 说明 |
+| --- | --- | --- | --- |
+| 数字与统计表述无证据来源 | statistics | clarify | 段落含百分比、小数、`p<.05` 类统计量、`n =`、`倍` 等定量 token，但归并后的 token 未出现在任何有效证据卡摘录中 |
+| 事实/因果表述未连接证据 | citation | clarify | 段落含「表明/显示/导致/显著/研究表明…」等断言词或定量 token，长度 ≥ 40 字，且该段没有任何断言连接 |
+| 断言连接待确认 / 已拒绝 / 已过期 | logic / citation | clarify / note / high | 直接读取 `claim_links` 状态；锚点段落越界单独报告 |
+| 证据卡待复核 | citation | clarify | `evidence_cards.status != active`（来源变化后 stale） |
+| 绝对化 / 过度声称表述 | language | clarify | 「首次、前所未有、填补空白、完全证明、绝对、最先进…」 |
+| 主观定性 / 指控性措辞 | language | clarify | 「造假、伪造、篡改、抄袭、学术不端、欺诈…」，只提示改为中性表述并给澄清建议 |
+| 章节尚无正文 | structure | note | 空章节或空文稿 |
+| 未见局限性讨论 | structure | note | 通读所有段落未出现「局限/不足/限制/未来研究/展望/limitation」 |
+
+类型严格限于 `invalid_params`（缺少 projectId、参数未知字段）与 `not_found`（课题或文稿不存在）。复核不写数据库、不产生修订，重复执行结果一致（除 `checkedAt`）。协议细节见 `protocol/native-core-v1.md`「复核」一节。
+
+**界面规则**：复核页只展示清单，不提供「自动修改」；每条卡片都保留三问结构（观察 / 合理解释 / 建议核查），底部说明「复核为确定性文本规则，不能替代同行评审或作者判断」。生成式 AI 相关复核（改写保真校验）仍留在成稿与副驾，使用 Iris 色，不混入本地规则复核。
 
 ### 7.4 启动页（Windows / Android）
 
@@ -281,15 +327,16 @@ Android 侧窗口相关规格：状态栏透明、浅色图标；导航栏底色
 
 | 层 | 文件 | 改动 |
 | --- | --- | --- |
-| 共享图标源 | `platforms/shared/icons.json` | 24 栅格路径与元数据 |
+| 共享图标源 | `platforms/shared/icons.json`、`scripts/gen-icons.mjs` | 24 栅格路径与生成器 |
+| 核心复核 | `core/sciark-core/src/review.rs`、`dispatch.rs`、`tests/review_v1.rs`、`protocol/native-core-v1.md` | `review.run` 确定性复核 RPC |
 | Windows 主题 | `platforms/windows/SciArk.WinUI/Styles/Theme.xaml` | 新色值、旧键别名、框架控件 ThemeDictionaries |
-| Windows 控件 | `Styles/Controls.xaml`、`Styles/Icons.xaml`（新） | 圆角/字号刷新、图标按钮与导航按钮模板、图标几何资源 |
+| Windows 控件 | `Styles/Controls.xaml`、`Styles/Icons.xaml`（生成）、`Controls/IconView.cs`、`Controls/BrandMark.xaml` | 圆角/字号刷新、图标与品牌标记控件 |
 | Windows 壳 | `MainWindow.xaml(.cs)`、`App.xaml` | 标题栏品牌、默认/最小尺寸、位置持久化、图标 |
 | Windows 启动页 | `Views/LaunchPage.xaml(.cs)` | 两栏布局、标记、文案 |
 | Windows 工作台 | `Views/ResearchDeskPage.xaml(.cs)` | 左栏航线导航 + 计数、头部、副驾面板、文案 |
 | Android 主题 | `ui/theme/Color.kt`、`Theme.kt`、`Type.kt` | Meridian 色板与别名、圆角、字号 |
-| Android 图标 | `ui/theme/SciArkIcons.kt`（新）、`components/SciArkComponents.kt` | ImageVector 图标、品牌标记、顶栏/导航组件 |
-| Android 航线 | `ui/companion/*`、`ui/launch/*` | 五站底部导航 + 综合页 + 模型入口迁移 + 启动页 |
+| Android 图标 | `ui/theme/SciArkIcons.kt`（生成）、`components/SciArkComponents.kt` | ImageVector 图标、品牌标记、顶栏/导航组件 |
+| Android 航线 | `ui/companion/*`、`ui/launch/*` | 五站底部导航 + 综合页 + 复核页 + 模型入口迁移 + 启动页 |
 | Android 资源 | `res/values/colors.xml`、`themes.xml`、`drawable/ic_launcher_foreground.xml` | 启动背景、图标 |
 
 兼容视图（`WorkspacePage`、`WritingCabinView` 等）不单独改版，它们引用同一批 token，随主题自动换肤。
