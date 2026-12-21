@@ -125,7 +125,8 @@ cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
 ## 5. 本机验证结果
 
 - 工作区全量验证：Windows `dotnet clean` 后重建（SDK 9.0.321，0 警告 / 0 错误）、Android `gradlew.bat --no-daemon clean testDebugUnitTest assembleDebug`（JDK 21）、`scripts/package-native.ps1 -Platform all` 与 `node scripts/release-manifest.mjs --check` 均通过。
-- 干净检出验证：使用 `git worktree` 在 `.research/repro-head` 检出提交历史后，三端最初均无法构建（核心缺 `ai_usage` / `model_profiles`，Windows 缺 `Models/ResearchDeskModels.cs`，Android 缺 `LongformContracts.kt` / `EndpointPolicy.kt`），原因是 0.22 重构当时尚未提交；提交这些变更后，干净检出可复现三端构建。
-- 原生二进制（`sciark_core.dll`、`jniLibs/**/libsciark_jni.so`）按仓库规则不提交，新检出的机器需按第 4 节重新交叉编译并部署。
+- 干净检出验证：使用 `git worktree` 在 `.research/repro-head` 检出 `b35c324` 验证——Windows 解决方案 0 警告 / 0 错误；Fedora WSL 中 `cargo test --workspace --offline` 全部通过；Android `gradlew --no-daemon --no-build-cache clean testDebugUnitTest` 实际编译通过，442 项测试 / 0 失败。
+- 2026-12-21 检查发现 0.22 重构改动原先未提交（干净检出缺 `ai_usage` / `model_profiles`、`Models/ResearchDeskModels.cs`、`LongformContracts.kt` / `EndpointPolicy.kt` 等）；已拆分提交后三端可从 HEAD 干净复现。
+- 原生二进制（`sciark_core.dll`、`jniLibs/**/libsciark_jni.so`）按仓库规则不提交，新检出的机器需按第 4 节重新交叉编译并部署；因此干净检出中的 Android 测试与构建可用，但运行时需先替换为新 `.so` 才能使用 `review.*` / `copilot.explain`。
 
 见 `docs/design/UI-REDESIGN.md` 第 11 节与根 `README.md`；核心命令均已在上述配置下实际运行通过。
