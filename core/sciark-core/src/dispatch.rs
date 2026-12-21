@@ -7,6 +7,8 @@ use serde_json::{json, Map, Value};
 
 use std::path::PathBuf;
 
+use crate::ai;
+use crate::ai_usage;
 use crate::analysis;
 use crate::annotated_pdf;
 use crate::annotations::{
@@ -20,11 +22,11 @@ use crate::citations::{
     SaveCitationParams,
 };
 use crate::connectors;
-use crate::fulltext;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::editor;
-use crate::longform;
 use crate::error::{CoreError, ErrorCode};
+use crate::evidence;
+use crate::fulltext;
 use crate::index::{merge_with_database, projects_from_index};
 use crate::jobs::{
     self, ClearJobsParams, ClearJobsResult, CreateJobParams, GetJobParams, JobEnvelope,
@@ -34,10 +36,13 @@ use crate::jobs::{
 use crate::lan;
 use crate::latex::{self, LatexParams};
 use crate::literature::{self, parse_search_params};
+use crate::longform;
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
+use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::references;
+use crate::review;
 use crate::settings::{
     load_ai_settings, load_campus_school, load_settings, save_ai_settings, save_campus_selection,
     validate_save_ai_settings, SaveAiSettingsParams,
@@ -48,6 +53,7 @@ use crate::templates;
 use crate::update;
 use crate::vcs;
 use crate::versions::{self, ListVersionsParams, RestoreParams, SnapshotParams};
+use crate::workspace;
 
 /// Crate version reported by `core.version` and `sciark_core_version()`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -180,6 +186,229 @@ impl Core {
                 let project: ProjectSummary = self.store.create_project(&conn, input)?;
                 to_value(&project, "project")
             }
+            "projects.update" => {
+                let input: workspace::UpdateProjectParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid projects.update params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                let project = workspace::update_project(&self.store, &conn, input)?;
+                to_value(&project, "project")
+            }
+            "models.profiles.get" => {
+                let result = model_profiles::load_profiles(&self.paths.data_dir);
+                to_value(&result, "model profiles")
+            }
+            "models.profiles.save" => {
+                let input: model_profiles::SaveProfileParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid models.profiles.save params: {err}"
+                        ))
+                    })?;
+                let profile = model_profiles::save_profile(&self.paths.data_dir, input)?;
+                Ok(json!({ "profile": profile }))
+            }
+            "models.profiles.delete" => {
+                let input: model_profiles::DeleteProfileParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid models.profiles.delete params: {err}"
+                        ))
+                    })?;
+                model_profiles::delete_profile(&self.paths.data_dir, input)
+            }
+            "document.get" => {
+                let input: GetDraftParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid document.get params: {err}"))
+                })?;
+                let (project_id, draft_id) = drafts::validate_get(input)?;
+                let conn = self.open_store_with_index()?;
+                let result = workspace::get_document(&conn, &project_id, draft_id.as_deref())?;
+                to_value(&result, "document")
+            }
+            "document.apply" => {
+                let input: workspace::DocumentApplyParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid document.apply params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = workspace::apply_document(&conn, input)?;
+                to_value(&result, "document")
+            }
+            "document.patchSection" => {
+                let input: workspace::PatchSectionParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid document.patchSection params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = workspace::patch_section(&conn, input)?;
+                to_value(&result, "document")
+            }
+            "document.history" | "revisions.list" => {
+                let input: workspace::HistoryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid document.history params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                workspace::list_revisions(&conn, input)
+            }
+            "document.restore" | "revisions.restore" => {
+                let input: workspace::RestoreRevisionParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid document.restore params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = workspace::restore_revision(&conn, input)?;
+                to_value(&result, "document")
+            }
+            "index.sync" => {
+                let input: evidence::StatusParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid index.sync params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = evidence::sync_passages(&conn, input.project_id.trim())?;
+                to_value(&result, "index sync")
+            }
+            "index.status" => {
+                let input: evidence::StatusParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid index.status params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::index_status(&conn, input)
+            }
+            "index.pending" => {
+                let input: evidence::PendingVectorsParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid index.pending params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::pending_vectors(&conn, input)
+            }
+            "index.putVectors" => {
+                let input: evidence::PutVectorsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid index.putVectors params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::put_vectors(&conn, input)
+            }
+            "search.query" => {
+                let input: evidence::SearchParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid search.query params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::search(&conn, input)
+            }
+            "evidence.create" => {
+                let input: evidence::CreateEvidenceParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid evidence.create params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let card = evidence::create_evidence(&conn, input)?;
+                to_value(&card, "evidence card")
+            }
+            "evidence.list" => {
+                let input: evidence::ListEvidenceParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid evidence.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::list_evidence(&conn, input)
+            }
+            "evidence.update" => {
+                let input: evidence::UpdateEvidenceParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid evidence.update params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let card = evidence::update_evidence(&conn, input)?;
+                to_value(&card, "evidence card")
+            }
+            "evidence.delete" => {
+                let input: evidence::DeleteEvidenceParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid evidence.delete params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::delete_evidence(&conn, input)
+            }
+            "evidence.revalidate" => {
+                let input: evidence::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid evidence.revalidate params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let card = evidence::revalidate_evidence(&conn, input)?;
+                to_value(&card, "evidence card")
+            }
+            "claims.create" => {
+                let input: evidence::CreateClaimParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid claims.create params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let link = evidence::create_claim(&conn, input)?;
+                to_value(&link, "claim link")
+            }
+            "claims.list" => {
+                let input: evidence::ListClaimsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid claims.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::list_claims(&conn, input)
+            }
+            "claims.decide" => {
+                let input: evidence::DecideClaimParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid claims.decide params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let link = evidence::decide_claim(&conn, input)?;
+                to_value(&link, "claim link")
+            }
+            "review.run" => {
+                let input: review::ReviewRunParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid review.run params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = review::run_review(&conn, input)?;
+                to_value(&result, "review")
+            }
+            "review.decide" => {
+                let input: review::ReviewDecideParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid review.decide params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = review::decide(&conn, input)?;
+                to_value(&result, "review decision")
+            }
             "settings.get" => {
                 let settings: Settings = load_settings(&self.paths.data_dir);
                 to_value(&settings, "settings")
@@ -196,6 +425,56 @@ impl Core {
                 let settings = validate_save_ai_settings(input)?;
                 let saved = save_ai_settings(&self.paths.data_dir, &settings)?;
                 Ok(json!({ "settings": saved }))
+            }
+            "ai.tasks.list" => Ok(ai::list_tasks()),
+            "ai.tasks.prepare" => {
+                let input: ai::PrepareParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid ai.tasks.prepare params: {err}"))
+                })?;
+                ai::prepare(input)
+            }
+            "ai.verify" => ai::verify(params),
+            "ai.usage.record" => {
+                let input: ai_usage::RecordUsageParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid ai.usage.record params: {err}"))
+                    })?;
+                let project_id = input
+                    .project_id
+                    .clone()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let conn = self.open_store_with_index()?;
+                if !project_id.is_empty() {
+                    require_project(self, &conn, &project_id)?;
+                }
+                ai_usage::record_usage(&conn, input)
+            }
+            "ai.usage.summary" => {
+                let input: ai_usage::SummaryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid ai.usage.summary params: {err}"))
+                    })?;
+                let project_id = input
+                    .project_id
+                    .clone()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let conn = self.open_store_with_index()?;
+                if !project_id.is_empty() {
+                    require_project(self, &conn, &project_id)?;
+                }
+                ai_usage::summarize(&conn, &self.paths.data_dir, input)
+            }
+            "ai.budget.get" => Ok(ai_usage::get_budget(&self.paths.data_dir)),
+            "ai.budget.set" => {
+                let input: ai_usage::SetBudgetParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid ai.budget.set params: {err}"))
+                    })?;
+                ai_usage::set_budget(&self.paths.data_dir, input)
             }
             "app.updateSettings" => {
                 let settings = update::load_update_settings(&self.paths.data_dir);
@@ -394,7 +673,7 @@ impl Core {
                         "project not found in the native database: {project_id}"
                     )));
                 }
-                let saved = drafts::save_draft(&conn, &project_id, draft)?;
+                let saved = workspace::save_legacy_draft(&conn, &project_id, draft)?;
                 to_value(&saved, "draft")
             }
             "drafts.templates" => to_value(&templates::templates(), "draft templates"),
@@ -978,7 +1257,9 @@ impl Core {
             "editor.diagnostics" => {
                 let input: editor::SectionParams =
                     serde_json::from_value(params).map_err(|err| {
-                        CoreError::invalid_params(format!("invalid editor.diagnostics params: {err}"))
+                        CoreError::invalid_params(format!(
+                            "invalid editor.diagnostics params: {err}"
+                        ))
                     })?;
                 let project_id = input.project_id.trim().to_string();
                 let conn = self.open_store_with_index()?;
@@ -998,8 +1279,8 @@ impl Core {
                 to_value(&result, "rule suggestions")
             }
             "editor.createSuggestion" => {
-                let input: editor::CreateSuggestionParams =
-                    serde_json::from_value(params).map_err(|err| {
+                let input: editor::CreateSuggestionParams = serde_json::from_value(params)
+                    .map_err(|err| {
                         CoreError::invalid_params(format!(
                             "invalid editor.createSuggestion params: {err}"
                         ))
@@ -1032,13 +1313,23 @@ impl Core {
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &project_id)?;
                 let result = editor::decide(&conn, input)?;
+                if result.applied {
+                    if let Some(draft) = result.draft.as_ref() {
+                        workspace::note_external_change(
+                            &conn,
+                            &project_id,
+                            &draft.id,
+                            "accept",
+                            "采纳建议",
+                        )?;
+                    }
+                }
                 to_value(&result, "suggestion decision")
             }
             "editor.provenance" => {
-                let input: editor::DraftParams =
-                    serde_json::from_value(params).map_err(|err| {
-                        CoreError::invalid_params(format!("invalid editor.provenance params: {err}"))
-                    })?;
+                let input: editor::DraftParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid editor.provenance params: {err}"))
+                })?;
                 let project_id = input.project_id.trim().to_string();
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &project_id)?;
@@ -1057,10 +1348,9 @@ impl Core {
                 to_value(&result, "editor events")
             }
             "vcs.status" => {
-                let input: vcs::ProjectParams =
-                    serde_json::from_value(params).map_err(|err| {
-                        CoreError::invalid_params(format!("invalid vcs.status params: {err}"))
-                    })?;
+                let input: vcs::ProjectParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.status params: {err}"))
+                })?;
                 let project_id = input.project_id.trim().to_string();
                 if project_id.is_empty() {
                     return Err(CoreError::invalid_params(
@@ -1073,8 +1363,9 @@ impl Core {
                 to_value(&result, "version status")
             }
             "vcs.init" => {
-                let input: vcs::InitParams = serde_json::from_value(params)
-                    .map_err(|err| CoreError::invalid_params(format!("invalid vcs.init params: {err}")))?;
+                let input: vcs::InitParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.init params: {err}"))
+                })?;
                 let project_id = input.project_id.trim().to_string();
                 if project_id.is_empty() {
                     return Err(CoreError::invalid_params(
@@ -1113,8 +1404,9 @@ impl Core {
                 to_value(&result, "commit result")
             }
             "vcs.log" => {
-                let input: vcs::LogParams = serde_json::from_value(params)
-                    .map_err(|err| CoreError::invalid_params(format!("invalid vcs.log params: {err}")))?;
+                let input: vcs::LogParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.log params: {err}"))
+                })?;
                 let project_id = input.project_id.trim().to_string();
                 if project_id.is_empty() {
                     return Err(CoreError::invalid_params(
@@ -1164,8 +1456,9 @@ impl Core {
                 to_value(&result, "restore result")
             }
             "vcs.events" => {
-                let input: vcs::LogParams = serde_json::from_value(params)
-                    .map_err(|err| CoreError::invalid_params(format!("invalid vcs.events params: {err}")))?;
+                let input: vcs::LogParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid vcs.events params: {err}"))
+                })?;
                 let project_id = input.project_id.trim().to_string();
                 if project_id.is_empty() {
                     return Err(CoreError::invalid_params(
@@ -1461,6 +1754,7 @@ impl Core {
     fn open_store(&self) -> Result<rusqlite::Connection, CoreError> {
         let conn = self.store.connection()?;
         self.store.ensure_schema(&conn)?;
+        workspace::ensure_schema(&self.paths.data_dir, &conn)?;
         Ok(conn)
     }
 

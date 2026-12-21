@@ -16,6 +16,8 @@
 //!
 //! The examples in `tests/` are the executable form of `protocol/native-core-v1.md`.
 
+pub mod ai;
+pub mod ai_usage;
 pub mod analysis;
 pub mod annotated_pdf;
 pub mod annotations;
@@ -27,6 +29,7 @@ pub mod dispatch;
 pub mod drafts;
 pub mod editor;
 pub mod error;
+pub mod evidence;
 pub mod ffi;
 pub mod fulltext;
 pub mod index;
@@ -36,9 +39,11 @@ pub mod latex;
 pub mod literature;
 pub mod longform;
 pub mod model;
+pub mod model_profiles;
 pub mod papers;
 pub mod paths;
 pub mod references;
+pub mod review;
 pub mod settings;
 pub mod storage;
 pub mod store;
@@ -46,6 +51,7 @@ pub mod templates;
 pub mod update;
 pub mod vcs;
 pub mod versions;
+pub mod workspace;
 
 pub use annotated_pdf::{
     write_annotated_pdf, AnnotatedPdfOptions, AnnotatedPdfParams, AnnotatedPdfResult, PageGeometry,
@@ -61,15 +67,15 @@ pub use citations::{
     SaveCitationParams, SaveCitationResult,
 };
 pub use connectors::{ConnectorSpec, RegistryResult};
-pub use fulltext::{
-    CapabilitiesResult, FullTextAttempt, FullTextRecord, SourceCapability, CAPABILITIES_SCHEMA,
-};
 pub use dispatch::{invoke, Core, DispatchOutcome, VERSION};
 pub use drafts::{
     DraftDocument, DraftSection, DraftSummary, GetDraftParams, ListDraftsParams, ListDraftsResult,
     SaveDraftParams,
 };
 pub use error::{CoreError, ErrorCode};
+pub use fulltext::{
+    CapabilitiesResult, FullTextAttempt, FullTextRecord, SourceCapability, CAPABILITIES_SCHEMA,
+};
 pub use index::{merge_with_database, projects_from_index};
 pub use jobs::{
     ClearJobsParams, ClearJobsResult, ComputeJob, CreateJobParams, GetJobParams, JobArtifact,

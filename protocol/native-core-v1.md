@@ -1,9 +1,9 @@
 # SciArk Native Core Contract v1
 
 This contract is the boundary between the native clients and the shared core. The core is
-deliberately transport-neutral: desktop clients call the Rust `cdylib` through a C ABI,
-Android calls the same core through a thin JNI wrapper, and the Linux client links the
-Rust crate directly.
+deliberately transport-neutral: the Windows client calls the Rust `cdylib` through a C ABI,
+and Android calls the same core through a thin JNI wrapper. The former Linux/GTK client was
+removed in 0.22.0; historical references below describe legacy compatibility only.
 
 ## Invocation
 
@@ -166,7 +166,8 @@ never read.
 - **Android / Kotlin**: `NativeCore` object with `external fun invoke(request: String): String`,
   backed by the JNI function `Java_com_sciark_core_NativeCore_invoke` in
   `core/sciark-jni`.
-- **Linux / GTK 4**: Rust `gtk4-rs` client linking `sciark-core` as a crate.
+- **Legacy removed client (Linux/GTK)**: removed in 0.22.0 along with its packaging; do not
+  expect a client in this repository to link the crate directly.
 
 ## M2 additions (`core.version` 0.2.0, contract still 1)
 
@@ -1262,23 +1263,23 @@ stay in the client process.
 
 ```json
 {
-  "provider": "deepseek",
-  "baseUrl": "https://api.deepseek.com/v1",
-  "model": "deepseek-chat",
+  "provider": "tokendance",
+  "baseUrl": "https://tokendance.space/gateway/v1",
+  "model": "deepseek-flash-latest",
   "temperature": 0.7,
   "maxTokens": 2048,
   "enabled": false
 }
 ```
 
-Defaults: `provider=deepseek`, `baseUrl=https://api.deepseek.com/v1`, `model=deepseek-chat`,
+Defaults: `provider=tokendance`, `baseUrl=https://tokendance.space/gateway/v1`, `model=deepseek-flash-latest`,
 `temperature=0.7`, `maxTokens=2048`, `enabled=false`.
 
 - `ai.settings` → `{ settings }` — always returns a complete object (defaults filled in).
 - `ai.saveSettings { settings }` → `{ settings }` — validates, clamps, persists under `ai` in
   `settings.json` while preserving every other key, and returns what was stored.
 
-Validation: `provider` is one of `deepseek|openai|custom`; `baseUrl` must be http(s) and at most
+Validation: `provider` is one of `tokendance|deepseek|openai|custom`; `baseUrl` must be http(s) and at most
 300 chars with a trailing slash trimmed; `model` is 1..120 chars, trimmed; `temperature` is clamped
 to 0..2; `maxTokens` is clamped to 1..32768; `enabled` is a bool. Bad values answer
 `invalid_params` with the field name (for example `params.settings.provider must be one of ...`).
@@ -1877,3 +1878,206 @@ never generated prose.
   the papers or citations exist.
 - There is no cross-check between a chapter's `sectionKey` and the current draft: renaming a
   section does not migrate the blueprint.
+
+## M12 - evidence workspace, hybrid retrieval, CAS documents and model profiles (0.22.0)
+
+Core 0.22.0 adds the evidence-centric workspace while keeping every v1 envelope and method.
+The Linux/GTK client and its packaging were removed; Windows and Android are the supported native
+clients. Legacy `lan.*`, `vcs.*` and update methods remain compatibility surfaces and are not used
+by the new workspace.
+
+### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `projects.update` | `{ id, title?, field?, question?, summary?, researchType?, stage? }` | `ProjectSummary` |
+| `document.get` | `{ projectId, draftId? }` | flattened DraftDocument + `{ revision, headRevisionId?, mode }` |
+| `document.apply` | `{ projectId, draftId?, title?, sections?, latexSource?, templateId?, baseRevision, kind?, label? }` | same envelope |
+| `document.patchSection` | `{ projectId, draftId, sectionKey, baseRevision, content, title?, kind?, label? }` | same envelope |
+| `document.history` / `revisions.list` | `{ projectId, draftId?, limit? }` | `{ revisions[], revision, headRevisionId? }` |
+| `document.restore` / `revisions.restore` | `{ projectId, draftId?, revisionId, baseRevision, label? }` | restored document as a new revision |
+| `index.sync` | `{ projectId }` | `{ sources, passages, created, updated, deleted }` |
+| `index.status` | `{ projectId }` | `{ passages, vectors, models[] }` |
+| `index.pending` | `{ projectId, modelId, limit? }` | `{ modelId, pending[] }` |
+| `index.putVectors` | `{ projectId, modelId, items:[{ passageId, textHash, vector }] }` | `{ modelId, written }` |
+| `search.query` | `{ projectId, query, limit?, modelId?, queryVector?, paperId?, sourceType? }` | `{ hits[], totalPassages, lexicalCandidates, vectorCandidates, fusion }` |
+| `evidence.create` | `{ projectId, passageId, quote?, note?, tags? }` | EvidenceCard |
+| `evidence.list` | `{ projectId, paperId?, status?, limit? }` | `{ cards[] }` |
+| `evidence.update` | `{ projectId, id, note?, tags? }` | EvidenceCard |
+| `evidence.delete` / `evidence.revalidate` | `{ projectId, id }` | `{ deleted:true }` / EvidenceCard |
+| `claims.create` | `{ projectId, draftId, sectionKey, blockIndex, claimText, passageId, evidenceCardId?, relation?, score?, modelId? }` | ClaimLink |
+| `claims.list` | `{ projectId, draftId?, status?, limit? }` | `{ claims[] }` |
+| `claims.decide` | `{ projectId, id, decision }` | ClaimLink |
+| `models.profiles.get` | `{}` | `{ profiles[] }` |
+| `models.profiles.save` | `{ id?, label, kind, transport, baseUrl?, model, enabled?, dimensions? }` | `{ profile }` |
+| `models.profiles.delete` | `{ id }` | `{ deleted:true }` |
+| `ai.tasks.list` | `{}` | `{ schema:"sciark-ai-tasks@1", tasks:[{ id, version, description, temperature, maxTokens, output }], guards[] }` |
+| `ai.tasks.prepare` | `{ taskId, inputs }` | `{ schema, taskId, version, temperature, maxTokens, output, messages[{ role, content }], outputSchema?, egress:{ totalChars, evidenceCount, evidenceChars, hasFulltext, passageIds[] } }` |
+| `ai.verify` | `{ taskId, payload }` | `{ taskId, ok, citations[]?, invalidCitations[]?, violations[{ code, detail }] }` |
+| `ai.usage.record` | `{ projectId?, taskId, version?, modelId, promptTokens?, completionTokens?, totalTokens?, elapsedMs?, outcome? }` | `{ schema, id, createdAt, totalTokens, outcome }` |
+| `ai.usage.summary` | `{ projectId?, since? }` | `{ schema, calls, promptTokens, completionTokens, totalTokens, elapsedMs, byTask[], byModel[], budget{ dailyTokenLimit, windowStart, usedInWindow, remaining?, exceeded } }` |
+| `ai.budget.get` | `{}` | `{ schema, budget:{ dailyTokenLimit } }` |
+| `ai.budget.set` | `{ dailyTokenLimit }` | `{ schema, budget:{ dailyTokenLimit } }` |
+
+`conflict` is a new additive error code used when a document/vector precondition no longer
+matches; `error.data` carries `currentRevision` and `headRevisionId` for document conflicts.
+
+### Semantics
+
+- **Migrations and backup**: `_sciark_migrations` records applied additive migrations. Before the
+  first pending migration of a database that already has a `projects` table, the core writes a
+  consistent `VACUUM INTO` backup under `<dataDir>/backups/`. Migrations run under `BEGIN IMMEDIATE`.
+- **CAS documents**: `document.*` requires an exact `baseRevision`. The first write starts at
+  revision 1; every apply/patch/restore appends an immutable snapshot to `revisions` and advances
+  `document_meta`. A stale revision returns `conflict` without touching the draft. Restore appends
+  a new revision and never deletes older ones. A legacy `drafts.save` still works and bumps the
+  revision when document history already exists. `mode` is `structured` or `raw-latex`; a document
+  with no structured section content and a non-empty `latexSource` is reported as `raw-latex`.
+- **Longform safety**: `longform.build` now merges existing chapters by `sectionKey` (preserving
+  id/status/purpose/note/contract/words), keeps only unmatched non-planned or digested chapters at
+  the end, and never deletes digest rows. Explicit `targetWords` overrides derived targets; derived
+  targets remain `wordCount * 2` clamped to 100..20,000. `order` is unique and non-negative; resume
+  ordering uses it. `editor.decide` runs in one immediate transaction with guarded status updates,
+  and accepting a suggestion appends a revision when history exists.
+- **Passages**: `index.sync` deterministically chunks each project paper abstract and stored
+  full text into passages ≤1400 characters, records an exact `textHash`, and preserves passage ids
+  for unchanged text. Changed/removed passages invalidate vectors and mark dependent evidence
+  `stale`. Old plain-text full text gets character/section-part locators, never fake page numbers.
+- **Vectors and hybrid ranking**: vectors are int8-quantized by the client-supplied model and
+  stored per `(passageId, modelId)` with dimension and source hash; mismatched source hashes or
+  dimensions are rejected. `search.query` returns BM25 lexical and cosine-vector rankings fused
+  by reciprocal rank fusion; missing vectors or model ids simply fall back to lexical-only.
+- **Evidence and claims**: an evidence quote must be an exact substring of its passage (line endings
+  normalized), is stored with a SHA-256 quote hash, and becomes `stale` when the passage changes.
+  Claims must anchor to literal text of the referenced draft block; accepting a claim re-checks the
+  block and marks it `stale` if the claim no longer exists. Core never calls a model.
+- **Model profiles**: profiles are non-secret (`chat|embedding|rerank|layout`, `openai|local-onnx`).
+  `apiKey` and unknown fields are rejected. OpenAI-compatible endpoints must use HTTPS except for
+  `localhost`, `127.0.0.1` and `[::1]`; the same policy applies to `ai.saveSettings`. Keys, model
+  HTTP calls, ONNX inference and user consent remain in Windows/Android clients.
+- **Retired UI, compatible core**: the update-check, LAN-collaboration and external-Git flows are
+  no longer product navigation. Their v1 RPCs remain for compatibility and their data is left
+  untouched. The active workspace is the five-space Windows research desk and the Android companion.
+- **AI task contracts**: `copilot.answer` inputs are `{ question, researchQuestion?, evidence:[{ passageId, paperId?, source, text }] }`
+  (1..8 evidence items; each excerpt bounded to 900 characters, total evidence ≤6000; the core
+  truncates client text and reports the real bounded counts in `egress`). `review.paragraph`
+  inputs are `{ paragraph, evidence[] }` (paragraph 4..8000 characters, 0..8 evidence items).
+  Unknown tasks or invalid inputs are `invalid_params`. `ai.verify` for `copilot.answer` takes
+  `{ answer, evidenceIds[] }` and requires every `[P#]` to be within `1..=evidenceIds.len()` and at
+  least one citation; for `review.paragraph` it takes `{ original, proposed }` and reports
+  `citation_dropped|added`, `url_dropped|added`, `number_dropped|added`,
+  `hedge_dropped|added` (classes: negation, possibility, reporting, limitation), `empty` or
+  `unchanged`. `editor.createSuggestion` with `source:"ai"` rejects proposals that violate the
+  fidelity guard, and `editor.decide` re-checks stored AI proposals before applying them. Core
+  strips/normalises CRLF and CR to LF for paragraph blocks in `editor.*` and for `document.*`
+  writes. Model transport remains client-side; the Windows `ModelGateway.ChatStreamAsync` uses
+  SSE (`stream:true` in the OpenAI-compatible chat body, `data:` frames, `[DONE]`) with the same
+  response caps, redirect refusal and cancellation rules as the non-streaming call.
+- **AI usage and daily budget**: `ai_usage` is an append-only local ledger of non-secret
+  accounting metadata: task id/version, model profile tag, prompt/completion/total tokens,
+  elapsed milliseconds, outcome (`ok|failed|cancelled`) and timestamp. Tokens are bounded
+  0..1,000,000,000 per call; when `totalTokens` is omitted or zero it is computed as
+  prompt+completion. `ai.usage.summary` totals rows for one project (or all when `projectId` is
+  omitted) with `since` as an inclusive ISO-8601 UTC lower bound, grouped by task and model; its
+  `budget` block reports the same window usage against the daily limit. `ai.budget.set` stores
+  `aiBudget.dailyTokenLimit` (0 = unlimited, max 1,000,000,000) in `settings.json` while
+  preserving every other key. Clients are expected to check `budget.exceeded` before sending a
+  model request and to append a usage row after each request; the core does not perform model
+  calls. Windows streaming asks compatible providers for final usage with
+  `stream_options.include_usage = true`. Migration `002_ai_usage` creates the table and indexes.
+
+## Review - deterministic neutral draft review (0.23.0)
+
+Core 0.23.0 adds a purely local pre-submission review of a structured draft. It never calls a
+model, never writes to the database and never accuses an author of misconduct. Every finding
+pairs a verifiable textual observation with a benign alternative explanation and an actionable
+clarification question (the dual-track pattern of the super-anon-sci paper detective).
+
+### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `review.run` | `{ projectId, draftId? }` | `ReviewResult` |
+| `review.decide` | `{ projectId, fingerprint, disposition, note? }` | `{ fingerprint, disposition, note, updatedAt }` |
+
+`draftId` defaults to the most recently updated draft of the project, matching `document.get`.
+Missing `projectId` is `invalid_params`; an unknown project or a project without a draft is
+`not_found`.
+
+`review.decide` records the reviewer disposition of one finding: `resolved` (已处理/已修改),
+`needs_material` (需补材料), `false_positive` (误报/无需处理), `cannot_verify` (无法核验) or
+`pending` (reset to 未处理). Dispositions are stored per project in the additive
+`review_decisions` table (migration `003_review_decisions`) keyed by the finding `fingerprint`;
+`pending` deletes the stored row. `note` is optional and bounded to 1000 characters. Invalid
+disposition or a fingerprint that is not 1..=64 hexadecimal characters is `invalid_params`.
+
+### Result shape
+
+```jsonc
+{
+  "schema": "sciark-review@1",
+  "projectId": "...",
+  "draftId": "...",
+  "draftTitle": "...",
+  "checkedAt": "ISO-8601 UTC",
+  "summary": {
+    "total": 5, "high": 1, "clarify": 3, "note": 1,
+    "byCategory": { "citation": 2, "statistics": 1, "logic": 1, "language": 1, "structure": 0 },
+    "byDisposition": { "pending": 4, "resolved": 0, "needsMaterial": 1, "falsePositive": 0, "cannotVerify": 0 },
+    "reviewed": 1,
+    "truncated": false,
+    "sections": 3, "paragraphs": 12, "claims": 4, "acceptedClaims": 2, "pendingClaims": 1,
+    "evidence": 3, "activeEvidence": 2, "staleEvidence": 1
+  },
+  "findings": [{
+    "id": "review-001",
+    "fingerprint": "3f9a1c0d5e7b2a44",        // stable 16-hex id used by review.decide
+    "severity": "high",                 // high | clarify | note
+    "category": "citation",             // citation | statistics | logic | language | structure
+    "title": "断言连接已过期",
+    "anchor": { "sectionKey": "intro", "sectionTitle": "引言", "paragraphIndex": 0, "snippet": "..." },
+    "observation": "客观复核证据",
+    "alternative": "替代性良性解释",
+    "question": "可操作的核查建议 / 澄清问题",
+    "disposition": "pending",           // pending | resolved | needs_material | false_positive | cannot_verify
+    "note": ""
+  }]
+}
+```
+
+The fingerprint is the first 16 hex characters of SHA-256 over category, title, anchor
+`sectionKey`, `paragraphIndex` and `snippet`. It is stable across re-runs over the same text and
+changes when the anchored text or position changes, so a decision follows the exact finding it
+was made on. `review.decide` on a `resolved` / `needs_material` / `false_positive` /
+`cannot_verify` disposition counts the finding as reviewed in `summary.reviewed` and
+`summary.byDisposition`; the review itself still lists the finding (with its disposition) so
+the checklist stays complete.
+
+`anchor.paragraphIndex` is the blank-line block index used by `claims.create` (`blockIndex`);
+`-1` with empty `sectionKey`/`sectionTitle` marks a finding that is not anchored to a paragraph
+(evidence cards, draft-level structure). `snippet` is whitespace-collapsed and bounded to 160
+characters. Findings are sorted by severity (`high`, `clarify`, `note`) and truncated to 200;
+`summary.total` and `summary.truncated` reflect that cap. `checkedAt` is the only
+non-deterministic field: the same database state yields the same findings in the same order.
+
+### Deterministic checks (v1)
+
+- **statistics**: percentages, decimals, values after `=`, `<`, `>`, `≈`, `±`, and `倍` ratios
+  in a paragraph must appear among the quantitative tokens of at least one `active` evidence
+  quote; plain integers and identifier-glued digits (`P3`, `R1`) are ignored.
+- **citation**: assertion wording (表明/显示/导致/显著/研究表明 …) or quantitative wording in a
+  paragraph of at least 40 characters with no claim link at all.
+- **logic / citation**: `claim_links` in `proposed` (clarify), `rejected` (note) or `stale`
+  (high) status, plus anchors whose `blockIndex` is outside the current section. `accepted`
+  links raise nothing.
+- **citation**: evidence cards whose status is not `active` (for example `stale` after a
+  source passage changed).
+- **language**: absolute/overclaim wording (首次、前所未有、填补空白、完全证明、绝对、最先进 …)
+  and subjective/accusatory wording (造假、伪造、篡改、抄袭、学术不端、欺诈 …). The latter is
+  reported only as wording that may need neutral restatement with an alternative reading;
+  the core never asserts misconduct.
+- **structure**: empty drafts, empty sections, and drafts with at least one non-empty
+  paragraph but no limitation marker (局限/不足/限制/未来研究/展望/limitation, case-insensitive).
+
+The review is advisory text analysis over the current draft, evidence ledger and claim ledger;
+it is not a statistical recomputation from raw data and does not replace peer review.
