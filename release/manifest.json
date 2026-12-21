@@ -2,18 +2,18 @@
   "schema": "sciark-release@1",
   "version": "0.22.0",
   "channel": "stable",
-  "generatedAt": "2026-12-21T12:32:23Z",
-  "notes": "SciArk 0.22.0 — Windows 完整研究台 + Android 伴侣\n\n- 版本统一 0.22.0；Linux/GTK 客户端与打包链移除，保留核心 v1 兼容 RPC。\n- 核心：增量迁移账本与自动备份；document.* CAS 修订/恢复；证据卡、断言锚点、BM25+向量 RRF 混合检索；长文/规则/去重修复；AI 任务契约与确定性引用/保真校验；本地 AI 用量账本与每日 Token 预算（ai_usage 迁移 002）。\n- Windows：五空间研究台（案头/发现/研读/综合/成稿）+ 证据副驾；流式 SSE 回答、停止生成、引用校验、预算拦截与记账；模型密钥 DPAPI + origin 绑定；本地 ONNX multilingual-e5-small 嵌入模型包（MIT，384 维，按需下载、逐文件固定 SHA-256 校验、篡改拒绝）。\n- Android：伴侣五目的地、证据/成稿/修订、流式 Copilot；AI 用量预算与记账（ai.usage.* 与每日预算拦截/记账、SSE 用量解析）；debug APK 41,237,339 字节（测试 43 套件 / 423 项）。\n- 本 Windows 包为 win-x64 自包含未签名构建，附 WinUI 资源索引与 onnxruntime 原生库；首次使用本地嵌入模型需在「模型与隐私」下载约 129 MiB 模型文件。\n\n- 打包：Windows win-x64 自包含包补回 SciArk.WinUI.pri 资源索引（修复缺少 PRI 时的启动崩溃）；release/manifest.json 与 CHECKSUMS.txt 已生成并通过校验。\n\n尚未交付：本地重排/版面 CNN/RNN 实验、旧写作舱部分能力回迁、Windows 代码签名、Android 发布签名与真机仪器化测试。",
+  "generatedAt": "2026-12-21T14:33:24Z",
+  "notes": "SciArk 0.22.0 — Windows 完整研究台 + Android 伴侣\n\n- 版本统一 0.22.0；Linux/GTK 客户端与打包链移除，保留核心 v1 兼容 RPC。\n- 核心：免费文献源扩展至 9 个（Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research），新增并行聚合检索、逐源状态、来源交错与去重；新增 `literature.expand` / `literature.rank` AI 任务契约；保留证据卡、BM25+向量 RRF 混合检索、引用与保真校验、AI 用量账本及每日 Token 预算。\n- Windows / Android：新增文献聚合检索与 AI 智能检索（检索词扩写、候选排序、中文分析摘要，模型不可用时回退本地关键词排序）；接入 30 个校园网平台登录与自动检索（19 个直接代入查询、14 个入口页自动填写，登录墙或验证码时暂停且不绕过）；证据 Copilot 流式问答、段落审阅、逐句精讲与引用校验。\n- 本 Windows 包为 win-x64 自包含未签名构建，附最新 sciark_core.dll、WinUI 资源索引 SciArk.WinUI.pri 与 onnxruntime 原生库；Android 包为未签名 release APK（49 个测试套件 / 453 项通过）。\n- release/manifest.json 与 CHECKSUMS.txt 已生成并通过校验。\n\n尚未交付：本地重排/版面 CNN/RNN 实验、Windows 代码签名、Android 发布签名与真机仪器化测试。",
   "assets": {
     "windows": {
       "file": "SciArk-0.22.0-win-x64.zip",
-      "bytes": 99763480,
-      "sha256": "3ebcf6c78f948d672d22ba73a4508e00cda482d2fe7ed82563e42aa48bb5299c"
+      "bytes": 99860449,
+      "sha256": "c4ce62c98f7426e4766204c29764b9c4bf157584ef1ddebc4cc05c35ec84e274"
     },
     "android": {
       "file": "SciArk-0.22.0-android.apk",
-      "bytes": 40393357,
-      "sha256": "e57969253c5433351481a28bb1a9b067c9bd5205d1fd5e95a09a55db95c173b2"
+      "bytes": 40803013,
+      "sha256": "9d3d299c672c716d6510091673c177dab2803ec66b42cb6c70777f204e4fb0bd"
     }
   }
 }
