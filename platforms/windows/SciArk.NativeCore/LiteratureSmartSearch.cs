@@ -276,6 +276,50 @@ public static partial class LiteratureSmartSearch
         }
     }
 
+    /// <summary>
+    /// Deterministic source credibility priority used only to break equal-score ties (lower wins).
+    /// Unknown sources rank between the named providers and the campus connectors.
+    /// </summary>
+    public static int SourcePriority(string? source)
+    {
+        var normalized = (source ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalized.Length == 0)
+        {
+            return 15;
+        }
+
+        if (normalized.StartsWith("campus-", StringComparison.Ordinal))
+        {
+            return 20;
+        }
+
+        return normalized switch
+        {
+            "crossref" => 0,
+            "openalex" => 1,
+            "europepmc" => 2,
+            "pubmed" => 3,
+            "arxiv" => 4,
+            "doaj" => 5,
+            "semanticscholar" => 6,
+            "google-scholar" => 7,
+            "google-research" => 8,
+            _ => 15,
+        };
+    }
+
+    /// <summary>True when the record carries an http(s) link the user can follow.</summary>
+    public static bool SupportsOpenAccessLink(PaperRecord record)
+    {
+        if (record is null || string.IsNullOrWhiteSpace(record.Url))
+        {
+            return false;
+        }
+
+        return Uri.TryCreate(record.Url.Trim(), UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
+
     /// <summary>Deterministic fallback when no chat model profile is configured or the call fails.</summary>
     public static List<RankedPaper> HeuristicRank(string question, IReadOnlyList<PaperRecord> records)
     {
@@ -289,6 +333,10 @@ public static partial class LiteratureSmartSearch
         return ranked
             .Select((item, index) => (item, index))
             .OrderByDescending(pair => pair.item.Score)
+            .ThenBy(pair => SourcePriority(pair.item.Record.Source))
+            .ThenBy(pair => pair.item.Record.Year is null ? 1 : 0)
+            .ThenByDescending(pair => pair.item.Record.Year ?? int.MinValue)
+            .ThenBy(pair => SupportsOpenAccessLink(pair.item.Record) ? 0 : 1)
             .ThenBy(pair => pair.index)
             .Select(pair => pair.item)
             .ToList();
@@ -330,9 +378,50 @@ public static partial class LiteratureSmartSearch
         return result
             .Select((item, index) => (item, index))
             .OrderByDescending(pair => pair.item.Score)
+            .ThenBy(pair => SourcePriority(pair.item.Record.Source))
+            .ThenBy(pair => pair.item.Record.Year is null ? 1 : 0)
+            .ThenByDescending(pair => pair.item.Record.Year ?? int.MinValue)
+            .ThenBy(pair => SupportsOpenAccessLink(pair.item.Record) ? 0 : 1)
             .ThenBy(pair => pair.index)
             .Select(pair => pair.item)
             .ToList();
+    }
+
+    /// <summary>
+    /// Builds the camelCase JSON object stored by <c>discover.report.save</c> for a finished search.
+    /// <c>generatedAt</c>/<c>createdAt</c> are omitted: the core stamps the timestamp.
+    /// </summary>
+    public static Dictionary<string, object?> BuildSearchReportPayload(
+        string query,
+        IReadOnlyList<string> queries,
+        bool smart,
+        bool modelExpandUsed,
+        bool modelRankUsed,
+        IReadOnlyList<LiteratureSourceReport> reports,
+        IReadOnlyList<LiteratureSourceContribution> contributions,
+        int totalBeforeDedupe,
+        int duplicatesRemoved,
+        int totalUnique,
+        int returned,
+        IReadOnlyList<string> notes)
+    {
+        return new Dictionary<string, object?>
+        {
+            ["query"] = query ?? string.Empty,
+            ["queries"] = queries is null ? new List<string>() : [.. queries],
+            ["smart"] = smart,
+            ["modelExpandUsed"] = modelExpandUsed,
+            ["modelRankUsed"] = modelRankUsed,
+            ["reports"] = reports is null ? new List<LiteratureSourceReport>() : [.. reports],
+            ["contributions"] = contributions is null
+                ? new List<LiteratureSourceContribution>()
+                : [.. contributions],
+            ["totalBeforeDedupe"] = totalBeforeDedupe,
+            ["duplicatesRemoved"] = duplicatesRemoved,
+            ["totalUnique"] = totalUnique,
+            ["returned"] = returned,
+            ["notes"] = notes is null ? new List<string>() : [.. notes],
+        };
     }
 
     /// <summary>Build the bounded candidate list expected by the core's literature.rank task.</summary>

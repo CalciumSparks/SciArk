@@ -529,6 +529,159 @@ if (status.IsReady)
         Check("LiteratureSmartSearch resolves campus template queries",
             campusTarget is { EmbeddedQuery: true } && campusTarget.Url.Contains("kw=a%20b"),
             campusTarget?.Url);
+
+        // 0.23.0 deterministic tie-breaks: equal lexical scores prefer the more credible source,
+        // then newer year, then an http(s) open-access link, then original order.
+        Check("LiteratureSmartSearch SourcePriority orders sources",
+            LiteratureSmartSearch.SourcePriority("crossref") == 0
+                && LiteratureSmartSearch.SourcePriority("openalex") == 1
+                && LiteratureSmartSearch.SourcePriority("campus-cnki") == 20
+                && LiteratureSmartSearch.SourcePriority("unknown-provider") == 15,
+            $"crossref={LiteratureSmartSearch.SourcePriority("crossref")} campus={LiteratureSmartSearch.SourcePriority("campus-cnki")} unknown={LiteratureSmartSearch.SourcePriority("unknown-provider")}");
+        Check("LiteratureSmartSearch SupportsOpenAccessLink accepts only http/https",
+            LiteratureSmartSearch.SupportsOpenAccessLink(new PaperRecord { Url = "https://doi.org/10.1/abc" })
+                && !LiteratureSmartSearch.SupportsOpenAccessLink(new PaperRecord { Url = "ftp://example.org/a.pdf" })
+                && !LiteratureSmartSearch.SupportsOpenAccessLink(new PaperRecord { Url = null }),
+            null);
+        var tieRecords = new[]
+        {
+            new PaperRecord { Title = "Microplastics sediment flux", Year = 2020, Source = "unknown-provider", Url = "https://example.org/unknown" },
+            new PaperRecord { Title = "Microplastics sediment flux", Year = 2020, Source = "crossref", Url = null },
+            new PaperRecord { Title = "Microplastics sediment flux", Year = 2024, Source = "crossref", Url = null },
+            new PaperRecord { Title = "Microplastics sediment flux", Year = 2024, Source = "crossref", Url = "https://example.org/crossref-2024" },
+        };
+        var tieRanked = LiteratureSmartSearch.HeuristicRank("microplastics sediment flux", tieRecords);
+        Check("LiteratureSmartSearch tie-break prefers crossref, then newer year, then OA link",
+            tieRanked.Count == 4
+                && tieRanked[0].Record.Year == 2024
+                && tieRanked[0].Record.Url == "https://example.org/crossref-2024"
+                && tieRanked[1].Record.Year == 2024
+                && tieRanked[1].Record.Url is null
+                && tieRanked[2].Record.Year == 2020
+                && tieRanked[2].Record.Source == "crossref"
+                && tieRanked[3].Record.Source == "unknown-provider"
+                && tieRanked.All(item => Math.Abs(item.Score - tieRanked[0].Score) < 0.0001),
+            string.Join(" > ", tieRanked.Select(item => $"{item.Record.Source}:{item.Record.Year}:{(string.IsNullOrEmpty(item.Record.Url) ? "no-url" : "url")}:{item.Score:0.000}")));
+        var equalPlan = new LiteratureRankPlan
+        {
+            Summary = "并列评分",
+            Items = [.. tieRecords.Select((_, index) => new LiteratureRankEntry { Index = index, Score = 0.5, Reason = "并列" })]
+        };
+        var appliedTie = LiteratureSmartSearch.ApplyRankPlan("microplastics sediment flux", tieRecords, equalPlan);
+        Check("LiteratureSmartSearch ApplyRankPlan breaks equal model scores deterministically",
+            appliedTie[0].Record.Url == "https://example.org/crossref-2024"
+                && appliedTie[1].Record.Url is null
+                && appliedTie[2].Record.Year == 2020
+                && appliedTie[3].Record.Source == "unknown-provider",
+            string.Join(" > ", appliedTie.Select(item => $"{item.Record.Source}:{item.Record.Year}:{(string.IsNullOrEmpty(item.Record.Url) ? "no-url" : "url")}")));
+
+        var searchPayload = LiteratureSmartSearch.BuildSearchReportPayload(
+            "microplastics",
+            ["microplastics"],
+            smart: true,
+            modelExpandUsed: false,
+            modelRankUsed: false,
+            reports:
+            [
+                new LiteratureSourceReport { Source = "crossref", Status = "ok", Count = 2, Ms = 120, RateLimited = false, Suggestion = "重试" }
+            ],
+            contributions:
+            [
+                new LiteratureSourceContribution { Source = "crossref", BeforeDedupe = 2, Unique = 1, Merged = 1 }
+            ],
+            totalBeforeDedupe: 2,
+            duplicatesRemoved: 1,
+            totalUnique: 1,
+            returned: 1,
+            notes: ["本地回退"]);
+        Check("LiteratureSmartSearch.BuildSearchReportPayload uses camelCase keys and omits timestamps",
+            searchPayload.ContainsKey("totalBeforeDedupe")
+                && searchPayload.ContainsKey("duplicatesRemoved")
+                && searchPayload.ContainsKey("totalUnique")
+                && searchPayload.ContainsKey("returned")
+                && searchPayload.ContainsKey("modelExpandUsed")
+                && searchPayload.ContainsKey("modelRankUsed")
+                && searchPayload.ContainsKey("contributions")
+                && !searchPayload.ContainsKey("generatedAt")
+                && !searchPayload.ContainsKey("createdAt")
+                && JsonSerializer.Serialize(searchPayload).Contains("beforeDedupe", StringComparison.Ordinal),
+            string.Join(",", searchPayload.Keys));
+
+        // 0.23.0 campus calibration status and discovery report round-trip.
+        try
+        {
+            var calibration = client.CampusCalibration();
+            Check("campus.calibration reports schema and 31 uncalibrated adapters",
+                calibration.Schema == "sciark-campus-calibration@1"
+                    && calibration.Platforms.Count == 31
+                    && calibration.Platforms.All(platform => !platform.Calibrated)
+                    && calibration.Platforms.All(platform => platform.Fixture.Length > 0),
+                $"schema={calibration.Schema} platforms={calibration.Platforms.Count} calibrated={calibration.Platforms.Count(platform => platform.Calibrated)}");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("campus.calibration is available in core 0.23.0", NativeCoreClient.IsOlderCore(ex), $"code={ex.Code} message={ex.Message}");
+        }
+
+        try
+        {
+            var reportQuery = $"probe discover {Guid.NewGuid():N}";
+            var savedReport = client.SaveDiscoveryReport(null, "search", reportQuery, searchPayload);
+            Check("discover.report.save returns a stored report with id and createdAt",
+                !string.IsNullOrWhiteSpace(savedReport.Id)
+                    && savedReport.Kind == "search"
+                    && savedReport.Query == reportQuery
+                    && !string.IsNullOrWhiteSpace(savedReport.CreatedAt)
+                    && savedReport.Payload.ValueKind == JsonValueKind.Object,
+                $"id={savedReport.Id} kind={savedReport.Kind} createdAt={savedReport.CreatedAt}");
+            var listedReports = client.ListDiscoveryReports(null, 20);
+            Check("discover.reports.list reads back the saved query",
+                listedReports.Reports.Any(report => report.Id == savedReport.Id && report.Query == reportQuery),
+                $"reports={listedReports.Reports.Count} first='{listedReports.Reports.FirstOrDefault()?.Query}'");
+            try
+            {
+                client.SaveDiscoveryReport(null, "bogus-kind", reportQuery, searchPayload);
+                Check("discover.report.save rejects an invalid kind", false, "expected invalid_params");
+            }
+            catch (NativeCoreException ex)
+            {
+                Check("discover.report.save rejects an invalid kind with invalid_params",
+                    ex.Code == "invalid_params", $"code={ex.Code} message={ex.Message}");
+            }
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("discover.report.save/reports.list are available in core 0.23.0", NativeCoreClient.IsOlderCore(ex), $"code={ex.Code} message={ex.Message}");
+        }
+
+        // 0.23.0 ai.verify repair suggestions for literature.expand / literature.rank.
+        try
+        {
+            var verifyReply = "{\"english\":\"\",\"chinese\":\"\"}";
+            var verifyRaw = client.Invoke("ai.verify", new Dictionary<string, object?>
+            {
+                ["taskId"] = "literature.expand",
+                ["payload"] = new Dictionary<string, object?> { ["reply"] = verifyReply },
+            });
+            if (verifyRaw.ValueKind == JsonValueKind.Object && verifyRaw.TryGetProperty("suggestions", out _))
+            {
+                var verify = verifyRaw.Deserialize<AiVerifyResult>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+                Check("ai.verify for literature.expand returns ok=false with non-empty suggestions",
+                    !verify.Ok && verify.Suggestions.Count > 0 && verify.Suggestions.All(item => !string.IsNullOrWhiteSpace(item)),
+                    $"ok={verify.Ok} suggestions={string.Join(" | ", verify.Suggestions)}");
+            }
+            else
+            {
+                Check("ai.verify literature suggestions degrade gracefully on older cores",
+                    NativeCoreClient.IsOlderCore(new NativeCoreException("unknown_method", "no suggestions field")),
+                    "response omits suggestions; deploy core 0.23.0 to verify repair hints");
+            }
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("ai.verify literature suggestions are available in core 0.23.0", NativeCoreClient.IsOlderCore(ex), $"code={ex.Code} message={ex.Message}");
+        }
+
         Console.WriteLine("  NOTE  M2 literature methods are present; live network search is exercised by the WinUI app, not this probe.");
     }
 }

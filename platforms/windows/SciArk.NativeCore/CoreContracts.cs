@@ -157,6 +157,30 @@ public sealed class LiteratureSourceReport
 
     [JsonPropertyName("message")]
     public string? Message { get; set; }
+
+    /// <summary>True when the provider throttled the request (core 0.23.0); older cores omit it.</summary>
+    [JsonPropertyName("rateLimited")]
+    public bool RateLimited { get; set; }
+
+    /// <summary>Optional hint for the user when a source failed or was rate limited.</summary>
+    [JsonPropertyName("suggestion")]
+    public string? Suggestion { get; set; }
+}
+
+/// <summary>How many records one source contributed before/after de-duplication (core 0.23.0).</summary>
+public sealed class LiteratureSourceContribution
+{
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = string.Empty;
+
+    [JsonPropertyName("beforeDedupe")]
+    public int BeforeDedupe { get; set; }
+
+    [JsonPropertyName("unique")]
+    public int Unique { get; set; }
+
+    [JsonPropertyName("merged")]
+    public int Merged { get; set; }
 }
 
 /// <summary>Normalized bibliographic record (same shape used by <c>papers.import</c>).</summary>
@@ -203,6 +227,14 @@ public sealed class LiteratureSearchResult
 
     [JsonPropertyName("duplicatesRemoved")]
     public int DuplicatesRemoved { get; set; }
+
+    /// <summary>Per-source contribution breakdown (core 0.23.0); empty on older cores.</summary>
+    [JsonPropertyName("contributions")]
+    public List<LiteratureSourceContribution> Contributions { get; set; } = [];
+
+    /// <summary>Distinct records across all selected sources (core 0.23.0); zero on older cores.</summary>
+    [JsonPropertyName("totalUnique")]
+    public int TotalUnique { get; set; }
 }
 
 public sealed class PapersImportResult

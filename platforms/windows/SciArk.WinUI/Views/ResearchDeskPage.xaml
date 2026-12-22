@@ -368,8 +368,21 @@
                                             </Grid>
                                         </StackPanel>
                                     </ScrollViewer>
+                                    <Border x:Name="DiscoverFullTextBorder" Style="{StaticResource SunkCardBorderStyle}" Padding="10">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="全文获取能力" Style="{StaticResource FormLabelTextStyle}" />
+                                            <TextBlock x:Name="DiscoverFullTextSummaryText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                            <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto"
+                                                          HorizontalScrollBarVisibility="Disabled">
+                                                <StackPanel x:Name="DiscoverFullTextPanel" Spacing="2" />
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </Border>
                                     <TextBlock x:Name="DiscoverCampusSessionText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <TextBlock x:Name="DiscoverStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <Button x:Name="DiscoverResumeButton" Content="继续自动检索"
+                                            Click="OnDiscoverResumeClick" Style="{StaticResource PrimaryButtonStyle}"
+                                            HorizontalAlignment="Left" Visibility="Collapsed" />
                                     <TextBlock x:Name="DiscoverQueriesText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                                     <Border x:Name="DiscoverAnalysisBorder" Visibility="Collapsed"
                                             Style="{StaticResource SunkCardBorderStyle}" Padding="10">
@@ -379,6 +392,9 @@
                                         </StackPanel>
                                     </Border>
                                     <TextBlock x:Name="DiscoverReportsText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <Button x:Name="DiscoverExportReportButton" Content="导出 JSON 报告"
+                                            Click="OnDiscoverExportReportClick" Style="{StaticResource SecondaryButtonStyle}"
+                                            HorizontalAlignment="Left" IsEnabled="False" />
                                     <StackPanel x:Name="DiscoverResultsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>

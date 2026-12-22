@@ -207,6 +207,8 @@ public sealed class DeskVerifyResult
     [JsonPropertyName("citations")] public List<int> Citations { get; set; } = [];
     [JsonPropertyName("invalidCitations")] public List<string> InvalidCitations { get; set; } = [];
     [JsonPropertyName("violations")] public List<DeskVerifyViolation> Violations { get; set; } = [];
+    // Core 0.23.0: Chinese repair hints for literature.expand / literature.rank; absent on older cores.
+    [JsonPropertyName("suggestions")] public List<string> Suggestions { get; set; } = [];
 }
 
 public sealed class DeskBudgetInfo
