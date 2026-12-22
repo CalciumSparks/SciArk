@@ -67,3 +67,8 @@ SQLite (+ backups/)
 - **核心（`core/sciark-core/src/update.rs`）**：`app.updateSettings` / `app.saveUpdateSettings` 增加 `githubRepo`（`owner/repo`，默认空）、`autoCheck`、`autoUpdate`；`app.checkUpdate` 增加 `source`（`auto|manifest|github`）、`refresh`、`githubRepo` 覆盖参数。结果增加 `source`、可选 `downloadUrl`、`releaseUrl`、`sourceNote`。`source:"auto"` 下已配置的清单地址优先；否则当配置了 GitHub 仓库时读取 `releases/latest/download/manifest.json` 并派生版本化资产下载地址与发布页；两者都为空仍是 `invalid_params`。核心仍然只读清单，不下载资产、不安装。
 - **Windows（`SciArk.NativeCore/UpdateDownloader.cs`、`UpdateStaging`、`LaunchPage`）**：启动时按 `autoCheck` 自动检查一次；`autoUpdate` 开启且存在可用 GitHub 资产时自动后台下载到 `%LOCALAPPDATA%\SciArk\updates\<version>\` 的 `.part`，流式计算 SHA-256 与字节数，匹配后才改名；用户确认后校验 zip 路径与关键文件并解压到版本目录，启动新 exe 并退出当前进程。失败保留当前版本并显示中文原因。
 - **Android（`data/UpdateDownloader.kt`、`UpdateUiState`、`AppViewModel`、`LaunchScreen`/`UpdateSettingsSection`、`AndroidManifest.xml`、`res/xml/file_paths.xml`）**：同样自动检查与自动下载；APK 存入 `cacheDir/updates/<version>/`，校验字节数与 SHA-256 后通过 FileProvider 交给系统安装器；未授予「安装未知应用」时引导到系统设置，不静默安装。新增 `REQUEST_INSTALL_PACKAGES` 权限仅用于用户确认后的安装。
+
+## 项目文件夹与收入反馈（0.24.0）
+
+- `ProjectSummary.workspaceDir` 由核心在 `app.bootstrap`/`projects.*` 中计算并返回：显式记录文件夹 → 旧 `.sciarkproj` 的父目录 → `<dataDir>/projects/<id>`。`projects.create` / `projects.update` 接受可选绝对 `workspaceDir`（校验长度、控制字符、必须绝对路径；创建目录失败返回 `storage_error` 且不写行；空串恢复默认；旧文件不搬移）。
+- Windows 与 Android 在新建课题表单、案头项目档案与工作区路径/卡片中显示并可编辑/选择该文件夹；同时显示数据目录（数据库所在位置）。「发现」站收入课题后在结果列表旁给出明确、就近的成功/失败提示，已收入条目的按钮变为「已收入课题 ✓」，并同步刷新文献库计数与列表。

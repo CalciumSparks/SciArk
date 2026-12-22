@@ -1538,6 +1538,27 @@ itself never downloads or installs; clients may download a release asset over HT
 the manifest `bytes` and `sha256` before staging and installing. Installing always requires the
 user's confirmation (Windows: install-and-relaunch prompt; Android: system package installer).
 
+## Project workspace directory (0.24.0, contract still 1)
+
+Every `ProjectSummary` returned by `app.bootstrap`, `projects.list`, `projects.open`,
+`projects.create` and `projects.update` now carries `workspaceDir`: the absolute folder that owns
+the project's on-disk materials (exports, attachments, compute-job artifacts). Resolution is:
+
+- an explicit `workspaceDir` recorded for the project (stored in `projects.file_path`) when it is
+  a directory;
+- otherwise the parent directory of a legacy `.sciarkproj` descriptor path;
+- otherwise `<dataDir>/projects/<projectId>`.
+
+`projects.create` accepts an optional absolute `workspaceDir` (≤1000 characters, no control
+characters; relative paths are `invalid_params`). The directory is created before the row is
+inserted; if it cannot be created the call fails with `storage_error` and no row is written.
+Blank/omitted keeps the default folder. `projects.update` accepts `workspaceDir`: an absolute path
+moves the recorded folder (the directory is created; existing files are not moved or deleted), an
+empty string clears it back to the default, and omission leaves it unchanged. The SQLite database
+and settings remain in the core data directory (`app.bootstrap.dataDir`); the folder only owns
+per-project files, and the core remains the sole SQLite writer. Clients show the folder in the
+new-project form, the project desk/header and the workspace rail, and let the user pick or edit it.
+
 ## Update source and automatic updates (0.24.0, contract still 1)
 
 Core 0.24.0 extends the M5.1 update surface without breaking older callers:
