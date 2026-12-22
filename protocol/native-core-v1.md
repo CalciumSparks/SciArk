@@ -252,10 +252,15 @@ Result:
     }
   ],
   "reports": [
-    { "source": "crossref", "status": "ok", "count": 8, "ms": 412 },
-    { "source": "openalex", "status": "error", "count": 0, "ms": 15002, "message": "…" }
+    { "source": "crossref", "status": "ok", "count": 8, "ms": 412, "rateLimited": false },
+    { "source": "openalex", "status": "error", "count": 0, "ms": 15002, "message": "…", "rateLimited": false, "suggestion": "该来源暂时不可用，可稍后重试或换用其他来源。" }
+  ],
+  "contributions": [
+    { "source": "crossref", "beforeDedupe": 8, "unique": 6, "merged": 2 },
+    { "source": "openalex", "beforeDedupe": 4, "unique": 2, "merged": 2 }
   ],
   "totalBeforeDedupe": 12,
+  "totalUnique": 8,
   "duplicatesRemoved": 4
 }
 ```
@@ -265,7 +270,13 @@ Result:
 - De-duplication is by DOI first and then by a normalized title key; duplicates merge
   missing fields and keep the longer abstract.
 - `reports[].status` is `"ok"`, `"empty"`, or `"error"`; `message` is only present for
-  errors (sanitized, at most 300 characters).
+  errors (sanitized, at most 300 characters). Every report carries `rateLimited`; error
+  reports also carry a short `suggestion` classifying rate limits (HTTP 429 / "rate limit" /
+  "too many requests") versus network/timeout versus other provider failures.
+- `contributions[]` reports, per requested source in request order, how many records arrived
+  before de-duplication (`beforeDedupe`), how many survived as unique rows (`unique`) and how
+  many were merged into an earlier record (`merged`). `totalUnique` is the de-duplicated count
+  before the `limit` truncation; `results` is truncated to `limit`.
 - Provider failures do not fail the method: the response is still `ok: true` with the
   successful sources, so a partial result is usable offline-ish.
 - `papers.import` accepts exactly these `results` records.
@@ -1924,7 +1935,10 @@ by the new workspace.
 | `models.profiles.delete` | `{ id }` | `{ deleted:true }` |
 | `ai.tasks.list` | `{}` | `{ schema:"sciark-ai-tasks@1", tasks:[{ id, version, description, temperature, maxTokens, output }], guards[] }` |
 | `ai.tasks.prepare` | `{ taskId, inputs }` | `{ schema, taskId, version, temperature, maxTokens, output, messages[{ role, content }], outputSchema?, egress:{ totalChars, evidenceCount, evidenceChars, hasFulltext, passageIds[] } }` |
-| `ai.verify` | `{ taskId, payload }` | `{ taskId, ok, citations[]?, invalidCitations[]?, violations[{ code, detail }] }` |
+| `ai.verify` | `{ taskId, payload }` | `{ taskId, ok, citations[]?, invalidCitations[]?, violations[{ code, detail }], suggestions[]? }` |
+| `campus.calibration` | `{}` | `{ schema:"sciark-campus-calibration@1", platforms:[{ adapter, database, fixture, rowsSelector, entryMode, calibrated, calibrationNotes }] }` |
+| `discover.report.save` | `{ projectId?, kind:"search"\|"campus"\|"ai_rank", query, payload:object }` | `{ report:{ id, projectId, kind, query, payload, createdAt } }` |
+| `discover.reports.list` | `{ projectId?, limit? }` | `{ reports[] }` |
 | `ai.usage.record` | `{ projectId?, taskId, version?, modelId, promptTokens?, completionTokens?, totalTokens?, elapsedMs?, outcome? }` | `{ schema, id, createdAt, totalTokens, outcome }` |
 | `ai.usage.summary` | `{ projectId?, since? }` | `{ schema, calls, promptTokens, completionTokens, totalTokens, elapsedMs, byTask[], byModel[], budget{ dailyTokenLimit, windowStart, usedInWindow, remaining?, exceeded } }` |
 | `ai.budget.get` | `{}` | `{ schema, budget:{ dailyTokenLimit } }` |
@@ -1979,6 +1993,14 @@ matches; `error.data` carries `currentRevision` and `headRevisionId` for documen
   前置与关联概念」, and reports `sentenceChars`, `contextChars` and `backgroundChars` in
   `egress` without ever requiring the whole paper. `review.paragraph`
   inputs are `{ paragraph, evidence[] }` (paragraph 4..8000 characters, 0..8 evidence items).
+  For `literature.expand` / `literature.rank`, each violation in `ai.verify` also carries a
+  Chinese `suggestion` (when a violation has a specific repair hint) and the result carries a
+  top-level `suggestions[]` array of de-duplicated fix hints (for example "请只返回一个 JSON
+  对象（不要 Markdown 围栏或额外说明）。", "index 超出 candidateCount，请只评价候选列表中的文献。") so
+  clients can show actionable repair guidance instead of a bare rejection. The
+  `literature.rank` `ai.tasks.prepare` `egress` block also reports `candidateCount` and
+  `abstractChars` (the per-candidate abstract ceiling, 420), letting clients explain candidate
+  truncation; clients clip to 30 candidates locally and must say so when more records exist.
   Unknown tasks or invalid inputs are `invalid_params`. `ai.verify` for `copilot.answer` takes
   `{ answer, evidenceIds[] }` and requires every `[P#]` to be within `1..=evidenceIds.len()` and at
   least one citation; for `copilot.explain` it takes the same payload shape, checks the three
@@ -2112,3 +2134,37 @@ non-deterministic field: the same database state yields the same findings in the
 
 The review is advisory text analysis over the current draft, evidence ledger and claim ledger;
 it is not a statistical recomputation from raw data and does not replace peer review.
+
+## Phase 1 - discovery reporting, campus calibration and AI observability (0.23.0)
+
+Core 0.23.0 deepens aggregated literature discovery without changing any existing method shape
+except by additive fields and new read/report methods.
+
+- **Unified source reports**: `literature.search` adds the report fields `rateLimited` and
+  `suggestion` and the top-level `contributions[]` / `totalUnique` described above.
+  Error reports classify rate limits (HTTP 429, "rate limit", "too many requests", 限流) with a
+  "retry later" suggestion; timeout/network failures get a connectivity suggestion; other errors
+  get a generic suggestion. Provider failures never fail the whole search.
+- **AI observability**: `ai.verify` for `literature.expand` / `literature.rank` adds
+  `suggestions[]` and per-violation `suggestion`; `literature.rank` prepare egress adds
+  `candidateCount` and `abstractChars`. Clients display which queries were used, whether model
+  expansion/ranking was applied or fell back locally, how many candidates were sent (at most
+  30) and any verify repair hints.
+- **Campus calibration ledger**: `campus.calibration` returns the compiled-in
+  `resources/campus/calibration.json` (`sciark-campus-calibration@1`): one entry for each of
+  the 31 shared page-bridge adapters with `adapter`, `database`, `fixture` (fixture file name
+  or empty), `rowsSelector`, `entryMode` (`template` when the catalogue URL embeds `{q}`,
+  otherwise `entry-only`) and `calibrated` (currently `false` for every adapter: fixtures are
+  synthetic DOM regression tests, not real-site verification). Clients must not present these
+  as verified against live campus sites.
+- **Exportable discovery reports**: migration `004_discovery_reports` adds `discovery_reports`
+  (`id, project_id, kind, query, payload, created_at` plus `(project_id, created_at)` index).
+  `discover.report.save` validates `kind` in `search|campus|ai_rank`, `query` ≤1000 characters,
+  `payload` an object serialized to ≤200000 bytes, and an optional `projectId` (if non-empty,
+  it must be a known project; unknown ids are `not_found`). It returns
+  `{ report: { id, projectId, kind, query, payload, createdAt } }`. `discover.reports.list`
+  returns up to `limit` (default 20, 1..=100) newest-first reports filtered by `projectId`
+  when supplied. Reports are local audit data; clients export the returned payload as JSON.
+
+The review/testing reference for campus fixtures is `platforms/shared/CAMPUS-CALIBRATION.md`
+and `node scripts/campus-fixtures.mjs`.

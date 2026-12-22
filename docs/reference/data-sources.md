@@ -35,9 +35,9 @@ SciArk 内置 `resources/campus/university-wvpn.json`，来自对「WakeUp 唤�
 3. 在校园源列表中勾选需要的数据库：
    - 带 `{q}` 的 19 个来源（CNKI、万方、ScienceDirect、Wiley、ACS、RSC、IEEE、维普、超星等）直接把 URL 编码后的检索词代入模板并加载结果页；
    - 14 个纯入口来源（Web of Science、SciFinder、国研网、北大法宝、方正图书、知识视界智库系统等）打开入口页后，由共享页面桥 `platforms/shared/campus-page.js` 的 `autoSearch(query)` 填写站点自己的可见检索框并触发其搜索控件；
-   - 共享页面桥提供 CNKI、万方、Google Scholar、ScienceDirect、Wiley、ACS、RSC、IEEE 等适配器与通用结构提取，只读取当前页公开题录；若识别到登录页、验证码或没有检索框，会停止并提示用户手动完成，不绕过访问控制，也不编造记录。
-4. 聚合检索会把免费来源（9 个）与勾选的校园数据库结果合并、按 DOI/题名去重，并展示逐源报告；校园窗口按来源顺序打开，遇到登录/验证码暂停，完成手动验证后可点「继续自动检索」。
-5. AI 智能检索由共享内核的 `literature.expand` / `literature.rank` 任务契约生成提示词并做确定性校验：模型把研究问题改写为中英文检索式，聚合结果最多 30 篇候选的标题/摘要参与相关度排序与中文理由分析；模型调用、密钥存储和出站确认留在 Windows/Android 客户端。未配置模型或调用失败时明确标记并使用本地关键词回退，不伪造 AI 结果。
+   - 共享页面桥为全部 30 个订阅数据库及 3 个渠道提供专属适配器与通用结构提取，只读取当前页公开题录；若识别到登录页、验证码或没有检索框，会停止并提示用户手动完成，不绕过访问控制，也不编造记录。`campus.calibration` 列出每个适配器的合成夹具、入口模式与 `calibrated:false`（真实站点仍待核验）；夹具回归见 `platforms/shared/CAMPUS-CALIBRATION.md` 与 `node scripts/campus-fixtures.mjs`。
+4. 聚合检索会把免费来源（9 个）与勾选的校园数据库结果合并、按 DOI/题名去重，并展示逐源报告（`rateLimited`、中文处理建议、每个来源去重前后贡献与 `totalUnique`）；Windows 与 Android 的校园窗口都按来源顺序打开，遇到登录/验证码或超时暂停并保留队列，完成手动验证后可点「继续自动检索」从当前来源续跑。每次聚合检索可导出本地 JSON 来源报告（`discover.report.save`）。
+5. AI 智能检索由共享内核的 `literature.expand` / `literature.rank` 任务契约生成提示词并做确定性校验：模型把研究问题改写为中英文检索式，聚合结果最多 30 篇候选的标题/摘要参与相关度排序与中文理由分析；模型调用、密钥存储和出站确认留在 Windows/Android 客户端。未配置模型、调用失败或契约校验不通过时明确标记并使用本地关键词回退（同分按来源可信度、年份、开放获取链接确定性排序），并展示 `ai.verify` 的修复建议与候选截断说明，不伪造 AI 结果。
 
 ## 其他免费资源（浏览器使用）
 

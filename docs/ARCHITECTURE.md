@@ -52,3 +52,12 @@ SQLite (+ backups/)
 - 本地 ONNX 模型包及模型下载/许可验证、CNN 版面检测与 RNN 节奏预测本版未交付；window Copilot 可使用 OpenAI 兼容嵌入端点（含本机 Ollama 等）完成语义检索，断网时回退词法检索。
 - 旧 v1 的 `literature.search`、`vcs.*`、update 检查仍是核心中的兼容代码，不是新流程；新的模型/网络/进程逻辑不放入核心。
 - Windows 未做安装包重打；当前验证为 Debug 构建、Probe 与真实窗口手动流程。Android 未运行模拟器/仪器化测试，仅 JVM 测试 + debug APK 构建。
+
+## 发现与校准增量（0.23.0 / Phase 1）
+
+- **统一来源报告**：`core/sciark-core/src/literature.rs` 的 `SourceReport` 新增 `rateLimited` 与 `suggestion`，`SearchResult` 新增 `contributions[]`（每个请求来源 `beforeDedupe / unique / merged`）与 `totalUnique`。`classify_provider_error` 把 429/限流、超时/网络与一般失败分类为一句中文建议；单源失败仍不阻断整体聚合。
+- **可观测 AI 检索**：`core/sciark-core/src/ai.rs` 为 `literature.expand` / `literature.rank` 的 `ai.verify` 增加 `suggestions[]` 与违规项 `suggestion`，并在 `literature.rank` prepare 的 `egress` 增加 `candidateCount` / `abstractChars`。Windows 与 Android 的发现站在结果区展示使用的检索式、模型改写/排序是否生效、回退原因、候选截断说明与修复提示。
+- **校园平台校准账本**：新增 `discover.rs` 与 `resources/campus/calibration.json`（`sciark-campus-calibration@1`），`campus.calibration` 返回 31 个共享页面桥适配器的夹具文件、行选择器、入口模式与校准状态；所有 `calibrated` 当前为 `false`，表示仅通过合成 DOM 夹具回归，尚未进行真实校园站点验证。`platforms/shared/campus-fixtures/` 与 `scripts/campus-fixtures.mjs` 在 CI 中离线回归全部适配器（含登录墙、验证码、入口页自动检索、同源 iframe 检索）。
+- **Windows 校园批次暂停/继续**：Windows 发现站与 Android 对齐：登录墙、验证码或超时后保留会话与剩余校园队列，点击「继续自动检索」从当前来源重试并继续后续来源；窗口关闭不丢失暂停状态，直到用户继续或发起新检索。
+- **可导出发现报告**：迁移 `004_discovery_reports` 新增 `discovery_reports` 表；`discover.report.save` / `discover.reports.list` 保存并列出本地 JSON 报告（查询、来源报告、贡献、去重前后数量、AI 回退说明）。客户端「导出 JSON 报告」写入本机并通过剪贴板复制 JSON；旧内核不支持保存时只复制 JSON 并如实提示。
+- **全文能力矩阵入口**：发现站展示 `fulltext.capabilities` 的逐来源访问与获取方式（开放全文/混合/仅题录；直链/开放检索/落地页/人工），校园订阅保持人工获取，不自动抓取或绕过。
