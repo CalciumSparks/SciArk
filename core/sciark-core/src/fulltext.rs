@@ -453,7 +453,7 @@ pub fn list(conn: &Connection, input: ListParams) -> Result<ListResult, CoreErro
             "SELECT project_id, paper_id, state, acquisition, source, url, sha256, bytes, pages, \
        chars, error_code, error_message, attempts, fetched_at, created_at, updated_at \
        FROM fulltext_records WHERE project_id = ?1 \
-       ORDER BY updated_at DESC LIMIT ?2",
+       ORDER BY updated_at DESC, paper_id ASC LIMIT ?2",
         )
         .map_err(storage)?
     } else {
@@ -461,7 +461,7 @@ pub fn list(conn: &Connection, input: ListParams) -> Result<ListResult, CoreErro
             "SELECT project_id, paper_id, state, acquisition, source, url, sha256, bytes, pages, \
        chars, error_code, error_message, attempts, fetched_at, created_at, updated_at \
        FROM fulltext_records WHERE project_id = ?1 AND state = ?2 \
-       ORDER BY updated_at DESC LIMIT ?3",
+       ORDER BY updated_at DESC, paper_id ASC LIMIT ?3",
         )
         .map_err(storage)?
     };
@@ -714,7 +714,7 @@ pub fn attempts(conn: &Connection, input: AttemptsParams) -> Result<AttemptsResu
     .prepare(
       "SELECT id, project_id, paper_id, attempt, outcome, http_status, url, error_code, note, \
        created_at FROM fulltext_attempts WHERE project_id = ?1 AND paper_id = ?2 \
-       ORDER BY created_at DESC, attempt DESC LIMIT ?3",
+       ORDER BY created_at DESC, attempt DESC, rowid DESC LIMIT ?3",
     )
     .map_err(storage)?;
     let attempts = stmt
@@ -1051,8 +1051,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(attempts.attempts.len(), 2);
+        assert_eq!(attempts.attempts[0].attempt, 1);
         assert_eq!(attempts.attempts[0].outcome, "failed");
         assert_eq!(attempts.attempts[0].http_status, Some(403));
+        assert_eq!(attempts.attempts[1].attempt, 1);
+        assert_eq!(attempts.attempts[1].outcome, "started");
     }
 
     #[test]
