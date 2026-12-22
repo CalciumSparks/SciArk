@@ -594,7 +594,6 @@ fn update_settings_validate_github_repo_and_defaults() {
 
 #[test]
 fn check_update_resolves_github_source_without_network() {
-    let tc = TestCore::new();
     let settings = UpdateSettings {
         manifest_url: String::new(),
         github_repo: "CalciumSparks/SciArk".to_string(),
@@ -673,10 +672,7 @@ fn check_update_resolves_github_source_without_network() {
 #[test]
 fn check_update_github_manifest_derives_download_and_release_urls() {
     let tc = TestCore::new();
-    // Serve the release manifest from a local HTTP server and point the check at it via a
-    // manifest URL so the derivation logic is exercised without contacting GitHub.
-    let body = serde_json::to_string(&manifest(NEWER_VERSION)).expect("manifest");
-    let _ = body;
+    // Point the check at a local manifest so the derivation logic is exercised without contacting GitHub.
     let result = check_update(
         tc.dir(),
         CheckUpdateParams {
