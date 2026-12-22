@@ -40,11 +40,11 @@
     {
       "adapter": "scifinder",
       "database": "SciFinder",
-      "fixture": "",
+      "fixture": "scifinder.html",
       "rowsSelector": "app-search-result, .result-list .result-item, .search-result-item, .results-list li, .result-item",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "wiley",
@@ -103,182 +103,182 @@
     {
       "adapter": "guodao-dds",
       "database": "国道博硕论文库--DDS",
-      "fixture": "",
+      "fixture": "guodao-dds.html",
       "rowsSelector": ".ResultList .item",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "metel",
       "database": "Metel国道教学资源库",
-      "fixture": "",
+      "fixture": "metel.html",
       "rowsSelector": ".course-list li, .result-list .item, .resource-item",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "chaoxing",
       "database": "超星图书",
-      "fixture": "",
+      "fixture": "chaoxing.html",
       "rowsSelector": ".search-result .item",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "apabi",
       "database": "方正图书",
-      "fixture": "",
+      "fixture": "apabi.html",
       "rowsSelector": ".book-list li, .book-list .book-item, .search-result-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "drcnet",
       "database": "国研网",
-      "fixture": "",
+      "fixture": "drcnet.html",
       "rowsSelector": ".result-list li, .search-list li, .info-list li, .article-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "bjinfobank",
       "database": "高校财经数据库",
-      "fixture": "",
+      "fixture": "bjinfobank.html",
       "rowsSelector": ".result-list li, .search-list li, .info-list li, .article-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "pkulaw",
       "database": "北大法宝",
-      "fixture": "",
+      "fixture": "pkulaw.html",
       "rowsSelector": ".result-list li, .search-list li, .law-list li, .article-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "zhiyuebook",
       "database": "电子工业出版社（知阅）在线电子书",
-      "fixture": "",
+      "fixture": "zhiyuebook.html",
       "rowsSelector": ".book-list li, .result-list li, .book-item",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "yanzhi",
       "database": "研知科研支持数据库",
-      "fixture": "",
+      "fixture": "yanzhi.html",
       "rowsSelector": ".result-list li, .paper-list li, .search-list li",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "jd-reading",
       "database": "京东读书专业版",
-      "fixture": "",
+      "fixture": "jd-reading.html",
       "rowsSelector": ".search-result li",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "qq-reading",
       "database": "QQ阅读",
-      "fixture": "",
+      "fixture": "qq-reading.html",
       "rowsSelector": ".book-list li, .result-list li, .book-item",
       "entryMode": "template",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "chineseall",
       "database": "书香中国",
-      "fixture": "",
+      "fixture": "chineseall.html",
       "rowsSelector": ".search-result li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "zhangyue",
       "database": "掌阅精选数字图书馆",
-      "fixture": "",
+      "fixture": "zhangyue.html",
       "rowsSelector": ".channel-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "zhibo",
       "database": "智博（外文学术·科研服务）平台",
-      "fixture": "",
+      "fixture": "zhibo.html",
       "rowsSelector": ".result-list li, .search-list li, .scholar-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "zhixin-psy",
       "database": "知心心理资源平台",
-      "fixture": "",
+      "fixture": "zhixin-psy.html",
       "rowsSelector": ".article-item",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "iresearchbook",
       "database": "外文电子图书",
-      "fixture": "",
+      "fixture": "iresearchbook.html",
       "rowsSelector": ".book-list li, .result-list li, .book-item",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "traditional-culture",
       "database": "优秀传统文化视频库",
-      "fixture": "",
+      "fixture": "traditional-culture.html",
       "rowsSelector": ".video-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "cipread",
       "database": "化学工业出版社电子图书馆",
-      "fixture": "",
+      "fixture": "cipread.html",
       "rowsSelector": ".book-list li, .result-list li, .book-item",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "lrts",
       "database": "懒人听书线上资源",
-      "fixture": "",
+      "fixture": "lrts.html",
       "rowsSelector": ".book-list li, .result-list li, .book-item",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     },
     {
       "adapter": "zhishi-shijie",
       "database": "知识视界智库系统",
-      "fixture": "",
+      "fixture": "zhishi-shijie.html",
       "rowsSelector": ".result-list li, .search-list li, .video-list li, .resource-list li",
       "entryMode": "entry-only",
       "calibrated": false,
-      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification · 合成 DOM 夹具回归（synthetic DOM），pending real-site verification。"
     }
   ]
 }

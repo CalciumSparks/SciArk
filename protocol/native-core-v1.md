@@ -2152,8 +2152,8 @@ except by additive fields and new read/report methods.
   30) and any verify repair hints.
 - **Campus calibration ledger**: `campus.calibration` returns the compiled-in
   `resources/campus/calibration.json` (`sciark-campus-calibration@1`): one entry for each of
-  the 31 shared page-bridge adapters with `adapter`, `database`, `fixture` (fixture file name
-  or empty), `rowsSelector`, `entryMode` (`template` when the catalogue URL embeds `{q}`,
+  the 31 shared page-bridge adapters with `adapter`, `database`, `fixture` (fixture file name in
+  `platforms/shared/campus-fixtures/`), `rowsSelector`, `entryMode` (`template` when the catalogue URL embeds `{q}`,
   otherwise `entry-only`) and `calibrated` (currently `false` for every adapter: fixtures are
   synthetic DOM regression tests, not real-site verification). Clients must not present these
   as verified against live campus sites.

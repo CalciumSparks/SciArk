@@ -3465,7 +3465,7 @@ if (status.IsReady)
     var missingRejected = !JobPaths.TryResolveScript(probeProjectRoot, "scripts/missing.py", out _, out _);
     var artifactsResolved = JobPaths.TryResolveArtifactsDirectory(probeProjectRoot, null, "job-1", out var probeArtifactsPath, out _);
     Check("job paths stay inside the project folder and reject escapes",
-        string.Equals(resolvedProjectDir.TrimEnd(Path.DirectorySeparatorChar), probeProjectRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+        string.Equals(Path.GetFullPath(resolvedProjectDir).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(probeProjectRoot).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
         && scriptResolved && escapeRejected && missingRejected && artifactsResolved
         && JobPaths.IsInside(probeProjectRoot, probeArtifactsPath)
         && JobPaths.ToProjectRelative(probeProjectRoot, probeArtifactsPath) == "jobs/job-1",

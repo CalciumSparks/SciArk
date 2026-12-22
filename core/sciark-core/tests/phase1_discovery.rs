@@ -45,18 +45,7 @@ const CALIBRATION_ADAPTERS: [&str; 31] = [
     "zhishi-shijie",
 ];
 
-const FIXTURE_ADAPTERS: [&str; 10] = [
-    "cnki",
-    "webofscience",
-    "sciencedirect",
-    "ieee",
-    "wiley",
-    "wanfang",
-    "acs",
-    "rsc",
-    "cqvip",
-    "scholar",
-];
+const FIXTURE_ADAPTERS: [&str; 31] = CALIBRATION_ADAPTERS;
 
 fn new_project(tc: &TestCore, title: &str) -> String {
     tc.ok("projects.create", json!({ "title": title }))["id"]
@@ -282,7 +271,7 @@ fn campus_calibration_exposes_31_honest_adapter_entries() {
     assert_eq!(by_adapter("metel")["entryMode"], "template");
     assert_eq!(by_adapter("yanzhi")["entryMode"], "template");
     assert_eq!(by_adapter("scholar")["fixture"], "scholar.html");
-    assert_eq!(by_adapter("zhishi-shijie")["fixture"], "");
+    assert_eq!(by_adapter("zhishi-shijie")["fixture"], "zhishi-shijie.html");
 }
 
 #[test]
