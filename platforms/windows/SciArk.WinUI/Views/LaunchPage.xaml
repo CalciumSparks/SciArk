@@ -123,10 +123,12 @@
                                 </StackPanel>
 
                                 <StackPanel Spacing="4">
-                                    <TextBlock Text="数据目录" Style="{StaticResource FormLabelTextStyle}" />
+                                    <TextBlock Text="数据目录（sciark.db 与 settings.json）" Style="{StaticResource FormLabelTextStyle}" />
                                     <TextBlock x:Name="DataDirText"
                                                Style="{StaticResource CaptionTextStyle}"
                                                TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="课题的导出文件、附件与任务产物保存在各自的项目文件夹中；默认位于数据目录下的 projects/&lt;课题ID&gt;。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                 </StackPanel>
 
                                 <Border Style="{StaticResource DividerBorderStyle}" />
@@ -588,6 +590,13 @@
                                                            TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Text="{x:Bind MetaLine}"
                                                            Style="{StaticResource CaptionTextStyle}" />
+                                                <TextBlock Text="{x:Bind WorkspaceLine}"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           Foreground="{StaticResource InkFaintBrush}"
+                                                           TextWrapping="NoWrap"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTipService.ToolTip="{x:Bind Project.WorkspaceDir}"
+                                                           Visibility="{x:Bind WorkspaceLineVisibility}" />
                                             </StackPanel>
 
                                             <StackPanel Grid.Column="2"
@@ -692,7 +701,7 @@
                                 <TextBlock Text="新建课题"
                                            Style="{StaticResource PageTitleTextStyle}"
                                            FontSize="21" />
-                                <TextBlock Text="课题会立刻保存到本地，文件夹与导出稍后可以补齐。"
+                                <TextBlock Text="课题会立刻保存到本地；可选择项目文件夹，稍后也能在「案头」修改。"
                                            Style="{StaticResource CaptionTextStyle}" />
                             </StackPanel>
                             <Button HorizontalAlignment="Right"
@@ -769,6 +778,29 @@
                                 </ComboBox>
                             </StackPanel>
                         </Grid>
+
+                        <StackPanel Spacing="7">
+                            <TextBlock Text="项目文件夹（可选）" Style="{StaticResource FormLabelTextStyle}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="WorkspaceDirBox"
+                                         Style="{StaticResource FieldTextBoxStyle}"
+                                         PlaceholderText="留空则使用默认目录：&lt;数据目录&gt;/projects/&lt;新课题ID&gt;"
+                                         MaxLength="1000" />
+                                <Button x:Name="WorkspaceDirPickButton"
+                                        Grid.Column="1"
+                                        Content="选择文件夹…"
+                                        Click="OnWorkspaceDirPickClick"
+                                        Style="{StaticResource SecondaryButtonStyle}" />
+                            </Grid>
+                            <TextBlock x:Name="WorkspaceDirHintText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Text="留空则使用默认目录 &lt;数据目录&gt;/projects/&lt;课题ID&gt;（数据目录见启动页「核心与数据」卡片）。这里保存本课题的导出文件、附件与任务产物；文件夹不存在时会在创建课题时自动创建。" />
+                        </StackPanel>
 
                         <TextBlock x:Name="FormErrorText"
                                    Visibility="Collapsed"

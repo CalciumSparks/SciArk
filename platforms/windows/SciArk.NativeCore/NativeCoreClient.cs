@@ -152,7 +152,7 @@ public sealed partial class NativeCoreClient
     public ProjectSummary CreateProject(CreateProjectRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Invoke<ProjectSummary>("projects.create", new Dictionary<string, object?>
+        var parameters = new Dictionary<string, object?>
         {
             ["title"] = request.Title,
             ["field"] = request.Field,
@@ -160,7 +160,16 @@ public sealed partial class NativeCoreClient
             ["summary"] = request.Summary,
             ["researchType"] = request.ResearchType,
             ["stage"] = request.Stage
-        });
+        };
+
+        // Optional project folder (core 0.24.0): only sent when supplied so older cores keep their
+        // default and never see a blank workspaceDir.
+        if (!string.IsNullOrWhiteSpace(request.WorkspaceDir))
+        {
+            parameters["workspaceDir"] = request.WorkspaceDir;
+        }
+
+        return Invoke<ProjectSummary>("projects.create", parameters);
     }
 
     public CoreSettings GetSettings() => Invoke<CoreSettings>("settings.get");

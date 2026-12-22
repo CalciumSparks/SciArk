@@ -47,6 +47,12 @@
                                 </Border>
                                 <TextBlock x:Name="RailModeText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                             </StackPanel>
+                            <TextBlock x:Name="RailProjectFolderText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Foreground="{StaticResource InkFaintBrush}"
+                                       TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxLines="1" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -253,6 +259,27 @@
                                 </StackPanel>
                             </Border>
 
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="项目文件夹" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="此文件夹用于本课题的导出文件、附件与任务产物；旧文件不会自动搬移。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="DeskWorkspaceDirBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             PlaceholderText="留空使用默认目录：&lt;数据目录&gt;/projects/&lt;课题ID&gt;"
+                                             MaxLength="1000" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="DeskWorkspacePickButton" Content="选择文件夹…"
+                                                Click="OnDeskWorkspacePickClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button x:Name="DeskWorkspaceDefaultButton" Content="恢复默认目录"
+                                                Click="OnDeskWorkspaceDefaultClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button x:Name="DeskWorkspaceOpenButton" Content="在资源管理器中打开"
+                                                Click="OnDeskWorkspaceOpenClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DeskWorkspaceHintText" Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
                             <Grid ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -395,12 +422,30 @@
                                     <Button x:Name="DiscoverExportReportButton" Content="导出 JSON 报告"
                                             Click="OnDiscoverExportReportClick" Style="{StaticResource SecondaryButtonStyle}"
                                             HorizontalAlignment="Left" IsEnabled="False" />
+                                    <Border x:Name="DiscoverImportNoticeBorder"
+                                            Visibility="Collapsed"
+                                            Background="{StaticResource PrimarySoftBrush}"
+                                            BorderBrush="{StaticResource PrimarySoftStrongBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12,8">
+                                        <TextBlock x:Name="DiscoverImportNoticeText"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   Foreground="{StaticResource PrimaryDeepBrush}"
+                                                   TextWrapping="Wrap"
+                                                   IsTextSelectionEnabled="True" />
+                                    </Border>
                                     <StackPanel x:Name="DiscoverResultsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="当前课题文献库" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <Grid>
+                                        <TextBlock Text="当前课题文献库" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <TextBlock x:Name="DiscoverLibraryCountText" HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" Style="{StaticResource CaptionTextStyle}"
+                                                   Text="共 0 篇" />
+                                    </Grid>
                                     <StackPanel x:Name="DiscoverLibraryPanel" Spacing="6" />
                                 </StackPanel>
                             </Border>

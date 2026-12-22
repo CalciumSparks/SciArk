@@ -35,6 +35,13 @@ public sealed class ProjectSummary
     [JsonPropertyName("filePath")]
     public string? FilePath { get; set; }
 
+    /// <summary>
+    /// Absolute folder that owns this project's on-disk materials (core 0.24.0). Null on older
+    /// cores, which omit the field; clients must not invent a path in that case.
+    /// </summary>
+    [JsonPropertyName("workspaceDir")]
+    public string? WorkspaceDir { get; set; }
+
     [JsonPropertyName("updatedAt")]
     public string UpdatedAt { get; set; } = string.Empty;
 }
@@ -81,6 +88,12 @@ public sealed class CreateProjectRequest
     public string Summary { get; set; } = string.Empty;
     public string ResearchType { get; set; } = "empirical";
     public string Stage { get; set; } = "question";
+
+    /// <summary>
+    /// Optional absolute project folder (core 0.24.0). Blank/omitted keeps the core's default
+    /// <c>&lt;dataDir&gt;/projects/&lt;id&gt;</c>.
+    /// </summary>
+    public string WorkspaceDir { get; set; } = string.Empty;
 }
 
 // -------------------------------------------------------------------------------------------

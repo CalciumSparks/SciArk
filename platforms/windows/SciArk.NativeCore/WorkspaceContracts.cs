@@ -42,6 +42,15 @@ public sealed class ProjectUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Stage { get; set; }
 
+    /// <summary>
+    /// Absolute project folder (core 0.24.0). An empty string clears the recorded folder back to
+    /// the core's default <c>&lt;dataDir&gt;/projects/&lt;id&gt;</c>; null/omitted leaves it unchanged.
+    /// Existing exported files are never moved by the core.
+    /// </summary>
+    [JsonPropertyName("workspaceDir")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceDir { get; set; }
+
     /// <summary>Builds <c>params</c> for <c>projects.update</c> with the required <c>id</c>.</summary>
     public Dictionary<string, object?> ToWire(string projectId)
     {
@@ -53,6 +62,7 @@ public sealed class ProjectUpdate
         if (Summary is not null) wire["summary"] = Summary;
         if (ResearchType is not null) wire["researchType"] = ResearchType;
         if (Stage is not null) wire["stage"] = Stage;
+        if (WorkspaceDir is not null) wire["workspaceDir"] = WorkspaceDir;
         return wire;
     }
 }

@@ -369,7 +369,161 @@ var minimalList = JsonSerializer.Deserialize<PaperListResult>("""{"total":0,"pap
 Check("PaperListResult parses an empty page", minimalList is { Total: 0 } && minimalList.Papers.Count == 0);
 
 Console.WriteLine();
-Console.WriteLine("M5.1 update contracts");
+Console.WriteLine("Project workspace directory contracts");
+
+var workspaceJson = JsonSerializer.Deserialize<ProjectSummary>(
+    """{"id":"p-ws","title":"Workspace","workspaceDir":"C:\\work\\demo","filePath":"C:\\work\\demo","updatedAt":"2026-01-01T00:00:00.000Z"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ProjectSummary parses workspaceDir from projects.* responses",
+    workspaceJson is { WorkspaceDir: @"C:\work\demo", FilePath: @"C:\work\demo" },
+    $"workspaceDir='{workspaceJson?.WorkspaceDir}' filePath='{workspaceJson?.FilePath}'");
+
+var legacyProjectJson = JsonSerializer.Deserialize<ProjectSummary>(
+    """{"id":"p-old","title":"Legacy","updatedAt":"2026-01-01T00:00:00.000Z"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ProjectSummary tolerates cores that omit workspaceDir",
+    legacyProjectJson is { WorkspaceDir: null, FilePath: null },
+    $"workspaceDir='{legacyProjectJson?.WorkspaceDir ?? "(null)"}'");
+
+var updateWireWithoutDir = new ProjectUpdate { Title = "Only title" }.ToWire("p-ws");
+Check("ProjectUpdate omits workspaceDir when unset",
+    !updateWireWithoutDir.ContainsKey("workspaceDir") && (string?)updateWireWithoutDir["title"] == "Only title",
+    string.Join(",", updateWireWithoutDir.Keys));
+
+var updateWireWithDir = new ProjectUpdate { WorkspaceDir = @"C:\work\moved" }.ToWire("p-ws");
+Check("ProjectUpdate sends workspaceDir when supplied",
+    (string?)updateWireWithDir["workspaceDir"] == @"C:\work\moved"
+        && !updateWireWithDir.ContainsKey("title")
+        && !updateWireWithDir.ContainsKey("question"),
+    string.Join(",", updateWireWithDir.Keys));
+
+var updateWireClearingDir = new ProjectUpdate { WorkspaceDir = string.Empty }.ToWire("p-ws");
+Check("ProjectUpdate sends an empty workspaceDir to clear back to the default",
+    updateWireClearingDir.TryGetValue("workspaceDir", out var clearingValue) && (string?)clearingValue == string.Empty,
+    "workspaceDir key missing or not empty");
+
+var updateWireDefault = new ProjectUpdate();
+Check("ProjectUpdate.ToWire rejects a blank project id",
+    Throws<ArgumentException>(() => updateWireDefault.ToWire("  ")));
+
+if (status.IsReady)
+{
+    var workspaceProbeRoot = Path.Combine(AppContext.BaseDirectory, "probe-workspace", Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(workspaceProbeRoot);
+    var workspaceFolder = Path.Combine(workspaceProbeRoot, "my-folder");
+    try
+    {
+        // Opt-in live round-trip: creates a disposable project and folders, so it only runs with
+        // a scratch data directory (SCIARK_PROBE_LIBRARY=1 + SCIARK_DATA_DIR).
+        var workspaceSupported = false;
+        if (Environment.GetEnvironmentVariable("SCIARK_PROBE_LIBRARY") == "1")
+        {
+            var created = client.CreateProject(new CreateProjectRequest
+            {
+                Title = $"Probe Workspace {Guid.NewGuid():N}",
+                Field = "Probe",
+                Question = "workspaceDir round-trip",
+                Summary = "Disposable project created by SciArk.NativeCore.Probe.",
+                WorkspaceDir = workspaceFolder
+            });
+            workspaceSupported = created.WorkspaceDir is not null;
+            if (!workspaceSupported)
+            {
+                Check("projects.create ignores workspaceDir on older cores", !Directory.Exists(workspaceFolder));
+                Console.WriteLine("  NOTE  deploy core 0.24.0 (workspaceDir) to verify the project folder round-trip.");
+            }
+            else
+            {
+                Check("projects.create uses an explicit workspaceDir and creates the folder",
+                    created.WorkspaceDir == workspaceFolder && Directory.Exists(workspaceFolder),
+                    $"workspaceDir='{created.WorkspaceDir}' exists={Directory.Exists(workspaceFolder)}");
+
+                var opened = client.OpenProject(created.Id);
+                Check("projects.open reports the recorded workspaceDir",
+                    opened.WorkspaceDir == workspaceFolder, $"workspaceDir='{opened.WorkspaceDir}'");
+
+                var listed = client.ListProjects();
+                Check("projects.list reports workspaceDir for every project",
+                    listed.Count > 0 && listed.All(project => !string.IsNullOrWhiteSpace(project.WorkspaceDir))
+                        && listed.Any(project => project.Id == created.Id && project.WorkspaceDir == workspaceFolder),
+                    $"projects={listed.Count} withDir={listed.Count(project => !string.IsNullOrWhiteSpace(project.WorkspaceDir))}");
+
+                var movedFolder = Path.Combine(workspaceProbeRoot, "moved");
+                var moved = client.UpdateProject(created.Id, new ProjectUpdate { WorkspaceDir = movedFolder });
+                Check("projects.update moves workspaceDir without moving old files",
+                    moved.WorkspaceDir == movedFolder && Directory.Exists(movedFolder) && Directory.Exists(workspaceFolder),
+                    $"workspaceDir='{moved.WorkspaceDir}' movedExists={Directory.Exists(movedFolder)} oldExists={Directory.Exists(workspaceFolder)}");
+
+                var untouched = client.UpdateProject(created.Id, new ProjectUpdate { Summary = "kept folder" });
+                Check("projects.update without workspaceDir leaves the folder unchanged",
+                    untouched.WorkspaceDir == movedFolder && untouched.Summary == "kept folder",
+                    $"workspaceDir='{untouched.WorkspaceDir}' summary='{untouched.Summary}'");
+
+                try
+                {
+                    client.UpdateProject(created.Id, new ProjectUpdate { WorkspaceDir = "relative/folder" });
+                    Check("projects.update rejects a relative workspaceDir", false, "expected invalid_params");
+                }
+                catch (NativeCoreException ex)
+                {
+                    Check("projects.update rejects a relative workspaceDir with invalid_params",
+                        ex.Code == "invalid_params", $"code={ex.Code} message={ex.Message}");
+                }
+
+                var cleared = client.UpdateProject(created.Id, new ProjectUpdate { WorkspaceDir = string.Empty });
+                var probeDataDir = client.Bootstrap().DataDir;
+                var expectedDefault = string.IsNullOrWhiteSpace(probeDataDir)
+                    ? string.Empty
+                    : Path.Combine(probeDataDir, "projects", created.Id);
+                Check("projects.update with an empty workspaceDir clears back to the default folder",
+                    !string.IsNullOrWhiteSpace(cleared.WorkspaceDir)
+                        && string.IsNullOrEmpty(cleared.FilePath)
+                        && (expectedDefault.Length == 0
+                            || Path.GetFullPath(cleared.WorkspaceDir!).Equals(Path.GetFullPath(expectedDefault), StringComparison.OrdinalIgnoreCase)),
+                    $"workspaceDir='{cleared.WorkspaceDir}' filePath='{cleared.FilePath}' expected='{expectedDefault}'");
+
+                // Invalid relative folder is rejected before any row is written.
+                try
+                {
+                    client.CreateProject(new CreateProjectRequest
+                    {
+                        Title = $"Probe Relative Folder {Guid.NewGuid():N}",
+                        Field = "Probe",
+                        Question = "relative folder rejected",
+                        Summary = string.Empty,
+                        WorkspaceDir = "relative/folder"
+                    });
+                    Check("projects.create rejects a relative workspaceDir", false, "expected invalid_params");
+                }
+                catch (NativeCoreException ex)
+                {
+                    Check("projects.create rejects a relative workspaceDir with invalid_params",
+                        ex.Code == "invalid_params", $"code={ex.Code} message={ex.Message}");
+                }
+            }
+        }
+        else
+        {
+            Console.WriteLine("  NOTE  set SCIARK_PROBE_LIBRARY=1 with a scratch SCIARK_DATA_DIR for a workspaceDir create/update round-trip.");
+        }
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("workspaceDir RPCs degrade gracefully on older cores", NativeCoreClient.IsOlderCore(ex),
+            $"code={ex.Code} message={ex.Message}");
+    }
+    finally
+    {
+        try
+        {
+            Directory.Delete(workspaceProbeRoot, recursive: true);
+        }
+        catch (IOException)
+        {
+            // best effort
+        }
+    }
+}
 
 var updateSettingsWire = JsonSerializer.Deserialize<UpdateSettings>(
     """{"manifestUrl":"  https://example.org/sciark-release.json  "}""", UpdateJson.Options);

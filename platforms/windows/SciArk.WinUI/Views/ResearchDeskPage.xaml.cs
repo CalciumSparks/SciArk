@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Navigation;
 using SciArk.NativeCore;
 using SciArk.WinUI.Models;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Pickers;
 
 namespace SciArk.WinUI.Views;
 
@@ -30,9 +31,14 @@ public sealed partial class ResearchDeskPage : Page
     private string _projectId = string.Empty;
     private ProjectSummary _project = new();
     private string _activeTab = "desk";
+    private string _dataDir = string.Empty;
+    private bool _dataDirLoaded;
+    private bool _workspaceSaving;
 
     private readonly Dictionary<string, Button> _navButtons = new();
     private List<PaperSummary> _papers = [];
+    private int _papersTotal;
+    private readonly HashSet<string> _discoverImportedKeys = new(StringComparer.OrdinalIgnoreCase);
     private List<DeskEvidenceCard> _evidence = [];
     private List<DeskClaimLink> _claims = [];
     private List<DeskSearchHit> _readHits = [];
@@ -63,6 +69,9 @@ public sealed partial class ResearchDeskPage : Page
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
     private DiscoverSearchSession? _discoverSession;
+    private List<RankedPaper> _discoverResults = [];
+    private bool _discoverResultsSmart;
+    private readonly List<(PaperRecord Record, Button Button)> _discoverResultButtons = new();
     private Dictionary<string, object?>? _lastDiscoverReportPayload;
     private string _lastDiscoverQuery = string.Empty;
     private FullTextCapabilities? _discoverFullText;
@@ -154,6 +163,8 @@ public sealed partial class ResearchDeskPage : Page
         var initialCopilotColumn = RootGrid.ColumnDefinitions[2];
         initialCopilotColumn.Width = new GridLength(0);
         CopilotToggleButton.Content = "展开 Copilot";
+        await LoadProjectAsync();
+        await EnsureDataDirAsync();
         await LoadProfilesAsync();
         await SwitchToAsync("desk", flush: false, reload: true);
     }
@@ -257,6 +268,7 @@ public sealed partial class ResearchDeskPage : Page
         RenderRouteStepper();
         DeskQuestionBox.Text = _project.Question;
         DeskSummaryBox.Text = _project.Summary;
+        DeskWorkspaceDirBox.Text = _project.WorkspaceDir ?? string.Empty;
         for (var i = 0; i < DeskStageBox.Items.Count; i++)
         {
             if (DeskStageBox.Items[i] is ComboBoxItem item && (item.Tag as string) == _project.Stage)
@@ -266,6 +278,91 @@ public sealed partial class ResearchDeskPage : Page
             }
         }
         if (DeskStageBox.SelectedIndex < 0) DeskStageBox.SelectedIndex = 0;
+        UpdateWorkspaceDisplays();
+    }
+
+    /// <summary>
+    /// Reloads the project summary from the core so the header, desk and rail show the latest
+    /// <c>workspaceDir</c> (projects.open returns it). Keeps the navigation payload when the core
+    /// call fails; later actions surface their own errors.
+    /// </summary>
+    private async Task LoadProjectAsync()
+    {
+        try
+        {
+            var refreshed = await CoreAsync(() => App.Core.OpenProject(_projectId));
+            if (refreshed is not null && !string.IsNullOrWhiteSpace(refreshed.Id))
+            {
+                _project = refreshed;
+                ApplyProjectHeader();
+            }
+        }
+        catch
+        {
+            // Keep the navigation payload; nothing to show until an actionable call fails.
+        }
+    }
+
+    /// <summary>Reads the core data directory once so folder hints can show where sciark.db lives.</summary>
+    private async Task EnsureDataDirAsync()
+    {
+        if (_dataDirLoaded)
+        {
+            return;
+        }
+
+        _dataDirLoaded = true;
+        try
+        {
+            var bootstrap = await CoreAsync(() => App.Core.Bootstrap());
+            _dataDir = bootstrap.DataDir ?? string.Empty;
+        }
+        catch
+        {
+            _dataDir = DataDirectoryPreference.DescribeCurrentTarget().DataDir;
+        }
+
+        UpdateWorkspaceDisplays();
+    }
+
+    private void UpdateWorkspaceDisplays()
+    {
+        var workspaceDir = (_project.WorkspaceDir ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(workspaceDir))
+        {
+            RailProjectFolderText.Text = "项目文件夹：未设置";
+            ToolTipService.SetToolTip(RailProjectFolderText, "当前核心未报告项目文件夹（自定义项目文件夹需 0.24.0 核心）");
+        }
+        else
+        {
+            RailProjectFolderText.Text = "项目文件夹：" + workspaceDir;
+            ToolTipService.SetToolTip(RailProjectFolderText, workspaceDir);
+        }
+
+        DeskWorkspaceOpenButton.IsEnabled = !string.IsNullOrWhiteSpace(workspaceDir);
+
+        var dataDirKnown = !string.IsNullOrWhiteSpace(_dataDir);
+        var dbPathText = dataDirKnown ? SafeCombine(_dataDir, "sciark.db") : "<数据目录>/sciark.db";
+        var defaultFolderText = dataDirKnown
+            ? SafeCombine(_dataDir, "projects", _projectId)
+            : "<数据目录>/projects/" + _projectId;
+        var hint = string.IsNullOrWhiteSpace(workspaceDir)
+            ? $"当前核心未报告项目文件夹（自定义项目文件夹需 0.24.0 核心）。默认位置：{defaultFolderText}。"
+            : $"当前项目文件夹：{workspaceDir}";
+        hint += $"\n项目数据库位于数据目录（{dbPathText}）；此文件夹用于导出文件、附件与任务产物，旧文件不会自动搬移。";
+        if (!string.IsNullOrWhiteSpace(workspaceDir) && dataDirKnown && defaultFolderText.Equals(workspaceDir, StringComparison.OrdinalIgnoreCase))
+        {
+            hint += "（当前使用默认目录）";
+        }
+        DeskWorkspaceHintText.Text = hint;
+        ToolTipService.SetToolTip(DeskWorkspaceHintText, hint);
+    }
+
+    /// <summary>Refreshes only the folder controls after a workspaceDir-only update.</summary>
+    private void ApplyWorkspaceHeaderState()
+    {
+        DeskWorkspaceDirBox.Text = _project.WorkspaceDir ?? string.Empty;
+        UpdateWorkspaceDisplays();
     }
 
     private void SelectNav(string tab)
@@ -327,6 +424,7 @@ public sealed partial class ResearchDeskPage : Page
                 await EnsureDiscoverSourcesAsync();
                 await LoadPapersAsync();
                 RenderDiscoverLibrary();
+                RefreshDiscoverResultButtonStates();
                 break;
             case "read":
                 await LoadPapersAsync();
@@ -398,11 +496,59 @@ public sealed partial class ResearchDeskPage : Page
     // DESK
     // -------------------------------------------------------------------------------------
 
+    private static string NormalizeWorkspacePathForCompare(string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var normalized = trimmed.Replace('/', '\\');
+        while (normalized.Length > 3 && normalized.EndsWith('\\'))
+        {
+            normalized = normalized[..^1];
+        }
+
+        return normalized;
+    }
+
+    private const string UnsupportedWorkspaceDirMessage = "当前核心版本不支持自定义项目文件夹（需 0.24.0 核心）";
+
+    private static bool IsUnknownWorkspaceDirError(NativeCoreException ex) =>
+        ex.Code == "invalid_params"
+        && ex.Message.Contains("unknown field", StringComparison.OrdinalIgnoreCase)
+        && ex.Message.Contains("workspaceDir", StringComparison.OrdinalIgnoreCase);
+
+    private static string SafeCombine(params string[] parts)
+    {
+        try
+        {
+            return Path.Combine(parts);
+        }
+        catch (Exception)
+        {
+            return string.Join("/", parts.Select(part => part.TrimEnd('\\', '/')));
+        }
+    }
+
     private async void OnSaveProjectClick(object sender, RoutedEventArgs e)
     {
         try
         {
             var stage = (DeskStageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "question";
+            var workspaceInput = DeskWorkspaceDirBox.Text.Trim();
+            if (workspaceInput.Length > 0 && !Path.IsPathFullyQualified(workspaceInput))
+            {
+                DeskSaveStatusText.Text = "项目文件夹必须是绝对路径";
+                SetError("保存课题信息失败：项目文件夹必须是绝对路径。");
+                return;
+            }
+
+            var workspaceChanged = !string.Equals(
+                NormalizeWorkspacePathForCompare(workspaceInput),
+                NormalizeWorkspacePathForCompare(_project.WorkspaceDir),
+                StringComparison.OrdinalIgnoreCase);
             var parameters = new Dictionary<string, object?>
             {
                 ["id"] = _projectId,
@@ -410,11 +556,52 @@ public sealed partial class ResearchDeskPage : Page
                 ["summary"] = DeskSummaryBox.Text.Trim(),
                 ["stage"] = stage
             };
+            if (workspaceChanged)
+            {
+                // Empty string asks the core to clear the recorded folder back to the default;
+                // omission (when the box still matches the stored folder) leaves it untouched.
+                parameters["workspaceDir"] = workspaceInput;
+            }
+
             var updated = await CoreAsync(() => App.Core.Invoke<ProjectSummary>("projects.update", parameters));
+            if (workspaceChanged && workspaceInput.Length > 0 && string.IsNullOrWhiteSpace(updated.WorkspaceDir))
+            {
+                // The core accepted the call but reports no folder: older core ignored the field.
+                _project = updated;
+                ApplyProjectHeader();
+                DeskSaveStatusText.Text = "已保存课题信息，但" + UnsupportedWorkspaceDirMessage;
+                SetError(string.Empty);
+                return;
+            }
+
             _project = updated;
             ApplyProjectHeader();
             DeskSaveStatusText.Text = "已保存 · " + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             SetError(string.Empty);
+        }
+        catch (NativeCoreException ex) when (IsUnknownWorkspaceDirError(ex))
+        {
+            // Older core rejects the unknown field; retry without it so the other edits still save.
+            try
+            {
+                var updated = await CoreAsync(() => App.Core.Invoke<ProjectSummary>("projects.update", new Dictionary<string, object?>
+                {
+                    ["id"] = _projectId,
+                    ["question"] = DeskQuestionBox.Text.Trim(),
+                    ["summary"] = DeskSummaryBox.Text.Trim(),
+                    ["stage"] = (DeskStageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "question"
+                }));
+                _project = updated;
+                ApplyProjectHeader();
+                DeskSaveStatusText.Text = "已保存课题信息，但" + UnsupportedWorkspaceDirMessage;
+                SetError(string.Empty);
+            }
+            catch (Exception retryEx)
+            {
+                DeskWorkspaceDirBox.Text = _project.WorkspaceDir ?? string.Empty;
+                DeskSaveStatusText.Text = "保存失败";
+                SetError("保存课题信息失败：" + ErrorMessage(retryEx));
+            }
         }
         catch (Exception ex)
         {
@@ -423,18 +610,192 @@ public sealed partial class ResearchDeskPage : Page
         }
     }
 
+    /// <summary>
+    /// Saves only the project folder via <c>projects.update { workspaceDir }</c>. An empty
+    /// <paramref name="raw"/> clears the recorded folder back to the core's default. Older cores
+    /// that ignore or reject the field are reported honestly instead of pretending it saved.
+    /// </summary>
+    private async Task SaveWorkspaceDirAsync(string raw)
+    {
+        var trimmed = (raw ?? string.Empty).Trim();
+        if (trimmed.Length > 0 && !Path.IsPathFullyQualified(trimmed))
+        {
+            DeskWorkspaceDirBox.Text = _project.WorkspaceDir ?? string.Empty;
+            DeskSaveStatusText.Text = "项目文件夹必须是绝对路径";
+            SetError("保存项目文件夹失败：项目文件夹必须是绝对路径。");
+            return;
+        }
+
+        _workspaceSaving = true;
+        DeskWorkspacePickButton.IsEnabled = false;
+        DeskWorkspaceDefaultButton.IsEnabled = false;
+        try
+        {
+            DeskSaveStatusText.Text = "正在保存项目文件夹…";
+            var updated = await CoreAsync(() => App.Core.Invoke<ProjectSummary>("projects.update", new Dictionary<string, object?>
+            {
+                ["id"] = _projectId,
+                ["workspaceDir"] = trimmed
+            }));
+
+            if (trimmed.Length > 0 && string.IsNullOrWhiteSpace(updated.WorkspaceDir))
+            {
+                _project = updated;
+                ApplyWorkspaceHeaderState();
+                DeskSaveStatusText.Text = UnsupportedWorkspaceDirMessage;
+                SetError(string.Empty);
+                return;
+            }
+
+            _project = updated;
+            // Only the folder changed; keep any unsaved edits in the question/summary/stage boxes.
+            ApplyWorkspaceHeaderState();
+            DeskSaveStatusText.Text = (trimmed.Length == 0 ? "已恢复默认项目文件夹 · " : "已保存项目文件夹 · ")
+                + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            SetError(string.Empty);
+        }
+        catch (NativeCoreException ex) when (IsUnknownWorkspaceDirError(ex))
+        {
+            DeskWorkspaceDirBox.Text = _project.WorkspaceDir ?? string.Empty;
+            DeskSaveStatusText.Text = UnsupportedWorkspaceDirMessage;
+            SetError("保存项目文件夹失败：" + UnsupportedWorkspaceDirMessage + "。");
+        }
+        catch (Exception ex)
+        {
+            DeskWorkspaceDirBox.Text = _project.WorkspaceDir ?? string.Empty;
+            DeskSaveStatusText.Text = "保存失败";
+            SetError("保存项目文件夹失败：" + ErrorMessage(ex));
+        }
+        finally
+        {
+            _workspaceSaving = false;
+            DeskWorkspacePickButton.IsEnabled = true;
+            DeskWorkspaceDefaultButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnDeskWorkspacePickClick(object sender, RoutedEventArgs e)
+    {
+        if (_workspaceSaving)
+        {
+            return;
+        }
+
+        try
+        {
+            if (App.MainWindow is null)
+            {
+                DeskSaveStatusText.Text = "保存失败";
+                SetError("窗口尚未就绪，无法打开文件夹选择器。");
+                return;
+            }
+
+            var picker = new FolderPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            picker.FileTypeFilter.Add("*");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(folder.Path) || !Path.IsPathFullyQualified(folder.Path))
+            {
+                DeskSaveStatusText.Text = "保存失败";
+                SetError("所选文件夹没有可用的本地绝对路径，请重新选择。");
+                return;
+            }
+
+            DeskWorkspaceDirBox.Text = folder.Path;
+            await SaveWorkspaceDirAsync(folder.Path);
+        }
+        catch (Exception ex)
+        {
+            DeskSaveStatusText.Text = "保存失败";
+            SetError("选择项目文件夹失败：" + ErrorMessage(ex));
+        }
+    }
+
+    private async void OnDeskWorkspaceDefaultClick(object sender, RoutedEventArgs e)
+    {
+        if (_workspaceSaving)
+        {
+            return;
+        }
+
+        try
+        {
+            DeskWorkspaceDirBox.Text = string.Empty;
+            await SaveWorkspaceDirAsync(string.Empty);
+        }
+        catch (Exception ex)
+        {
+            DeskSaveStatusText.Text = "保存失败";
+            SetError("恢复默认项目文件夹失败：" + ErrorMessage(ex));
+        }
+    }
+
+    private void OnDeskWorkspaceOpenClick(object sender, RoutedEventArgs e)
+    {
+        var folder = (_project.WorkspaceDir ?? string.Empty).Trim();
+        if (folder.Length == 0)
+        {
+            SetError("当前核心未报告项目文件夹，无法打开。");
+            return;
+        }
+
+        try
+        {
+            if (!Directory.Exists(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+            SetError(string.Empty);
+        }
+        catch (Exception ex)
+        {
+            SetError("打开项目文件夹失败：" + ErrorMessage(ex));
+        }
+    }
+
     private async Task LoadPapersAsync()
+    {
+        var error = await TryLoadPapersAsync();
+        if (error is not null)
+        {
+            SetError("读取文献库失败：" + error);
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the library and returns the error text instead of swallowing it, so import
+    /// flows can report both the successful import and the failed refresh in the same notice.
+    /// </summary>
+    private async Task<string?> TryLoadPapersAsync()
     {
         try
         {
             var result = await CoreAsync(() => App.Core.ListPapers(_projectId, 200, 0));
             _papers = result.Papers;
+            _papersTotal = Math.Max(result.Total, result.Papers.Count);
+            RebuildDiscoverImportedKeys();
+            return null;
         }
         catch (Exception ex)
         {
-            SetError("读取文献库失败：" + ErrorMessage(ex));
+            return ErrorMessage(ex);
         }
     }
+
+    private int LibraryTotal => Math.Max(_papersTotal, _papers.Count);
 
     private async Task RefreshMetricsAndRevisionsAsync()
     {
@@ -1037,8 +1398,31 @@ public sealed partial class ResearchDeskPage : Page
 
     private async void OnDiscoverCampusPapersImported(object? sender, CampusPapersImportedEventArgs e)
     {
-        await LoadPapersAsync();
-        RenderDiscoverLibrary();
+        try
+        {
+            var error = await TryLoadPapersAsync();
+            RenderDiscoverLibrary();
+            RefreshDiscoverResultButtonStates();
+            var summary = $"已从校园页面收入 {e.Imported} 篇（重复跳过 {e.Duplicates} 篇）";
+            if (error is not null)
+            {
+                var failure = $"{summary}，但刷新文献库失败：{error}";
+                SetDiscoverImportNotice(failure, DiscoverNoticeState.Error);
+                DiscoverStatusText.Text = failure;
+                return;
+            }
+
+            var notice = $"{summary} · 当前课题文献库共 {LibraryTotal} 篇";
+            var confirmed = e.Imported > 0 || e.Duplicates > 0;
+            SetDiscoverImportNotice(notice, confirmed ? DiscoverNoticeState.Success : DiscoverNoticeState.Error);
+            DiscoverStatusText.Text = notice;
+        }
+        catch (Exception ex)
+        {
+            var failure = "校园导入后刷新失败：" + ErrorMessage(ex);
+            SetDiscoverImportNotice(failure, DiscoverNoticeState.Error);
+            DiscoverStatusText.Text = failure;
+        }
     }
 
     private string DiscoverSourceLabel(string? source)
@@ -1240,6 +1624,7 @@ public sealed partial class ResearchDeskPage : Page
         _lastDiscoverReportPayload = null;
         _lastDiscoverQuery = string.Empty;
         DiscoverResultsPanel.Children.Clear();
+        ClearDiscoverImportNotice();
         DiscoverReportsText.Text = string.Empty;
         DiscoverAnalysisBorder.Visibility = Visibility.Collapsed;
         DiscoverAnalysisText.Text = string.Empty;
@@ -1733,6 +2118,18 @@ public sealed partial class ResearchDeskPage : Page
             _discoverSession = null;
         }
 
+        _discoverResults = ranked;
+        _discoverResultsSmart = smart;
+        RenderDiscoverResults();
+    }
+
+    /// <summary>Renders the last ranked discover results; re-run after imports so card buttons reset.</summary>
+    private void RenderDiscoverResults()
+    {
+        DiscoverResultsPanel.Children.Clear();
+        _discoverResultButtons.Clear();
+        var ranked = _discoverResults;
+        var smart = _discoverResultsSmart;
         if (ranked.Count == 0)
         {
             DiscoverResultsPanel.Children.Add(Caption("没有命中记录。可以换一组更具体的术语，或勾选校园数据库并先完成校园网登录。"));
@@ -1762,19 +2159,217 @@ public sealed partial class ResearchDeskPage : Page
             {
                 body.Children.Add(Txt(Shorten(copy.Abstract, 360), "CaptionTextStyle", selectable: true));
             }
-            body.Children.Add(ActionButton("收入课题", "SecondaryButtonStyle", async (_, _) =>
-            {
-                try
-                {
-                    DiscoverStatusText.Text = "正在收入当前课题…";
-                    var imported = await CoreAsync(() => App.Core.ImportPapers(_projectId, [copy]));
-                    DiscoverStatusText.Text = $"已收入 {imported.Imported} 篇，重复 {imported.Duplicates} 篇。";
-                    await LoadPapersAsync();
-                    RenderDiscoverLibrary();
-                }
-                catch (Exception ex) { DiscoverStatusText.Text = "收入失败：" + ErrorMessage(ex); }
-            }));
+
+            Button? importButton = null;
+            importButton = ActionButton("收入课题", "SecondaryButtonStyle", async (_, _) =>
+                await ImportDiscoverPaperAsync(copy, importButton));
+            ApplyDiscoverImportButtonState(importButton, copy);
+            _discoverResultButtons.Add((copy, importButton));
+            body.Children.Add(importButton);
             DiscoverResultsPanel.Children.Add(Card(body));
+        }
+    }
+
+    // -------------------------------------------------------------------------------------
+    // DISCOVER import feedback: near-results notice + per-card button state
+    // -------------------------------------------------------------------------------------
+
+    private enum DiscoverNoticeState
+    {
+        Pending,
+        Success,
+        Error
+    }
+
+    private void SetDiscoverImportNotice(string message, DiscoverNoticeState state)
+    {
+        DiscoverImportNoticeBorder.Visibility = Visibility.Visible;
+        DiscoverImportNoticeText.Text = message;
+        switch (state)
+        {
+            case DiscoverNoticeState.Success:
+                DiscoverImportNoticeBorder.Background = Br("PrimarySoftBrush");
+                DiscoverImportNoticeBorder.BorderBrush = Br("PrimarySoftStrongBrush");
+                DiscoverImportNoticeText.Foreground = Br("PrimaryDeepBrush");
+                break;
+            case DiscoverNoticeState.Error:
+                DiscoverImportNoticeBorder.Background = Br("EmberSoftBrush");
+                DiscoverImportNoticeBorder.BorderBrush = Br("EmberBrush");
+                DiscoverImportNoticeText.Foreground = Br("EmberDeepBrush");
+                break;
+            default:
+                DiscoverImportNoticeBorder.Background = Br("SurfaceSunkBrush");
+                DiscoverImportNoticeBorder.BorderBrush = Br("LineSoftBrush");
+                DiscoverImportNoticeText.Foreground = Br("InkFaintBrush");
+                break;
+        }
+    }
+
+    private void ClearDiscoverImportNotice()
+    {
+        DiscoverImportNoticeBorder.Visibility = Visibility.Collapsed;
+        DiscoverImportNoticeText.Text = string.Empty;
+    }
+
+    /// <summary>Mirrors the core's DOI normalization (lowercase, strip URL prefixes, trailing punctuation).</summary>
+    private static string? NormalizeDoiKey(string? raw)
+    {
+        var doi = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        foreach (var prefix in new[] { "https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:" })
+        {
+            if (doi.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                doi = doi[prefix.Length..].Trim();
+                break;
+            }
+        }
+
+        doi = doi.TrimEnd('.', ',', ';', ' ');
+        return doi.Length == 0 ? null : doi;
+    }
+
+    /// <summary>Mirrors the core's title key: strip markup, &amp;amp; → and, lowercase, alphanumerics only.</summary>
+    private static string NormalizeTitleKey(string? title)
+    {
+        var raw = title ?? string.Empty;
+        var cleaned = new StringBuilder(raw.Length);
+        var inTag = false;
+        foreach (var ch in raw)
+        {
+            if (ch == '<') inTag = true;
+            else if (ch == '>') inTag = false;
+            else if (!inTag) cleaned.Append(ch);
+        }
+
+        var lower = cleaned.ToString().Replace("&amp;", "and", StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
+        var result = new StringBuilder(lower.Length);
+        foreach (var ch in lower)
+        {
+            if (char.IsLetterOrDigit(ch)) result.Append(char.ToLowerInvariant(ch));
+        }
+        return result.ToString();
+    }
+
+    /// <summary>Dedupe identity for a record or stored paper, matching <c>papers.import</c> (DOI else title).</summary>
+    private static string DiscoverPaperKey(string? doi, string? title)
+    {
+        var doiKey = NormalizeDoiKey(doi);
+        return doiKey is not null ? "doi:" + doiKey : "title:" + NormalizeTitleKey(title);
+    }
+
+    private static string DiscoverPaperKey(PaperRecord record) => DiscoverPaperKey(record.Doi, record.Title);
+
+    private void RebuildDiscoverImportedKeys()
+    {
+        _discoverImportedKeys.Clear();
+        foreach (var paper in _papers)
+        {
+            if (!string.IsNullOrWhiteSpace(paper.Title) || !string.IsNullOrWhiteSpace(paper.Doi))
+            {
+                _discoverImportedKeys.Add(DiscoverPaperKey(paper.Doi, paper.Title));
+            }
+        }
+    }
+
+    private bool IsDiscoverPaperImported(PaperRecord record) =>
+        _discoverImportedKeys.Contains(DiscoverPaperKey(record));
+
+    /// <summary>Re-applies the imported state to every rendered discover card (after a library refresh).</summary>
+    private void RefreshDiscoverResultButtonStates()
+    {
+        foreach (var (record, button) in _discoverResultButtons)
+        {
+            if (IsDiscoverPaperImported(record))
+            {
+                ApplyDiscoverImportButtonState(button, record);
+            }
+        }
+    }
+
+    private void ApplyDiscoverImportButtonState(Button button, PaperRecord record)
+    {
+        if (!IsDiscoverPaperImported(record))
+        {
+            return;
+        }
+
+        var alreadyDuplicate = string.Equals(button.Content as string, "已在文献库（重复）", StringComparison.Ordinal);
+        button.Content = alreadyDuplicate ? "已在文献库（重复）" : "已收入课题 ✓";
+        button.IsEnabled = false;
+        button.Foreground = Br("MossDeepBrush");
+        ToolTipService.SetToolTip(button, alreadyDuplicate
+            ? "这篇文献已在当前课题文献库中，本次重复跳过"
+            : "这篇文献已在当前课题文献库中");
+    }
+
+    private async Task ImportDiscoverPaperAsync(PaperRecord record, Button? button)
+    {
+        if (button is not null)
+        {
+            button.IsEnabled = false;
+            button.Content = "正在收入…";
+        }
+        SetDiscoverImportNotice("正在收入…", DiscoverNoticeState.Pending);
+        DiscoverStatusText.Text = "正在收入当前课题…";
+
+        try
+        {
+            var imported = await CoreAsync(() => App.Core.ImportPapers(_projectId, [record]));
+            var refreshError = await TryLoadPapersAsync();
+            RenderDiscoverLibrary();
+
+            if (imported.Imported > 0 || imported.Duplicates > 0)
+            {
+                _discoverImportedKeys.Add(DiscoverPaperKey(record));
+            }
+
+            RefreshDiscoverResultButtonStates();
+            if (button is not null)
+            {
+                var duplicateOnly = imported.Imported == 0 && imported.Duplicates > 0;
+                button.Content = duplicateOnly ? "已在文献库（重复）" : "已收入课题 ✓";
+                button.IsEnabled = false;
+                button.Foreground = Br("MossDeepBrush");
+                ToolTipService.SetToolTip(button, duplicateOnly
+                    ? "这篇文献已在当前课题文献库中，本次重复跳过"
+                    : "已收入当前课题文献库");
+            }
+
+            var counts = $"已收入 {imported.Imported} 篇（重复跳过 {imported.Duplicates} 篇）";
+            if (refreshError is not null)
+            {
+                var failure = $"{counts}，但刷新文献库失败：{refreshError}";
+                SetDiscoverImportNotice(failure, DiscoverNoticeState.Error);
+                DiscoverStatusText.Text = failure;
+                SetError("刷新文献库失败：" + refreshError);
+                return;
+            }
+
+            if (imported.Imported == 0 && imported.Duplicates == 0)
+            {
+                var unconfirmed = $"收入失败：核心未确认收入（已收入 0 篇，重复跳过 0 篇） · 当前课题文献库共 {LibraryTotal} 篇";
+                SetDiscoverImportNotice(unconfirmed, DiscoverNoticeState.Error);
+                DiscoverStatusText.Text = unconfirmed;
+                return;
+            }
+
+            var notice = $"{counts} · 当前课题文献库共 {LibraryTotal} 篇";
+            SetDiscoverImportNotice(notice, DiscoverNoticeState.Success);
+            DiscoverStatusText.Text = notice;
+        }
+        catch (Exception ex)
+        {
+            if (button is not null && !IsDiscoverPaperImported(record))
+            {
+                button.IsEnabled = true;
+                button.Content = "收入课题";
+                button.Foreground = Br("InkSoftBrush");
+                ToolTipService.SetToolTip(button, null);
+            }
+
+            var failure = "收入失败：" + ErrorMessage(ex);
+            SetDiscoverImportNotice(failure, DiscoverNoticeState.Error);
+            DiscoverStatusText.Text = failure;
         }
     }
 
@@ -1832,6 +2427,7 @@ public sealed partial class ResearchDeskPage : Page
     private void RenderDiscoverLibrary()
     {
         DiscoverLibraryPanel.Children.Clear();
+        DiscoverLibraryCountText.Text = $"共 {LibraryTotal} 篇";
         if (_papers.Count == 0)
         {
             DiscoverLibraryPanel.Children.Add(Caption("文献库还是空的。检索到相关记录后点「收入课题」。"));

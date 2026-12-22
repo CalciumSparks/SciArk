@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.UI.Xaml;
 using SciArk.NativeCore;
 
 namespace SciArk.WinUI.Models;
@@ -119,6 +120,9 @@ public sealed class ProjectCardItem
             : project.Question.Trim();
         MetaLine = UiText.ProjectMetaLine(project);
         UpdatedLine = UiText.UpdatedLabel(project.UpdatedAt);
+        WorkspaceLine = string.IsNullOrWhiteSpace(project.WorkspaceDir)
+            ? string.Empty
+            : $"文件夹：{project.WorkspaceDir.Trim()}";
     }
 
     public ProjectSummary Project { get; }
@@ -136,6 +140,12 @@ public sealed class ProjectCardItem
     public string MetaLine { get; }
 
     public string UpdatedLine { get; }
+
+    /// <summary>Project folder caption; empty when the core does not report workspaceDir.</summary>
+    public string WorkspaceLine { get; }
+
+    public Visibility WorkspaceLineVisibility =>
+        string.IsNullOrEmpty(WorkspaceLine) ? Visibility.Collapsed : Visibility.Visible;
 }
 
 /// <summary>Navigation payload from the launcher into the workspace shell.</summary>

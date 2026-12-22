@@ -23,6 +23,10 @@ public sealed partial class LaunchPage : Page
     private bool _creating;
     private bool _bootstrapOk;
     private bool _storageVisible;
+    private string _dataDir = string.Empty;
+
+    private const string DefaultWorkspaceDirHint =
+        "留空则使用默认目录 <数据目录>/projects/<课题ID>（数据目录见启动页「核心与数据」卡片）。这里保存本课题的导出文件、附件与任务产物；文件夹不存在时会在创建课题时自动创建。";
 
     // 0.24.0 GitHub Release updates: auto-check runs at most once per process (the page is not
     // cached, so returning from a project reloads settings but keeps the last check result out of
@@ -134,7 +138,9 @@ public sealed partial class LaunchPage : Page
 
                     _bootstrapOk = true;
                     EmptyStateTitle.Text = "还没有课题";
+                    _dataDir = bootstrap.DataDir;
                     DataDirText.Text = bootstrap.DataDir;
+                    WorkspaceDirHintText.Text = BuildWorkspaceDirHint();
                     ContractText.Text = $"contract {_status.Version?.Contract.ToString() ?? "?"} · core {_status.Version?.Version ?? "?"}";
                     ProjectCountText.Text = $"{_cards.Count} 个";
                 }
@@ -149,6 +155,8 @@ public sealed partial class LaunchPage : Page
             {
                 ProjectCountText.Text = "—";
                 DataDirText.Text = string.Empty;
+                _dataDir = string.Empty;
+                WorkspaceDirHintText.Text = BuildWorkspaceDirHint();
             }
         }
         catch (NativeCoreUnavailableException)
@@ -335,6 +343,8 @@ public sealed partial class LaunchPage : Page
         }
 
         DataDirText.Text = dataDir;
+        _dataDir = dataDir;
+        WorkspaceDirHintText.Text = BuildWorkspaceDirHint();
         ContractText.Text = $"contract {_status.Version?.Contract.ToString() ?? "?"} · 存储需处理";
         _storageVisible = true;
         StorageBanner.Visibility = Visibility.Visible;
@@ -498,6 +508,14 @@ public sealed partial class LaunchPage : Page
             return;
         }
 
+        var workspaceDir = WorkspaceDirBox.Text.Trim();
+        if (workspaceDir.Length > 0 && !Path.IsPathFullyQualified(workspaceDir))
+        {
+            ShowFormError("项目文件夹必须是绝对路径");
+            WorkspaceDirBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         HideFormError();
         SetCreating(true);
 
@@ -508,7 +526,8 @@ public sealed partial class LaunchPage : Page
             Question = QuestionBox.Text.Trim(),
             Summary = string.Empty,
             ResearchType = SelectedTag(ResearchTypeBox, "empirical"),
-            Stage = SelectedTag(StageBox, "question")
+            Stage = SelectedTag(StageBox, "question"),
+            WorkspaceDir = workspaceDir
         };
 
         try
@@ -1482,11 +1501,65 @@ public sealed partial class LaunchPage : Page
         Frame.Navigate(typeof(ResearchDeskPage), new WorkspaceNavigationArgs(project, descriptorPath, initialModuleNumber));
     }
 
+    private async void OnWorkspaceDirPickClick(object sender, RoutedEventArgs e)
+    {
+        if (_creating)
+        {
+            return;
+        }
+
+        HideFormError();
+        try
+        {
+            if (App.MainWindow is null)
+            {
+                ShowFormError("窗口尚未就绪，无法打开文件夹选择器。");
+                return;
+            }
+
+            var picker = new FolderPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            picker.FileTypeFilter.Add("*");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(folder.Path) || !Path.IsPathFullyQualified(folder.Path))
+            {
+                ShowFormError("所选文件夹没有可用的本地绝对路径，请重新选择。");
+                return;
+            }
+
+            WorkspaceDirBox.Text = folder.Path;
+        }
+        catch (Exception ex)
+        {
+            ShowFormError($"选择项目文件夹失败：{ex.Message}");
+        }
+    }
+
+    private string BuildWorkspaceDirHint()
+    {
+        return string.IsNullOrWhiteSpace(_dataDir)
+            ? DefaultWorkspaceDirHint
+            : $"留空则使用默认目录 {_dataDir.TrimEnd('\\', '/')}/projects/<课题ID>。这里保存本课题的导出文件、附件与任务产物；文件夹不存在时会在创建课题时自动创建。";
+    }
+
     private void ResetCreateForm()
     {
         TitleBox.Text = string.Empty;
         FieldBox.Text = string.Empty;
         QuestionBox.Text = string.Empty;
+        WorkspaceDirBox.Text = string.Empty;
+        WorkspaceDirHintText.Text = BuildWorkspaceDirHint();
         ResearchTypeBox.SelectedIndex = 0;
         StageBox.SelectedIndex = 0;
         HideFormError();
@@ -1506,6 +1579,8 @@ public sealed partial class LaunchPage : Page
         TitleBox.IsEnabled = !creating;
         FieldBox.IsEnabled = !creating;
         QuestionBox.IsEnabled = !creating;
+        WorkspaceDirBox.IsEnabled = !creating;
+        WorkspaceDirPickButton.IsEnabled = !creating;
         ResearchTypeBox.IsEnabled = !creating;
         StageBox.IsEnabled = !creating;
         CreateProgress.IsActive = creating;
