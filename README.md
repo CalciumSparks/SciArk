@@ -6,14 +6,17 @@ SciArk 是一个**本地优先的科研工作台**：Windows 完整研究台 + A
 
 ## 最新动态
 
-- **当前版本**：`0.23.0`，native-core contract `1`。核心、Windows 与 Android 版本保持统一。
-- **GitHub Release**：[`v0.23.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.23.0)（历史版本 [`v0.22.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.22.0)）由 CI 自动构建并附带 Windows zip、Android APK、`manifest.json` 与 `CHECKSUMS.txt`；当前分支与标签的 CI 工作流为 `CI/CD Build Release`。
+- **当前版本**：`0.24.0`，native-core contract `1`。核心、Windows 与 Android 版本保持统一。
+- **GitHub Release**：[`v0.24.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.24.0)（历史版本 [`v0.23.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.23.0)、[`v0.22.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.22.0)）由 CI 自动构建并附带 Windows zip、Android APK、`manifest.json` 与 `CHECKSUMS.txt`；当前分支与标签的 CI 工作流为 `CI/CD Build Release`。
+- **自动更新与 GitHub Release（0.24）**：双端可从 GitHub Release（默认仓库 `CalciumSparks/SciArk`，可改）或自定义 `sciark-release@1` 清单检查更新；`autoCheck` 启动时自动检查，`autoUpdate` 自动下载。下载只允许 HTTPS（回环除外），流式写入 `.part` 并边下边算 SHA-256，只有字节数与 SHA-256 都与清单一致才保留。Windows 解压已校验 zip 到 `%LOCALAPPDATA%\SciArk\updates\<version>\app`（校验路径越界与关键文件），用户确认后启动新版本并退出；Android 用 FileProvider 交给系统安装器（需用户允许安装未知应用）。不静默安装，失败保留当前版本。
+- **AI Agent 接口（MCP）**：新增 `sciark-mcp`（`core/sciark-mcp`），支持 stdio 与本地 Streamable HTTP（`--http 127.0.0.1:8765`）、`--read-only`；暴露 39 个工具（27 只读 + 12 写入）、资源与提示，全部经共享核心 JSON RPC 执行（核心仍是唯一 SQLite 写入者，不保存密钥，不替智能体调用模型）。详见 [`docs/MCP.md`](docs/MCP.md)。
+- **发现收入反馈与项目文件夹（0.24）**：点击「收入课题」后在结果列表旁就近显示进行中/已收入 N 篇（跳过 M 篇重复）/当前文献库共 X 篇/失败原因，已收入条目的按钮变为「已收入课题 ✓」并同步刷新文献库列表与计数。课题新增可选「项目文件夹」`workspaceDir`（默认 `<数据目录>/projects/<课题ID>`），新建课题与案头/工作区均可选择、编辑、恢复默认并在资源管理器打开（Android 填写绝对路径或留空默认），同时明确显示数据目录（`sciark.db`/`settings.json` 位置）。
 - **文献发现（0.23）**：免费聚合检索 9 个来源（Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research）并行查询；逐源报告新增 `rateLimited` 与中文处理建议、每来源去重前后/合并贡献与 `totalUnique`，并可将查询、来源、耗时、去重与 AI 回退说明导出为本地 JSON 报告（`discover.report.save` / `discover.reports.list`）。接入 30 个校园网订阅平台与 3 个渠道（31 个共享页面桥适配器，19 个 `{q}` 直入模板 + 14 个入口页自动填写），支持学校 WebVPN/CARSI 登录；Windows/Android 校园批次遇到登录墙/验证码/超时暂停并保留队列，「继续自动检索」从当前来源续跑。`campus.calibration` 提供 31 个适配器的合成夹具、选择器与 `calibrated:false` 状态。
 - **AI 自动分析与查找**：`literature.expand` / `literature.rank` 共享任务契约；`ai.verify` 返回可操作的修复建议（`suggestions[]`，针对 JSON 结构、索引/分数/理由/检索式长度等问题），发现站展示使用的检索式、模型改写/排序是否生效、候选截断与本地回退原因；同分候选按来源可信度、年份与开放获取链接确定性排序。未配置模型、调用失败或校验不通过时改用本地关键词排序，不伪造 AI 结果。
 - **Copilot 与隐私**：流式问答、段落审阅、逐句精讲、停止生成、引用校验、Token 预算与用量账本；密钥由 Windows DPAPI / Android Keystore 按配置与主机绑定保管；所有出站模型请求在客户端显示目标与范围并先做本地脱敏。
 - **复核与证据闭环**：证据卡字面校验、过期标记、断言—证据连接、CAS 修订时间线、确定性复核清单与导出；复核只陈述观察、可能的合理解释与核查建议，不指控作者，不自动改写正文。
 - **本地语义检索**：Windows 支持 OpenAI 兼容 `/embeddings` 端点与本地 ONNX `multilingual-e5-small` 模型包（按需下载、逐文件 SHA-256 校验）；核心内 BM25 + 向量余弦 RRF 融合。
-- **工程与交付**：GitHub Actions `CI/CD Build Release`（核心检查、校园夹具回归、Android 原生库交叉编译、Windows 构建与探针、Android 测试与 APK、`v*` 标签发布 GitHub Release）；0.23 本地验证：Rust fmt/clippy/test 全通过（含 `phase1_discovery` 8 项）、Windows 构建 0 警告 0 错误、Android JUnit 套件通过、`node scripts/campus-fixtures.mjs` 31/31 适配器 + 9/9 行为用例通过。
+- **工程与交付**：GitHub Actions `CI/CD Build Release`（核心检查、校园夹具回归、Android 原生库交叉编译、Windows 构建与探针、Android 测试与 APK、`v*` 标签发布 GitHub Release）；0.24 本地验证：Rust fmt/clippy/test 全通过（含 `phase1_discovery` 8 项、`project_workspace` 5 项与 `sciark-mcp` 18 项）、Windows 构建 0 警告 0 错误、Android JUnit 497 项通过、`node scripts/campus-fixtures.mjs` 31/31 适配器 + 9/9 行为用例通过。
 - **发布包**：Windows win-x64 自包含包（未签名）与 Android release APK（未签名，配置 `SCIARK_KEYSTORE_*` 后由 Gradle 签名）；GitHub Release 与本地 `release/` 目录使用同一版本号和清单校验（`node scripts/release-manifest.mjs --check`）。
 
 ## 产品工作流
