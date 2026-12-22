@@ -131,6 +131,7 @@ fn entry_project(entry: &RecentEntry) -> Option<ProjectSummary> {
             research_type: ResearchType::from_db(&descriptor.project.research_type),
             stage: Stage::from_db(&descriptor.project.stage),
             file_path: Some(entry.file_path.trim().to_string()),
+            workspace_dir: None,
             updated_at,
         });
     }
@@ -151,6 +152,7 @@ fn entry_project(entry: &RecentEntry) -> Option<ProjectSummary> {
         research_type: ResearchType::Empirical,
         stage: Stage::Question,
         file_path: (!entry.file_path.trim().is_empty()).then(|| entry.file_path.trim().to_string()),
+        workspace_dir: None,
         updated_at: entry_timestamp(entry),
     })
 }
@@ -355,6 +357,7 @@ mod tests {
             research_type: ResearchType::Empirical,
             stage: Stage::Question,
             file_path: None,
+            workspace_dir: None,
             updated_at: "2026-05-01T00:00:00.000Z".into(),
         }];
         let merged = merge_with_database(database, index_projects);

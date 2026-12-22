@@ -184,6 +184,7 @@ impl Core {
                 })?;
                 let conn = self.open_store_with_index()?;
                 let project: ProjectSummary = self.store.create_project(&conn, input)?;
+                let project = self.with_workspace_dir(project);
                 to_value(&project, "project")
             }
             "projects.update" => {
@@ -193,6 +194,7 @@ impl Core {
                     })?;
                 let conn = self.open_store_with_index()?;
                 let project = workspace::update_project(&self.store, &conn, input)?;
+                let project = self.with_workspace_dir(project);
                 to_value(&project, "project")
             }
             "models.profiles.get" => {
@@ -1698,6 +1700,17 @@ impl Core {
         }
     }
 
+    /// Fill the computed `workspaceDir` on every project summary so clients can show the
+    /// exact directory that owns the project's exports, attachments and jobs.
+    fn with_workspace_dir(&self, mut project: ProjectSummary) -> ProjectSummary {
+        project.workspace_dir = Some(crate::store::project_workspace_dir(
+            &self.paths.data_dir,
+            &project.id,
+            project.file_path.as_deref(),
+        ));
+        project
+    }
+
     /// Active projects for the launcher. The database is authoritative; the legacy desktop
     /// recent-projects index fills the list when the legacy database was renamed or has
     /// no rows. A database that exists but cannot be opened is a typed error, never a
@@ -1706,7 +1719,10 @@ impl Core {
         let index = self.index_projects();
         if !self.paths.db_path.exists() {
             // No side effects for a pure list of a legacy profile.
-            return Ok(index);
+            return Ok(index
+                .into_iter()
+                .map(|project| self.with_workspace_dir(project))
+                .collect());
         }
         let conn = self
             .open_store()
@@ -1715,7 +1731,10 @@ impl Core {
             .store
             .list_projects(&conn)
             .map_err(|err| self.with_storage_data(err, index.clone()))?;
-        Ok(merge_with_database(database, index))
+        Ok(merge_with_database(database, index)
+            .into_iter()
+            .map(|project| self.with_workspace_dir(project))
+            .collect())
     }
 
     fn open_project(&self, id: &str) -> Result<ProjectSummary, CoreError> {
@@ -1729,12 +1748,13 @@ impl Core {
                 .get_project(&conn, id)
                 .map_err(|err| self.with_storage_data(err, index.clone()))?
             {
-                return Ok(project);
+                return Ok(self.with_workspace_dir(project));
             }
         }
         index
             .into_iter()
             .find(|project| project.id.eq_ignore_ascii_case(id.trim()))
+            .map(|project| self.with_workspace_dir(project))
             .ok_or_else(|| CoreError::not_found(format!("project not found: {id}")))
     }
 

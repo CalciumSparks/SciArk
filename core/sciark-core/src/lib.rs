@@ -119,7 +119,10 @@ pub use settings::{
     validate_save_ai_settings, SaveAiSettingsParams,
 };
 pub use storage::{probe_writable, StorageKind};
-pub use store::Store;
+pub use store::{
+    ensure_workspace_dir, project_workspace_dir, validate_workspace_dir, Store,
+    MAX_WORKSPACE_DIR_CHARS,
+};
 pub use templates::{DraftTemplate, TemplatesResult};
 pub use update::{
     check_update, effective_github_repo, github_download_url, github_manifest_url,

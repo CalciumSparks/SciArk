@@ -864,6 +864,10 @@ pub struct UpdateProjectParams {
     pub research_type: Option<String>,
     #[serde(default)]
     pub stage: Option<String>,
+    /// Optional new project workspace directory (absolute path). An empty string clears it
+    /// back to the default `<dataDir>/projects/<id>`. Existing exported files are not moved.
+    #[serde(default)]
+    pub workspace_dir: Option<String>,
 }
 
 /// `projects.update`: edit the project question/metadata instead of leaving the home page read-only.
@@ -933,11 +937,29 @@ pub fn update_project(
         },
     };
     let now = now_iso8601();
+    let new_workspace = match params.workspace_dir {
+        None => None,
+        Some(raw) => {
+            let cleaned = crate::store::validate_workspace_dir(Some(&raw))?;
+            if let Some(directory) = cleaned.as_deref() {
+                crate::store::ensure_workspace_dir(directory).map_err(CoreError::storage)?;
+            }
+            Some(cleaned)
+        }
+    };
     conn.execute(
         "UPDATE projects SET title=?1, field=?2, question=?3, summary=?4, research_type=?5, stage=?6, updated_at=?7 WHERE id=?8",
         params![title, field, question, summary, research_type.as_str(), stage.as_str(), now, id],
     )
     .map_err(|err| CoreError::storage(format!("cannot update project: {err}")))?;
+    if let Some(workspace_dir) = new_workspace {
+        let recorded = workspace_dir.as_deref().unwrap_or("");
+        conn.execute(
+            "UPDATE projects SET file_path=?1 WHERE id=?2",
+            params![recorded, id],
+        )
+        .map_err(|err| CoreError::storage(format!("cannot update project folder: {err}")))?;
+    }
     store
         .get_project(conn, &id)?
         .ok_or_else(|| CoreError::internal("project disappeared after update".to_string()))

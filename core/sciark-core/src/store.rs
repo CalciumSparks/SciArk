@@ -59,6 +59,88 @@ const ADDITIVE_COLUMNS: &[(&str, &str)] = &[
 /// SciArk database; the core reports `storage_error` instead of rebuilding it.
 const REQUIRED_COLUMNS: &[&str] = &["id", "title"];
 
+/// Largest accepted length (characters) for a user-chosen project workspace directory.
+pub const MAX_WORKSPACE_DIR_CHARS: usize = 1000;
+
+/// Validate the optional `workspaceDir` supplied to `projects.create`.
+///
+/// Empty/blank means "not supplied" (`None`, which resolves to `<dataDir>/projects/<id>`).
+/// Otherwise the value must be an absolute path (any platform's absolute form is accepted
+/// as written) without NUL characters and at most [`MAX_WORKSPACE_DIR_CHARS`] characters.
+/// The directory itself is created on disk by [`Store::ensure_workspace_dir`] after the row
+/// is committed; a failure to create it never loses the database row.
+pub fn validate_workspace_dir(raw: Option<&str>) -> Result<Option<String>, CoreError> {
+    let value = raw.map(str::trim).unwrap_or("");
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.chars().count() > MAX_WORKSPACE_DIR_CHARS {
+        return Err(CoreError::invalid_params(format!(
+            "params.workspaceDir must be at most {MAX_WORKSPACE_DIR_CHARS} characters"
+        )));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(CoreError::invalid_params(
+            "params.workspaceDir must not contain control characters",
+        ));
+    }
+    let bytes = value.as_bytes();
+    let drive_absolute = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\');
+    let unc_absolute = value.starts_with("\\\\");
+    if !(value.starts_with('/') || drive_absolute || unc_absolute) {
+        return Err(CoreError::invalid_params(
+            "params.workspaceDir must be an absolute directory path",
+        ));
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// Resolve the project workspace directory shown to clients.
+///
+/// - An explicit `workspaceDir` recorded in `file_path` (directory) is returned as-is.
+/// - A legacy `.sciarkproj` file path resolves to its parent directory.
+/// - Otherwise `<dataDir>/projects/<id>`.
+pub fn project_workspace_dir(data_dir: &Path, project_id: &str, recorded: Option<&str>) -> String {
+    let recorded = recorded.map(str::trim).filter(|value| !value.is_empty());
+    if let Some(value) = recorded {
+        let path = Path::new(value);
+        if path.is_dir() {
+            return value.to_string();
+        }
+        if path.extension().is_some() {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                return parent.to_string_lossy().into_owned();
+            }
+        }
+        return value.to_string();
+    }
+    let data_dir = if data_dir.is_absolute() {
+        data_dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(data_dir))
+            .unwrap_or_else(|_| data_dir.to_path_buf())
+    };
+    data_dir
+        .join("projects")
+        .join(project_id)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Create the project workspace directory (best effort). A failure is reported separately
+/// from the already-committed database row so the client can show the real path/error.
+pub fn ensure_workspace_dir(path: &str) -> Result<(), String> {
+    std::fs::create_dir_all(path)
+        .map_err(|err| format!("cannot create workspaceDir '{path}': {err}"))
+}
+
 const SELECT_COLUMNS: &str = "SELECT id, title, COALESCE(field, ''), COALESCE(question, ''), \
      COALESCE(summary, ''), COALESCE(stage, 'question'), \
      COALESCE(research_type, 'empirical'), file_path, COALESCE(updated_at, '') \
@@ -207,11 +289,15 @@ impl Store {
         let id = uuid::Uuid::new_v4().to_string();
         let now = now_iso8601();
 
+        let workspace_dir = validate_workspace_dir(params.workspace_dir.as_deref())?;
+        if let Some(directory) = workspace_dir.as_deref() {
+            ensure_workspace_dir(directory).map_err(CoreError::storage)?;
+        }
         conn.execute(
             "INSERT INTO projects \
              (id, title, field, question, summary, stage, research_type, skipped_stages, \
               file_path, color, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, '#244D40', ?9, ?9)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '#244D40', ?10, ?10)",
             params![
                 id,
                 title,
@@ -221,6 +307,7 @@ impl Store {
                 stage.as_str(),
                 research_type.as_str(),
                 skipped_json,
+                workspace_dir,
                 now,
             ],
         )
@@ -234,7 +321,8 @@ impl Store {
             summary: params.summary.trim().to_string(),
             research_type,
             stage,
-            file_path: None,
+            file_path: workspace_dir.clone(),
+            workspace_dir,
             updated_at: now,
         })
     }
@@ -252,6 +340,7 @@ fn map_project(row: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
         stage: Stage::from_db(&stage),
         research_type: ResearchType::from_db(&research_type),
         file_path: row.get(7)?,
+        workspace_dir: None,
         updated_at: row.get(8)?,
     })
 }

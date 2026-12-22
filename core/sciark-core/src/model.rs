@@ -178,6 +178,11 @@ pub struct ProjectSummary {
     pub stage: Stage,
     #[serde(rename = "filePath")]
     pub file_path: Option<String>,
+    /// Directory that owns this project's on-disk materials (exports/attachments/jobs).
+    /// Defaults to `<dataDir>/projects/<id>`; `projects.create` accepts an explicit absolute
+    /// `workspaceDir`, and later calls resolve it from `file_path` when present.
+    #[serde(rename = "workspaceDir", default)]
+    pub workspace_dir: Option<String>,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
 }
@@ -422,6 +427,10 @@ pub struct CreateProjectParams {
     pub research_type: Option<ResearchType>,
     #[serde(default)]
     pub stage: Option<Stage>,
+    /// Optional absolute directory chosen by the user for this project's files. When omitted,
+    /// the project uses `<dataDir>/projects/<projectId>`.
+    #[serde(default)]
+    pub workspace_dir: Option<String>,
 }
 
 #[cfg(test)]
@@ -462,6 +471,7 @@ mod tests {
             research_type: ResearchType::Case,
             stage: Stage::Data,
             file_path: None,
+            workspace_dir: None,
             updated_at: "2026-01-01T00:00:00.000Z".into(),
         };
         let value = serde_json::to_value(&summary).expect("serialize");
