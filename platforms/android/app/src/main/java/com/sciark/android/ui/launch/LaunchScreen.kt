@@ -77,6 +77,7 @@ fun LaunchScreen(
     launch: LaunchUiState,
     coreLabel: String,
     settings: Settings,
+    dataDir: String = "",
     onRefresh: () -> Unit,
     onOpen: (ProjectSummary) -> Unit,
     onOpenFile: (String) -> Unit,
@@ -263,7 +264,7 @@ fun LaunchScreen(
                 launch.projects.isEmpty() -> EmptyProjects(onNewProject = onNew)
                 else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     launch.projects.forEach { project ->
-                        ProjectCard(project) { onOpen(project) }
+                        ProjectCard(project, dataDir = dataDir) { onOpen(project) }
                     }
                 }
             }
@@ -275,6 +276,14 @@ fun LaunchScreen(
                 color = InkSoft,
             )
             Spacer(Modifier.height(8.dp))
+            if (dataDir.isNotBlank()) {
+                Text(
+                    text = "数据目录 $dataDir",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
                 text = "外观 ${settings.theme} · ${settings.locale} · 内核来源 $coreLabel",
                 style = MaterialTheme.typography.labelSmall,

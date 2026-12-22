@@ -21,6 +21,8 @@ data class UpdateProjectParams(
     val summary: String? = null,
     val researchType: String? = null,
     val stage: String? = null,
+    /** 0.24：新的项目文件夹绝对路径；空串恢复默认目录；null 不发送。 */
+    val workspaceDir: String? = null,
 )
 
 @Serializable

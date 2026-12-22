@@ -33,9 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sciark.android.data.ProjectMetadata
+import com.sciark.android.data.ProjectWorkspaceRules
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.MetricTile
 import com.sciark.android.ui.components.PrimaryActionButton
@@ -79,6 +81,7 @@ fun DeskScreen(
     onDeskChange: (DeskEditState) -> Unit,
     onSaveDesk: () -> Unit,
     onOpenSpace: (CompanionSpace) -> Unit,
+    dataDir: String = "",
 ) {
     val desk = state.desk
     var taskInput by remember { mutableStateOf("") }
@@ -125,6 +128,19 @@ fun DeskScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = InkFaint,
             )
+            Spacer(Modifier.height(6.dp))
+            val projectFolder = state.project?.let { project ->
+                ProjectWorkspaceRules.resolvedLabel(project, dataDir)
+            } ?: if (dataDir.isNotBlank()) ProjectWorkspaceRules.defaultDirLabel(dataDir, state.projectId) else null
+            if (projectFolder != null) {
+                Text(
+                    text = "项目文件夹：$projectFolder",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         // ── Local task entry (keyword routing, no model) ────────────────────────────
@@ -388,6 +404,34 @@ fun DeskScreen(
                     onChange = { onDeskChange(desk.copy(summary = it)) },
                     label = "一句话摘要 / 范围边界（≤4000 字）",
                     minLines = 3,
+                )
+                Spacer(Modifier.height(8.dp))
+                DeskField(
+                    value = desk.workspaceDir,
+                    onChange = { onDeskChange(desk.copy(workspaceDir = it)) },
+                    label = "项目文件夹（留空恢复默认目录）",
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(6.dp))
+                TintedNote(
+                    text = buildString {
+                        append("项目文件夹用于导出文件、附件与任务产物；")
+                        append(
+                            if (dataDir.isNotBlank()) "数据库文件位于数据目录 $dataDir。"
+                            else "数据库文件位于内核数据目录。",
+                        )
+                        append("留空保存会恢复默认目录（")
+                        append(
+                            if (dataDir.isNotBlank()) {
+                                ProjectWorkspaceRules.defaultDirLabel(dataDir, state.projectId)
+                            } else {
+                                "<数据目录>/projects/${state.projectId}"
+                            },
+                        )
+                        append("），旧文件不会自动搬移。")
+                    },
+                    container = BeaconSoft,
+                    contentColor = InkSoft,
                 )
                 Spacer(Modifier.height(12.dp))
                 Text("研究阶段", style = MaterialTheme.typography.labelMedium, color = Muted)

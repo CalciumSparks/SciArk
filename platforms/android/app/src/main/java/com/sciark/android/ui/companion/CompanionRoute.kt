@@ -189,6 +189,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onDeskChange = companion::updateDesk,
                     onSaveDesk = companion::saveDesk,
                     onOpenSpace = companion::selectSpace,
+                    dataDir = appState.dataDir,
                 )
 
                 CompanionSpace.DISCOVER -> DiscoverySpace(appViewModel, appState, workspace.project)

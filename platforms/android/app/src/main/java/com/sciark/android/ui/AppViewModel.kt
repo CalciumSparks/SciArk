@@ -408,6 +408,7 @@ class AppViewModel(
                 error = null,
                 importing = false,
                 importError = null,
+                importNotice = null,
                 reportExporting = false,
                 reportExportNotice = null,
                 reportExportJson = null,
@@ -3368,6 +3369,7 @@ class AppViewModel(
                 result = null,
                 selectedIndexes = emptySet(),
                 importError = null,
+                importNotice = null,
                 smartQueries = emptyList(),
                 smartSummary = "",
                 smartDetails = emptyList(),
@@ -3958,12 +3960,12 @@ class AppViewModel(
         if (literature.importing) return
         val records = result.results.filterIndexed { index, _ -> index in literature.selectedIndexes }
         if (records.isEmpty()) {
-            updateLiterature { it.copy(importError = "请先选择要收入课题的文献") }
+            updateLiterature { it.copy(importError = "请先选择要收入课题的文献", importNotice = null) }
             return
         }
         val token = ++importToken
         val searchToken = literatureToken
-        updateLiterature { it.copy(importing = true, importError = null) }
+        updateLiterature { it.copy(importing = true, importError = null, importNotice = null) }
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -3975,7 +3977,19 @@ class AppViewModel(
                 ) {
                     return@onSuccess
                 }
-                updateLiterature { it.copy(importing = false, selectedIndexes = emptySet()) }
+                val importNotice = if (imported.duplicates > 0) {
+                    "已收入 ${imported.imported} 篇文献（跳过 ${imported.duplicates} 篇重复）"
+                } else {
+                    "已收入 ${imported.imported} 篇文献"
+                }
+                updateLiterature {
+                    it.copy(
+                        importing = false,
+                        selectedIndexes = emptySet(),
+                        importError = null,
+                        importNotice = importNotice,
+                    )
+                }
                 _state.value = _state.value.copy(
                     notice = if (imported.duplicates > 0) {
                         "已收入 ${imported.imported} 篇文献，跳过 ${imported.duplicates} 篇重复记录"
@@ -3992,7 +4006,11 @@ class AppViewModel(
                     return@onFailure
                 }
                 updateLiterature {
-                    it.copy(importing = false, importError = "导入失败：${describe(failure)}")
+                    it.copy(
+                        importing = false,
+                        importError = "导入失败：${describe(failure)}",
+                        importNotice = null,
+                    )
                 }
             }
         }
@@ -7210,6 +7228,8 @@ data class LiteratureUiState(
     val selectedIndexes: Set<Int> = emptySet(),
     val importing: Boolean = false,
     val importError: String? = null,
+    /** 收入课题成功后的屏内可见提示（如「已收入 N 篇文献（跳过 M 篇重复）」）。 */
+    val importNotice: String? = null,
     /** AI aggregated search analysis (queries, model summary and per-record reasons/scores). */
     val smartQueries: List<String> = emptyList(),
     val smartSummary: String = "",

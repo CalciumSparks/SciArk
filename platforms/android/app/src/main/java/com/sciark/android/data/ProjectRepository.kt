@@ -818,9 +818,19 @@ class ProjectRepository(
         summary: String? = null,
         researchType: String? = null,
         stage: String? = null,
+        workspaceDir: String? = null,
     ): ProjectSummary = call(
         method = "projects.update",
-        params = CoreContract.updateProjectParams(projectId, title, field, question, summary, researchType, stage),
+        params = CoreContract.updateProjectParams(
+            projectId,
+            title,
+            field,
+            question,
+            summary,
+            researchType,
+            stage,
+            workspaceDir,
+        ),
         serializer = ProjectSummary.serializer(),
     )
 

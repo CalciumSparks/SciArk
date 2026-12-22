@@ -303,6 +303,8 @@ fun LiteratureRadarScreen(
                 selectedIndexes = literature.selectedIndexes,
                 importing = literature.importing,
                 importError = literature.importError,
+                importNotice = literature.importNotice,
+                library = library,
                 exportBusy = literature.reportExporting,
                 exportNotice = literature.reportExportNotice,
                 exportError = literature.reportExportError,
@@ -1073,6 +1075,8 @@ private fun SearchOutcome(
     onTogglePaper: (Int) -> Unit,
     onToggleAll: () -> Unit,
     onImport: () -> Unit,
+    importNotice: String? = null,
+    library: PapersLibraryUiState = PapersLibraryUiState(),
     exportBusy: Boolean = false,
     exportNotice: String? = null,
     exportError: String? = null,
@@ -1201,12 +1205,27 @@ private fun SearchOutcome(
             )
         }
 
+        importNotice?.takeIf { it.isNotBlank() }?.let { notice ->
+            TintedNote(
+                text = if (library.loaded && library.error == null) {
+                    "$notice · 当前课题文献库共 ${library.total} 篇"
+                } else {
+                    notice
+                },
+                container = PineSoft,
+                contentColor = PineDeep,
+            )
+        }
         importError?.let { message ->
             ErrorNotice(message = message, title = "导入失败")
         }
 
         PrimaryActionButton(
-            text = if (importing) "正在收入…" else "收入当前课题",
+            text = when {
+                importing -> "正在收入…"
+                importNotice != null && selectedIndexes.isEmpty() -> "已收入当前课题"
+                else -> "收入当前课题"
+            },
             onClick = onImport,
             enabled = !importing && selectedIndexes.isNotEmpty(),
             modifier = Modifier.padding(top = 2.dp),

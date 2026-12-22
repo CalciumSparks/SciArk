@@ -112,6 +112,74 @@ class CoreContractTest {
         assertEquals("empirical", (params["researchType"] as JsonPrimitive).content)
         assertEquals("question", (params["stage"] as JsonPrimitive).content)
         assertEquals("", (params["summary"] as JsonPrimitive).content)
+        assertFalse("blank workspaceDir must be omitted", params.containsKey("workspaceDir"))
+    }
+
+    @Test
+    fun `create request includes trimmed workspaceDir only when non blank`() {
+        val withDir = NewProjectDraft(
+            title = "城市热岛",
+            field = "建筑与城市规划",
+            question = "如何布局通风廊道？",
+            summary = "",
+            researchType = "empirical",
+            stage = "question",
+            workspaceDir = "  /storage/emulated/0/Documents/SciArkProjects  ",
+        )
+        val encoded = CoreContract.createParams(withDir)
+        assertEquals(
+            "/storage/emulated/0/Documents/SciArkProjects",
+            (encoded["workspaceDir"] as JsonPrimitive).content,
+        )
+
+        val blankDir = CoreContract.createParams(withDir.copy(workspaceDir = "   "))
+        assertFalse("blank workspaceDir must be omitted", blankDir.containsKey("workspaceDir"))
+
+        val raw = CoreContract.encodeRequest(
+            id = "req-11",
+            method = "projects.create",
+            params = encoded,
+        )
+        val request = CoreContract.json.decodeFromString(CoreRequest.serializer(), raw)
+        assertEquals("projects.create", request.method)
+        assertEquals(
+            "/storage/emulated/0/Documents/SciArkProjects",
+            (request.params["workspaceDir"] as JsonPrimitive).content,
+        )
+    }
+
+    @Test
+    fun `project summary parses workspaceDir and tolerates legacy payloads`() {
+        val raw = """
+            {
+              "id": "req-12",
+              "ok": true,
+              "result": {
+                "projects": [
+                  {
+                    "id": "p-1",
+                    "title": "城市热岛",
+                    "workspaceDir": "/data/sciark/projects/p-1",
+                    "updatedAt": "2026-01-02T03:04:05Z"
+                  },
+                  {
+                    "id": "p-2",
+                    "title": "旧内核项目",
+                    "updatedAt": "2026-01-02T03:04:05Z"
+                  }
+                ],
+                "settings": { "theme": "voyage", "locale": "zh-CN", "onboarded": true },
+                "dataDir": "/data/sciark"
+              }
+            }
+        """.trimIndent()
+
+        val bootstrap = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            BootstrapResult.serializer(),
+        )
+        assertEquals("/data/sciark/projects/p-1", bootstrap.projects[0].workspaceDir)
+        assertNull(bootstrap.projects[1].workspaceDir)
     }
 
     @Test

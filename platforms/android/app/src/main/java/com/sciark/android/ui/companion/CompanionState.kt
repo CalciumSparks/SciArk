@@ -53,6 +53,8 @@ data class DeskEditState(
     val summary: String = "",
     val researchType: String = "empirical",
     val stage: String = "question",
+    /** 0.24：项目文件夹（内核解析出的 workspaceDir；留空保存恢复默认目录）。 */
+    val workspaceDir: String = "",
 ) {
     companion object {
         fun from(project: ProjectSummary): DeskEditState = DeskEditState(
@@ -62,6 +64,7 @@ data class DeskEditState(
             summary = project.summary,
             researchType = project.researchType,
             stage = project.stage,
+            workspaceDir = project.workspaceDir.orEmpty(),
         )
     }
 }

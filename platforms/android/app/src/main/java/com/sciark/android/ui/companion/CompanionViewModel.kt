@@ -36,6 +36,7 @@ import com.sciark.android.data.TokenDanceOAuth
 import com.sciark.android.data.RedactionRules
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.ProjectWorkspaceRules
 import com.sciark.android.data.SaveProfileParams
 import com.sciark.android.data.UpdateEvidenceParams
 import kotlinx.coroutines.CancellationException
@@ -195,6 +196,11 @@ class CompanionViewModel(
             updateState { it.copy(deskError = "研究问题 ≤2000 字、摘要 ≤4000 字、领域 ≤120 字", deskNotice = null) }
             return
         }
+        val workspaceDir = desk.workspaceDir.trim()
+        ProjectWorkspaceRules.validate(workspaceDir, ProjectWorkspaceRules.INVALID_DESK_MESSAGE)?.let { problem ->
+            updateState { it.copy(deskError = problem, deskNotice = null) }
+            return
+        }
         val gen = generation
         val projectId = boundProjectId
         updateState { it.copy(deskSaving = true, deskError = null, deskNotice = null) }
@@ -209,6 +215,8 @@ class CompanionViewModel(
                         summary = desk.summary.trim(),
                         researchType = desk.researchType,
                         stage = desk.stage,
+                        // 始终发送：空串通知内核清除已记录的文件夹并恢复默认目录。
+                        workspaceDir = workspaceDir,
                     )
                 }
             }

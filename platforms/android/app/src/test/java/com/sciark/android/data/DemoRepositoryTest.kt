@@ -67,6 +67,47 @@ class DemoRepositoryTest {
     }
 
     @Test
+    fun `demo core preserves workspaceDir on create update and clear`() {
+        val repository = repository(seed = false)
+        val created = repository.createProject(
+            NewProjectDraft(
+                title = "带文件夹的课题",
+                field = "语言学",
+                question = "声调如何合并？",
+                summary = "",
+                researchType = "case",
+                stage = "data",
+                workspaceDir = "  /storage/emulated/0/SciArkProjects/demo  ",
+            ),
+        )
+        assertEquals("/storage/emulated/0/SciArkProjects/demo", created.workspaceDir)
+        assertEquals("/storage/emulated/0/SciArkProjects/demo", created.filePath)
+
+        val withoutDir = repository.createProject(
+            NewProjectDraft(
+                title = "默认文件夹的课题",
+                field = "语言学",
+                question = "声调如何合并？",
+                summary = "",
+                researchType = "case",
+                stage = "data",
+            ),
+        )
+        assertEquals(null, withoutDir.workspaceDir)
+
+        val moved = repository.updateProject(created.id, workspaceDir = "/data/moved")
+        assertEquals("/data/moved", moved.workspaceDir)
+        assertEquals("/data/moved", moved.filePath)
+
+        val titleOnly = repository.updateProject(created.id, title = "改标题")
+        assertEquals("/data/moved", titleOnly.workspaceDir)
+
+        val cleared = repository.updateProject(created.id, workspaceDir = "")
+        assertEquals(null, cleared.workspaceDir)
+        assertEquals(null, cleared.filePath)
+    }
+
+    @Test
     fun `blank required fields surface invalid_params`() {
         val failure = coreFailure {
             repository(seed = false).createProject(

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.NewProjectDraft
 import com.sciark.android.data.ProjectMetadata
+import com.sciark.android.data.ProjectWorkspaceRules
 import com.sciark.android.ui.components.BackButton
 import com.sciark.android.ui.components.EyebrowLabel
 import com.sciark.android.ui.components.PrimaryActionButton
@@ -47,18 +48,20 @@ import com.sciark.android.ui.theme.PaperRaised
 import com.sciark.android.ui.theme.Pine
 import com.sciark.android.ui.theme.Rust
 
-/** 新建项目表单：标题 / 领域 / 问题 / 摘要 / 类型 / 阶段。 */
+/** 新建项目表单：标题 / 领域 / 问题 / 摘要 / 项目文件夹（可选） / 类型 / 阶段。 */
 @Composable
 fun NewProjectScreen(
     coreLabel: String,
     busy: Boolean,
     onBack: () -> Unit,
     onCreate: (NewProjectDraft) -> Unit,
+    dataDir: String = "",
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var field by rememberSaveable { mutableStateOf("") }
     var question by rememberSaveable { mutableStateOf("") }
     var summary by rememberSaveable { mutableStateOf("") }
+    var workspaceDir by rememberSaveable { mutableStateOf("") }
     var researchType by rememberSaveable {
         mutableStateOf(ProjectMetadata.researchTypes.first().value)
     }
@@ -70,6 +73,13 @@ fun NewProjectScreen(
             error = "项目标题、研究领域与研究问题不能为空"
             return
         }
+        if (workspaceDir.isNotBlank()) {
+            val folderError = ProjectWorkspaceRules.validate(workspaceDir)
+            if (folderError != null) {
+                error = folderError
+                return
+            }
+        }
         error = null
         onCreate(
             NewProjectDraft(
@@ -79,6 +89,7 @@ fun NewProjectScreen(
                 summary = summary,
                 researchType = researchType,
                 stage = stage,
+                workspaceDir = workspaceDir.trim(),
             ),
         )
     }
@@ -146,6 +157,30 @@ fun NewProjectScreen(
                 onValueChange = { summary = it },
                 minLines = 2,
             )
+
+            FormField(
+                label = "项目文件夹",
+                hint = "可选",
+                value = workspaceDir,
+                placeholder = "留空则使用默认目录：<数据目录>/projects/<项目ID>",
+                onValueChange = { workspaceDir = it },
+                singleLine = true,
+            )
+            Text(
+                text = "默认保存在应用私有数据目录；如填写绝对路径（如 /storage/emulated/0/Documents/SciArkProjects），" +
+                    "内核会创建该文件夹并把导出文件放在那里。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            if (dataDir.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "数据目录（数据库位置）：$dataDir",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
 
             Text("研究类型", style = MaterialTheme.typography.labelLarge, color = Ink)
             Spacer(Modifier.height(8.dp))

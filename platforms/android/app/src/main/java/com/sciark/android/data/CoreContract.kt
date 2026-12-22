@@ -49,6 +49,8 @@ data class ProjectSummary(
     val researchType: String = "empirical",
     val stage: String = "question",
     val filePath: String? = null,
+    /** 0.24：由内核解析的项目文件夹（导出/附件/任务产物）；旧内核缺省为 null。 */
+    val workspaceDir: String? = null,
     val updatedAt: String = "",
 )
 
@@ -80,6 +82,8 @@ data class CreateProjectParams(
     val summary: String = "",
     val researchType: String,
     val stage: String,
+    /** 0.24：可选绝对目录；为空时省略，由内核使用 `<数据目录>/projects/<项目ID>`。 */
+    val workspaceDir: String? = null,
 )
 
 /**
@@ -526,17 +530,15 @@ object CoreContract {
 
     fun projectListSerializer() = ListSerializer(ProjectSummary.serializer())
 
-    fun createParams(draft: NewProjectDraft): JsonObject = json.encodeToJsonElement(
-        CreateProjectParams.serializer(),
-        CreateProjectParams(
-            title = draft.title.trim(),
-            field = draft.field.trim(),
-            question = draft.question.trim(),
-            summary = draft.summary.trim(),
-            researchType = draft.researchType,
-            stage = draft.stage,
-        ),
-    ).jsonObject
+    fun createParams(draft: NewProjectDraft): JsonObject = buildJsonObject {
+        put("title", draft.title.trim())
+        put("field", draft.field.trim())
+        put("question", draft.question.trim())
+        put("summary", draft.summary.trim())
+        put("researchType", draft.researchType)
+        put("stage", draft.stage)
+        draft.workspaceDir.trim().takeIf { it.isNotEmpty() }?.let { put("workspaceDir", it) }
+    }
 
     fun projectIdParams(id: String): JsonObject = buildJsonObject { put("id", id) }
 
@@ -1093,6 +1095,7 @@ object CoreContract {
         summary: String? = null,
         researchType: String? = null,
         stage: String? = null,
+        workspaceDir: String? = null,
     ): JsonObject = json.encodeToJsonElement(
         UpdateProjectParams.serializer(),
         UpdateProjectParams(
@@ -1103,6 +1106,7 @@ object CoreContract {
             summary = summary,
             researchType = researchType,
             stage = stage,
+            workspaceDir = workspaceDir,
         ),
     ).jsonObject
 
@@ -1439,4 +1443,6 @@ data class NewProjectDraft(
     val summary: String,
     val researchType: String,
     val stage: String,
+    /** 0.24：可选的项目文件夹绝对路径；留空使用内核默认目录。 */
+    val workspaceDir: String = "",
 )

@@ -56,6 +56,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 busy = state.creating,
                 onBack = viewModel::closeNewProject,
                 onCreate = viewModel::createProject,
+                dataDir = state.dataDir,
             )
 
             campusBrowser != null -> CampusBrowserScreen(
@@ -90,6 +91,7 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 launch = state.launch,
                 coreLabel = state.coreLabel,
                 settings = state.settings,
+                dataDir = state.dataDir,
                 onRefresh = viewModel::refresh,
                 onOpen = viewModel::openProject,
                 onOpenFile = viewModel::openProjectFile,

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
+import com.sciark.android.data.ProjectWorkspaceRules
 import com.sciark.android.ui.formatUpdatedAt
 import com.sciark.android.ui.theme.Beacon
 import com.sciark.android.ui.theme.BeaconDeep
@@ -342,7 +343,7 @@ fun BigActionCard(
 }
 
 @Composable
-fun ProjectCard(project: ProjectSummary, onOpen: () -> Unit) {
+fun ProjectCard(project: ProjectSummary, dataDir: String = "", onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
@@ -383,6 +384,14 @@ fun ProjectCard(project: ProjectSummary, onOpen: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "文件夹：${ProjectWorkspaceRules.resolvedLabel(project, dataDir)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

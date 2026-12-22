@@ -1,5 +1,6 @@
 package com.sciark.android.data
 
+import com.sciark.android.ui.companion.DeskEditState
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -292,5 +293,80 @@ class WorkspaceContractsTest {
         assertEquals("support", createParams["relation"]!!.jsonPrimitive.content)
         assertEquals("1", createParams["blockIndex"]!!.jsonPrimitive.content)
         assertEquals("accept", core.requests.last().params["decision"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `updateProject sends workspaceDir only when provided and parses it back`() {
+        val (repo, core) = repositoryReturning(
+            """{"id":"p1","title":"新标题","field":"领域","question":"问题","summary":"摘要","researchType":"review","stage":"writing","workspaceDir":"/storage/emulated/0/SciArkProjects/p1","updatedAt":"t2"}""",
+            "projects.update",
+        )
+        val updated = repo.updateProject(
+            projectId = "p1",
+            title = "新标题",
+            workspaceDir = "/storage/emulated/0/SciArkProjects/p1",
+        )
+        assertEquals("projects.update", core.requests.single().method)
+        val params = core.requests.single().params
+        assertEquals("p1", params["projectId"]!!.jsonPrimitive.content)
+        assertEquals(
+            "/storage/emulated/0/SciArkProjects/p1",
+            params["workspaceDir"]!!.jsonPrimitive.content,
+        )
+        assertFalse("unspecified optional fields stay omitted", params.containsKey("summary"))
+        assertEquals("/storage/emulated/0/SciArkProjects/p1", updated.workspaceDir)
+
+        val (defaultRepo, defaultCore) = repositoryReturning(
+            """{"id":"p1","title":"新标题","field":"领域","question":"问题","summary":"摘要","researchType":"review","stage":"writing","workspaceDir":"/data/projects/p1","updatedAt":"t2"}""",
+            "projects.update",
+        )
+        defaultRepo.updateProject(projectId = "p1", title = "新标题")
+        assertFalse(
+            "null workspaceDir must be omitted",
+            defaultCore.requests.single().params.containsKey("workspaceDir"),
+        )
+    }
+
+    @Test
+    fun `updateProject sends empty workspaceDir to clear back to the default folder`() {
+        val (repo, core) = repositoryReturning(
+            """{"id":"p1","title":"新标题","field":"领域","question":"问题","summary":"摘要","researchType":"review","stage":"writing","workspaceDir":"/data/projects/p1","updatedAt":"t2"}""",
+            "projects.update",
+        )
+        repo.updateProject(projectId = "p1", workspaceDir = "")
+        val params = core.requests.single().params
+        assertTrue(params.containsKey("workspaceDir"))
+        assertEquals("", params["workspaceDir"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `updateProjectParams encodes workspaceDir and omits null`() {
+        val withDir = CoreContract.updateProjectParams(
+            projectId = " p1 ",
+            workspaceDir = "/tmp/proj",
+        )
+        assertEquals("p1", withDir["projectId"]!!.jsonPrimitive.content)
+        assertEquals("/tmp/proj", withDir["workspaceDir"]!!.jsonPrimitive.content)
+
+        val without = CoreContract.updateProjectParams(projectId = "p1")
+        assertFalse(without.containsKey("workspaceDir"))
+
+        val cleared = CoreContract.updateProjectParams(projectId = "p1", workspaceDir = "")
+        assertEquals("", cleared["workspaceDir"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `desk edit state copies resolved workspaceDir from project`() {
+        val project = ProjectSummary(
+            id = "p1",
+            title = "城市热岛",
+            workspaceDir = "/storage/emulated/0/SciArkProjects/p1",
+        )
+        val desk = DeskEditState.from(project)
+        assertEquals("/storage/emulated/0/SciArkProjects/p1", desk.workspaceDir)
+        assertEquals("城市热岛", desk.title)
+
+        val legacy = DeskEditState.from(ProjectSummary(id = "p2", title = "旧内核"))
+        assertEquals("", legacy.workspaceDir)
     }
 }

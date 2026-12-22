@@ -253,6 +253,7 @@ class DemoCore(
         if (field.isEmpty()) throw CoreException("invalid_params", "field 不能为空")
         if (question.isEmpty()) throw CoreException("invalid_params", "question 不能为空")
 
+        val workspaceDir = text("workspaceDir").takeIf { it.isNotEmpty() }
         val project = ProjectSummary(
             id = UUID.randomUUID().toString(),
             title = title,
@@ -261,7 +262,8 @@ class DemoCore(
             summary = text("summary"),
             researchType = text("researchType").ifEmpty { "empirical" },
             stage = text("stage").ifEmpty { "question" },
-            filePath = null,
+            filePath = workspaceDir,
+            workspaceDir = workspaceDir,
             updatedAt = Instant.ofEpochMilli(now()).toString(),
         )
         projects += project
@@ -277,6 +279,11 @@ class DemoCore(
         if (title.isEmpty() || title.length > 200) {
             throw CoreException("invalid_params", "title 必须为 1..=200 个字符")
         }
+        val workspaceDir = if (params.containsKey("workspaceDir")) {
+            text("workspaceDir").orEmpty().takeIf { it.isNotEmpty() }
+        } else {
+            current.workspaceDir
+        }
         val updated = current.copy(
             title = title,
             field = text("field") ?: current.field,
@@ -284,6 +291,8 @@ class DemoCore(
             summary = text("summary") ?: current.summary,
             researchType = text("researchType") ?: current.researchType,
             stage = text("stage") ?: current.stage,
+            filePath = workspaceDir,
+            workspaceDir = workspaceDir,
             updatedAt = Instant.ofEpochMilli(now()).toString(),
         )
         projects[projects.indexOfFirst { it.id == current.id }] = updated
