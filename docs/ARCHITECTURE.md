@@ -61,3 +61,9 @@ SQLite (+ backups/)
 - **Windows 校园批次暂停/继续**：Windows 发现站与 Android 对齐：登录墙、验证码或超时后保留会话与剩余校园队列，点击「继续自动检索」从当前来源重试并继续后续来源；窗口关闭不丢失暂停状态，直到用户继续或发起新检索。
 - **可导出发现报告**：迁移 `004_discovery_reports` 新增 `discovery_reports` 表；`discover.report.save` / `discover.reports.list` 保存并列出本地 JSON 报告（查询、来源报告、贡献、去重前后数量、AI 回退说明）。客户端「导出 JSON 报告」写入本机并通过剪贴板复制 JSON；旧内核不支持保存时只复制 JSON 并如实提示。
 - **全文能力矩阵入口**：发现站展示 `fulltext.capabilities` 的逐来源访问与获取方式（开放全文/混合/仅题录；直链/开放检索/落地页/人工），校园订阅保持人工获取，不自动抓取或绕过。
+
+## 更新与自动更新（0.24.0）
+
+- **核心（`core/sciark-core/src/update.rs`）**：`app.updateSettings` / `app.saveUpdateSettings` 增加 `githubRepo`（`owner/repo`，默认空）、`autoCheck`、`autoUpdate`；`app.checkUpdate` 增加 `source`（`auto|manifest|github`）、`refresh`、`githubRepo` 覆盖参数。结果增加 `source`、可选 `downloadUrl`、`releaseUrl`、`sourceNote`。`source:"auto"` 下已配置的清单地址优先；否则当配置了 GitHub 仓库时读取 `releases/latest/download/manifest.json` 并派生版本化资产下载地址与发布页；两者都为空仍是 `invalid_params`。核心仍然只读清单，不下载资产、不安装。
+- **Windows（`SciArk.NativeCore/UpdateDownloader.cs`、`UpdateStaging`、`LaunchPage`）**：启动时按 `autoCheck` 自动检查一次；`autoUpdate` 开启且存在可用 GitHub 资产时自动后台下载到 `%LOCALAPPDATA%\SciArk\updates\<version>\` 的 `.part`，流式计算 SHA-256 与字节数，匹配后才改名；用户确认后校验 zip 路径与关键文件并解压到版本目录，启动新 exe 并退出当前进程。失败保留当前版本并显示中文原因。
+- **Android（`data/UpdateDownloader.kt`、`UpdateUiState`、`AppViewModel`、`LaunchScreen`/`UpdateSettingsSection`、`AndroidManifest.xml`、`res/xml/file_paths.xml`）**：同样自动检查与自动下载；APK 存入 `cacheDir/updates/<version>/`，校验字节数与 SHA-256 后通过 FileProvider 交给系统安装器；未授予「安装未知应用」时引导到系统设置，不静默安装。新增 `REQUEST_INSTALL_PACKAGES` 权限仅用于用户确认后的安装。

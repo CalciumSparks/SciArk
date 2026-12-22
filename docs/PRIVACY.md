@@ -18,3 +18,10 @@
 - **发现报告本地保存**：`discover.report.save` 只把客户端提交的 JSON 报告（查询、来源状态、耗时、去重计数与 AI 回退说明）写入本机 SQLite `discovery_reports` 表；报告不包含校园 Cookie、账号口令或模型密钥。用户可在发现站导出并复制 JSON。
 - **校园校准账本**：`campus.calibration` 为编译期静态目录（31 个适配器），`calibrated:false` 明确表示仅通过合成页面夹具回归，未对真实校园站点作出验证声明；真实站点仍需用户在本人校园会话中核对，登录墙/验证码不绕过。
 - **AI 校验提示**：`ai.verify` 的 `suggestions` 仅由确定性规则生成，不包含任何用户数据；模型输出校验失败时客户端显示修复提示并回退本地关键词排序，不编造排序结果。
+
+## 0.24 自动更新边界
+
+- **更新源**：默认从 GitHub Release 读取 `manifest.json`（仓库默认 `CalciumSparks/SciArk`，可在更新设置中修改或改用自定义清单地址/本机文件）。检查只读取发布清单，不发送任何本机课题数据、API Key、Cookie 或设备标识。
+- **下载与校验**：更新包只允许 HTTPS（本机回环测试除外），限制大小与超时，先写入 `.part` 临时文件并边下载边计算 SHA-256；只有字节数与 SHA-256 都与发布清单一致才改名保留。校验失败会删除临时文件并如实提示，不覆盖当前版本。
+- **安装确认**：Windows 将已校验的 zip 解压到 `%LOCALAPPDATA%\SciArk\updates\<version>\`（可用 `SCIARK_UPDATE_DIR` 覆盖），确认压缩包内路径不越界且关键文件齐全后，由用户确认「安装更新并重启」才启动新版本；Android 将已校验 APK 存入应用缓存 `updates/<version>/`，通过 FileProvider 交给系统安装器，需要用户在系统中允许「安装未知应用」并再次确认。两者都不会静默安装，也不会在下载/校验失败时修改现有程序。
+- **设置**：`settings.json` → `update` 只保存 `manifestUrl`、`githubRepo`、`autoCheck`、`autoUpdate` 四个非机密字段。

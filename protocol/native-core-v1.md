@@ -1532,10 +1532,43 @@ app.checkUpdate { manifestUrl?, platform? } -> { current, latest, available, cha
 
 ### Clients
 
-Each platform shows the stored URL, lets the user save it, runs a check and displays latest/current
-plus the notes and the asset name, size and SHA-256. No automatic download or silent install: the
-release notes and the checksum are the deliverable, installing stays a manual step. Android is the
-same read-only check; it does not install APKs.
+Each platform shows the stored URL (and optional GitHub repository), lets the user save it, runs a
+check and displays latest/current plus the notes and the asset name, size and SHA-256. The check
+itself never downloads or installs; clients may download a release asset over HTTPS and must verify
+the manifest `bytes` and `sha256` before staging and installing. Installing always requires the
+user's confirmation (Windows: install-and-relaunch prompt; Android: system package installer).
+
+## Update source and automatic updates (0.24.0, contract still 1)
+
+Core 0.24.0 extends the M5.1 update surface without breaking older callers:
+
+- `app.updateSettings` / `app.saveUpdateSettings` settings add `githubRepo` (`owner/repo` slug,
+  default empty), `autoCheck` (bool, default `true`) and `autoUpdate` (bool, default `true`).
+  `app.saveUpdateSettings` accepts optional `manifestUrl`, `githubRepo`, `autoCheck` and
+  `autoUpdate`; omitted members keep their stored values, `manifestUrl: ""` and `githubRepo: ""`
+  clear the respective source, and an invalid repo slug is `invalid_params`.
+- `app.checkUpdate` adds optional `source` (`auto` default | `manifest` | `github`), `refresh`
+  (bool) and `githubRepo` override. Result adds `source` (`manifest` | `github`) and optional
+  `downloadUrl`, `releaseUrl`, `sourceNote`. With `source:"auto"` a provided or stored
+  `manifestUrl` wins; when it is empty and a GitHub repo is configured (explicit `githubRepo`,
+  stored `githubRepo`), the core reads
+  `https://github.com/<owner/repo>/releases/latest/download/manifest.json`, validates the same
+  `sciark-release@1` manifest (up to 5 redirects, 10 s, 64 KiB) and derives
+  `downloadUrl = https://github.com/<owner/repo>/releases/download/v<latest>/<asset.file>` and
+  `releaseUrl = https://github.com/<owner/repo>/releases/tag/v<latest>`. `source:"github"`
+  requires a repo; `source:"manifest"` keeps the M5.1 behavior. Both empty in `auto` mode remains
+  `invalid_params` with the original message.
+- Clients offer the bundled default repository `CalciumSparks/SciArk` in the settings UI. On
+  startup, when `autoCheck` is enabled, clients run one automatic `app.checkUpdate`; when
+  `autoUpdate` is also enabled and the result is available with a `downloadUrl`, they download
+  the asset over HTTPS (redirects allowed, bounded size, timeouts), stream it to a temporary
+  `.part` file, and only after the byte length and SHA-256 match the manifest stage the update.
+  A mismatch deletes the partial download and reports `更新包校验失败`. Windows extracts the
+  verified zip into a versioned local updates folder after validating archive entries stay inside
+  the destination and required files exist, then asks the user before launching the new version
+  and exiting. Android stores the verified APK in the app cache and launches the system package
+  installer with a FileProvider URI after the user allows installation from SciArk. Nothing is
+  installed silently; failures are shown to the user and leave the current version intact.
 
 ## M6 additions (connector registry, audit trail and run traces, contract still 1)
 
