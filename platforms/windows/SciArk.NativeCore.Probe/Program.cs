@@ -1,6 +1,9 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using SciArk.NativeCore;
@@ -408,11 +411,364 @@ Check("app.checkUpdate without a platform asset is tolerated",
     && noAssetUpdate.VersionLine == "已是最新：当前 0.15.0 · 清单 0.15.0",
     noAssetUpdate?.VersionLine);
 
+var updateSettingsFull = JsonSerializer.Deserialize<UpdateSettings>(
+    """{"manifestUrl":"","githubRepo":" CalciumSparks/SciArk ","autoCheck":false,"autoUpdate":false}""",
+    UpdateJson.Options);
+Check("UpdateSettings maps githubRepo, autoCheck and autoUpdate",
+    updateSettingsFull?.NormalizedGithubRepo == "CalciumSparks/SciArk"
+    && updateSettingsFull.AutoCheck == false
+    && updateSettingsFull.AutoUpdate == false
+    && updateSettingsFull.NormalizedManifestUrl.Length == 0,
+    $"repo='{updateSettingsFull?.NormalizedGithubRepo}' autoCheck={updateSettingsFull?.AutoCheck} autoUpdate={updateSettingsFull?.AutoUpdate}");
+
+var updateSettingsDefaults = JsonSerializer.Deserialize<UpdateSettings>(
+    """{"manifestUrl":"https://example.org/sciark-release.json"}""", UpdateJson.Options);
+Check("UpdateSettings defaults missing githubRepo/autoCheck/autoUpdate",
+    updateSettingsDefaults is { AutoCheck: true, AutoUpdate: true }
+    && updateSettingsDefaults.NormalizedGithubRepo.Length == 0,
+    $"repo='{updateSettingsDefaults?.NormalizedGithubRepo}' autoCheck={updateSettingsDefaults?.AutoCheck} autoUpdate={updateSettingsDefaults?.AutoUpdate}");
+
+Check("UpdateSettings.CreateDefault enables autoCheck and autoUpdate",
+    UpdateSettings.CreateDefault() is { AutoCheck: true, AutoUpdate: true }
+    && UpdateSettings.CreateDefault().NormalizedGithubRepo.Length == 0);
+
+var githubUpdateCheck = JsonSerializer.Deserialize<UpdateCheckResult>(
+    """
+    {"current":"0.23.0","latest":"0.24.0","available":true,"channel":"stable",
+     "notes":"GitHub Release 0.24.0","checkedAt":"2026-12-22T12:00:00Z",
+     "source":"github","sourceNote":"已改用 GitHub Release 最新版本清单",
+     "downloadUrl":"https://github.com/CalciumSparks/SciArk/releases/download/v0.24.0/SciArk-0.24.0-win-x64.zip",
+     "releaseUrl":"https://github.com/CalciumSparks/SciArk/releases/tag/v0.24.0",
+     "asset":{"file":"SciArk-0.24.0-win-x64.zip","bytes":4096,
+              "sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+    """, UpdateJson.Options);
+Check("app.checkUpdate maps GitHub Release source, downloadUrl, releaseUrl and sourceNote",
+    githubUpdateCheck is { Available: true, Source: "github" }
+    && githubUpdateCheck.DownloadUrl?.EndsWith("/SciArk-0.24.0-win-x64.zip", StringComparison.Ordinal) == true
+    && githubUpdateCheck.ReleaseUrl == "https://github.com/CalciumSparks/SciArk/releases/tag/v0.24.0"
+    && githubUpdateCheck.SourceNote?.Contains("GitHub Release", StringComparison.Ordinal) == true
+    && githubUpdateCheck.Asset?.File == "SciArk-0.24.0-win-x64.zip",
+    $"source={githubUpdateCheck?.Source} download={githubUpdateCheck?.DownloadUrl} release={githubUpdateCheck?.ReleaseUrl}");
+
+var manifestSourceCheck = JsonSerializer.Deserialize<UpdateCheckResult>(
+    """{"current":"0.23.0","latest":"0.23.0","available":false,"source":"manifest"}""", UpdateJson.Options);
+Check("app.checkUpdate tolerates results without GitHub fields",
+    manifestSourceCheck is { Available: false, Source: "manifest", DownloadUrl: null, ReleaseUrl: null, SourceNote: null });
+
 var overlongUpdateUrl = new string('a', UpdateSettings.MaxManifestUrlLength + 1);
 var overlongUrlRejected = Throws<ArgumentException>(() => client.SaveUpdateSettings(overlongUpdateUrl));
 Check("saveUpdateSettings rejects a manifestUrl over 500 characters",
-    overlongUrlRejected && Throws<ArgumentException>(() => client.CheckUpdate(overlongUpdateUrl)),
+    overlongUrlRejected
+    && Throws<ArgumentException>(() => client.CheckUpdate(overlongUpdateUrl))
+    && Throws<ArgumentException>(() => client.SaveUpdateSettings(new UpdateSettingsRequest { ManifestUrl = overlongUpdateUrl })),
     overlongUrlRejected ? null : "no exception");
+
+Console.WriteLine();
+Console.WriteLine("0.24.0 update download rules");
+
+Check("ValidateGithubRepo accepts owner/repo slugs and blank",
+    UpdateDownloadRules.ValidateGithubRepo("CalciumSparks/SciArk") is null
+    && UpdateDownloadRules.ValidateGithubRepo("owner/repo.js") is null
+    && UpdateDownloadRules.ValidateGithubRepo("a-b_c/d.e") is null
+    && UpdateDownloadRules.ValidateGithubRepo("") is null
+    && UpdateDownloadRules.ValidateGithubRepo("   ") is null
+    && UpdateDownloadRules.ValidateGithubRepo(null) is null);
+
+var badRepos = new[]
+{
+    "noslash",
+    "a/b/c",
+    "/repo",
+    "owner/",
+    ".owner/repo",
+    "owner/repo.",
+    "owner/..",
+    "owner/re po",
+    new string('a', UpdateDownloadRules.MaxGithubRepoLength + 1)
+};
+Check("ValidateGithubRepo rejects malformed slugs",
+    badRepos.All(repo => UpdateDownloadRules.ValidateGithubRepo(repo) is not null),
+    string.Join("; ", badRepos.Where(repo => UpdateDownloadRules.ValidateGithubRepo(repo) is null)));
+
+Check("IsAllowedDownloadUrl accepts HTTPS and loopback HTTP only",
+    UpdateDownloadRules.IsAllowedDownloadUrl("https://github.com/CalciumSparks/SciArk/releases/download/v0.24.0/x.zip")
+    && UpdateDownloadRules.IsAllowedDownloadUrl("http://localhost:8080/x.zip")
+    && UpdateDownloadRules.IsAllowedDownloadUrl("http://127.0.0.1:8080/x.zip")
+    && UpdateDownloadRules.IsAllowedDownloadUrl("http://[::1]:8080/x.zip")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl("http://example.com/x.zip")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl("http://192.168.1.10/x.zip")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl("ftp://example.com/x.zip")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl("https://user:secret@github.com/x.zip")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl("https://")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl("")
+    && !UpdateDownloadRules.IsAllowedDownloadUrl(null));
+
+Check("ValidateAssetFileName accepts zip names and rejects traversal",
+    UpdateDownloadRules.ValidateAssetFileName("SciArk-0.24.0-win-x64.zip") is null
+    && UpdateDownloadRules.ValidateAssetFileName("SciArk-0.24.0-win-x64.ZIP") is null
+    && UpdateDownloadRules.ValidateAssetFileName("SciArk-0.24.0-win-x64.zip", "windows") is null
+    && UpdateDownloadRules.ValidateAssetFileName("notes.txt") is not null
+    && UpdateDownloadRules.ValidateAssetFileName("../evil.zip") is not null
+    && UpdateDownloadRules.ValidateAssetFileName("a/b.zip") is not null
+    && UpdateDownloadRules.ValidateAssetFileName("a\\b.zip") is not null
+    && UpdateDownloadRules.ValidateAssetFileName("C:evil.zip") is not null
+    && UpdateDownloadRules.ValidateAssetFileName("bad\nname.zip") is not null
+    && UpdateDownloadRules.ValidateAssetFileName("") is not null
+    && UpdateDownloadRules.ValidateAssetFileName(new string('a', 197) + ".zip") is not null
+    && UpdateDownloadRules.ValidateAssetFileName(null) is not null);
+
+Check("NormalizeSha256 lowercases and rejects malformed values",
+    UpdateDownloadRules.NormalizeSha256("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")
+        == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    && UpdateDownloadRules.NormalizeSha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde") is null
+    && UpdateDownloadRules.NormalizeSha256(new string('g', 64)) is null
+    && UpdateDownloadRules.NormalizeSha256(null) is null);
+
+Check("SafeVersionDirectory keeps SemVer and neutralizes path characters",
+    UpdateDownloadRules.SafeVersionDirectory("0.24.0") == "0.24.0"
+    && UpdateDownloadRules.SafeVersionDirectory("0.24.0-rc.1") == "0.24.0-rc.1"
+    && UpdateDownloadRules.SafeVersionDirectory("../evil") is { } safeEvil
+    && !safeEvil.Contains('/') && !safeEvil.Contains('\\') && !safeEvil.StartsWith('.')
+    && UpdateDownloadRules.SafeVersionDirectory("...") == "unknown"
+    && UpdateDownloadRules.SafeVersionDirectory("") == "unknown");
+
+var insideRoot = Path.Combine(Path.GetTempPath(), "sciark-inside-root");
+Check("IsInside enforces directory boundaries after normalization",
+    UpdateDownloadRules.IsInside(insideRoot, Path.Combine(insideRoot, "0.24.0", "app", "SciArk.WinUI.exe"))
+    && UpdateDownloadRules.IsInside(insideRoot, insideRoot)
+    && !UpdateDownloadRules.IsInside(insideRoot, insideRoot + "-evil")
+    && !UpdateDownloadRules.IsInside(insideRoot, Path.Combine(insideRoot, "..", "escape", "x.txt"))
+    && !UpdateDownloadRules.IsInside(insideRoot, Path.Combine(Path.GetTempPath(), "other", "x.txt"))
+    && !UpdateDownloadRules.IsInside("", insideRoot));
+
+Console.WriteLine();
+Console.WriteLine("0.24.0 verified download and staging (loopback only)");
+
+var updateProbeRoot = Path.Combine(AppContext.BaseDirectory, "probe-scratch", "update-probe-" + Guid.NewGuid().ToString("N")[..8]);
+Directory.CreateDirectory(updateProbeRoot);
+var previousUpdateDir = Environment.GetEnvironmentVariable(UpdateStaging.UpdateDirectoryVariable);
+Environment.SetEnvironmentVariable(UpdateStaging.UpdateDirectoryVariable, updateProbeRoot);
+
+static bool ThrowsUpdate(Action action) => Throws<UpdateDownloadException>(action);
+
+static string ServeOnce(byte[] body, out TcpListener listener)
+{
+    var local = new TcpListener(IPAddress.Loopback, 0);
+    local.Start();
+    var port = ((IPEndPoint)local.LocalEndpoint).Port;
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            using var client = local.AcceptTcpClient();
+            using var stream = client.GetStream();
+            var buffer = new byte[4096];
+            var seen = 0;
+            while (seen < buffer.Length)
+            {
+                var read = stream.Read(buffer, seen, buffer.Length - seen);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                seen += read;
+                if (Encoding.ASCII.GetString(buffer, 0, seen).Contains("\r\n\r\n", StringComparison.Ordinal))
+                {
+                    break;
+                }
+            }
+
+            var header = Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
+            stream.Write(header, 0, header.Length);
+            stream.Write(body, 0, body.Length);
+            stream.Flush();
+        }
+        catch (Exception)
+        {
+            // The client may close early on failure checks; nothing to report.
+        }
+        finally
+        {
+            try
+            {
+                local.Stop();
+            }
+            catch (Exception)
+            {
+            }
+        }
+    })
+    {
+        IsBackground = true
+    };
+    thread.Start();
+    listener = local;
+    return $"http://127.0.0.1:{port}/SciArk-probe-win-x64.zip";
+}
+
+static byte[] BuildProbeZip(params (string Name, string Content)[] entries)
+{
+    using var memory = new MemoryStream();
+    using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        foreach (var (name, content) in entries)
+        {
+            var entry = archive.CreateEntry(name);
+            using var stream = entry.Open();
+            var bytes = Encoding.UTF8.GetBytes(content);
+            stream.Write(bytes, 0, bytes.Length);
+        }
+    }
+
+    return memory.ToArray();
+}
+
+try
+{
+    var payload = Encoding.UTF8.GetBytes("hello update package payload");
+    var payloadSha = Convert.ToHexStringLower(SHA256.HashData(payload));
+    var goodTarget = Path.Combine(updateProbeRoot, "download", "SciArk-probe-win-x64.zip");
+    var goodUrl = ServeOnce(payload, out _);
+    var progressStages = new List<string>();
+    var progress = new SyncProgress<UpdateDownloadProgress>(item => progressStages.Add(item.Stage));
+    var downloadResult = UpdateDownloader.DownloadAndVerifyAsync(
+            goodUrl, payload.Length, payloadSha, goodTarget, progress)
+        .GetAwaiter()
+        .GetResult();
+    Check("UpdateDownloader downloads, verifies and moves the asset into place",
+        downloadResult.Path == Path.GetFullPath(goodTarget)
+        && downloadResult.Bytes == payload.Length
+        && downloadResult.Sha256 == payloadSha
+        && downloadResult.FileName == "SciArk-probe-win-x64.zip"
+        && File.Exists(goodTarget)
+        && !File.Exists(goodTarget + ".part")
+        && File.ReadAllBytes(goodTarget).SequenceEqual(payload)
+        && progressStages.Contains("verified"),
+        $"path={downloadResult.Path} bytes={downloadResult.Bytes} stages={string.Join(",", progressStages)}");
+    Check("IsVerifiedFile accepts the verified target and rejects mismatches",
+        UpdateDownloader.IsVerifiedFile(goodTarget, payload.Length, payloadSha)
+        && UpdateDownloader.IsVerifiedFile(goodTarget, payload.Length, payloadSha.ToUpperInvariant())
+        && !UpdateDownloader.IsVerifiedFile(goodTarget, payload.Length + 1, payloadSha)
+        && !UpdateDownloader.IsVerifiedFile(goodTarget, payload.Length, new string('0', 64))
+        && !UpdateDownloader.IsVerifiedFile(Path.Combine(updateProbeRoot, "missing.zip"), payload.Length, payloadSha));
+
+    var badTarget = Path.Combine(updateProbeRoot, "download", "SciArk-bad-win-x64.zip");
+    var badUrl = ServeOnce(payload, out _);
+    var mismatchSha = new string('0', 64);
+    var shaMismatchRejected = ThrowsUpdate(() =>
+        UpdateDownloader.DownloadAndVerifyAsync(badUrl, payload.Length, mismatchSha, badTarget).GetAwaiter().GetResult());
+    Check("UpdateDownloader rejects a SHA-256 mismatch and discards the download",
+        shaMismatchRejected && !File.Exists(badTarget) && !File.Exists(badTarget + ".part"));
+
+    var sizeTarget = Path.Combine(updateProbeRoot, "download", "SciArk-size-win-x64.zip");
+    var sizeUrl = ServeOnce(payload, out _);
+    var sizeMismatchRejected = ThrowsUpdate(() =>
+        UpdateDownloader.DownloadAndVerifyAsync(sizeUrl, payload.Length + 5, payloadSha, sizeTarget).GetAwaiter().GetResult());
+    Check("UpdateDownloader rejects a size mismatch and discards the download",
+        sizeMismatchRejected && !File.Exists(sizeTarget) && !File.Exists(sizeTarget + ".part"));
+
+    Check("UpdateDownloader rejects disallowed URLs before any network access",
+        ThrowsUpdate(() => UpdateDownloader.DownloadAndVerifyAsync(
+            "http://example.com/up.zip", payload.Length, payloadSha, sizeTarget).GetAwaiter().GetResult())
+        && ThrowsUpdate(() => UpdateDownloader.DownloadAndVerifyAsync(
+            "https://github.com/CalciumSparks/SciArk/releases/latest/download/manifest.json",
+            payload.Length, payloadSha, sizeTarget).GetAwaiter().GetResult())
+        && ThrowsUpdate(() => UpdateDownloader.DownloadAndVerifyAsync(
+            goodUrl, payload.Length, payloadSha, Path.Combine(updateProbeRoot, "download", "../escape.zip")).GetAwaiter().GetResult()));
+
+    // Staging: staged target path, safe extraction, required files, ready/applied markers.
+    var version = "0.24.0";
+    var stagedTarget = UpdateStaging.TargetPath(version, "SciArk-0.24.0-win-x64.zip");
+    Check("UpdateStaging.TargetPath stages under <root>/<version>/<file>",
+        UpdateDownloadRules.IsInside(updateProbeRoot, stagedTarget)
+        && Path.GetFileName(stagedTarget) == "SciArk-0.24.0-win-x64.zip"
+        && Path.GetFileName(Path.GetDirectoryName(stagedTarget)) == version,
+        stagedTarget);
+
+    var completeZip = Path.Combine(updateProbeRoot, "complete.zip");
+    var completeZipBytes = BuildProbeZip(
+        ("SciArk.WinUI.exe", "stub exe"),
+        ("SciArk.WinUI.pri", "stub pri"),
+        ("sciark_core.dll", "stub dll"),
+        ("SciArk.WinUI.deps.json", "{}"),
+        ("SciArk.WinUI.runtimeconfig.json", "{}"),
+        ("Assets/nested.txt", "nested"));
+    File.WriteAllBytes(completeZip, completeZipBytes);
+    var extractionRoot = Path.Combine(updateProbeRoot, "extract");
+    var ready = UpdateStaging.ExtractVerifiedZip(completeZip, version, extractionRoot);
+    var readyFile = Path.Combine(extractionRoot, version, UpdateStaging.ReadyFileName);
+    Check("ExtractVerifiedZip extracts required files, writes update-ready.json and returns exePath",
+        ready.Version == version
+        && File.Exists(ready.ExePath)
+        && File.Exists(Path.Combine(ready.AppDir, "sciark_core.dll"))
+        && File.Exists(Path.Combine(ready.AppDir, "Assets", "nested.txt"))
+        && File.Exists(readyFile)
+        && UpdateDownloadRules.IsInside(extractionRoot, ready.AppDir)
+        && UpdateStaging.ReadReadyInfo(version, extractionRoot) is { } reread
+        && reread.ExePath == ready.ExePath,
+        $"exe={ready.ExePath} appDir={ready.AppDir}");
+
+    var wrongShaRejected = ThrowsUpdate(() =>
+        UpdateStaging.ExtractVerifiedZip(completeZip, "0.24.0-sha", extractionRoot, new string('0', 64)));
+    Check("ExtractVerifiedZip rejects a zip whose SHA-256 differs from the verified digest",
+        wrongShaRejected && !Directory.Exists(Path.Combine(extractionRoot, "0.24.0-sha", UpdateStaging.AppFolderName)));
+
+    var unsafeZip = Path.Combine(updateProbeRoot, "unsafe.zip");
+    File.WriteAllBytes(unsafeZip, BuildProbeZip(
+        ("SciArk.WinUI.exe", "stub exe"),
+        ("../evil.txt", "escape"),
+        ("SciArk.WinUI.pri", "stub pri"),
+        ("sciark_core.dll", "stub dll"),
+        ("SciArk.WinUI.deps.json", "{}"),
+        ("SciArk.WinUI.runtimeconfig.json", "{}")));
+    var unsafeRoot = Path.Combine(updateProbeRoot, "extract-unsafe");
+    var unsafeRejected = ThrowsUpdate(() => UpdateStaging.ExtractVerifiedZip(unsafeZip, "9.9.9", unsafeRoot));
+    Check("ExtractVerifiedZip rejects zip entries that escape the app directory",
+        unsafeRejected
+        && !File.Exists(Path.Combine(updateProbeRoot, "evil.txt"))
+        && !File.Exists(Path.Combine(unsafeRoot, "evil.txt"))
+        && !Directory.Exists(Path.Combine(unsafeRoot, "9.9.9", UpdateStaging.AppFolderName)));
+
+    var missingZip = Path.Combine(updateProbeRoot, "missing.zip");
+    File.WriteAllBytes(missingZip, BuildProbeZip(("SciArk.WinUI.exe", "stub exe")));
+    var missingRejected = ThrowsUpdate(() =>
+        UpdateStaging.ExtractVerifiedZip(missingZip, "0.25.0", Path.Combine(updateProbeRoot, "extract-missing")));
+    Check("ExtractVerifiedZip rejects a zip missing required packaged files",
+        missingRejected, "missing required files were not rejected");
+
+    Check("IsRunningFromZipExtraction detects staging folders only",
+        UpdateStaging.IsRunningFromZipExtraction(ready.AppDir, extractionRoot)
+        && UpdateStaging.IsRunningFromZipExtraction(Path.Combine(extractionRoot, version), extractionRoot)
+        && !UpdateStaging.IsRunningFromZipExtraction(extractionRoot, extractionRoot)
+        && !UpdateStaging.IsRunningFromZipExtraction(Path.Combine(updateProbeRoot, "app"), extractionRoot));
+
+    var appliedWritten = UpdateStaging.TryWriteAppliedMarker(version, DateTimeOffset.UtcNow, out var appliedError);
+    Check("applied marker round-trips under the update root",
+        appliedWritten
+        && File.Exists(Path.Combine(updateProbeRoot, UpdateStaging.AppliedFileName))
+        && UpdateStaging.ReadAppliedMarker() is { Version: "0.24.0" },
+        appliedError ?? "marker missing");
+
+    // Default rules object: IsVerifiedFile tolerates a missing path and bad digest.
+    Check("UpdateDownloadResult defaults are non-null strings",
+        new UpdateDownloadResult() is { Path: "", Sha256: "", Version: "", FileName: "" }
+        && new UpdateDownloadProgress().Stage == string.Empty);
+    _ = payloadSha;
+}
+finally
+{
+    Environment.SetEnvironmentVariable(UpdateStaging.UpdateDirectoryVariable, previousUpdateDir);
+    try
+    {
+        Directory.Delete(updateProbeRoot, recursive: true);
+    }
+    catch (Exception)
+    {
+        // best effort cleanup
+    }
+}
 
 var preferenceRoot = Path.Combine(AppContext.BaseDirectory, "probe-preference");
 Directory.CreateDirectory(preferenceRoot);
@@ -4257,15 +4613,23 @@ if (status.IsReady)
 
     var runningCoreVersion = status.Version?.Version ?? string.Empty;
     var previousUpdateUrl = string.Empty;
+    var previousGithubRepo = string.Empty;
+    var previousAutoCheck = true;
+    var previousAutoUpdate = true;
     var updateSettingsReadable = false;
 
     try
     {
-        previousUpdateUrl = client.GetUpdateSettings().NormalizedManifestUrl;
+        var previousSettings = client.GetUpdateSettings();
+        previousUpdateUrl = previousSettings.NormalizedManifestUrl;
+        previousGithubRepo = previousSettings.NormalizedGithubRepo;
+        previousAutoCheck = previousSettings.AutoCheck;
+        previousAutoUpdate = previousSettings.AutoUpdate;
         updateSettingsReadable = true;
         Check("app.updateSettings returns a stored update source",
-            previousUpdateUrl.Length <= UpdateSettings.MaxManifestUrlLength,
-            $"url='{previousUpdateUrl}'");
+            previousUpdateUrl.Length <= UpdateSettings.MaxManifestUrlLength
+            && UpdateDownloadRules.ValidateGithubRepo(previousGithubRepo) is null,
+            $"url='{previousUpdateUrl}' repo='{previousGithubRepo}'");
     }
     catch (NativeCoreException ex)
     {
@@ -4346,6 +4710,80 @@ if (status.IsReady)
                 Check("app.checkUpdate reports not_found for a missing manifest",
                     ex.Code == "not_found", $"code={ex.Code} message={ex.Message}");
             }
+
+            // 0.24.0 fields: githubRepo / autoCheck / autoUpdate and checkUpdate source/sourceNote.
+            // Cores before 0.24.0 ignore the new request fields and answer without source; probe
+            // for source validation first so those cores SKIP instead of failing the round trip.
+            var supportsGithubSource = false;
+            try
+            {
+                client.CheckUpdate(string.Empty, "windows", "bogus");
+            }
+            catch (NativeCoreException ex) when (ex.Code == "invalid_params")
+            {
+                supportsGithubSource = true;
+            }
+
+            if (!supportsGithubSource)
+            {
+                Console.WriteLine($"  SKIP  0.24.0 update settings/source checks (core {runningCoreVersion} ignores source)");
+            }
+            else
+            {
+                try
+                {
+                    var savedFull = client.SaveUpdateSettings(new UpdateSettingsRequest
+                    {
+                        GithubRepo = "CalciumSparks/SciArk",
+                        AutoCheck = false,
+                        AutoUpdate = false
+                    });
+                    Check("app.saveUpdateSettings persists githubRepo and auto flags",
+                        savedFull.NormalizedManifestUrl == manifestPath
+                        && savedFull.NormalizedGithubRepo == "CalciumSparks/SciArk"
+                        && !savedFull.AutoCheck
+                        && !savedFull.AutoUpdate,
+                        $"url='{savedFull.NormalizedManifestUrl}' repo='{savedFull.NormalizedGithubRepo}' autoCheck={savedFull.AutoCheck} autoUpdate={savedFull.AutoUpdate}");
+
+                    var rereadFull = client.GetUpdateSettings();
+                    Check("app.updateSettings round-trips githubRepo and auto flags",
+                        rereadFull.NormalizedGithubRepo == "CalciumSparks/SciArk"
+                        && !rereadFull.AutoCheck
+                        && !rereadFull.AutoUpdate,
+                        $"repo='{rereadFull.NormalizedGithubRepo}' autoCheck={rereadFull.AutoCheck} autoUpdate={rereadFull.AutoUpdate}");
+
+                    var autoUpdate = client.CheckUpdate(string.Empty, "windows", "auto", false, "CalciumSparks/SciArk");
+                    Check("app.checkUpdate with source=auto reads the configured manifest first",
+                        autoUpdate.Source == "manifest" && autoUpdate.Available && autoUpdate.Latest == bumpedVersion,
+                        $"source='{autoUpdate.Source}' latest='{autoUpdate.Latest}' note='{autoUpdate.SourceNote}'");
+
+                    try
+                    {
+                        client.SaveUpdateSettings(string.Empty, "bad repo with spaces", true, true);
+                        Check("app.saveUpdateSettings rejects a malformed githubRepo", false, "no exception");
+                    }
+                    catch (NativeCoreException ex)
+                    {
+                        Check("app.saveUpdateSettings rejects a malformed githubRepo",
+                            ex.Code == "invalid_params", $"code={ex.Code} message={ex.Message}");
+                    }
+
+                    try
+                    {
+                        client.CheckUpdate(string.Empty, "windows", "bogus");
+                        Check("app.checkUpdate rejects an unknown source", false, "no exception");
+                    }
+                    catch (NativeCoreException ex)
+                    {
+                        Check("app.checkUpdate rejects an unknown source",
+                            ex.Code == "invalid_params", $"code={ex.Code} message={ex.Message}");
+                    }
+                }
+                catch (NativeCoreException ex) when (ex.Code is "invalid_params" or "unknown_method")
+                {
+                    Console.WriteLine($"  SKIP  0.24.0 update setting/check fields (core {runningCoreVersion}: {ex.Message})");
+                }
+            }
         }
         catch (NativeCoreException ex)
         {
@@ -4367,7 +4805,18 @@ if (status.IsReady)
             {
                 try
                 {
-                    client.SaveUpdateSettings(previousUpdateUrl);
+                    client.SaveUpdateSettings(previousUpdateUrl, previousGithubRepo, previousAutoCheck, previousAutoUpdate);
+                }
+                catch (NativeCoreException ex) when (ex.Code is "invalid_params" or "unknown_method")
+                {
+                    try
+                    {
+                        client.SaveUpdateSettings(previousUpdateUrl);
+                    }
+                    catch (NativeCoreException fallback)
+                    {
+                        Console.WriteLine($"  NOTE  could not restore the stored update source: {fallback.Code} {fallback.Message}");
+                    }
                 }
                 catch (NativeCoreException ex)
                 {
@@ -4824,6 +5273,12 @@ if (!status.IsReady)
 }
 
 return 0;
+
+/// <summary>Synchronous progress sink for the update downloader probe checks.</summary>
+internal sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
+{
+    public void Report(T value) => handler(value);
+}
 
 /// <summary>Fake transport for the M4.1 AI client checks; no socket is opened.</summary>
 internal sealed class ProbeHttpHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler) : HttpMessageHandler

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -23,6 +24,22 @@ public sealed partial class LaunchPage : Page
     private bool _bootstrapOk;
     private bool _storageVisible;
 
+    // 0.24.0 GitHub Release updates: auto-check runs at most once per process (the page is not
+    // cached, so returning from a project reloads settings but keeps the last check result out of
+    // the way until the user asks again).
+    private static bool _autoCheckedThisProcess;
+    private const string OlderCoreUpdateHint = "原生内核尚未包含 GitHub Release 更新检查（需要 0.24.0）。";
+    private const string NoDownloadUrlMessage = "该更新源未提供下载地址（仅 GitHub Release 来源支持下载）。";
+    private bool _updateSupported;
+    private bool _updateChecking;
+    private bool _updateDownloading;
+    private bool _updateInstalling;
+    private bool _updateCanDownload;
+    private bool _updateInstallReady;
+    private UpdateCheckResult? _updateResult;
+    private UpdateDownloadResult? _downloadedUpdate;
+    private string? _updateReleaseUrl;
+
     public LaunchPage()
     {
         InitializeComponent();
@@ -34,6 +51,7 @@ public sealed partial class LaunchPage : Page
     {
         base.OnNavigatedTo(e);
         await RefreshAsync();
+        await InitializeUpdateAsync();
 #if DEBUG
         await ApplyDesignPreviewAsync();
 #endif
@@ -651,6 +669,809 @@ public sealed partial class LaunchPage : Page
             ShowOperationError($"复制失败：{ex.Message}");
         }
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Updates (0.24.0): GitHub Release source, verified download and staged install.
+    //
+    // The core owns manifest parsing, source resolution and the version comparison; this page
+    // streams the asset, verifies size + SHA-256 in UpdateDownloader, extracts it inside the
+    // staging root (UpdateStaging) and only starts the new executable after explicit consent.
+    // ---------------------------------------------------------------------------------------
+
+    private async Task InitializeUpdateAsync()
+    {
+        _updateSupported = false;
+        _updateResult = null;
+        _downloadedUpdate = null;
+        _updateReleaseUrl = null;
+        _updateCanDownload = false;
+        _updateInstallReady = false;
+        UpdateCard.Visibility = Visibility.Visible;
+        HideUpdateError();
+        SetUpdateStatus(string.Empty);
+        UpdateProgressBar.Visibility = Visibility.Collapsed;
+        UpdateMetaText.Visibility = Visibility.Collapsed;
+        UpdateAssetText.Visibility = Visibility.Collapsed;
+        UpdateNotesBorder.Visibility = Visibility.Collapsed;
+        UpdateDownloadButton.Visibility = Visibility.Collapsed;
+        UpdateInstallButton.Visibility = Visibility.Collapsed;
+        UpdateOpenReleaseButton.Visibility = Visibility.Collapsed;
+
+        if (!App.Core.Status.IsReady)
+        {
+            try
+            {
+                App.Core.Probe();
+            }
+            catch (Exception)
+            {
+                // The status card already explains a missing core; the update card stays idle.
+            }
+        }
+
+        if (!App.Core.Status.IsReady)
+        {
+            UpdateHeadlineText.Text = "核心尚未就绪，暂时无法检查更新。";
+            SetUpdateButtonsEnabled();
+            return;
+        }
+
+        // A ready core may still predate the update RPCs (core < 0.15.0); GetUpdateSettingsAsync
+        // below answers unknown_method in that case, so mark supported only after it succeeds.
+        var settings = UpdateSettings.CreateDefault();
+        try
+        {
+            settings = await App.Core.GetUpdateSettingsAsync();
+            _updateSupported = true;
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            UpdateHeadlineText.Text = OlderCoreUpdateHint;
+            SetUpdateButtonsEnabled();
+            return;
+        }
+        catch (Exception ex)
+        {
+            UpdateHeadlineText.Text = "无法读取更新设置。";
+            ShowUpdateError("读取更新设置失败：" + ex.Message);
+            SetUpdateButtonsEnabled();
+            return;
+        }
+
+        ApplyUpdateSettings(settings);
+        UpdateHeadlineText.Text = "尚未检查更新";
+        SetUpdateButtonsEnabled();
+
+        if (settings.AutoCheck && !_autoCheckedThisProcess)
+        {
+            _autoCheckedThisProcess = true;
+            await RunUpdateCheckAsync(automatic: true, autoDownload: settings.AutoUpdate);
+        }
+    }
+
+    private void ApplyUpdateSettings(UpdateSettings settings)
+    {
+        // 空仓库在 UI 上以默认仓库占位；保存时把默认仓库显式存入 core，后续检查即可省略。
+        UpdateGithubRepoBox.Text = settings.NormalizedGithubRepo.Length == 0
+            ? UpdateDownloadRules.DefaultGithubRepo
+            : settings.NormalizedGithubRepo;
+        UpdateManifestBox.Text = settings.NormalizedManifestUrl;
+        UpdateAutoCheckBox.IsChecked = settings.AutoCheck;
+        UpdateAutoUpdateBox.IsChecked = settings.AutoUpdate;
+    }
+
+    private string SelectedGithubRepo()
+    {
+        var text = UpdateGithubRepoBox.Text.Trim();
+        return text.Length == 0 ? UpdateDownloadRules.DefaultGithubRepo : text;
+    }
+
+    private async void OnUpdateSaveSettingsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await SaveUpdateSettingsAsync(showConfirmation: true);
+        }
+        catch (NativeCoreUnavailableException ex)
+        {
+            ShowUpdateError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            ShowUpdateError("保存更新设置失败：" + ex.Message);
+        }
+    }
+
+    private async Task<bool> SaveUpdateSettingsAsync(bool showConfirmation)
+    {
+        if (!_updateSupported)
+        {
+            return false;
+        }
+
+        var repo = UpdateGithubRepoBox.Text.Trim();
+        if (UpdateDownloadRules.ValidateGithubRepo(repo) is { } repoError)
+        {
+            ShowUpdateError(repoError);
+            return false;
+        }
+
+        var manifest = UpdateManifestBox.Text.Trim();
+        if (manifest.Length > UpdateSettings.MaxManifestUrlLength)
+        {
+            ShowUpdateError($"更新源地址最长 {UpdateSettings.MaxManifestUrlLength} 个字符。");
+            return false;
+        }
+
+        HideUpdateError();
+        try
+        {
+            var request = new UpdateSettingsRequest
+            {
+                ManifestUrl = manifest,
+                GithubRepo = repo,
+                AutoCheck = UpdateAutoCheckBox.IsChecked == true,
+                AutoUpdate = UpdateAutoUpdateBox.IsChecked == true
+            };
+            var saved = await App.Core.SaveUpdateSettingsAsync(request);
+            ApplyUpdateSettings(saved);
+            if (showConfirmation)
+            {
+                SetUpdateStatus("更新设置已保存。");
+            }
+
+            return true;
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            ShowUpdateError(OlderCoreUpdateHint);
+            return false;
+        }
+        catch (NativeCoreException ex)
+        {
+            ShowUpdateError("保存更新设置失败：" + ex.Message);
+            return false;
+        }
+        catch (NativeCoreInvocationException ex)
+        {
+            ShowUpdateError("保存更新设置失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    private async void OnUpdateCheckClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await RunUpdateCheckAsync(automatic: false, autoDownload: UpdateAutoUpdateBox.IsChecked == true);
+        }
+        catch (Exception ex)
+        {
+            ShowUpdateError("检查更新失败：" + ex.Message);
+        }
+    }
+
+    private async Task RunUpdateCheckAsync(bool automatic, bool autoDownload)
+    {
+        if (!_updateSupported || _updateChecking || _updateDownloading || _updateInstalling)
+        {
+            return;
+        }
+
+        _updateChecking = true;
+        HideUpdateError();
+        _updateResult = null;
+        _downloadedUpdate = null;
+        _updateCanDownload = false;
+        _updateInstallReady = false;
+        _updateReleaseUrl = null;
+        UpdateDownloadButton.Visibility = Visibility.Collapsed;
+        UpdateInstallButton.Visibility = Visibility.Collapsed;
+        UpdateOpenReleaseButton.Visibility = Visibility.Collapsed;
+        UpdateMetaText.Visibility = Visibility.Collapsed;
+        UpdateAssetText.Visibility = Visibility.Collapsed;
+        UpdateNotesBorder.Visibility = Visibility.Collapsed;
+        UpdateHeadlineText.Text = automatic ? "正在后台检查更新…" : "正在检查更新…";
+        UpdateProgressBar.IsIndeterminate = true;
+        UpdateProgressBar.Value = 0;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        SetUpdateButtonsEnabled();
+
+        var manifest = UpdateManifestBox.Text.Trim();
+        var repo = SelectedGithubRepo();
+        try
+        {
+            var result = await App.Core.CheckUpdateAsync(manifest, "windows", "auto", refresh: false, githubRepo: repo);
+            _updateResult = result;
+            ShowUpdateResult(result);
+
+            if (result.Available && autoDownload)
+            {
+                var downloadIssue = DescribeDownloadEligibility(result);
+                if (downloadIssue is null)
+                {
+                    _updateChecking = false;
+                    SetUpdateButtonsEnabled();
+                    await StartUpdateDownloadAsync(result);
+                    return;
+                }
+
+                SetUpdateStatus($"发现新版本，但无法自动下载：{downloadIssue}");
+            }
+            else if (!result.Available)
+            {
+                SetUpdateStatus(string.Empty);
+            }
+            else
+            {
+                SetUpdateStatus(result.Asset is null
+                    ? "发现新版本，但发布清单没有 Windows 安装包。"
+                    : "发现新版本，点击「下载更新包」开始下载并校验。");
+            }
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            UpdateHeadlineText.Text = OlderCoreUpdateHint;
+            ShowUpdateError(OlderCoreUpdateHint);
+        }
+        catch (NativeCoreException ex) when (ex.Code == "invalid_params"
+                                                    && ex.Message.Contains("manifestUrl", StringComparison.Ordinal))
+        {
+            UpdateHeadlineText.Text = "尚未配置更新源";
+            ShowUpdateError("没有可用的更新源：请填写 GitHub 仓库（owner/repo）或自定义清单地址后重试。");
+        }
+        catch (NativeCoreException ex) when (ex.Code == "network" || ex.Code == "network_error")
+        {
+            UpdateHeadlineText.Text = "检查更新失败（网络）";
+            ShowUpdateError($"无法连接更新源：{ex.Message}");
+        }
+        catch (NativeCoreException ex)
+        {
+            UpdateHeadlineText.Text = "检查更新失败";
+            ShowUpdateError($"检查更新失败（{ex.Code}）：{ex.Message}");
+        }
+        catch (NativeCoreInvocationException ex)
+        {
+            UpdateHeadlineText.Text = "检查更新失败";
+            ShowUpdateError(ex.Message);
+        }
+        catch (NativeCoreUnavailableException ex)
+        {
+            UpdateHeadlineText.Text = "核心尚未就绪";
+            ShowUpdateError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            UpdateHeadlineText.Text = "检查更新失败";
+            ShowUpdateError($"检查更新失败：{ex.Message}");
+        }
+        finally
+        {
+            _updateChecking = false;
+            UpdateProgressBar.IsIndeterminate = false;
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            SetUpdateButtonsEnabled();
+        }
+    }
+
+    private void ShowUpdateResult(UpdateCheckResult result)
+    {
+        if (result.Available)
+        {
+            UpdateHeadlineText.Text = $"发现新版本 {NullDash(result.Latest)}（当前 {NullDash(result.Current)}）";
+        }
+        else
+        {
+            UpdateHeadlineText.Text = $"已是最新版本 {NullDash(result.Current)}";
+        }
+
+        var meta = new List<string>();
+        if (!string.IsNullOrWhiteSpace(result.Source))
+        {
+            meta.Add(result.Source.Trim() == "github" ? "来源 GitHub Release" : "来源 发布清单");
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.Channel))
+        {
+            meta.Add("通道 " + result.Channel.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.CheckedAt))
+        {
+            meta.Add("检查于 " + result.CheckedAt.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.SourceNote))
+        {
+            meta.Add(result.SourceNote.Trim());
+        }
+
+        UpdateMetaText.Text = string.Join(" · ", meta);
+        UpdateMetaText.Visibility = meta.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        UpdateAssetText.Text = result.Asset is { } asset
+            ? $"Windows 产物 {NullDash(asset.File)} · {asset.SizeLabel} · SHA-256 {NullDash(asset.Sha256)}"
+            : "该清单没有提供 Windows 产物。";
+        UpdateAssetText.Visibility = Visibility.Visible;
+
+        var notes = (result.Notes ?? string.Empty).Trim();
+        if (notes.Length > 0)
+        {
+            UpdateNotesText.Text = notes;
+            UpdateNotesBorder.Visibility = Visibility.Visible;
+        }
+
+        _updateReleaseUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl) ? null : result.ReleaseUrl.Trim();
+        UpdateOpenReleaseButton.Visibility = _updateReleaseUrl is null ? Visibility.Collapsed : Visibility.Visible;
+
+        if (result.Available && result.Asset is { } availableAsset && DescribeDownloadEligibility(result) is null)
+        {
+            _updateCanDownload = true;
+            UpdateDownloadButton.Visibility = Visibility.Visible;
+
+            // 上次已下载并通过校验的包直接复用，不必重复下载。
+            if (result.Asset.Bytes is { } bytes
+                && result.Asset.Sha256 is { } sha
+                && result.Latest is { Length: > 0 } latestVersion
+                && UpdateDownloadRules.ValidateAssetFileName(availableAsset.File, "windows") is null)
+            {
+                var target = UpdateStaging.TargetPath(latestVersion, availableAsset.File!);
+                if (UpdateDownloader.IsVerifiedFile(target, bytes, sha))
+                {
+                    _downloadedUpdate = new UpdateDownloadResult
+                    {
+                        Path = target,
+                        Bytes = bytes,
+                        Sha256 = UpdateDownloadRules.NormalizeSha256(sha) ?? sha,
+                        Version = latestVersion,
+                        FileName = availableAsset.File!.Trim(),
+                    };
+                    _updateInstallReady = true;
+                    UpdateDownloadButton.Visibility = Visibility.Collapsed;
+                    UpdateInstallButton.Visibility = Visibility.Visible;
+                    SetUpdateStatus($"已缓存并通过 SHA-256 校验：{availableAsset.File}");
+                }
+            }
+        }
+
+        UpdateCard.Visibility = Visibility.Visible;
+    }
+
+    private static string? DescribeDownloadEligibility(UpdateCheckResult result)
+    {
+        if (!result.Available)
+        {
+            return "当前没有可用的新版本。";
+        }
+
+        if (result.Asset is not { } asset)
+        {
+            return "发布清单没有 Windows 产物。";
+        }
+
+        if (UpdateDownloadRules.ValidateAssetFileName(asset.File, "windows") is { } fileError)
+        {
+            return fileError;
+        }
+
+        if (string.IsNullOrWhiteSpace(result.Latest))
+        {
+            return "发布清单缺少版本号。";
+        }
+
+        if (asset.Bytes is not { } bytes || bytes is < 1 or > UpdateDownloader.MaxAssetBytes)
+        {
+            return $"更新包大小无效（需在 1 字节至 {UpdateDownloader.MaxAssetBytes} 字节之间）。";
+        }
+
+        if (UpdateDownloadRules.NormalizeSha256(asset.Sha256) is null)
+        {
+            return "发布清单缺少有效的 SHA-256。";
+        }
+
+        if (string.IsNullOrWhiteSpace(result.DownloadUrl))
+        {
+            return NoDownloadUrlMessage;
+        }
+
+        if (!UpdateDownloadRules.IsAllowedDownloadUrl(result.DownloadUrl))
+        {
+            return "更新包下载地址不是允许的 HTTPS 地址。";
+        }
+
+        return null;
+    }
+
+    private async void OnUpdateDownloadClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await StartUpdateDownloadAsync(_updateResult);
+        }
+        catch (Exception ex)
+        {
+            ShowUpdateError("下载更新包失败：" + ex.Message);
+        }
+    }
+
+    private async Task StartUpdateDownloadAsync(UpdateCheckResult? result)
+    {
+        if (!_updateSupported || _updateChecking || _updateDownloading || _updateInstalling || result is null)
+        {
+            return;
+        }
+
+        var eligibility = DescribeDownloadEligibility(result);
+        if (eligibility is not null)
+        {
+            ShowUpdateError(eligibility);
+            return;
+        }
+
+        var asset = result.Asset!;
+        var version = result.Latest!.Trim();
+        var fileName = asset.File!.Trim();
+        var expectedBytes = asset.Bytes!.Value;
+        var expectedSha = UpdateDownloadRules.NormalizeSha256(asset.Sha256)!;
+        var url = result.DownloadUrl!.Trim();
+
+        string target;
+        try
+        {
+            target = UpdateStaging.TargetPath(version, fileName);
+        }
+        catch (UpdateDownloadException ex)
+        {
+            ShowUpdateError(ex.Message);
+            return;
+        }
+
+        HideUpdateError();
+        _updateDownloading = true;
+        _updateCanDownload = false;
+        _updateInstallReady = false;
+        _downloadedUpdate = null;
+        UpdateDownloadButton.Visibility = Visibility.Collapsed;
+        UpdateInstallButton.Visibility = Visibility.Collapsed;
+        SetUpdateButtonsEnabled();
+        UpdateProgressBar.IsIndeterminate = false;
+        UpdateProgressBar.Value = 0;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+
+        if (UpdateDownloader.IsVerifiedFile(target, expectedBytes, expectedSha))
+        {
+            CompleteDownload(new UpdateDownloadResult
+            {
+                Path = target,
+                Bytes = expectedBytes,
+                Sha256 = expectedSha,
+                Version = version,
+                FileName = fileName,
+            });
+            _updateDownloading = false;
+            SetUpdateButtonsEnabled();
+            return;
+        }
+
+        SetUpdateStatus($"正在下载 {fileName}（{UpdateAsset.FormatBytes(expectedBytes)}）…");
+
+        var progress = new Progress<UpdateDownloadProgress>(item =>
+        {
+            DispatcherQueue.TryEnqueue(() => ApplyUpdateProgress(item));
+        });
+
+        try
+        {
+            var download = await Task.Run(() => UpdateDownloader.DownloadAndVerifyAsync(
+                url,
+                expectedBytes,
+                expectedSha,
+                target,
+                progress,
+                CancellationToken.None,
+                handler: null,
+                version: version));
+
+            _updateDownloading = false;
+            CompleteDownload(download);
+        }
+        catch (UpdateDownloadException ex)
+        {
+            _updateDownloading = false;
+            SetUpdateStatus(string.Empty);
+            ShowUpdateError(ex.Message);
+            _updateCanDownload = true;
+            UpdateDownloadButton.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            _updateDownloading = false;
+            SetUpdateStatus(string.Empty);
+            ShowUpdateError($"下载更新包失败：{ex.Message}");
+            _updateCanDownload = true;
+            UpdateDownloadButton.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _updateDownloading = false;
+            UpdateProgressBar.IsIndeterminate = false;
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            SetUpdateButtonsEnabled();
+        }
+    }
+
+    private void ApplyUpdateProgress(UpdateDownloadProgress progress)
+    {
+        if (!_updateDownloading)
+        {
+            return;
+        }
+
+        if (progress.TotalBytes > 0)
+        {
+            var percent = Math.Clamp(progress.DownloadedBytes * 100.0 / progress.TotalBytes, 0, 100);
+            UpdateProgressBar.Value = percent;
+        }
+
+        if (progress.Stage == "verifying")
+        {
+            SetUpdateStatus("正在校验 SHA-256…");
+        }
+        else if (progress.Stage == "verified")
+        {
+            SetUpdateStatus("校验通过。");
+        }
+        else if (progress.TotalBytes > 0)
+        {
+            SetUpdateStatus(
+                $"正在下载 {UpdateAsset.FormatBytes(progress.DownloadedBytes)} / {UpdateAsset.FormatBytes(progress.TotalBytes)}");
+        }
+    }
+
+    private void CompleteDownload(UpdateDownloadResult download)
+    {
+        _downloadedUpdate = download;
+        _updateDownloading = false;
+        _updateCanDownload = false;
+        _updateInstallReady = true;
+        UpdateProgressBar.IsIndeterminate = false;
+        UpdateProgressBar.Value = 100;
+        UpdateProgressBar.Visibility = Visibility.Collapsed;
+        UpdateDownloadButton.Visibility = Visibility.Collapsed;
+        UpdateInstallButton.Visibility = Visibility.Visible;
+        UpdateCard.Visibility = Visibility.Visible;
+        SetUpdateStatus($"更新已下载并通过 SHA-256 校验：{download.FileName}");
+    }
+
+    private async void OnUpdateOpenReleaseClick(object sender, RoutedEventArgs e)
+    {
+        await OpenUpdateReleasePageAsync();
+    }
+
+    private async Task OpenUpdateReleasePageAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_updateReleaseUrl))
+        {
+            return;
+        }
+
+        if (!UpdateDownloadRules.IsAllowedDownloadUrl(_updateReleaseUrl))
+        {
+            ShowUpdateError("发布页地址无效，已拒绝打开。");
+            return;
+        }
+
+        try
+        {
+            await Windows.System.Launcher.LaunchUriAsync(new Uri(_updateReleaseUrl));
+        }
+        catch (Exception ex)
+        {
+            ShowUpdateError("无法打开发布页：" + ex.Message);
+        }
+    }
+
+    private async void OnUpdateInstallClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await InstallUpdateAsync();
+        }
+        catch (Exception ex)
+        {
+            _updateInstalling = false;
+            SetUpdateButtonsEnabled();
+            ShowUpdateError("安装更新失败：" + ex.Message);
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (!_updateInstallReady || _updateInstalling || _updateDownloading || _updateChecking
+            || _downloadedUpdate is not { } download)
+        {
+            return;
+        }
+
+        var version = string.IsNullOrWhiteSpace(download.Version)
+            ? _updateResult?.Latest?.Trim() ?? string.Empty
+            : download.Version.Trim();
+        if (version.Length == 0)
+        {
+            ShowUpdateError("缺少要安装的版本号。");
+            return;
+        }
+
+        _updateInstalling = true;
+        _updateInstallReady = false;
+        HideUpdateError();
+        SetUpdateButtonsEnabled();
+        UpdateProgressBar.IsIndeterminate = true;
+        UpdateProgressBar.Value = 0;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        SetUpdateStatus($"正在解压并校验 SciArk {version} 的安装文件…");
+
+        UpdateReadyInfo readyInfo;
+        try
+        {
+            readyInfo = await Task.Run(() => UpdateStaging.ExtractVerifiedZip(download.Path, version, null, download.Sha256));
+        }
+        catch (UpdateDownloadException ex)
+        {
+            _updateInstalling = false;
+            UpdateProgressBar.IsIndeterminate = false;
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            SetUpdateStatus(string.Empty);
+            ShowUpdateError("解压更新包失败：" + ex.Message);
+            return;
+        }
+        catch (Exception ex)
+        {
+            _updateInstalling = false;
+            UpdateProgressBar.IsIndeterminate = false;
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            SetUpdateStatus(string.Empty);
+            ShowUpdateError("解压更新包失败：" + ex.Message);
+            return;
+        }
+
+        UpdateProgressBar.IsIndeterminate = false;
+        UpdateProgressBar.Value = 100;
+        UpdateProgressBar.Visibility = Visibility.Collapsed;
+        SetUpdateStatus($"SciArk {version} 已解压并通过校验，等待确认安装。");
+
+        if (!File.Exists(readyInfo.ExePath))
+        {
+            _updateInstalling = false;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            ShowUpdateError("更新包解压后缺少 SciArk.WinUI.exe，已放弃安装。");
+            return;
+        }
+
+        var root = XamlRoot;
+        if (root is null)
+        {
+            _updateInstalling = false;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            ShowUpdateError("窗口尚未就绪，无法确认安装。");
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = $"安装 SciArk {version}",
+            Content = new TextBlock
+            {
+                Text = $"新版本已下载、解压并通过 SHA-256 校验。\n\n将启动 SciArk {version} 并退出当前窗口；未保存内容已自动保存。",
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = "安装并重启",
+            CloseButtonText = "稍后",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root
+        };
+
+        ContentDialogResult choice;
+        try
+        {
+            choice = await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            _updateInstalling = false;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            ShowUpdateError("无法显示安装确认对话框：" + ex.Message);
+            return;
+        }
+
+        if (choice != ContentDialogResult.Primary)
+        {
+            _updateInstalling = false;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            SetUpdateStatus($"SciArk {version} 已准备好，可随时点击「安装更新并重启」。");
+            return;
+        }
+
+        try
+        {
+            if (!UpdateStaging.TryWriteAppliedMarker(version, DateTimeOffset.Now, out var markerError))
+            {
+                ShowUpdateError($"无法记录已安装版本（{markerError}），但仍会启动新版本。");
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = readyInfo.ExePath,
+                WorkingDirectory = readyInfo.AppDir,
+                UseShellExecute = true
+            });
+
+            SetUpdateStatus($"已启动 SciArk {version}，正在退出当前窗口…");
+            Application.Current.Exit();
+        }
+        catch (Exception ex)
+        {
+            _updateInstalling = false;
+            _updateInstallReady = true;
+            SetUpdateButtonsEnabled();
+            ShowUpdateError("启动新版本失败：" + ex.Message + "。已解压的目录：" + readyInfo.AppDir);
+        }
+    }
+
+    private void SetUpdateButtonsEnabled()
+    {
+        var busy = _updateChecking || _updateDownloading || _updateInstalling;
+        var supported = _updateSupported && !busy;
+
+        UpdateSaveSettingsButton.IsEnabled = supported;
+        UpdateCheckButton.IsEnabled = supported;
+        UpdateFooterCheckButton.IsEnabled = supported;
+        UpdateGithubRepoBox.IsEnabled = supported;
+        UpdateManifestBox.IsEnabled = supported;
+        UpdateAutoCheckBox.IsEnabled = supported;
+        UpdateAutoUpdateBox.IsEnabled = supported;
+
+        UpdateDownloadButton.IsEnabled = !busy && _updateCanDownload && _updateResult is { Available: true };
+        UpdateInstallButton.IsEnabled = !busy && _updateInstallReady && _downloadedUpdate is not null;
+        UpdateOpenReleaseButton.IsEnabled = !busy && _updateReleaseUrl is not null;
+    }
+
+    private void SetUpdateStatus(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            UpdateStatusText.Text = string.Empty;
+            UpdateStatusText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        UpdateStatusText.Text = message;
+        UpdateStatusText.Foreground = ResourceBrush("MutedBrush");
+        UpdateStatusText.Visibility = Visibility.Visible;
+    }
+
+    private void ShowUpdateError(string message)
+    {
+        UpdateErrorText.Text = message;
+        UpdateErrorText.Visibility = Visibility.Visible;
+    }
+
+    private void HideUpdateError()
+    {
+        UpdateErrorText.Text = string.Empty;
+        UpdateErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    private static string NullDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
 
     // ---------------------------------------------------------------------------------------
     // Navigation and form helpers
