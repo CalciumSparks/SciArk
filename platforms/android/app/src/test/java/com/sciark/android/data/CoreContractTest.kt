@@ -148,10 +148,15 @@ class CoreContractTest {
                 ],
                 "reports": [
                   { "source": "crossref", "status": "ok", "count": 1, "ms": 120 },
-                  { "source": "openalex", "status": "error", "count": 0, "ms": 900, "message": "timeout" }
+                  { "source": "openalex", "status": "error", "count": 0, "ms": 900, "message": "timeout", "rateLimited": true, "suggestion": "降低请求频率后重试" }
                 ],
                 "totalBeforeDedupe": 3,
-                "duplicatesRemoved": 2
+                "duplicatesRemoved": 2,
+                "contributions": [
+                  { "source": "crossref", "beforeDedupe": 2, "unique": 1, "merged": 1 },
+                  { "source": "openalex", "beforeDedupe": 1, "unique": 1, "merged": 0 }
+                ],
+                "totalUnique": 2
               }
             }
         """.trimIndent()
@@ -170,10 +175,52 @@ class CoreContractTest {
         assertEquals(null, paper.doi)
         assertEquals("crossref", paper.source)
         assertEquals(2, result.reports.size)
+        assertFalse(result.reports[0].rateLimited)
+        assertNull(result.reports[0].suggestion)
         assertEquals("error", result.reports[1].status)
         assertEquals("timeout", result.reports[1].message)
+        assertTrue(result.reports[1].rateLimited)
+        assertEquals("降低请求频率后重试", result.reports[1].suggestion)
         assertEquals(3, result.totalBeforeDedupe)
         assertEquals(2, result.duplicatesRemoved)
+        assertEquals(2, result.contributions.size)
+        assertEquals("crossref", result.contributions[0].source)
+        assertEquals(2, result.contributions[0].beforeDedupe)
+        assertEquals(1, result.contributions[0].unique)
+        assertEquals(1, result.contributions[0].merged)
+        assertEquals("openalex", result.contributions[1].source)
+        assertEquals(0, result.contributions[1].merged)
+        assertEquals(2, result.totalUnique)
+    }
+
+    @Test
+    fun `literature search result defaults new 0_23 fields when missing`() {
+        val raw = """
+            {
+              "id": "req-11b",
+              "ok": true,
+              "result": {
+                "query": "legacy",
+                "results": [
+                  { "title": "Legacy record", "source": "crossref" }
+                ],
+                "reports": [
+                  { "source": "crossref", "status": "ok", "count": 1, "ms": 10 }
+                ],
+                "totalBeforeDedupe": 1,
+                "duplicatesRemoved": 0
+              }
+            }
+        """.trimIndent()
+
+        val result = CoreContract.requireResult(
+            CoreContract.parseResponse(raw),
+            LiteratureSearchResult.serializer(),
+        )
+        assertTrue(result.contributions.isEmpty())
+        assertEquals(0, result.totalUnique)
+        assertFalse(result.reports.single().rateLimited)
+        assertNull(result.reports.single().suggestion)
     }
 
     @Test

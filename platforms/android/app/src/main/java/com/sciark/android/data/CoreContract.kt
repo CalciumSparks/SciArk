@@ -136,6 +136,19 @@ data class SourceReport(
     val count: Int = 0,
     val ms: Long = 0,
     val message: String? = null,
+    /** 0.23：来源是否被限流（仍可返回部分结果）。 */
+    val rateLimited: Boolean = false,
+    /** 0.23：来源或内核给出的中文修复提示。 */
+    val suggestion: String? = null,
+)
+
+/** 0.23 `literature.search` 的来源贡献：单次检索中每个来源原始/唯一/合并条数。 */
+@Serializable
+data class LiteratureSourceContribution(
+    val source: String = "",
+    val beforeDedupe: Int = 0,
+    val unique: Int = 0,
+    val merged: Int = 0,
 )
 
 @Serializable
@@ -145,6 +158,8 @@ data class LiteratureSearchResult(
     val reports: List<SourceReport> = emptyList(),
     val totalBeforeDedupe: Int = 0,
     val duplicatesRemoved: Int = 0,
+    val contributions: List<LiteratureSourceContribution> = emptyList(),
+    val totalUnique: Int = 0,
 )
 
 @Serializable

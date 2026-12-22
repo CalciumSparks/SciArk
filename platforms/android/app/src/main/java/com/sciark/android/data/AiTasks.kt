@@ -107,6 +107,8 @@ data class AiVerifyResult(
     val citations: List<Int> = emptyList(),
     val invalidCitations: List<String> = emptyList(),
     val violations: List<AiVerifyViolation> = emptyList(),
+    /** 0.23：literature.expand / literature.rank 的中文修复建议；空列表表示旧内核未提供。 */
+    val suggestions: List<String> = emptyList(),
 )
 
 object AiTaskContracts {

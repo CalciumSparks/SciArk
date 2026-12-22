@@ -31,6 +31,7 @@ import com.sciark.android.data.BibliographyEntry
 import com.sciark.android.data.BibliographyUiState
 import com.sciark.android.data.BootstrapResult
 import com.sciark.android.data.AutosaveUiState
+import com.sciark.android.data.CampusCalibrationResult
 import com.sciark.android.data.CampusConfirmOutcome
 import com.sciark.android.data.CampusExtractResult
 import com.sciark.android.data.CampusLinks
@@ -56,6 +57,7 @@ import com.sciark.android.data.ComputeJob
 import com.sciark.android.data.CoreAvailability
 import com.sciark.android.data.CoreContract
 import com.sciark.android.data.CoreException
+import com.sciark.android.data.DiscoveryReport
 import com.sciark.android.data.DraftDocument
 import com.sciark.android.data.DraftEditorMode
 import com.sciark.android.data.DraftEditorState
@@ -67,6 +69,7 @@ import com.sciark.android.data.LiteratureExpandPlan
 import com.sciark.android.data.LiteratureRankPlan
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSmartSearch
+import com.sciark.android.data.LiteratureSourceContribution
 import com.sciark.android.data.ModelProfile
 import com.sciark.android.data.PaperRecord
 import com.sciark.android.data.RankedPaper
@@ -213,6 +216,8 @@ class AppViewModel(
         val plan: LiteratureExpandPlan,
         val freeRecords: List<PaperRecord>,
         val freeReports: List<SourceReport>,
+        /** 0.23：免费来源在每次 literature.search 中返回的来源贡献，按 source 合并累加。 */
+        val contributions: List<LiteratureSourceContribution>,
         val totalBeforeDedupe: Int,
         val notes: List<String>,
         val modelExpandUsed: Boolean,
@@ -395,6 +400,9 @@ class AppViewModel(
                 error = null,
                 importing = false,
                 importError = null,
+                reportExporting = false,
+                reportExportNotice = null,
+                reportExportJson = null,
             ),
             library = PapersLibraryUiState(projectId = project.id),
             pdfImport = PdfImportUiState(),
@@ -585,6 +593,7 @@ class AppViewModel(
             if (!literature.sourcesLoaded && !literature.sourcesLoading && literature.sourcesError == null) {
                 loadLiteratureSources()
             }
+            loadLiteratureMeta()
             if (!literature.campusSourcesLoaded && !literature.campusSourcesLoading &&
                 literature.campusSourcesError == null
             ) {
@@ -1285,9 +1294,49 @@ class AppViewModel(
      * 收入课题来自 `papers.import`。三者在 DemoCore 下都会返回明确的 unsupported 错误，
      * 界面据此展示真实内核状态，绝不生成演示文献。
      */
+    /** 0.23：campus.calibration / fulltext.capabilities 是全局只读元数据，只成功加载一次。 */
+    private var literatureMetaLoading: Boolean = false
+    private var literatureMetaLoaded: Boolean = false
+
+    /**
+     * 0.23：尽力读取校园站点校准与全文能力矩阵。
+     * 旧内核没有这些 RPC（unknown_method / unsupported_method）时静默保留 null/空；
+     * 不影响数据源目录、校园源目录等工作区主流程。
+     */
+    private fun loadLiteratureMeta() {
+        if (literatureMetaLoading || literatureMetaLoaded) return
+        literatureMetaLoading = true
+        viewModelScope.launch {
+            val (calibration, capabilities) = coroutineScope {
+                val calibrationJob = async {
+                    runCatching {
+                        withContext(Dispatchers.IO) { repository.campusCalibration() }
+                    }.getOrNull()
+                }
+                val capabilitiesJob = async {
+                    runCatching {
+                        withContext(Dispatchers.IO) { repository.fulltextCapabilities() }
+                    }.getOrNull()
+                }
+                calibrationJob.await() to capabilitiesJob.await()
+            }
+            literatureMetaLoading = false
+            literatureMetaLoaded = calibration != null || capabilities != null
+            if (calibration != null || capabilities != null) {
+                updateLiterature {
+                    it.copy(
+                        calibration = calibration ?: it.calibration,
+                        fullTextCapabilities = capabilities?.sources ?: it.fullTextCapabilities,
+                    )
+                }
+            }
+        }
+    }
+
     fun loadLiteratureSources() {
         if (_state.value.literature.sourcesLoading) return
-        updateLiterature { it.copy(sourcesLoading = true, sourcesError = null) }
+        updateLiterature { it.copy(sourcesLoading = true, sourcesError = null, reportExportNotice = null) }
+        loadLiteratureMeta()
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) { repository.literatureSources() }
@@ -1817,6 +1866,7 @@ class AppViewModel(
                         count = 0,
                         ms = 0,
                         message = "已关闭校园窗口，后续校园源未检索。",
+                        suggestion = "可重新发起检索，或在「校园认证 → 查看校园源」中手动打开并提取。",
                     )
                 }
                 viewModelScope.launch {
@@ -2729,11 +2779,21 @@ class AppViewModel(
         }
     }
 
-    private fun describeAiViolations(result: AiVerifyResult): String =
-        result.violations
+    private fun describeAiViolations(result: AiVerifyResult): String {
+        val violations = result.violations
             .take(6)
             .joinToString("；") { if (it.detail.isBlank()) it.code else "${it.code}(${it.detail})" }
             .ifEmpty { "输出不符合任务契约" }
+        // 0.23：literature.expand / literature.rank 的 ai.verify 会返回中文修复建议。
+        val suggestions = result.suggestions
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(3)
+            .joinToString("；")
+            .take(300)
+        return if (suggestions.isBlank()) violations else "$violations；修复建议：$suggestions"
+    }
 
     private suspend fun expandLiteratureQuery(
         projectId: String,
@@ -2841,11 +2901,73 @@ class AppViewModel(
         val parts = mutableListOf<String>()
         existing.message?.takeIf { it.isNotBlank() }?.let { parts += it }
         report.message?.takeIf { it.isNotBlank() && existing.message?.contains(it) != true }?.let { parts += it }
+        // 0.23：限流状态取 OR，提示/建议去重合并并封顶 300 字符。
+        val suggestionParts = mutableListOf<String>()
+        existing.suggestion?.takeIf { it.isNotBlank() }?.let { suggestionParts += it }
+        report.suggestion?.takeIf { it.isNotBlank() && existing.suggestion?.contains(it) != true }?.let {
+            suggestionParts += it
+        }
         map[report.source] = existing.copy(
             status = status,
             count = existing.count + report.count,
             ms = existing.ms + report.ms,
             message = parts.joinToString("；").take(300).ifBlank { null },
+            rateLimited = existing.rateLimited || report.rateLimited,
+            suggestion = suggestionParts.joinToString("；").take(300).ifBlank { null },
+        )
+    }
+
+    /**
+     * 0.23：按 source 合并来源贡献（多次检索式或并发免费来源时累加原始/唯一/合并条数）。
+     */
+    private fun mergeLiteratureContributions(
+        map: MutableMap<String, LiteratureSourceContribution>,
+        contributions: List<LiteratureSourceContribution>,
+    ) {
+        for (item in contributions) {
+            val source = item.source.trim()
+            if (source.isEmpty()) continue
+            val existing = map[source]
+            map[source] = if (existing == null) {
+                item.copy(source = source)
+            } else {
+                existing.copy(
+                    beforeDedupe = existing.beforeDedupe + item.beforeDedupe,
+                    unique = existing.unique + item.unique,
+                    merged = existing.merged + item.merged,
+                )
+            }
+        }
+    }
+
+    /**
+     * 0.23：把当前检索结果、来源报告、贡献与 AI 排序元数据组装成检索报告载荷，
+     * 用于 `discover.report.save` 与剪贴板 JSON 导出。
+     */
+    private fun buildCurrentLiteratureReportPayload(
+        literature: LiteratureUiState,
+        result: LiteratureSearchResult,
+        returned: Int = result.results.size,
+    ): JsonObject {
+        val contributions = if (result.contributions.isNotEmpty()) {
+            result.contributions
+        } else {
+            LiteratureSmartSearch.buildContributionsFromRecords(result.results)
+        }
+        return LiteratureSmartSearch.buildSearchReportPayload(
+            query = result.query.ifBlank { literature.query.trim() },
+            queries = if (literature.smartQueries.isNotEmpty()) literature.smartQueries else listOf(result.query),
+            smart = literature.smartQueries.isNotEmpty() || literature.smartSummary.isNotBlank() ||
+                literature.smartModelUsed || literature.smartRankUsed || literature.smartDetails.isNotEmpty(),
+            modelExpandUsed = literature.smartModelUsed,
+            modelRankUsed = literature.smartRankUsed,
+            reports = result.reports,
+            contributions = contributions,
+            totalBeforeDedupe = result.totalBeforeDedupe,
+            duplicatesRemoved = result.duplicatesRemoved,
+            totalUnique = result.totalUnique.takeIf { it > 0 } ?: result.results.size,
+            returned = returned,
+            notes = listOfNotNull(literature.smartSummary.takeIf { it.isNotBlank() }),
         )
     }
 
@@ -2886,6 +3008,10 @@ class AppViewModel(
                 smartModelUsed = false,
                 smartRankUsed = false,
                 campusBatchStatus = null,
+                reportExporting = false,
+                reportExportNotice = null,
+                reportExportError = null,
+                reportExportJson = null,
             )
         }
         val limit = literature.limit.coerceIn(1, 50)
@@ -2915,6 +3041,7 @@ class AppViewModel(
 
                 val freeRecords = mutableListOf<PaperRecord>()
                 val reportMap = linkedMapOf<String, SourceReport>()
+                val contributionMap = linkedMapOf<String, LiteratureSourceContribution>()
                 var totalBefore = 0
                 if (freeIds.isNotEmpty()) {
                     for ((index, currentQuery) in queries.withIndex()) {
@@ -2928,6 +3055,7 @@ class AppViewModel(
                         freeRecords += result.results
                         totalBefore += result.totalBeforeDedupe
                         for (report in result.reports) mergeLiteratureReport(reportMap, report)
+                        mergeLiteratureContributions(contributionMap, result.contributions)
                     }
                 }
 
@@ -2940,6 +3068,7 @@ class AppViewModel(
                     plan = plan,
                     freeRecords = freeRecords,
                     freeReports = reportMap.values.toList(),
+                    contributions = contributionMap.values.toList(),
                     totalBeforeDedupe = totalBefore,
                     notes = notes,
                     modelExpandUsed = modelExpandUsed,
@@ -2989,7 +3118,14 @@ class AppViewModel(
             val sourceId = batch.sourceIds[batch.index]
             val source = _state.value.literature.campusSources.firstOrNull { it.id == sourceId }
             if (source == null) {
-                batch.reports += SourceReport(sourceId, "error", 0, 0, "校园源不存在或目录已更新。")
+                batch.reports += SourceReport(
+                    source = sourceId,
+                    status = "error",
+                    count = 0,
+                    ms = 0,
+                    message = "校园源不存在或目录已更新。",
+                    suggestion = "请刷新校园源目录后重试。",
+                )
                 batch.index += 1
                 continue
             }
@@ -3002,7 +3138,14 @@ class AppViewModel(
                 query = campusQuery,
             )
             if (target == null) {
-                batch.reports += SourceReport(sourceId, "error", 0, 0, "该校园源没有可用地址。")
+                batch.reports += SourceReport(
+                    source = sourceId,
+                    status = "error",
+                    count = 0,
+                    ms = 0,
+                    message = "该校园源没有可用地址。",
+                    suggestion = "请检查所选学校的 WebVPN 模板，或改用目录中的其他校园源。",
+                )
                 batch.index += 1
                 continue
             }
@@ -3125,14 +3268,28 @@ class AppViewModel(
         val mapped = records.map { it.copy(source = sourceId) }
         if (mapped.isNotEmpty()) {
             batch.records += mapped
-            batch.reports += SourceReport(sourceId, "ok", mapped.size, elapsed, null)
-        } else {
             batch.reports += SourceReport(
                 source = sourceId,
-                status = if (forcedStatus == "error") "error" else "empty",
+                status = "ok",
+                count = mapped.size,
+                ms = elapsed,
+                message = null,
+                rateLimited = false,
+            )
+        } else {
+            val isError = forcedStatus == "error"
+            batch.reports += SourceReport(
+                source = sourceId,
+                status = if (isError) "error" else "empty",
                 count = 0,
                 ms = elapsed,
                 message = warning?.take(300),
+                rateLimited = false,
+                suggestion = if (isError) {
+                    "可在校园窗口手动检索后点「继续自动检索」，或改用 RIS 导入。"
+                } else {
+                    null
+                },
             )
         }
         batch.index += 1
@@ -3184,6 +3341,12 @@ class AppViewModel(
                 val localCandidates = LiteratureSmartSearch.heuristicRank(pending.query, merged)
                     .take(LiteratureSmartSearch.MAX_RANK_CANDIDATES)
                     .map { it.record }
+                if (localCandidates.size >= LiteratureSmartSearch.MAX_RANK_CANDIDATES &&
+                    merged.size > LiteratureSmartSearch.MAX_RANK_CANDIDATES
+                ) {
+                    notes += "候选超过 ${LiteratureSmartSearch.MAX_RANK_CANDIDATES} 篇，仅前 " +
+                        "${LiteratureSmartSearch.MAX_RANK_CANDIDATES} 篇送入模型排序。"
+                }
                 updateLiterature {
                     it.copy(progress = "正在让 ${pending.profile.label} 分析 ${localCandidates.size} 篇候选文献…")
                 }
@@ -3209,12 +3372,15 @@ class AppViewModel(
             if (!isLiteratureTokenCurrent(pending.token, pending.projectId)) return
             val shown = ranked.take(50)
             val reports = pending.freeReports + campusReports
+            val contributions = buildLiteratureContributions(pending, merged, campusReports)
             val result = LiteratureSearchResult(
                 query = pending.query,
                 results = shown.map { it.record },
                 reports = reports,
                 totalBeforeDedupe = rawCount,
                 duplicatesRemoved = removed,
+                contributions = contributions,
+                totalUnique = merged.size,
             )
             val statusParts = mutableListOf("校园数据库 ${campusReports.size} 个 · 合并去重 $removed 条")
             if (pending.smart) {
@@ -3223,13 +3389,14 @@ class AppViewModel(
             }
             if (notes.isNotEmpty()) statusParts += notes.distinct().joinToString("；")
             val batchStatus = statusParts.joinToString(" · ")
+            val noteText = notes.distinct().joinToString("；")
             val summaryForUi = when {
                 !pending.smart -> ""
-                modelRankUsed -> summary
+                modelRankUsed -> summary + (if (noteText.isNotEmpty()) "（$noteText）" else "")
                 pending.modelExpandUsed -> "AI 已改写检索式；排序使用本地关键词回退" +
-                    (if (notes.isNotEmpty()) "（${notes.distinct().joinToString("；")}）" else "") + "。"
+                    (if (noteText.isNotEmpty()) "（$noteText）" else "") + "。"
                 else -> summary.ifBlank { "AI 自动分析未调用模型：已完成本地关键词聚合、去重与排序。" } +
-                    (if (notes.isNotEmpty()) " ${notes.distinct().joinToString("；")}" else "")
+                    (if (noteText.isNotEmpty()) " $noteText" else "")
             }
             updateLiterature {
                 it.copy(
@@ -3249,6 +3416,10 @@ class AppViewModel(
                     smartModelUsed = pending.modelExpandUsed,
                     smartRankUsed = modelRankUsed,
                     campusBatchStatus = if (campusReports.isNotEmpty()) batchStatus else null,
+                    reportExporting = false,
+                    reportExportNotice = null,
+                    reportExportError = null,
+                    reportExportJson = null,
                 )
             }
         } catch (c: CancellationException) {
@@ -3265,6 +3436,124 @@ class AppViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * 0.23：汇总最终来源贡献。
+     * 免费来源优先采用内核 `literature.search` 返回的 contributions（多次检索式按来源累加）；
+     * 校园批次没有内核贡献，按报告的 count 与最终合并记录里该来源的保留条数近似补齐。
+     * 旧内核两者皆无时退回到从结果来源构造近似贡献。
+     */
+    private fun buildLiteratureContributions(
+        pending: PendingLiteratureAggregation,
+        merged: List<PaperRecord>,
+        campusReports: List<SourceReport>,
+    ): List<LiteratureSourceContribution> {
+        val map = linkedMapOf<String, LiteratureSourceContribution>()
+        mergeLiteratureContributions(map, pending.contributions)
+        for (report in campusReports) {
+            val source = report.source.trim()
+            if (source.isEmpty()) continue
+            val unique = merged.count { it.source == source }
+            val before = maxOf(report.count, unique)
+            mergeLiteratureContributions(
+                map,
+                listOf(
+                    LiteratureSourceContribution(
+                        source = source,
+                        beforeDedupe = before,
+                        unique = unique,
+                        merged = (before - unique).coerceAtLeast(0),
+                    ),
+                ),
+            )
+        }
+        if (map.isNotEmpty()) return map.values.toList()
+        if (pending.freeReports.isEmpty() && campusReports.isEmpty()) return emptyList()
+        val rawCount = pending.freeRecords.size + campusReports.sumOf { it.count }
+        return LiteratureSmartSearch.buildContributionsFromRecords(merged, rawCount)
+    }
+
+    /**
+     * 0.23：把当前文献检索结果保存为发现报告（`discover.report.save`），并准备缩进 JSON 供复制。
+     * 需要已打开课题且当前有检索结果；旧内核没有该方法时如实提示而不崩溃。
+     */
+    fun exportLiteratureReport() {
+        val workspace = _state.value.workspace ?: return
+        val projectId = workspace.project.id
+        val literature = _state.value.literature
+        if (literature.reportExporting) return
+        val result = literature.result
+        if (projectId.isBlank() || result == null) {
+            updateLiterature {
+                it.copy(reportExportError = "请先完成一次文献检索，再导出 JSON 报告。")
+            }
+            return
+        }
+        val payload = buildCurrentLiteratureReportPayload(literature, result)
+        val query = result.query.ifBlank { literature.query.trim() }
+        updateLiterature {
+            it.copy(
+                reportExporting = true,
+                reportExportNotice = null,
+                reportExportError = null,
+                reportExportJson = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.saveDiscoveryReport(projectId, "search", query, payload)
+                }
+            }
+            if (_state.value.workspace?.project?.id != projectId) return@launch
+            outcome.onSuccess { saved ->
+                val report = saved.report.takeIf { it.id.isNotBlank() || it.payload != null }
+                    ?: DiscoveryReport(
+                        kind = "search",
+                        query = query,
+                        payload = payload,
+                    )
+                val json = LiteratureSmartSearch.formatReportJson(report)
+                val notice = if (report.id.isNotBlank()) {
+                    "来源报告已保存到本机（#${report.id}）"
+                } else {
+                    "来源报告已保存到本机"
+                }
+                updateLiterature {
+                    it.copy(
+                        reportExporting = false,
+                        reportExportNotice = notice,
+                        reportExportError = null,
+                        reportExportJson = json,
+                    )
+                }
+            }.onFailure { failure ->
+                val code = (failure as? CoreException)?.code
+                val message = if (code == "unknown_method" || code == "unsupported_method" || code == "unsupported") {
+                    "当前内核暂不支持保存发现报告（${code ?: "unsupported"}）；升级内核后可用。"
+                } else {
+                    "报告保存失败：${describe(failure)}"
+                }
+                updateLiterature {
+                    it.copy(
+                        reportExporting = false,
+                        reportExportNotice = null,
+                        reportExportError = message,
+                        reportExportJson = null,
+                    )
+                }
+            }
+        }
+    }
+
+    /** 0.23：界面把 reportExportJson 复制到剪贴板后调用，清空一次性 JSON 载荷。 */
+    fun consumeLiteratureReportJson() {
+        updateLiterature { if (it.reportExportJson == null) it else it.copy(reportExportJson = null) }
+    }
+
+    fun dismissLiteratureReportNotice() {
+        updateLiterature { it.copy(reportExportNotice = null, reportExportError = null) }
     }
 
     fun toggleLiteraturePaper(index: Int) {
@@ -6562,6 +6851,18 @@ data class LiteratureUiState(
     val smartModelUsed: Boolean = false,
     val smartRankUsed: Boolean = false,
     val campusBatchStatus: String? = null,
+    /** 0.23：`fulltext.capabilities` 的来源能力矩阵（旧内核为空列表）。 */
+    val fullTextCapabilities: List<FullTextSourceCapability> = emptyList(),
+    /** 0.23：`campus.calibration` 的站点适配器校准状态（旧内核或失败时为 null）。 */
+    val calibration: CampusCalibrationResult? = null,
+    /** 0.23：发现报告保存进行中。 */
+    val reportExporting: Boolean = false,
+    /** 0.23：发现报告保存成功提示（`#id`）。 */
+    val reportExportNotice: String? = null,
+    /** 0.23：发现报告保存失败提示（旧内核 unknown_method 等）。 */
+    val reportExportError: String? = null,
+    /** 0.23：一次性缩进 JSON，供界面复制到剪贴板后由 consumeLiteratureReportJson 清空。 */
+    val reportExportJson: String? = null,
 )
 
 /** M2.1 `papers.list` 的界面状态；只保存共享内核真实返回的课题文献。 */

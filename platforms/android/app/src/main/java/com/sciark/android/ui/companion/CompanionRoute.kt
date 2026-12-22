@@ -431,6 +431,9 @@ private fun DiscoverySpace(viewModel: AppViewModel, appState: AppUiState, projec
             ),
             session = appState.campusSession,
             onSmartSearch = viewModel::smartSearchLiterature,
+            onExportReport = viewModel::exportLiteratureReport,
+            onConsumeReportJson = viewModel::consumeLiteratureReportJson,
+            onDismissReportNotice = viewModel::dismissLiteratureReportNotice,
         )
     }
 }

@@ -1009,6 +1009,36 @@ class ProjectRepository(
         serializer = EditorDecideResult.serializer(),
     )
 
+    // ── 0.23 discovery: campus calibration and persisted discovery reports ─────────────
+
+    /** 0.23：校园站点适配器校准状态（只读）。旧内核返回 unknown_method/unsupported_method 时由 UI 忽略。 */
+    fun campusCalibration(): CampusCalibrationResult = call(
+        method = "campus.calibration",
+        serializer = CampusCalibrationResult.serializer(),
+    )
+
+    /** 0.23：保存一份发现报告（检索/校园批量/AI 排序）；projectId 为空时不发送。 */
+    fun saveDiscoveryReport(
+        projectId: String?,
+        kind: String,
+        query: String,
+        payload: JsonObject,
+    ): DiscoveryReportSaveResult = call(
+        method = "discover.report.save",
+        params = DiscoveryParams.saveParams(projectId, kind, query, payload),
+        serializer = DiscoveryReportSaveResult.serializer(),
+    )
+
+    /** 0.23：列出发现报告（newest first）；projectId 为空表示全部项目。 */
+    fun listDiscoveryReports(
+        projectId: String?,
+        limit: Int = DiscoveryParams.DEFAULT_LIST_LIMIT,
+    ): DiscoveryReportListResult = call(
+        method = "discover.reports.list",
+        params = DiscoveryParams.listParams(projectId, limit),
+        serializer = DiscoveryReportListResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

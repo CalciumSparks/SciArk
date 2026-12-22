@@ -1,6 +1,7 @@
 package com.sciark.android.ui.workspace
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,11 +28,13 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,16 +42,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.CampusCalibrationResult
 import com.sciark.android.data.CampusLinks
 import com.sciark.android.data.CampusPageBridge
 import com.sciark.android.data.CampusSessionState
 import com.sciark.android.data.CampusSessionUiState
 import com.sciark.android.data.CampusSource
+import com.sciark.android.data.FullTextSourceCapability
 import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSource
 import com.sciark.android.data.PaperRecord
@@ -74,6 +81,8 @@ import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.fullTextAccessLabel
+import com.sciark.android.ui.fullTextAcquisitionLabel
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
@@ -177,7 +186,20 @@ fun LiteratureRadarScreen(
     campusCallbacks: CampusCallbacks,
     session: CampusSessionUiState,
     onSmartSearch: () -> Unit = {},
+    /** 0.23：保存当前检索报告并生成缩进 JSON（剪贴板复制由本屏完成）。 */
+    onExportReport: () -> Unit = {},
+    /** 0.23：剪贴板复制完成后清理一次性 reportExportJson。 */
+    onConsumeReportJson: () -> Unit = {},
+    onDismissReportNotice: () -> Unit = {},
 ) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    LaunchedEffect(literature.reportExportJson) {
+        val json = literature.reportExportJson ?: return@LaunchedEffect
+        clipboard.setText(AnnotatedString(json))
+        Toast.makeText(context, "已复制 JSON 报告到剪贴板", Toast.LENGTH_SHORT).show()
+        onConsumeReportJson()
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -211,7 +233,10 @@ fun LiteratureRadarScreen(
             onRetrySources = onRetryCampusSources,
             callbacks = campusCallbacks,
             session = session,
+            calibration = literature.calibration,
         )
+
+        FullTextCapabilitiesSection(capabilities = literature.fullTextCapabilities)
 
         QueryPanel(
             query = literature.query,
@@ -230,15 +255,37 @@ fun LiteratureRadarScreen(
             ErrorNotice(message = message, title = "检索失败")
         }
 
-        literature.smartSummary.takeIf { it.isNotBlank() }?.let { summary ->
+        val hasSmartSummary = literature.smartSummary.isNotBlank()
+        val smartAttempted = hasSmartSummary || literature.smartModelUsed || literature.smartRankUsed ||
+            literature.smartQueries.isNotEmpty()
+        if (smartAttempted) {
             SectionCard {
                 EyebrowLabel("AI 自动分析")
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkSoft,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Pill(
+                        text = "模型检索式：" + if (literature.smartModelUsed) "已用" else "本地回退",
+                        container = if (literature.smartModelUsed) PineSoft else GoldSoft,
+                        contentColor = if (literature.smartModelUsed) PineDeep else Gold,
+                    )
+                    Pill(
+                        text = "模型排序：" + if (literature.smartRankUsed) "已用" else "本地回退",
+                        container = if (literature.smartRankUsed) PineSoft else GoldSoft,
+                        contentColor = if (literature.smartRankUsed) PineDeep else Gold,
+                    )
+                }
+                if (literature.smartSummary.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = literature.smartSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft,
+                    )
+                }
             }
         }
 
@@ -256,9 +303,14 @@ fun LiteratureRadarScreen(
                 selectedIndexes = literature.selectedIndexes,
                 importing = literature.importing,
                 importError = literature.importError,
+                exportBusy = literature.reportExporting,
+                exportNotice = literature.reportExportNotice,
+                exportError = literature.reportExportError,
                 onTogglePaper = onTogglePaper,
                 onToggleAll = onToggleAll,
                 onImport = onImport,
+                onExportReport = onExportReport,
+                onDismissReportNotice = onDismissReportNotice,
             )
         }
 
@@ -385,6 +437,77 @@ private fun SourceRow(source: LiteratureSource, checked: Boolean, onToggle: () -
     }
 }
 
+/**
+ * 0.23：全文来源能力矩阵（来自 `fulltext.capabilities`，只读）。
+ * 旧内核没有该方法时显示诚实说明，不伪造来源。
+ */
+@Composable
+private fun FullTextCapabilitiesSection(capabilities: List<FullTextSourceCapability>) {
+    SectionCard {
+        EyebrowLabel("全文来源能力")
+        Spacer(Modifier.height(4.dp))
+        if (capabilities.isEmpty()) {
+            Text(
+                text = "尚未读取全文来源能力矩阵（旧内核可能未提供 fulltext.capabilities）。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            return@SectionCard
+        }
+        val fullCount = capabilities.count { it.access.trim().lowercase() == "full" }
+        val hybridCount = capabilities.count { it.access.trim().lowercase() == "hybrid" }
+        val metadataCount = capabilities.count { it.access.trim().lowercase() == "metadata" }
+        Text(
+            text = "${capabilities.size} 个来源 · 开放全文 $fullCount · 混合 $hybridCount · 仅题录 $metadataCount",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkSoft,
+        )
+        Spacer(Modifier.height(4.dp))
+        capabilities.forEach { capability ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = capability.name.ifBlank { capability.id.ifBlank { "未命名来源" } } +
+                            if (capability.id.isNotBlank() && capability.name.isNotBlank()) " · ${capability.id}" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink,
+                    )
+                    Text(
+                        text = fullTextAccessLabel(capability.access) + " · " +
+                            fullTextAcquisitionLabel(capability.acquisition),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Muted,
+                    )
+                    if (capability.note.isNotBlank()) {
+                        Text(
+                            text = capability.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkFaint,
+                        )
+                    }
+                }
+                if (capability.campus) {
+                    Pill(text = "校园源", container = GoldSoft, contentColor = Gold)
+                }
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        NoteLine("能力矩阵为内核编译期静态目录；Android 不抓取、不校验、不归档全文。")
+    }
+}
+
+/** 0.23：校园站点校准摘要，只在 `campus.calibration` 返回数据时展示。 */
+private fun campusCalibrationLine(calibration: CampusCalibrationResult?): String? {
+    if (calibration == null) return null
+    val adapters = calibration.adapterCount
+    val fixtures = calibration.fixtureCount
+    val pending = calibration.pendingCalibrationCount
+    return "站点校准：$adapters 个适配器 · 夹具 $fixtures 个 · 真实站点待校准 $pending 个"
+}
+
 @Composable
 private fun CampusSchoolSection(
     campus: CampusUiState,
@@ -395,6 +518,7 @@ private fun CampusSchoolSection(
     onRetrySources: () -> Unit,
     callbacks: CampusCallbacks,
     session: CampusSessionUiState,
+    calibration: CampusCalibrationResult? = null,
 ) {
     var sourceDialogOpen by remember { mutableStateOf(false) }
     val selected = campus.selected
@@ -402,6 +526,14 @@ private fun CampusSchoolSection(
 
     SectionCard {
         EyebrowLabel("校园认证 · M2.4")
+        campusCalibrationLine(calibration)?.let { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSoft,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
         Text(
             "先选择学校：内核会用该校的 WebVPN 主机与密钥推导数据库入口，再在应用内浏览器完成登录与提取。" +
                 "SciArk 不接收账号、密码或 Cookie，浏览器只把页面上的公开题录交给内核。",
@@ -941,8 +1073,14 @@ private fun SearchOutcome(
     onTogglePaper: (Int) -> Unit,
     onToggleAll: () -> Unit,
     onImport: () -> Unit,
+    exportBusy: Boolean = false,
+    exportNotice: String? = null,
+    exportError: String? = null,
+    onExportReport: () -> Unit = {},
+    onDismissReportNotice: () -> Unit = {},
 ) {
     val sourceNames = sources.associate { it.id to it.name } + campusSources.associate { it.id to it.label }
+    val uniqueCount = result.totalUnique.takeIf { it > 0 } ?: result.results.size
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -955,7 +1093,7 @@ private fun SearchOutcome(
             modifier = Modifier.weight(1f),
         )
         Pill(
-            text = "${result.results.size} 条 · 去重 ${result.duplicatesRemoved}",
+            text = "返回 ${result.results.size} 条 · 去重 ${result.duplicatesRemoved} 条 · 原始 ${result.totalBeforeDedupe} · 唯一 $uniqueCount",
             container = GoldSoft,
             contentColor = Gold,
         )
@@ -968,6 +1106,63 @@ private fun SearchOutcome(
                 SourceReportRow(report = report, displayName = sourceNames[report.source] ?: report.source)
             }
         }
+    }
+
+    if (result.contributions.isNotEmpty()) {
+        SectionCard {
+            EyebrowLabel("来源贡献")
+            result.contributions.forEach { contribution ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = (sourceNames[contribution.source] ?: contribution.source) +
+                            " · 原始 ${contribution.beforeDedupe} · 唯一 ${contribution.unique} · 合并 ${contribution.merged}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(
+            onClick = onExportReport,
+            enabled = !exportBusy,
+        ) {
+            Text(if (exportBusy) "正在保存报告…" else "导出 JSON 报告")
+        }
+        Text(
+            text = if (exportBusy) "正在保存到本机…" else "保存到本机并复制 JSON 到剪贴板",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    exportNotice?.takeIf { it.isNotBlank() }?.let { notice ->
+        TintedNote(
+            text = notice,
+            container = PineSoft,
+            contentColor = PineDeep,
+        )
+    }
+    if (exportNotice != null || exportError != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onDismissReportNotice) { Text("关闭提示") }
+        }
+    }
+    exportError?.takeIf { it.isNotBlank() }?.let { message ->
+        ErrorNotice(message = message, title = "报告导出失败")
     }
 
     if (result.results.isEmpty()) {
@@ -1021,14 +1216,17 @@ private fun SearchOutcome(
 
 @Composable
 private fun SourceReportRow(report: SourceReport, displayName: String) {
-    val (container, content) = when (report.status) {
-        "ok" -> PineSoft to PineDeep
-        "empty" -> PaperDeep to InkFaint
+    val (container, content) = when {
+        report.rateLimited -> GoldSoft to Gold
+        report.status == "ok" -> PineSoft to PineDeep
+        report.status == "empty" -> PaperDeep to InkFaint
         else -> RustSoft to Rust
     }
-    val label = when (report.status) {
-        "ok" -> "已返回"
-        "empty" -> "无结果"
+    val label = when {
+        report.rateLimited && report.status == "ok" -> "限流"
+        report.rateLimited && report.status == "error" -> "限流"
+        report.status == "ok" -> "已返回"
+        report.status == "empty" -> "无结果"
         else -> "失败"
     }
     Row(
@@ -1037,7 +1235,8 @@ private fun SourceReportRow(report: SourceReport, displayName: String) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "$displayName · ${report.count} 条 · ${report.ms} ms",
+                text = "$displayName · ${report.count} 条 · ${report.ms} ms" +
+                    if (report.rateLimited) " · 限流" else "",
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkSoft,
             )
@@ -1048,6 +1247,16 @@ private fun SourceReportRow(report: SourceReport, displayName: String) {
                     color = Muted,
                 )
             }
+            if (!report.suggestion.isNullOrBlank()) {
+                Text(
+                    text = "建议：${report.suggestion}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkFaint,
+                )
+            }
+        }
+        if (report.rateLimited) {
+            Spacer(Modifier.width(6.dp))
         }
         Pill(text = label, container = container, contentColor = content)
     }

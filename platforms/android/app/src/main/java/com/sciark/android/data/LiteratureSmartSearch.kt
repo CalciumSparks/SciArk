@@ -1,6 +1,8 @@
 package com.sciark.android.data
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,9 +55,49 @@ data class RankedPaper(
 
 object LiteratureSmartSearch {
     const val MAX_RANK_CANDIDATES: Int = 30
+    const val SEARCH_REPORT_SCHEMA: String = "sciark-discovery-search-report@1"
     private const val MAX_CONCEPTS: Int = 8
     private val TERM_REGEX = Regex("[a-z0-9]{2,}|[\\u4e00-\\u9fff]{2,}")
     private val TITLE_STRIP_REGEX = Regex("[^\\p{L}\\p{N}]+")
+    private val PRETTY_JSON = Json {
+        prettyPrint = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+    private val PAYLOAD_JSON = Json {
+        encodeDefaults = true
+        explicitNulls = true
+    }
+
+    /**
+     * 0.23 排序同分时的来源优先级（与内核 tie-break 一致）：
+     * crossref 0 < openalex 1 < europepmc 2 < pubmed 3 < arxiv 4 < doaj 5 <
+     * semanticscholar 6 < google-scholar 7 < google-research 8 < 其他已知 15 <
+     * 空白 16 < campus-* 20。
+     */
+    fun sourcePriority(source: String?): Int {
+        val normalized = source?.trim()?.lowercase().orEmpty()
+        return when {
+            normalized.isEmpty() -> 16
+            normalized == "crossref" -> 0
+            normalized == "openalex" -> 1
+            normalized == "europepmc" -> 2
+            normalized == "pubmed" -> 3
+            normalized == "arxiv" -> 4
+            normalized == "doaj" -> 5
+            normalized == "semanticscholar" -> 6
+            normalized == "google-scholar" -> 7
+            normalized == "google-research" -> 8
+            normalized.startsWith("campus-") -> 20
+            else -> 15
+        }
+    }
+
+    /** 0.23：记录是否带有可点击的开放获取 http/https 链接。 */
+    fun supportsOpenAccessLink(record: PaperRecord): Boolean {
+        val url = record.url?.trim()?.lowercase().orEmpty()
+        return url.startsWith("http://") || url.startsWith("https://")
+    }
 
     fun extractJsonObject(reply: String?): String? {
         val text = reply?.trim().orEmpty()
@@ -118,11 +160,40 @@ object LiteratureSmartSearch {
         return LiteratureRankPlan(summary = summary, items = items)
     }
 
+    /**
+     * 0.23 排序 tie-break：分数高者优先；同分按来源优先级、年份新者优先（未知年份最后）、
+     * 有开放获取链接者优先，最后保持原顺序。
+     */
+    private fun rankedTieBreak(
+        left: Pair<Int, RankedPaper>,
+        right: Pair<Int, RankedPaper>,
+    ): Int {
+        val byScore = right.second.score.compareTo(left.second.score)
+        if (byScore != 0) return byScore
+        val bySource = sourcePriority(left.second.record.source).compareTo(
+            sourcePriority(right.second.record.source),
+        )
+        if (bySource != 0) return bySource
+        val leftYear = left.second.record.year
+        val rightYear = right.second.record.year
+        val byYear = when {
+            leftYear == null && rightYear == null -> 0
+            leftYear == null -> 1
+            rightYear == null -> -1
+            else -> rightYear.compareTo(leftYear)
+        }
+        if (byYear != 0) return byYear
+        val leftOa = supportsOpenAccessLink(left.second.record)
+        val rightOa = supportsOpenAccessLink(right.second.record)
+        if (leftOa != rightOa) return if (leftOa) -1 else 1
+        return left.first.compareTo(right.first)
+    }
+
     fun heuristicRank(question: String, records: List<PaperRecord>): List<RankedPaper> {
         val terms = tokenize(question)
         return records
             .mapIndexed { index, record -> index to heuristicScore(record, terms) }
-            .sortedWith(compareByDescending<Pair<Int, RankedPaper>> { it.second.score }.thenBy { it.first })
+            .sortedWith { left, right -> rankedTieBreak(left, right) }
             .map { it.second }
     }
 
@@ -150,7 +221,7 @@ object LiteratureSmartSearch {
         }
         return result
             .mapIndexed { index, ranked -> index to ranked }
-            .sortedWith(compareByDescending<Pair<Int, RankedPaper>> { it.second.score }.thenBy { it.first })
+            .sortedWith { left, right -> rankedTieBreak(left, right) }
             .map { it.second }
     }
 
@@ -269,6 +340,90 @@ object LiteratureSmartSearch {
         }
         return doi.trimEnd('.', ',', ';')
     }
+
+    /**
+     * 0.23 检索报告载荷（供 `discover.report.save` 与剪贴板导出使用）。
+     * 字段全部为 camelCase；`reports` 中可空的 `message` / `suggestion` 显式写成 JSON null。
+     */
+    fun buildSearchReportPayload(
+        query: String,
+        queries: List<String>,
+        smart: Boolean,
+        modelExpandUsed: Boolean,
+        modelRankUsed: Boolean,
+        reports: List<SourceReport>,
+        contributions: List<LiteratureSourceContribution>,
+        totalBeforeDedupe: Int,
+        duplicatesRemoved: Int,
+        totalUnique: Int,
+        returned: Int,
+        notes: List<String>,
+    ): JsonObject {
+        val reportArray = JsonArray(
+            reports.map { PAYLOAD_JSON.encodeToJsonElement(SourceReport.serializer(), it) },
+        )
+        val contributionArray = JsonArray(
+            contributions.map {
+                PAYLOAD_JSON.encodeToJsonElement(LiteratureSourceContribution.serializer(), it)
+            },
+        )
+        return buildJsonObject {
+            put("schema", SEARCH_REPORT_SCHEMA)
+            put("query", query.trim())
+            putJsonArray("queries") { queries.forEach { add(it) } }
+            put("smart", smart)
+            put("modelExpandUsed", modelExpandUsed)
+            put("modelRankUsed", modelRankUsed)
+            put("reports", reportArray)
+            put("contributions", contributionArray)
+            put("totalBeforeDedupe", totalBeforeDedupe)
+            put("duplicatesRemoved", duplicatesRemoved)
+            put("totalUnique", totalUnique)
+            put("returned", returned)
+            putJsonArray("notes") { notes.forEach { add(it) } }
+        }
+    }
+
+    /** 把保存后的发现报告格式化为缩进 JSON，供剪贴板复制/人工核对。 */
+    fun formatReportJson(report: DiscoveryReport): String =
+        PRETTY_JSON.encodeToString(DiscoveryReport.serializer(), report)
+
+    /** [formatReportJson] 的简短别名。 */
+    fun reportJson(report: DiscoveryReport): String = formatReportJson(report)
+
+    /**
+     * 0.23：当内核未返回 contributions（旧内核或仅有校园批次）时，从展示结果近似构造来源贡献。
+     * `beforeDedupe` 取 `totalBeforeDedupe`（无法归属时按结果数），`unique` 为各来源保留条数，
+     * `merged` 为差值（不小于 0）。
+     */
+    fun buildContributionsFromRecords(
+        records: List<PaperRecord>,
+        totalBeforeDedupe: Int = records.size,
+    ): List<LiteratureSourceContribution> {
+        if (records.isEmpty()) return emptyList()
+        val counts = linkedMapOf<String, Int>()
+        for (record in records) {
+            val source = record.source.trim().ifEmpty { "unknown" }
+            counts[source] = (counts[source] ?: 0) + 1
+        }
+        val uniqueSum = counts.values.sum()
+        val beforeTotal = if (totalBeforeDedupe > uniqueSum) totalBeforeDedupe else uniqueSum
+        val extra = beforeTotal - uniqueSum
+        val entries = counts.entries.toList()
+        return entries.mapIndexed { index, (source, unique) ->
+            val merged = if (index == 0) extra else 0
+            LiteratureSourceContribution(
+                source = source,
+                beforeDedupe = unique + merged,
+                unique = unique,
+                merged = merged,
+            )
+        }
+    }
+
+    /** 把任意 JSON 载荷格式化为缩进 JSON。 */
+    fun formatPayloadForClipboard(payload: JsonElement): String =
+        PRETTY_JSON.encodeToString(JsonElement.serializer(), payload)
 
     private fun titleKey(record: PaperRecord, title: String): String {
         val normalized = title.lowercase().replace(TITLE_STRIP_REGEX, "")
