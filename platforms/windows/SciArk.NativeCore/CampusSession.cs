@@ -573,7 +573,7 @@ public sealed class CampusOriginAllowlist
 
         if (selection is not null)
         {
-            allowlist.AddSchool(selection.Roots, selection.Templates, selection.Entries, selection.VpnHost);
+            allowlist.AddSchool(selection.Roots, selection.Templates, selection.Entries, selection.VpnHost, selection.VpnLogin, selection.CarsiIdp);
         }
 
         return allowlist;
@@ -591,7 +591,7 @@ public sealed class CampusOriginAllowlist
 
         if (detail is not null)
         {
-            allowlist.AddSchool(detail.Roots, detail.Templates, detail.Entries, detail.Vpn?.Host ?? string.Empty);
+            allowlist.AddSchool(detail.Roots, detail.Templates, detail.Entries, detail.Vpn?.Host ?? string.Empty, detail.Vpn?.Login ?? string.Empty, detail.Carsi?.Idp ?? string.Empty);
         }
 
         return allowlist;
@@ -691,8 +691,13 @@ public sealed class CampusOriginAllowlist
         IEnumerable<string>? roots,
         IReadOnlyDictionary<string, string>? templates,
         IReadOnlyDictionary<string, string>? entries,
-        string? vpnHost)
+        string? vpnHost,
+        string? vpnLogin = null,
+        string? carsiIdp = null)
     {
+        AddUrl(vpnLogin);
+        AddUrl(carsiIdp);
+
         foreach (var template in templates?.Values ?? [])
         {
             AddUrl(template);

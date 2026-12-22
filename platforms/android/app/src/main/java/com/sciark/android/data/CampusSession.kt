@@ -235,6 +235,7 @@ class CampusOriginAllowlist private constructor(
         ): CampusOriginAllowlist {
             val urls = mutableListOf<String>()
             school?.vpnLogin?.takeIf { it.isNotBlank() }?.let { urls += it }
+            school?.carsiIdp?.takeIf { it.isNotBlank() }?.let { urls += it }
             school?.roots.orEmpty().forEach { root ->
                 val trimmed = root.trim()
                 if (trimmed.isEmpty()) return@forEach
@@ -498,6 +499,7 @@ data class CampusLoginTarget(
 object CampusLoginEntry {
     /** 学校 WebVPN 登录页不是目录里的源，用固定 id 记录来源。 */
     const val LOGIN_SOURCE_ID: String = "campus-login"
+    const val CARSI_SOURCE_ID: String = "carsi-idp"
 
     private val DERIVED_DATABASE = Regex("^campus-db-(\\d+)$")
 
@@ -520,6 +522,10 @@ object CampusLoginEntry {
 
         school?.vpnLogin?.takeIf { it.isNotBlank() }?.let { login ->
             candidate(login, LOGIN_SOURCE_ID, "学校 WebVPN", "学校 WebVPN 登录页（mfa/SSO 在窗口内完成）")
+                ?.let { return it }
+        }
+        school?.carsiIdp?.takeIf { it.isNotBlank() }?.let { idp ->
+            candidate(idp, CARSI_SOURCE_ID, "学校 CARSI", "学校 CARSI 身份认证页（机构登录在窗口内完成）")
                 ?.let { return it }
         }
 

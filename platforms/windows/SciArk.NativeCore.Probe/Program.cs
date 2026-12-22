@@ -1788,6 +1788,8 @@ var probeSelection = new CampusSchoolSelection
     Name = "探针大学",
     Roots = ["qust.edu.cn"],
     VpnHost = "webvpn.qust.edu.cn",
+    VpnLogin = "https://idp.qust.edu.cn/login",
+    CarsiIdp = "https://carsi.qust.edu.cn/idp",
     Templates =
     {
         ["cnki"] = "https://webvpn.qust.edu.cn/https/abc123/kns8s/defaultresult/index",
@@ -1801,6 +1803,12 @@ Check("allowlist is derived from catalogue sources and the selected school",
     probeAllowlist.Origins.Contains("https://kns.cnki.net")
     && probeAllowlist.Origins.Contains("https://webvpn.qust.edu.cn")
     && probeAllowlist.Domains.Contains("qust.edu.cn"),
+    probeAllowlist.Describe());
+Check("allowlist includes the selected school WebVPN login page",
+    probeAllowlist.Allows("https://idp.qust.edu.cn/login"),
+    probeAllowlist.Describe());
+Check("allowlist includes the selected school CARSI identity provider",
+    probeAllowlist.Allows("https://carsi.qust.edu.cn/idp"),
     probeAllowlist.Describe());
 Check("allowlist allows a catalogue search page",
     probeAllowlist.Allows("https://kns.cnki.net/kns8s/defaultresult/index?kw=graph"));
@@ -1821,13 +1829,14 @@ var probeDetail = new CampusSchoolDetail
 {
     Name = "探针大学",
     Roots = ["qust.edu.cn"],
-    Vpn = new CampusVpn { Host = "webvpn.qust.edu.cn" },
+    Vpn = new CampusVpn { Host = "webvpn.qust.edu.cn", Login = "https://idp.qust.edu.cn/login" },
     Templates = { ["cnki"] = "https://webvpn.qust.edu.cn/https/abc123/" },
     Entries = { ["图书馆"] = "https://lib.qust.edu.cn/" },
 };
 var probeAllowlistFromDetail = CampusOriginAllowlist.Build(probeSources, probeDetail);
 Check("allowlist built from campus.school detail matches the selection build",
     probeAllowlistFromDetail.Allows("https://lib.qust.edu.cn/")
+    && probeAllowlistFromDetail.Allows("https://idp.qust.edu.cn/login")
     && probeAllowlistFromDetail.Domains.Contains("qust.edu.cn"));
 
 var landingUrl = "https://kns.cnki.net/kns8s/defaultresult/index?kw=graph";

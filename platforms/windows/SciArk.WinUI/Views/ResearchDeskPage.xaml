@@ -333,6 +333,18 @@
                                         <StackPanel x:Name="DiscoverFreeSourcesPanel" Orientation="Horizontal" Spacing="14" />
                                     </ScrollViewer>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="DiscoverSchoolQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="240" PlaceholderText="搜索学校（名称、简称或域名）" />
+                                        <Button Content="搜索学校" Click="OnDiscoverSchoolSearchClick"
+                                                Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DiscoverSchoolStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                                               Text="选择学校后，校园数据库会套用该校 WebVPN 派生入口；校园网登录也会优先打开学校登录页。" />
+                                    <ScrollViewer x:Name="DiscoverSchoolResultsScroll" Visibility="Collapsed"
+                                                  MaxHeight="170" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="DiscoverSchoolResultsPanel" Spacing="4" />
+                                    </ScrollViewer>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="DiscoverCampusToggleButton" Content="展开校园数据库（33）"
                                                 Click="OnDiscoverCampusToggleClick" Style="{StaticResource SecondaryButtonStyle}" />
                                         <Button Content="校园网登录" Click="OnDiscoverCampusLoginClick"

@@ -524,6 +524,15 @@ public sealed partial class CampusView : UserControl
     {
         if (_selection is not null)
         {
+            if (CampusLabels.ToOpenableUrl(_selection.VpnLogin) is { } loginUrl)
+            {
+                return new LoginTarget(loginUrl, "campus-login", $"在应用内登录 · {_selection.Name}");
+            }
+            if (CampusLabels.ToOpenableUrl(_selection.CarsiIdp) is { } carsiUrl)
+            {
+                return new LoginTarget(carsiUrl, "carsi-idp", $"在应用内登录 · {_selection.Name}（CARSI）");
+            }
+
             foreach (var key in new[] { "cnki", "wanfang", "scholar" })
             {
                 if (_selection.Templates.TryGetValue(key, out var template)

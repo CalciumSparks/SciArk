@@ -51,6 +51,7 @@ public sealed partial class ResearchDeskPage : Page
     private bool _discoverSourcesLoading;
     private bool _discoverSourcesLoaded;
     private bool _discoverBusy;
+    private bool _discoverSchoolSearchBusy;
     private List<LiteratureSourceInfo> _discoverFreeSources = [];
     private List<CampusSourceInfo> _discoverCampusSources = [];
     private CampusSchoolSelection? _discoverSchool;
@@ -793,6 +794,72 @@ public sealed partial class ResearchDeskPage : Page
         RenderDiscoverSources();
     }
 
+    private async void OnDiscoverSchoolSearchClick(object sender, RoutedEventArgs e)
+    {
+        if (_discoverSchoolSearchBusy) return;
+        var query = DiscoverSchoolQueryBox.Text.Trim();
+        if (query.Length < 2)
+        {
+            DiscoverSchoolStatusText.Text = "请输入至少 2 个字符再搜索学校。";
+            return;
+        }
+        _discoverSchoolSearchBusy = true;
+        DiscoverSchoolStatusText.Text = $"正在搜索「{query}」…";
+        try
+        {
+            var result = await CoreAsync(() => App.Core.SearchCampusSchools(query, 30));
+            DiscoverSchoolResultsPanel.Children.Clear();
+            foreach (var school in result.Schools)
+            {
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var text = new StackPanel { Spacing = 1 };
+                text.Children.Add(Txt(school.Name, "BodyTextStyle"));
+                var detail = (school.Roots is { Count: > 0 } ? string.Join(" · ", school.Roots) : "未收录根域")
+                    + (string.IsNullOrWhiteSpace(school.VpnHost) ? " · 无 WebVPN" : " · WebVPN " + school.VpnHost);
+                text.Children.Add(Caption(detail));
+                row.Children.Add(text);
+                var name = school.Name;
+                var apply = ActionButton("使用该校", "SecondaryButtonStyle", async (_, _) =>
+                    await ApplyDiscoverSchoolAsync(name));
+                Grid.SetColumn(apply, 1);
+                apply.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(apply);
+                DiscoverSchoolResultsPanel.Children.Add(Card(row));
+            }
+            DiscoverSchoolResultsScroll.Visibility = result.Schools.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DiscoverSchoolStatusText.Text = result.Schools.Count == 0
+                ? $"没有匹配「{query}」的学校，可换用学校全称或域名再试。"
+                : $"匹配 {result.Total} 所，显示前 {result.Schools.Count} 所；点击「使用该校」套用 WebVPN 入口。";
+        }
+        catch (Exception ex)
+        {
+            DiscoverSchoolStatusText.Text = "搜索学校失败：" + ErrorMessage(ex);
+        }
+        finally
+        {
+            _discoverSchoolSearchBusy = false;
+        }
+    }
+
+    private async Task ApplyDiscoverSchoolAsync(string name)
+    {
+        try
+        {
+            DiscoverSchoolStatusText.Text = $"正在选择学校「{name}」…";
+            var selection = await CoreAsync(() => App.Core.ApplyCampusSchool(name));
+            _discoverSchool = selection;
+            DiscoverSchoolResultsScroll.Visibility = Visibility.Collapsed;
+            DiscoverSchoolStatusText.Text = $"已选择学校：{selection.Name}（{selection.Templates.Count} 个 WebVPN 模板）";
+            UpdateDiscoverCampusSessionText();
+        }
+        catch (Exception ex)
+        {
+            DiscoverSchoolStatusText.Text = "选择学校失败：" + ErrorMessage(ex);
+        }
+    }
+
     private void UpdateDiscoverCampusSessionText()
     {
         try
@@ -815,6 +882,14 @@ public sealed partial class ResearchDeskPage : Page
     {
         if (_discoverSchool is { } selection)
         {
+            if (CampusLabels.ToOpenableUrl(selection.VpnLogin) is { } loginUrl)
+            {
+                return ("campus-login", $"在应用内登录 · {selection.Name}", loginUrl);
+            }
+            if (CampusLabels.ToOpenableUrl(selection.CarsiIdp) is { } carsiUrl)
+            {
+                return ("carsi-idp", $"在应用内登录 · {selection.Name}（CARSI）", carsiUrl);
+            }
             foreach (var key in new[] { "cnki", "wanfang", "scholar" })
             {
                 if (selection.Templates.TryGetValue(key, out var template)
