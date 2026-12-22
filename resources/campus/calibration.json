@@ -1,0 +1,284 @@
+{
+  "schema": "sciark-campus-calibration@1",
+  "platforms": [
+    {
+      "adapter": "cnki",
+      "database": "CNKI 中国知网",
+      "fixture": "cnki.html",
+      "rowsSelector": "table.result-table-list tbody tr, .result-table-list tbody tr",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "webofscience",
+      "database": "Web of Science",
+      "fixture": "webofscience.html",
+      "rowsSelector": "app-record, #searchResults .search-results-item, .search-results-item",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "sciencedirect",
+      "database": "ScienceDirect",
+      "fixture": "sciencedirect.html",
+      "rowsSelector": "li.ResultItem, div.result-item, .search-result-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "ieee",
+      "database": "IEEE Electronic Library (IEL)",
+      "fixture": "ieee.html",
+      "rowsSelector": "xpl-results-item, li.List-item, .List-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "scifinder",
+      "database": "SciFinder",
+      "fixture": "",
+      "rowsSelector": "app-search-result, .result-list .result-item, .search-result-item, .results-list li, .result-item",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "wiley",
+      "database": "WILEY",
+      "fixture": "wiley.html",
+      "rowsSelector": ".issue-item, li.issue-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "wanfang",
+      "database": "万方数据",
+      "fixture": "wanfang.html",
+      "rowsSelector": ".ResultList .Item, .result-list .item, .normal-list .item, .normal-list .list-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "acs",
+      "database": "ACS",
+      "fixture": "acs.html",
+      "rowsSelector": ".search-result__item, .articleList .articleList-item, .search-result__article",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "rsc",
+      "database": "RSC",
+      "fixture": "rsc.html",
+      "rowsSelector": ".search-results-list li, .search-result-item, .result-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "cqvip",
+      "database": "维普期刊",
+      "fixture": "cqvip.html",
+      "rowsSelector": ".search-result-list .result-item, .cqvip-result-list .result-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "scholar",
+      "database": "Google Scholar",
+      "fixture": "scholar.html",
+      "rowsSelector": ".gs_r, .gs_ri",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "fixture-backed synthetic DOM only, pending real-site verification"
+    },
+    {
+      "adapter": "guodao-dds",
+      "database": "国道博硕论文库--DDS",
+      "fixture": "",
+      "rowsSelector": ".ResultList .item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "metel",
+      "database": "Metel国道教学资源库",
+      "fixture": "",
+      "rowsSelector": ".course-list li, .result-list .item, .resource-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "chaoxing",
+      "database": "超星图书",
+      "fixture": "",
+      "rowsSelector": ".search-result .item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "apabi",
+      "database": "方正图书",
+      "fixture": "",
+      "rowsSelector": ".book-list li, .book-list .book-item, .search-result-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "drcnet",
+      "database": "国研网",
+      "fixture": "",
+      "rowsSelector": ".result-list li, .search-list li, .info-list li, .article-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "bjinfobank",
+      "database": "高校财经数据库",
+      "fixture": "",
+      "rowsSelector": ".result-list li, .search-list li, .info-list li, .article-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "pkulaw",
+      "database": "北大法宝",
+      "fixture": "",
+      "rowsSelector": ".result-list li, .search-list li, .law-list li, .article-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "zhiyuebook",
+      "database": "电子工业出版社（知阅）在线电子书",
+      "fixture": "",
+      "rowsSelector": ".book-list li, .result-list li, .book-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "yanzhi",
+      "database": "研知科研支持数据库",
+      "fixture": "",
+      "rowsSelector": ".result-list li, .paper-list li, .search-list li",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "jd-reading",
+      "database": "京东读书专业版",
+      "fixture": "",
+      "rowsSelector": ".search-result li",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "qq-reading",
+      "database": "QQ阅读",
+      "fixture": "",
+      "rowsSelector": ".book-list li, .result-list li, .book-item",
+      "entryMode": "template",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "chineseall",
+      "database": "书香中国",
+      "fixture": "",
+      "rowsSelector": ".search-result li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "zhangyue",
+      "database": "掌阅精选数字图书馆",
+      "fixture": "",
+      "rowsSelector": ".channel-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "zhibo",
+      "database": "智博（外文学术·科研服务）平台",
+      "fixture": "",
+      "rowsSelector": ".result-list li, .search-list li, .scholar-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "zhixin-psy",
+      "database": "知心心理资源平台",
+      "fixture": "",
+      "rowsSelector": ".article-item",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "iresearchbook",
+      "database": "外文电子图书",
+      "fixture": "",
+      "rowsSelector": ".book-list li, .result-list li, .book-item",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "traditional-culture",
+      "database": "优秀传统文化视频库",
+      "fixture": "",
+      "rowsSelector": ".video-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "cipread",
+      "database": "化学工业出版社电子图书馆",
+      "fixture": "",
+      "rowsSelector": ".book-list li, .result-list li, .book-item",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "lrts",
+      "database": "懒人听书线上资源",
+      "fixture": "",
+      "rowsSelector": ".book-list li, .result-list li, .book-item",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    },
+    {
+      "adapter": "zhishi-shijie",
+      "database": "知识视界智库系统",
+      "fixture": "",
+      "rowsSelector": ".result-list li, .search-list li, .video-list li, .resource-list li",
+      "entryMode": "entry-only",
+      "calibrated": false,
+      "calibrationNotes": "no fixture yet; selector heuristic only, pending real-site verification"
+    }
+  ]
+}

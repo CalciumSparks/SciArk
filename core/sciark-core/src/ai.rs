@@ -347,7 +347,9 @@ fn prepare_literature_rank(inputs: &Value) -> Result<Value, CoreError> {
             "totalChars": total_chars,
             "questionChars": question_chars,
             "candidateCount": compact.len(),
-            "candidatesChars": candidates_chars
+            "candidatesChars": candidates_chars,
+            "truncatedCandidates": parsed.candidates.len().saturating_sub(MAX_RANK_CANDIDATES),
+            "abstractChars": MAX_RANK_ABSTRACT_CHARS
         }
     }))
 }
@@ -588,6 +590,60 @@ fn prepare_review(inputs: &Value) -> Result<Value, CoreError> {
 pub struct FidelityViolation {
     pub code: &'static str,
     pub detail: String,
+}
+
+/// One actionable Chinese fix hint for a known literature violation code.
+fn suggestion_for_violation_code(code: &str) -> Option<&'static str> {
+    match code {
+        "invalid_json" => Some("请只返回一个 JSON 对象（不要 Markdown 围栏或额外说明）。"),
+        "missing_query" => Some("english 或 chinese 至少填写一个非空检索式。"),
+        "query_too_long" => Some("请把检索式缩短到 500 字符以内。"),
+        "invalid_concepts" => Some("concepts 必须是字符串数组。"),
+        "too_many_concepts" => Some("concepts 最多 8 项。"),
+        "invalid_summary" => Some("summary 必须是非空中文摘要。"),
+        "summary_too_long" => Some("summary 请缩短到 600 字符以内。"),
+        "missing_items" => Some("items 必须是非空数组。"),
+        "too_many_items" => Some("items 数量过多，请合并重复条目。"),
+        "invalid_index" => Some("index 必须是非负整数且来自候选列表。"),
+        "duplicate_index" => Some("同一 index 只能出现一次。"),
+        "unknown_index" => Some("index 超出 candidateCount，请只评价候选列表中的文献。"),
+        "invalid_score" => Some("score 必须是 0 到 1 之间的数字。"),
+        "missing_reason" => Some("每条 item 都需要一句非空中文理由。"),
+        "reason_too_long" => Some("reason 请缩短到 400 字符以内。"),
+        _ => None,
+    }
+}
+
+/// Human fix hints for model-output violations, deduplicated in first-seen order.
+/// Unknown codes fall back to the generic repair hint.
+pub fn verify_suggestions(violations: &[FidelityViolation]) -> Vec<String> {
+    let mut suggestions = Vec::new();
+    for violation in violations {
+        let hint =
+            suggestion_for_violation_code(violation.code).unwrap_or("请按任务输出契约修正后重试。");
+        if !suggestions.iter().any(|existing| existing == hint) {
+            suggestions.push(hint.to_string());
+        }
+    }
+    suggestions
+}
+
+fn literature_violations_value(violations: &[FidelityViolation]) -> Value {
+    Value::Array(
+        violations
+            .iter()
+            .map(|violation| {
+                let mut entry = json!({
+                    "code": violation.code,
+                    "detail": violation.detail,
+                });
+                if let Some(suggestion) = suggestion_for_violation_code(violation.code) {
+                    entry["suggestion"] = json!(suggestion);
+                }
+                entry
+            })
+            .collect(),
+    )
 }
 
 fn push_violation(
@@ -1035,7 +1091,8 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
             Ok(json!({
                 "taskId": "literature.expand",
                 "ok": violations.is_empty(),
-                "violations": violations,
+                "violations": literature_violations_value(&violations),
+                "suggestions": verify_suggestions(&violations),
             }))
         }
         "literature.rank" => {
@@ -1163,7 +1220,8 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
             Ok(json!({
                 "taskId": "literature.rank",
                 "ok": violations.is_empty(),
-                "violations": violations,
+                "violations": literature_violations_value(&violations),
+                "suggestions": verify_suggestions(&violations),
             }))
         }
         "review.paragraph" => {
@@ -1312,5 +1370,102 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
         _ => Err(CoreError::invalid_params(format!(
             "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_suggestions_maps_codes_and_deduplicates_in_order() {
+        let violations = vec![
+            FidelityViolation {
+                code: "invalid_json",
+                detail: "reply has no JSON object".into(),
+            },
+            FidelityViolation {
+                code: "missing_query",
+                detail: "both empty".into(),
+            },
+            FidelityViolation {
+                code: "missing_query",
+                detail: "still empty".into(),
+            },
+            FidelityViolation {
+                code: "unknown_future_code",
+                detail: "x".into(),
+            },
+        ];
+        let suggestions = verify_suggestions(&violations);
+        assert_eq!(
+            suggestions,
+            vec![
+                "请只返回一个 JSON 对象（不要 Markdown 围栏或额外说明）。".to_string(),
+                "english 或 chinese 至少填写一个非空检索式。".to_string(),
+                "请按任务输出契约修正后重试。".to_string(),
+            ]
+        );
+        assert!(verify_suggestions(&[]).is_empty());
+    }
+
+    #[test]
+    fn literature_verify_includes_per_violation_suggestions() {
+        let expand = verify(json!({
+            "taskId": "literature.expand",
+            "payload": { "reply": "{\"english\":\"\",\"chinese\":\"\",\"concepts\":[1]}" }
+        }))
+        .expect("expand verify");
+        let violations = expand["violations"].as_array().expect("violations");
+        assert_eq!(violations.len(), 2);
+        assert!(violations[0]["suggestion"].as_str().is_some());
+        assert_eq!(expand["suggestions"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            expand["suggestions"][0],
+            "english 或 chinese 至少填写一个非空检索式。"
+        );
+
+        let rank = verify(json!({
+            "taskId": "literature.rank",
+            "payload": {
+                "candidateCount": 1,
+                "reply": "{\"summary\":\"\",\"items\":[{\"index\":5,\"score\":1.4,\"reason\":\"\"}]}"
+            }
+        }))
+        .expect("rank verify");
+        let suggestions = rank["suggestions"].as_array().expect("suggestions");
+        assert!(!suggestions.is_empty());
+        assert!(rank["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["suggestion"].as_str().is_some()));
+        assert!(suggestions
+            .iter()
+            .any(|item| item == "index 超出 candidateCount，请只评价候选列表中的文献。"));
+
+        let clean = verify(json!({
+            "taskId": "literature.expand",
+            "payload": { "reply": "{\"english\":\"graph\",\"chinese\":\"图\",\"concepts\":[\"图\"]}" }
+        }))
+        .expect("clean verify");
+        assert_eq!(clean["ok"], true);
+        assert_eq!(clean["suggestions"], json!([]));
+    }
+
+    #[test]
+    fn rank_egress_reports_truncation_and_abstract_budget() {
+        let params: PrepareParams = serde_json::from_value(json!({
+            "taskId": "literature.rank",
+            "inputs": {
+                "question": "valid question",
+                "candidates": [{ "index": 0, "title": "Candidate title" }]
+            }
+        }))
+        .expect("prepare params");
+        let prepared = prepare(params).expect("prepared rank");
+        assert_eq!(prepared["egress"]["candidateCount"], 1);
+        assert_eq!(prepared["egress"]["truncatedCandidates"], 0);
+        assert_eq!(prepared["egress"]["abstractChars"], MAX_RANK_ABSTRACT_CHARS);
     }
 }

@@ -532,6 +532,27 @@ impl Core {
             "campus.pageSchemas" => campus::page_schema::list(&self.paths.data_dir),
             "campus.savePageSchema" => campus::page_schema::save(&self.paths.data_dir, &params),
             "campus.deletePageSchema" => campus::page_schema::delete(&self.paths.data_dir, &params),
+            "campus.calibration" => campus::calibration_result(),
+            "discover.report.save" => {
+                let input: workspace::SaveReportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid discover.report.save params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                workspace::save_report(&conn, input)
+            }
+            "discover.reports.list" => {
+                let input: workspace::ListReportsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid discover.reports.list params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                workspace::list_reports(&conn, input.project_id, input.limit)
+            }
             "literature.search" => {
                 let params = parse_search_params(&params)?;
                 let result = literature::search(&params)?;

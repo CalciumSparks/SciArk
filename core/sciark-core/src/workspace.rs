@@ -135,6 +135,19 @@ CREATE INDEX IF NOT EXISTS idx_ai_usage_project_created ON ai_usage(project_id, 
 CREATE INDEX IF NOT EXISTS idx_review_decisions_project ON review_decisions(project_id, disposition);
 ",
     ),
+    (
+        "004_discovery_reports",
+        "CREATE TABLE IF NOT EXISTS discovery_reports (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    query TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_discovery_reports_project_created ON discovery_reports(project_id, created_at);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.
@@ -985,4 +998,128 @@ pub fn list_documents_with_revisions(
         result.push((draft, revision));
     }
     Ok(result)
+}
+
+/// `discover.report.save` params.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveReportParams {
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub payload: Value,
+}
+
+/// `discover.reports.list` params.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListReportsParams {
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub limit: Option<i64>,
+}
+
+/// `discover.report.save`: persist one exportable discovery report (search, campus or AI rank).
+/// A non-empty `projectId` must reference an existing project, else `not_found`.
+pub fn save_report(conn: &Connection, params: SaveReportParams) -> Result<Value, CoreError> {
+    let (project_id, kind, query, encoded) = crate::discover::validate_report_fields(
+        params.project_id.as_deref(),
+        &params.kind,
+        &params.query,
+        &params.payload,
+    )?;
+    if !project_id.is_empty() {
+        let exists = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+                [&project_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|err| CoreError::storage(format!("cannot inspect project: {err}")))?
+            != 0;
+        if !exists {
+            return Err(CoreError::not_found(format!(
+                "project not found in the native database: {project_id}"
+            )));
+        }
+    }
+    let report = crate::discover::DiscoveryReport {
+        id: uuid::Uuid::new_v4().to_string(),
+        project_id,
+        kind,
+        query,
+        payload: params.payload,
+        created_at: now_iso8601(),
+    };
+    conn.execute(
+        "INSERT INTO discovery_reports(id, project_id, kind, query, payload, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            report.id,
+            report.project_id,
+            report.kind,
+            report.query,
+            encoded,
+            report.created_at
+        ],
+    )
+    .map_err(|err| CoreError::storage(format!("cannot save discovery report: {err}")))?;
+    Ok(json!({ "report": report }))
+}
+
+/// `discover.reports.list`: newest-first saved reports, optionally filtered by project.
+/// A blank project id is treated as "all projects"; `limit` defaults to 20 and is clamped
+/// to `1..=100`.
+pub fn list_reports(
+    conn: &Connection,
+    project_id: Option<String>,
+    limit: Option<i64>,
+) -> Result<Value, CoreError> {
+    let project_filter = crate::discover::normalize_project_id(project_id.as_deref());
+    let limit = crate::discover::normalize_limit(limit);
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, kind, query, payload, created_at
+             FROM discovery_reports
+             WHERE (?1 IS NULL OR project_id = ?1)
+             ORDER BY created_at DESC, rowid DESC
+             LIMIT ?2",
+        )
+        .map_err(|err| CoreError::storage(format!("cannot prepare discovery reports: {err}")))?;
+    let rows = stmt
+        .query_map(params![project_filter, limit], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+            ))
+        })
+        .map_err(|err| CoreError::storage(format!("cannot query discovery reports: {err}")))?;
+    let mut reports = Vec::new();
+    for row in rows {
+        let (id, project_id, kind, query, payload, created_at) =
+            row.map_err(|err| CoreError::storage(format!("cannot read discovery report: {err}")))?;
+        let payload: Value = serde_json::from_str(&payload).map_err(|err| {
+            CoreError::storage(format!(
+                "stored discovery report payload is unreadable: {err}"
+            ))
+        })?;
+        reports.push(crate::discover::DiscoveryReport {
+            id,
+            project_id,
+            kind,
+            query,
+            payload,
+            created_at,
+        });
+    }
+    Ok(json!({ "reports": reports }))
 }

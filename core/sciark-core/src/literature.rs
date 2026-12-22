@@ -460,7 +460,48 @@ pub enum ReportStatus {
     Error,
 }
 
+/// Classify one provider error into a rate-limit flag and an actionable Chinese hint.
+/// Pure so tests never need to reach the network.
+pub fn classify_provider_error(message: &str) -> (bool, String) {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("429")
+        || lower.contains("rate limit")
+        || lower.contains("rate-limit")
+        || lower.contains("rate_limit")
+        || lower.contains("too many requests")
+        || message.contains("限流")
+    {
+        return (
+            true,
+            "该来源触发限流，请稍后重试或减少同时查询的来源数量。".to_string(),
+        );
+    }
+    if lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("time out")
+        || lower.contains("network")
+        || lower.contains("connection")
+        || lower.contains("dns")
+        || lower.contains("tls")
+        || lower.contains("eof")
+        || lower.contains("request failed")
+        || lower.contains("cannot read response")
+        || message.contains("超时")
+        || message.contains("网络")
+    {
+        return (
+            false,
+            "检查网络连接或稍后重试；其他来源不受影响。".to_string(),
+        );
+    }
+    (
+        false,
+        "该来源暂时不可用，可稍后重试或换用其他来源。".to_string(),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SourceReport {
     pub source: String,
     pub status: ReportStatus,
@@ -468,6 +509,19 @@ pub struct SourceReport {
     pub ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    pub rate_limited: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+}
+
+/// Per-source contribution to an aggregated search after de-duplication.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceContribution {
+    pub source: String,
+    pub before_dedupe: usize,
+    pub unique: usize,
+    pub merged: usize,
 }
 
 /// `literature.search` result.
@@ -479,6 +533,8 @@ pub struct SearchResult {
     pub reports: Vec<SourceReport>,
     pub total_before_dedupe: usize,
     pub duplicates_removed: usize,
+    pub contributions: Vec<SourceContribution>,
+    pub total_unique: usize,
 }
 
 /// Validated `literature.search` params.
@@ -619,6 +675,7 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
     });
 
     let mut per_source: Vec<Vec<SearchRecord>> = Vec::new();
+    let mut before_by_source: Vec<(String, usize)> = Vec::new();
     let mut reports: Vec<SourceReport> = Vec::new();
     let mut total_before_dedupe = 0usize;
     for (source, outcome, ms) in outcomes {
@@ -626,6 +683,7 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
             Ok(found) => {
                 let count = found.len();
                 total_before_dedupe += count;
+                before_by_source.push((source.to_string(), count));
                 per_source.push(found);
                 reports.push(SourceReport {
                     source: source.to_string(),
@@ -637,22 +695,49 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
                     count,
                     ms,
                     message: None,
+                    rate_limited: false,
+                    suggestion: None,
                 });
             }
-            Err(message) => reports.push(SourceReport {
-                source: source.to_string(),
-                status: ReportStatus::Error,
-                count: 0,
-                ms,
-                message: Some(sanitize_message(&message)),
-            }),
+            Err(message) => {
+                before_by_source.push((source.to_string(), 0));
+                let (rate_limited, suggestion) = classify_provider_error(&message);
+                reports.push(SourceReport {
+                    source: source.to_string(),
+                    status: ReportStatus::Error,
+                    count: 0,
+                    ms,
+                    message: Some(sanitize_message(&message)),
+                    rate_limited,
+                    suggestion: Some(suggestion),
+                });
+            }
         }
     }
 
     // Interleave providers by rank so one fast provider cannot fill the whole result page;
     // de-duplication still merges the same paper when it appears from several providers.
     let records = interleave_results(&per_source);
-    let (mut results, duplicates_removed) = dedupe(records);
+    let (mut results, duplicates_removed, unique_by_source) = dedupe_detailed(records);
+    let total_unique = results.len();
+    let contributions = params
+        .sources
+        .iter()
+        .map(|source| {
+            let before = before_by_source
+                .iter()
+                .find(|(id, _)| id.as_str() == *source)
+                .map(|(_, count)| *count)
+                .unwrap_or(0);
+            let unique = unique_by_source.get(*source).copied().unwrap_or(0);
+            SourceContribution {
+                source: (*source).to_string(),
+                before_dedupe: before,
+                unique,
+                merged: before.saturating_sub(unique),
+            }
+        })
+        .collect();
     results.truncate(params.limit);
 
     Ok(SearchResult {
@@ -661,6 +746,8 @@ pub fn search(params: &SearchParams) -> Result<SearchResult, CoreError> {
         reports,
         total_before_dedupe,
         duplicates_removed,
+        contributions,
+        total_unique,
     })
 }
 
@@ -2099,7 +2186,12 @@ fn title_fallback_key(record: &SearchRecord) -> Option<(String, String, i64)> {
 /// DOI-less records may use the title fallback, and only when normalized title,
 /// first-author surname and year are all present and equal. Output keeps the first
 /// occurrence position and input order is deterministic.
-pub fn dedupe(records: Vec<SearchRecord>) -> (Vec<SearchRecord>, usize) {
+///
+/// Returns the surviving records, the number of records merged into existing entries,
+/// and a per-source count of surviving unique records.
+pub fn dedupe_detailed(
+    records: Vec<SearchRecord>,
+) -> (Vec<SearchRecord>, usize, BTreeMap<String, usize>) {
     let total = records.len();
     let mut doi_index: HashMap<String, usize> = HashMap::new();
     let mut title_index: HashMap<(String, String, i64), usize> = HashMap::new();
@@ -2129,6 +2221,16 @@ pub fn dedupe(records: Vec<SearchRecord>) -> (Vec<SearchRecord>, usize) {
     }
 
     let duplicates = total.saturating_sub(merged.len());
+    let mut unique_by_source: BTreeMap<String, usize> = BTreeMap::new();
+    for record in &merged {
+        *unique_by_source.entry(record.source.clone()).or_insert(0) += 1;
+    }
+    (merged, duplicates, unique_by_source)
+}
+
+/// Thin wrapper over [`dedupe_detailed`] for callers that only need the records and count.
+pub fn dedupe(records: Vec<SearchRecord>) -> (Vec<SearchRecord>, usize) {
+    let (merged, duplicates, _) = dedupe_detailed(records);
     (merged, duplicates)
 }
 
@@ -2442,5 +2544,217 @@ mod tests {
         assert_eq!(merged[0].abstract_text, "a much longer abstract");
         assert_eq!(merged[0].venue, "NeurIPS");
         assert_eq!(merged[0].source, "crossref");
+    }
+
+    #[test]
+    fn classify_provider_error_distinguishes_rate_limit_timeout_and_generic() {
+        let (rate_limited, hint) = classify_provider_error("HTTP 429 Too Many Requests");
+        assert!(rate_limited);
+        assert_eq!(hint, "该来源触发限流，请稍后重试或减少同时查询的来源数量。");
+        for message in [
+            "rate limit exceeded",
+            "Too Many Requests",
+            "Semantic Scholar 暂限流（HTTP 429）",
+            "请求被限流",
+        ] {
+            assert!(classify_provider_error(message).0, "{message}");
+        }
+        for message in [
+            "request failed: operation timed out",
+            "network error",
+            "connection reset by peer",
+            "error sending request: dns failure",
+            "读取超时",
+        ] {
+            let (rate_limited, hint) = classify_provider_error(message);
+            assert!(!rate_limited, "{message}");
+            assert_eq!(hint, "检查网络连接或稍后重试；其他来源不受影响。");
+        }
+        for message in [
+            "HTTP 500",
+            "response was not valid JSON",
+            "unexpected payload",
+        ] {
+            let (rate_limited, hint) = classify_provider_error(message);
+            assert!(!rate_limited, "{message}");
+            assert_eq!(hint, "该来源暂时不可用，可稍后重试或换用其他来源。");
+        }
+        let (_, timeout_hint) = classify_provider_error("timeout");
+        assert_eq!(timeout_hint, "检查网络连接或稍后重试；其他来源不受影响。");
+        let (_, generic_hint) = classify_provider_error("HTTP 503");
+        assert_eq!(generic_hint, "该来源暂时不可用，可稍后重试或换用其他来源。");
+    }
+
+    #[test]
+    fn provider_error_reports_include_rate_limit_and_suggestion() {
+        let record = |title: &str, source: &str| SearchRecord {
+            title: title.into(),
+            source: source.into(),
+            ..SearchRecord::default()
+        };
+        let before = vec![
+            SearchRecord {
+                title: "Shared paper".into(),
+                doi: Some("10.1/shared".into()),
+                source: "crossref".into(),
+                ..SearchRecord::default()
+            },
+            SearchRecord {
+                title: "Shared paper".into(),
+                doi: Some("10.1/shared".into()),
+                source: "openalex".into(),
+                ..SearchRecord::default()
+            },
+            record("Crossref unique", "crossref"),
+        ];
+        let (deduped, duplicates, unique_by_source) = dedupe_detailed(before);
+        assert_eq!(duplicates, 1);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(unique_by_source.get("crossref"), Some(&2));
+        assert_eq!(unique_by_source.get("openalex"), None);
+
+        let ok_report = SourceReport {
+            source: "crossref".into(),
+            status: ReportStatus::Ok,
+            count: 2,
+            ms: 12,
+            message: None,
+            rate_limited: false,
+            suggestion: None,
+        };
+        let value = serde_json::to_value(ok_report).expect("serialize report");
+        assert_eq!(value["rateLimited"], false);
+        assert!(value.get("suggestion").is_none());
+        assert!(value.get("source").is_some());
+
+        let empty_report = SourceReport {
+            source: "arxiv".into(),
+            status: ReportStatus::Empty,
+            count: 0,
+            ms: 5,
+            message: None,
+            rate_limited: false,
+            suggestion: None,
+        };
+        let value = serde_json::to_value(empty_report).expect("serialize report");
+        assert_eq!(value["status"], "empty");
+        assert_eq!(value["rateLimited"], false);
+
+        let error_report = SourceReport {
+            source: "semanticscholar".into(),
+            status: ReportStatus::Error,
+            count: 0,
+            ms: 9,
+            message: Some("HTTP 429 Too Many Requests".into()),
+            rate_limited: classify_provider_error("HTTP 429").0,
+            suggestion: Some(classify_provider_error("HTTP 429").1),
+        };
+        let value = serde_json::to_value(error_report).expect("serialize report");
+        assert_eq!(value["status"], "error");
+        assert_eq!(value["rateLimited"], true);
+        assert_eq!(
+            value["suggestion"],
+            "该来源触发限流，请稍后重试或减少同时查询的来源数量。"
+        );
+    }
+
+    #[test]
+    fn dedupe_detailed_counts_unique_per_source_and_keeps_dedupe_identical() {
+        let records = vec![
+            SearchRecord {
+                title: "Alpha".into(),
+                doi: Some("10.1/a".into()),
+                source: "crossref".into(),
+                ..SearchRecord::default()
+            },
+            SearchRecord {
+                title: "Alpha".into(),
+                doi: Some("10.1/A".into()),
+                source: "openalex".into(),
+                ..SearchRecord::default()
+            },
+            SearchRecord {
+                title: "Beta".into(),
+                authors: vec!["Ada Lovelace".into()],
+                year: Some(2020),
+                source: "arxiv".into(),
+                ..SearchRecord::default()
+            },
+            SearchRecord {
+                title: "Beta".into(),
+                authors: vec!["Lovelace, A.".into()],
+                year: Some(2020),
+                source: "pubmed".into(),
+                ..SearchRecord::default()
+            },
+            SearchRecord {
+                title: "Gamma".into(),
+                doi: Some("10.1/g".into()),
+                source: "crossref".into(),
+                ..SearchRecord::default()
+            },
+        ];
+        let cloned = records.clone();
+        let (first, duplicates, unique) = dedupe_detailed(records);
+        let (second, duplicates_again) = dedupe(cloned);
+        assert_eq!(first, second);
+        assert_eq!(duplicates, 2);
+        assert_eq!(duplicates_again, 2);
+        assert_eq!(first.len(), 3);
+        assert_eq!(unique.len(), 2);
+        assert_eq!(unique.get("crossref"), Some(&2));
+        assert_eq!(unique.get("arxiv"), Some(&1));
+        assert_eq!(unique.get("openalex"), None);
+        assert_eq!(unique.get("pubmed"), None);
+        assert_eq!(duplicates, 5usize.saturating_sub(first.len()));
+    }
+
+    #[test]
+    fn search_result_serde_shape_keeps_existing_fields_and_adds_contributions() {
+        let result = SearchResult {
+            query: "graph".into(),
+            results: vec![SearchRecord {
+                title: "Graph paper".into(),
+                source: "crossref".into(),
+                ..SearchRecord::default()
+            }],
+            reports: vec![SourceReport {
+                source: "crossref".into(),
+                status: ReportStatus::Ok,
+                count: 1,
+                ms: 1,
+                message: None,
+                rate_limited: false,
+                suggestion: None,
+            }],
+            total_before_dedupe: 1,
+            duplicates_removed: 0,
+            contributions: vec![SourceContribution {
+                source: "crossref".into(),
+                before_dedupe: 1,
+                unique: 1,
+                merged: 0,
+            }],
+            total_unique: 1,
+        };
+        let value = serde_json::to_value(result).expect("serialize search result");
+        for key in [
+            "query",
+            "results",
+            "reports",
+            "totalBeforeDedupe",
+            "duplicatesRemoved",
+            "contributions",
+            "totalUnique",
+        ] {
+            assert!(value.get(key).is_some(), "missing {key}: {value}");
+        }
+        let contribution = &value["contributions"][0];
+        assert_eq!(contribution["source"], "crossref");
+        assert_eq!(contribution["beforeDedupe"], 1);
+        assert_eq!(contribution["unique"], 1);
+        assert_eq!(contribution["merged"], 0);
+        assert_eq!(value["totalUnique"], 1);
+        assert_eq!(value["reports"][0]["rateLimited"], false);
     }
 }

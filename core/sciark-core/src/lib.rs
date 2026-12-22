@@ -25,6 +25,7 @@ pub mod bibtex;
 pub mod campus;
 pub mod citations;
 pub mod connectors;
+pub mod discover;
 pub mod dispatch;
 pub mod drafts;
 pub mod editor;

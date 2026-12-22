@@ -54,6 +54,12 @@ const DATABASE_MAP_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../resources/campus/database-map.json"
 ));
+const CALIBRATION_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../resources/campus/calibration.json"
+));
+/// Schema tag required in `resources/campus/calibration.json`.
+pub const CALIBRATION_SCHEMA: &str = "sciark-campus-calibration@1";
 
 static REGISTRY: OnceLock<Registry> = OnceLock::new();
 static DATABASE_MAP: OnceLock<DatabaseMap> = OnceLock::new();
@@ -306,6 +312,26 @@ pub fn registry_result() -> Result<Value, CoreError> {
         },
         "campus registry",
     )
+}
+
+/// `campus.calibration`: validated per-adapter calibration ledger embedded from
+/// `resources/campus/calibration.json`. Every entry is honestly marked `calibrated: false`
+/// until a real-site verification has been recorded.
+pub fn calibration_result() -> Result<Value, CoreError> {
+    let value: Value = serde_json::from_str(CALIBRATION_JSON).map_err(|err| {
+        CoreError::internal(format!("embedded campus calibration is invalid: {err}"))
+    })?;
+    let schema = value.get("schema").and_then(Value::as_str);
+    let platforms = value.get("platforms").and_then(Value::as_array);
+    if !value.is_object()
+        || schema != Some(CALIBRATION_SCHEMA)
+        || !platforms.is_some_and(|items| items.iter().all(Value::is_object))
+    {
+        return Err(CoreError::internal(format!(
+            "embedded campus calibration must be an object with schema {CALIBRATION_SCHEMA} and a platforms array"
+        )));
+    }
+    Ok(value)
 }
 
 /// Number of rows in the embedded `database-map.json` (30).
