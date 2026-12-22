@@ -6,14 +6,14 @@ SciArk 是一个**本地优先的科研工作台**：Windows 完整研究台 + A
 
 ## 最新动态
 
-- **当前版本**：`0.22.0`，native-core contract `1`。核心、Windows 与 Android 版本保持统一。
-- **GitHub Release**：[`v0.22.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.22.0) 由 CI 自动构建并附带 Windows zip、Android APK、`manifest.json` 与 `CHECKSUMS.txt`；当前分支与标签的 CI 工作流为 `CI/CD Build Release`。
-- **文献发现**：免费聚合检索扩展为 9 个来源（Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research），并行查询并逐源报告状态；接入 30 个校园网订阅平台（19 个 `{q}` 直入检索、14 个入口页自动填写），支持隔离校园浏览器登录与学校 WebVPN/CARSI 入口；发现站支持「聚合检索」与「AI 智能检索」。
-- **AI 自动分析与查找**：共享核心新增 `literature.expand` / `literature.rank` 任务契约；模型可改写中英文检索式、对候选文献按研究问题排序并给出中文理由与分析摘要。未配置模型或模型失败时回退本地关键词排序，不伪造 AI 结果。
+- **当前版本**：`0.23.0`，native-core contract `1`。核心、Windows 与 Android 版本保持统一。
+- **GitHub Release**：[`v0.23.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.23.0)（历史版本 [`v0.22.0`](https://github.com/CalciumSparks/SciArk/releases/tag/v0.22.0)）由 CI 自动构建并附带 Windows zip、Android APK、`manifest.json` 与 `CHECKSUMS.txt`；当前分支与标签的 CI 工作流为 `CI/CD Build Release`。
+- **文献发现（0.23）**：免费聚合检索 9 个来源（Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar、Google Research）并行查询；逐源报告新增 `rateLimited` 与中文处理建议、每来源去重前后/合并贡献与 `totalUnique`，并可将查询、来源、耗时、去重与 AI 回退说明导出为本地 JSON 报告（`discover.report.save` / `discover.reports.list`）。接入 30 个校园网订阅平台与 3 个渠道（31 个共享页面桥适配器，19 个 `{q}` 直入模板 + 14 个入口页自动填写），支持学校 WebVPN/CARSI 登录；Windows/Android 校园批次遇到登录墙/验证码/超时暂停并保留队列，「继续自动检索」从当前来源续跑。`campus.calibration` 提供 31 个适配器的合成夹具、选择器与 `calibrated:false` 状态。
+- **AI 自动分析与查找**：`literature.expand` / `literature.rank` 共享任务契约；`ai.verify` 返回可操作的修复建议（`suggestions[]`，针对 JSON 结构、索引/分数/理由/检索式长度等问题），发现站展示使用的检索式、模型改写/排序是否生效、候选截断与本地回退原因；同分候选按来源可信度、年份与开放获取链接确定性排序。未配置模型、调用失败或校验不通过时改用本地关键词排序，不伪造 AI 结果。
 - **Copilot 与隐私**：流式问答、段落审阅、逐句精讲、停止生成、引用校验、Token 预算与用量账本；密钥由 Windows DPAPI / Android Keystore 按配置与主机绑定保管；所有出站模型请求在客户端显示目标与范围并先做本地脱敏。
 - **复核与证据闭环**：证据卡字面校验、过期标记、断言—证据连接、CAS 修订时间线、确定性复核清单与导出；复核只陈述观察、可能的合理解释与核查建议，不指控作者，不自动改写正文。
 - **本地语义检索**：Windows 支持 OpenAI 兼容 `/embeddings` 端点与本地 ONNX `multilingual-e5-small` 模型包（按需下载、逐文件 SHA-256 校验）；核心内 BM25 + 向量余弦 RRF 融合。
-- **工程与交付**：新增 GitHub Actions `CI/CD Build Release`（核心检查、Android 原生库交叉编译、Windows 构建与探针、Android 测试与 APK、`v*` 标签发布 GitHub Release）；最新本地验证为核心测试全通过、Windows 构建 0 警告 0 错误、NativeCore Probe 342/342、Android 49 套件 / 453 项测试通过。
+- **工程与交付**：GitHub Actions `CI/CD Build Release`（核心检查、校园夹具回归、Android 原生库交叉编译、Windows 构建与探针、Android 测试与 APK、`v*` 标签发布 GitHub Release）；0.23 本地验证：Rust fmt/clippy/test 全通过（含 `phase1_discovery` 8 项）、Windows 构建 0 警告 0 错误、Android JUnit 套件通过、`node scripts/campus-fixtures.mjs` 31/31 适配器 + 9/9 行为用例通过。
 - **发布包**：Windows win-x64 自包含包（未签名）与 Android release APK（未签名，配置 `SCIARK_KEYSTORE_*` 后由 Gradle 签名）；GitHub Release 与本地 `release/` 目录使用同一版本号和清单校验（`node scripts/release-manifest.mjs --check`）。
 
 ## 产品工作流
@@ -35,8 +35,8 @@ SciArk 是一个**本地优先的科研工作台**：Windows 完整研究台 + A
 1. **免费来源**：默认并行查询 9 个无需密钥的学术来源，每个来源独立报告 `ok` / `empty` / `error`，结果按来源交错、按 DOI 与保守的题名/作者/年份规则去重。
 2. **校园网平台**：30 个订阅数据库（Web of Science、知识视界智库系统、ScienceDirect、IEEE、Wiley、ACS、RSC、CNKI、万方、维普、超星等）纳入统一目录；选择学校后套用 WebVPN/CARSI 派生入口。
 3. **校园登录与自动检索**：登录与检索都在隔离的应用内浏览器会话完成；客户端只保存登录状态、来源域名与检查时间，不保存账号、密码、Cookie 或令牌。遇到登录墙、验证码或认证页会暂停并交给用户手动处理，不绕过访问控制。
-4. **AI 智能检索**：`literature.expand` 把研究问题改写为最多 3 组检索式；聚合结果去重后，`literature.rank` 对最多 30 篇候选（标题与截断摘要）按相关度打分、排序并生成中文理由与总体分析；每次模型请求都需用户确认目标、模型与出站范围。没有模型时使用本地关键词排序。
-5. **真实边界**：来源站点页面结构会变化，部分校园平台需在真实校园网和账号下逐站校准；验证码、人机验证与限流会如实显示为单源错误。
+4. **AI 智能检索**：`literature.expand` 把研究问题改写为最多 3 组检索式；聚合结果去重后，`literature.rank` 对最多 30 篇候选（标题与截断摘要）按相关度打分、排序并生成中文理由与总体分析；每次模型请求都需用户确认目标、模型与出站范围。没有模型、调用失败或 `ai.verify` 校验不通过时使用本地关键词排序（同分按来源可信度、年份、开放获取链接排序），并在界面显示可操作的修复提示。检索后可「导出 JSON 报告」保存到本机 `discovery_reports` 并复制 JSON。校园批次暂停后可在隔离窗口登录完成并点「继续自动检索」续跑。
+5. **真实边界**：`campus.calibration` 中 31 个适配器均为 `calibrated:false`：共享夹具是合成 DOM 回归（登录墙/验证码/入口页/同源 iframe），真实站点页面结构与登录流程仍需在本人校园网和账号下逐站核对；验证码、人机验证与限流如实显示为单源错误与处理建议。
 
 ### 证据、复核与写作
 

@@ -15,8 +15,8 @@ android {
         applicationId = "com.sciark.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.22.0"
+        versionCode = 11
+        versionName = "0.23.0"
     }
 
     // M5.1：发布签名信息只从环境变量读取；四个变量缺一不可，缺任何一个 release
