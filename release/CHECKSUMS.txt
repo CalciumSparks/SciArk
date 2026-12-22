@@ -1,2 +1,2 @@
-1a747ce9ed1d141e9f2e84fbdff3252df2137cbd1fabbe894e264be5770f2dfa  SciArk-0.22.0-win-x64.zip
-34d63ffbc6a9d2749d2bcb38a0803c2e2d4ad583f460523cf8ba2adbf6021ee3  SciArk-0.22.0-android.apk
+bd8c29d9780dacaeab9d56c39465f6803cf8a869156b1325456c5af66de01a47  SciArk-0.22.0-win-x64.zip
+df08dae1d90e2be2807c564dbce2b57085e28f2c724fa5ed9db7670dca8a721c  SciArk-0.22.0-android.apk

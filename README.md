@@ -39,9 +39,9 @@ SciArk 已重构为 **Windows 完整研究台 + Android 伴侣**，共享 Rust �
 ## 当前验证
 
 - Core：`cargo fmt --all -- --check`、`cargo clippy --offline --all-targets -- -D warnings`、`cargo test --workspace --offline` 全通过；当前源码 **518 passed / 0 failed**（33 个测试二进制，另有 2 个空测试二进制）。
-- Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；NativeCore Probe **340/340**（含 `SCIARK_PROBE_LIBRARY=1 SCIARK_PROBE_DEMO=1`）；`ModelGateway` 流式/取消/HTTPS 策略测试 harness 6/6 通过；新 ResearchDeskPage 在真实窗口验证了：新建课题、发现检索并收入、片段检索摘证据、嵌入向量索引与混合检索、发送确认、流式带引用回答与引用校验、停止生成保留部分文本、段落审阅（核心 `ai.tasks.prepare`/`ai.verify`）生成建议与断言连接、采纳后生成 `accept` 修订且不再误报保存冲突。
-- Android：`gradlew.bat --no-daemon clean testDebugUnitTest assembleRelease` 成功；**49 个测试套件 / 453 个 JVM 测试 / 0 失败 / 0 错误 / 0 跳过**；未签名 release APK 40,802,949 字节，SHA-256 `34d63ffbc6a9d2749d2bcb38a0803c2e2d4ad583f460523cf8ba2adbf6021ee3`。
-- 发布打包：Windows 自包含 zip **99,859,553 字节**（515 条目，含 `SciArk.WinUI.pri`、最新 `sciark_core.dll` 与 onnxruntime 原生库，窗口启动冒烟标题「SciArk 科研方舟」），Android 未签名 release APK **40,802,949 字节**；`node scripts/release-manifest.mjs --check` 通过（`release/manifest.json` 1993 字节）。
+- Windows：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` 0 警告 0 错误；NativeCore Probe **342/342**（含 `SCIARK_PROBE_LIBRARY=1 SCIARK_PROBE_DEMO=1`）；`ModelGateway` 流式/取消/HTTPS 策略测试 harness 6/6 通过；新 ResearchDeskPage 在真实窗口验证了：新建课题、发现检索并收入、片段检索摘证据、嵌入向量索引与混合检索、发送确认、流式带引用回答与引用校验、停止生成保留部分文本、段落审阅（核心 `ai.tasks.prepare`/`ai.verify`）生成建议与断言连接、采纳后生成 `accept` 修订且不再误报保存冲突。
+- Android：`gradlew.bat --no-daemon clean testDebugUnitTest assembleRelease` 成功；**49 个测试套件 / 453 个 JVM 测试 / 0 失败 / 0 错误 / 0 跳过**；未签名 release APK 40,806,925 字节，SHA-256 `df08dae1d90e2be2807c564dbce2b57085e28f2c724fa5ed9db7670dca8a721c`。
+- 发布打包：Windows 自包含 zip **99,867,385 字节**（515 条目，含 `SciArk.WinUI.pri`、最新 `sciark_core.dll` 与 onnxruntime 原生库，窗口启动冒烟标题「SciArk 科研方舟」），Android 未签名 release APK **40,806,925 字节**；`node scripts/release-manifest.mjs --check` 通过（`release/manifest.json` 2117 字节）。
 
 ## 仓库结构
 
