@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>国道博硕论文库 DDS 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：guodao-dds  |  命中：.ResultList .item 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 第 1 行作者列表重复（刘洋 出现两次）  -> authors 必须去重
+        · 第 1 行 DOI 大写且带结尾句号          -> doi 必须小写并去尾标点
+        · 链接是相对地址
+    -->
+    <div class="ResultList">
+      <div class="item">
+        <h3><a class="title" href="/thesis/1">面向  复杂场景的  多模态检索方法研究</a></h3>
+        <span class="author">刘洋;陈静;刘洋</span>
+        <span class="school">清华大学</span>
+        <span class="date">2023</span>
+        <span class="doi">10.1234/GUODAO.2023.001.</span>
+      </div>
+      <div class="item">
+        <h3><a class="title" href="/thesis/2">基于深度学习的图像压缩算法研究</a></h3>
+        <span class="author">周明;李华</span>
+        <span class="school">浙江大学</span>
+        <span class="date">2021</span>
+        <span class="doi">10.1234/GUODAO.2021.002</span>
+      </div>
+    </div>
+  </body>
+</html>

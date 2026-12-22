@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>维普期刊 检索入口（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：entry-search  |  命中：siteSearchHints（cqvip）+ autoSearch reason=clicked
+      入口页没有结果条目，只有一个主检索框（name="key"）和多个干扰输入框。
+      autoSearch("数字图书馆") 应填写 name="key" 的输入框并点击表单内的提交按钮，
+      返回 { submitted: true, reason: 'clicked' }。
+    -->
+    <header>
+      <div class="top-bar">
+        <input type="text" name="site" id="site-search" placeholder="站内导航" />
+      </div>
+      <form class="search-form" action="/Qikan/Search/Index" method="get">
+        <input type="text" name="key" id="search-input" placeholder="请输入检索词" />
+        <button type="submit" class="search-btn">检索</button>
+      </form>
+    </header>
+    <main>
+      <p>欢迎使用维普期刊资源平台，请输入关键词开始检索。</p>
+    </main>
+  </body>
+</html>

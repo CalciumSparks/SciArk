@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>北大法宝检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：pkulaw  |  命中：.law-list li 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格（中文全角空格也压缩为半角）
+        · 链接是相对地址
+      适配器不抽取 DOI。
+    -->
+    <ul class="law-list">
+      <li>
+        <a class="title" href="/law/1">中华人民共和国  民法典  合同编解读</a>
+        <span class="author">王利明</span>
+        <span class="source">中国人民大学出版社</span>
+        <span class="date">2020</span>
+      </li>
+      <li>
+        <a class="title" href="/law/2">最高人民法院关于知识产权侵权的司法解释</a>
+        <span class="author">最高人民法院研究室</span>
+        <span class="court">最高人民法院</span>
+        <span class="date">2022</span>
+      </li>
+    </ul>
+  </body>
+</html>

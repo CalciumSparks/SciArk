@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>智博科研服务平台检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：zhibo  |  命中：.scholar-list li 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 第 1 行 DOI 大写且带结尾句号 -> doi 必须小写并去尾标点
+        · 链接是相对地址
+    -->
+    <ul class="scholar-list">
+      <li>
+        <a class="title" href="/paper/1">Graph   Neural   Networks for Molecular Property Prediction</a>
+        <span class="author">Wei Zhang; Na Li</span>
+        <span class="journal">Journal of Chemical Information and Modeling</span>
+        <span class="year">2024</span>
+        <span class="doi">10.1021/ACS.JCIM.4C00123.</span>
+      </li>
+      <li>
+        <a class="title" href="/paper/2">Large Language Models in Scientific Discovery</a>
+        <span class="author">Anna Brown</span>
+        <span class="source">Nature Machine Intelligence</span>
+        <span class="year">2023</span>
+        <span class="doi">10.1038/s42256-023-00678-5</span>
+      </li>
+    </ul>
+  </body>
+</html>

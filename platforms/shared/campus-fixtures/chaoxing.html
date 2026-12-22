@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>超星图书检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：chaoxing  |  命中：.search-result .item 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 第 1 行作者列表重复（吴慰慈 出现两次）  -> authors 必须去重
+        · 链接是相对地址
+      适配器不抽取 DOI。
+    -->
+    <div class="search-result">
+      <div class="item">
+        <a class="title" href="/book/1">图书馆学概论  修订版</a>
+        <span class="author">吴慰慈;董焱;吴慰慈</span>
+        <span class="publisher">国家图书馆出版社</span>
+        <span class="year">2019</span>
+      </div>
+      <div class="item">
+        <h3><a href="/book/2">数字信息资源管理</a></h3>
+        <span class="author">张晓林</span>
+        <span class="publisher">北京图书馆出版社</span>
+        <span class="year">2015</span>
+      </div>
+    </div>
+  </body>
+</html>

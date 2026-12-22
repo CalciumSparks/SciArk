@@ -51,6 +51,8 @@ jobs:
           diff -q platforms/shared/campus-page.js platforms/android/app/src/main/assets/campus-page.js
           node --check platforms/shared/campus-page.js
           node --check scripts/release-manifest.mjs
+          node --check scripts/campus-fixtures.mjs
+          node scripts/campus-fixtures.mjs
 
       - name: Rust format check
         working-directory: core

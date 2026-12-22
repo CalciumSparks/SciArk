@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>懒人听书检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：lrts  |  命中：.book-list li 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 第 1 行出处两端带空格
+        · 链接是相对地址
+      适配器不抽取 DOI。
+    -->
+    <ul class="book-list">
+      <li>
+        <h3><a class="book-title" href="/audio/1">三国  演义  有声版</a></h3>
+        <span class="author">罗贯中</span>
+        <span class="publisher"> 人民文学出版社 </span>
+        <span class="year">2020</span>
+      </li>
+      <li class="book-item">
+        <a class="title" href="/audio/2">平凡的世界</a>
+        <span class="author">路遥</span>
+        <span class="source">北京十月文艺出版社</span>
+        <span class="year">2017</span>
+      </li>
+    </ul>
+  </body>
+</html>

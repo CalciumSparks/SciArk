@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>统一身份认证（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：login-wall  |  命中：detectLoginWall / autoSearch reason=login-wall
+      页面结构：
+        · 无检索结果条目，只有登录表单（input[type=password] 可见）
+        · 表单 action 带 /cas/login，输入框名称带 username/password
+        · 页面文案为会话过期提示（"登录已过期，请重新登录"）
+      autoSearch() 必须返回 { submitted: false, reason: 'login-wall' } 且绝不填写表单。
+    -->
+    <div class="login-box">
+      <h1>统一身份认证</h1>
+      <p>登录已过期，请重新登录。</p>
+      <form action="/cas/login" method="post" id="loginForm">
+        <label>用户名 <input type="text" name="username" placeholder="请输入用户名" /></label>
+        <label>密码 <input type="password" name="password" /></label>
+        <button type="submit">登录</button>
+      </form>
+    </div>
+  </body>
+</html>

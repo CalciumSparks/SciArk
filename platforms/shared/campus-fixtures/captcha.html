@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Security Verification（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：captcha  |  命中：detectCaptcha / autoSearch reason=captcha
+      页面结构：
+        · 有可见的检索输入框（input[name="q"]）和搜索按钮，容易让测试误以为可以自动检索
+        · 同时存在验证码图片与输入框（img[src*=captcha]、input[name*=captcha]）
+      autoSearch() 必须先返回 { submitted: false, reason: 'captcha' }，不碰验证码也不提交。
+    -->
+    <main class="search-page">
+      <form action="/search" method="get" role="search">
+        <input type="search" name="q" id="search-input" placeholder="Search articles" />
+        <button type="submit">Search</button>
+      </form>
+      <div class="captcha-box">
+        <img src="/captcha/image.png" alt="captcha" />
+        <input type="text" name="captchaCode" placeholder="请输入验证码" />
+        <p>请完成安全验证后继续检索。</p>
+      </div>
+    </main>
+  </body>
+</html>

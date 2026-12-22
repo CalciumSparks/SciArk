@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>京东读书检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：jd-reading  |  命中：.search-result li 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 链接是相对地址
+      适配器不抽取 DOI。
+    -->
+    <ul class="search-result">
+      <li>
+        <a class="title" href="/book/1">数据科学  导论  与实践</a>
+        <span class="author">周涛;刘芳</span>
+        <span class="publisher">电子工业出版社</span>
+        <span class="year">2022</span>
+      </li>
+      <li>
+        <a class="title" href="/book/2">深度学习框架入门</a>
+        <span class="author">张伟</span>
+        <span class="source">机械工业出版社</span>
+        <span class="year">2021</span>
+      </li>
+    </ul>
+  </body>
+</html>

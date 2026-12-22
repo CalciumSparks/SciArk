@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>图书馆门户（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：iframe-search  |  命中：findSearchFrame + autoSearch reason=frame-form-submit
+      门户页自身没有检索框，只有导航链接；同源 iframe 的 srcdoc 内是一个检索表单。
+      iframe 内没有提交按钮，所以 autoSearch 应退回 form.requestSubmit()/form.submit()，
+      返回 { submitted: true, reason: 'form-submit' }（若实现改用 enter-key 也视为通过）。
+    -->
+    <nav>
+      <a href="/">首页</a>
+      <a href="/help">帮助</a>
+    </nav>
+    <iframe
+      id="search-frame"
+      title="检索框"
+      width="600"
+      height="120"
+      srcdoc="<!doctype html><html><head><meta charset='utf-8' /><title>检索</title></head><body><form action='/search' method='get'><input type='text' name='q' id='frame-q' placeholder='在馆藏中检索' /></form></body></html>"
+    ></iframe>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Metel 国道教学资源库检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：metel  |  命中：.course-list li 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 第 1 行出处两端带空格
+        · 链接是相对地址
+      适配器不抽取 DOI，所以这里不写 doi 字段断言。
+    -->
+    <ul class="course-list">
+      <li>
+        <a class="title" href="/course/1">材料力学  课程教学视频</a>
+        <span class="teacher">王建国</span>
+        <span class="course"> 材料力学 </span>
+        <span class="school">同济大学</span>
+        <span class="year">2024</span>
+      </li>
+      <li>
+        <a class="title" href="/course/2">大学物理实验示范课程</a>
+        <span class="teacher">李敏</span>
+        <span class="course">大学物理</span>
+        <span class="school">复旦大学</span>
+        <span class="year">2022</span>
+      </li>
+    </ul>
+  </body>
+</html>

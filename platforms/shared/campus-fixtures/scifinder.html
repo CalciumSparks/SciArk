@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SciFinder 检索结果（campus-page 夹具）</title>
+  </head>
+  <body>
+    <!--
+      夹具：scifinder  |  命中：app-search-result 适配器
+      刻意做脏的数据：
+        · 第 1 行标题含连续空格
+        · 第 1 行作者列表重复（Wei Zhang 出现两次） -> authors 必须去重
+        · 第 1 行 DOI 大写且带结尾句号              -> doi 必须小写并去尾标点
+        · 链接是相对地址
+    -->
+    <app-search-result>
+      <h3><a class="title" href="/detail/1">Catalytic   Conversion  of Carbon Dioxide to Methanol</a></h3>
+      <div class="authors">Wei Zhang; Na Li; Wei Zhang</div>
+      <div class="journal">Journal of the American Chemical Society</div>
+      <div class="meta">2024 | DOI: 10.1021/JACS.4C00001.</div>
+    </app-search-result>
+    <app-search-result>
+      <h3><a class="title" href="/detail/2">Photocatalytic Degradation of Aqueous Organic Pollutants</a></h3>
+      <div class="authors">Anna Brown; Peter Green</div>
+      <div class="journal">Environmental Science &amp; Technology</div>
+      <div class="meta">2022 | DOI: 10.1021/ACS.EST.2C00123</div>
+    </app-search-result>
+  </body>
+</html>

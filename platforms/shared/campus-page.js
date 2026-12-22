@@ -1,28 +1,35 @@
 /**
  * SciArk shared campus page bridge (M2.3/M2.4) — `sciark-campus-page@1`.
  *
- * This file is embedded verbatim by every native client so that WinUI 3,
- * Android and GTK 4 observe the same page structures:
+ * This file is embedded verbatim by every native client (Windows and Android,
+ * byte-identical copy at `platforms/android/app/src/main/assets/campus-page.js`)
+ * so that WinUI 3 and Android observe the same page structures:
  *   - WinUI   : `Views/CampusBrowserView.xaml.cs` reads it as an embedded resource
  *   - Android : `app/src/main/assets/campus-page.js`
- *   - GTK     : `include_str!("../../../shared/campus-page.js")`
  *
  * Contract (see protocol/native-core-v1.md, "Campus page bridge"):
  *   window.sciarkCampus.probe()
- *     -> { url, title, loginWall, captcha, forms[], candidates[], text }
- *   window.sciarkCampus.extract(limit?)
- *     -> { url, title, extraction: 'dom' | 'none', records[], warning? }
+ *     -> { url, title, loginWall, captcha, adapter, forms[], candidates[], text }
+ *   window.sciarkCampus.extract(limit?, candidateUrl?)
+ *     -> { url, title, extraction: 'dom' | 'none', adapter, records[], warning? }
  *   window.sciarkCampus.fill(selector, value) -> boolean
  *   window.sciarkCampus.submit(selector)      -> boolean
  *   window.sciarkCampus.normalizeRecord(record) -> CampusRecord
+ *   window.sciarkCampus.autoSearch(query)
+ *     -> { submitted, reason, selector?, adapter }
  *
- * M2.3.1: 所有适配器与通用兜底的输出都经过 `normalizeRecord`，因此八个校园来源
+ * `adapter` is the id of the adapter matched for the page (hostname, path,
+ * title, DOM probe or candidate URL) or `"generic"` when generic extraction is
+ * the best available match.
+ *
+ * M2.3.1: 所有适配器与通用兜底的输出都经过 `normalizeRecord`，因此各校园来源
  * 返回同一种题录形状 `{ title, authors[], year, venue, doi, abstract, url }`：
  * 空白压缩、年份为整数（未知为 0）、DOI 统一小写并去掉尾部标点、URL 为 http(s)
  * 绝对地址、作者去空去重。
  *
  * 逐来源夹具在 `platforms/shared/campus-fixtures/`，可重复检查命令：
- * 夹具检查器曾由 legacy desktop 隐藏窗口驱动，已随旧客户端退役。
+ *   node scripts/campus-fixtures.mjs
+ * （纯 Node 合成 DOM 测试，不需要 Electron/浏览器，也不访问真实站点。）
  *
  * Rules: only read structure; never submit forms, never read cookies, never
  * touch password values. Inputs of type `password` are reported as type only.
@@ -99,7 +106,7 @@
   }
 
   function looksLikeLoginText(text) {
-    return /统一身份认证|账号登录|用户名.{0,12}密码|密码.{0,12}(登录|登陆)|please\s+sign\s*in\s+to\s+continue/i.test(text)
+    return /统一身份认证|账号登录|用户名.{0,12}密码|密码.{0,12}(登录|登陆)|please\s+sign\s*in\s+to\s+continue|登录已过期|会话超时|重新登录|请重新登录|session\s+(has\s+)?expired|sign\s+in\s+again/i.test(text)
   }
 
   function detectLoginWall(contentCount, rootDocument) {
@@ -124,7 +131,9 @@
     for (var i = 0; i < probeNodes.length && i < 8; i += 1) {
       if (looksLikeLoginText(textOf(probeNodes[i]))) return true
     }
-    return /请先登录|登录后查看|会话已过期|session\s+(has\s+)?expired/i.test(
+    // 除「请先登录 / 会话已过期」外，高校 WebVPN 与 CARSI 入口常见的会话失效提示
+    // （登录已过期、会话超时、请重新登录 / sign in again）也按登录墙处理。
+    return /请先登录|登录后查看|会话已过期|登录已过期|会话超时|重新登录|请重新登录|session\s+(has\s+)?expired|sign\s+in\s+again/i.test(
       clean(root.body && root.body.innerText, 1200)
     )
   }
@@ -1102,13 +1111,24 @@
     return out
   }
 
+  function adapterId(adapter) {
+    return adapter && adapter.id ? String(adapter.id) : 'generic'
+  }
+
+  function currentAdapter(candidateUrl) {
+    var host = String(location.hostname || '').toLowerCase()
+    return pickAdapter(host, candidateUrl)
+  }
+
   function probe() {
-    var records = collectRecords(3)
+    var adapter = currentAdapter()
+    var records = collectRecords(3, undefined, adapter)
     return {
       url: location.href,
       title: clean(document.title, 300),
       loginWall: detectLoginWall(records.length),
       captcha: detectCaptcha(),
+      adapter: adapterId(adapter),
       forms: probeForms(),
       candidates: probeCandidates(),
       text: clean(document.body && document.body.innerText, MAX_TEXT)
@@ -1198,9 +1218,9 @@
     return null
   }
 
-  function collectRecords(max, candidateUrl) {
+  function collectRecords(max, candidateUrl, knownAdapter) {
     var host = String(location.hostname || '').toLowerCase()
-    var adapter = pickAdapter(host, candidateUrl)
+    var adapter = knownAdapter !== undefined ? knownAdapter : pickAdapter(host, candidateUrl)
     var records = []
     if (adapter) {
       var nodes = []
@@ -1225,7 +1245,8 @@
 
   function extract(limit, candidateUrl) {
     var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
-    var records = collectRecords(max, candidateUrl)
+    var adapter = currentAdapter(candidateUrl)
+    var records = collectRecords(max, candidateUrl, adapter)
     var warning = ''
     if (records.length === 0) {
       warning = detectLoginWall()
@@ -1236,6 +1257,7 @@
       url: location.href,
       title: clean(document.title, 300),
       extraction: records.length ? 'dom' : 'none',
+      adapter: adapterId(adapter),
       records: records,
       warning: warning
     }
@@ -1334,6 +1356,75 @@
     }
     if (host.indexOf('rsc.org') >= 0 || /rsc publishing/i.test(title)) {
       return { input: ['input[name="searchtext"]', 'input#searchtext', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-button'] }
+    }
+    if (host.indexOf('scifinder') >= 0 || host.indexOf('cas.org') >= 0 || /scifinder/i.test(title)) {
+      return { input: ['input[name="searchTerm"]', 'input#searchTerm', 'input[placeholder*="Search" i]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', 'button[aria-label*="Search" i]', '.search-button'] }
+    }
+    if (host.indexOf('scholar.google') >= 0 || /google scholar/i.test(title)) {
+      return { input: ['input[name="q"]', 'input#gs_htif0', 'textarea[name="q"]', 'input[type="text"]'], button: ['button[type="submit"]', 'button.gs_btn_go', 'input[type="submit"]'] }
+    }
+    if (host.indexOf('guodao.cn') >= 0 || host.indexOf('oadds.cn') >= 0 || /国道|博硕/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="fast"]', 'input[name="q"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('metel.cn') >= 0 || /metel|国道教学/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="complex"]', 'input[name="q"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('sslibrary.com') >= 0 || host.indexOf('chaoxing') >= 0 || /超星|读秀/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="sw"]', 'input[name="q"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('apabi.com') >= 0 || /方正|apabi/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('drcnet.com.cn') >= 0 || /国研网|drcnet/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="searchWord"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('bjinfobank.com') >= 0 || /高校财经|bjinfobank/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[name="searchWord"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('pkulaw.com') >= 0 || /北大法宝|pkulaw/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('zhiyuebook.com') >= 0 || /知阅|zhiyue/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="k"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('yanzhi.kingbooks.com.cn') >= 0 || /研知|kingbooks/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="k"]', 'input[name="q"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('jd.com') >= 0 || /京东读书/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="serch"]', 'input[name="q"]', 'input[placeholder*="搜索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('jinghecx.com') >= 0 || host.indexOf('qq.com') >= 0 || /QQ阅读|qq阅读/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="keyword"]', 'input[name="q"]', 'input[placeholder*="搜索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('chineseall.cn') >= 0 || /书香中国|chineseall/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="keyword"]', 'input[name="q"]', 'input[placeholder*="搜索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('zhangyue.com') >= 0 || /掌阅/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="keyword"]', 'input[name="q"]', 'input[placeholder*="搜索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('zbscholar.cn') >= 0 || /智博|zbscholar/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('zxpsy.net') >= 0 || /知心心理|zxpsy/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('iresearchbook.cn') >= 0 || /外文电子图书|iresearchbook/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('hnhzjcm.com') >= 0 || /优秀传统文化|huazhijie|视频库/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="搜索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('cipread.cn') >= 0 || /化学工业出版社|cipread/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('lrts.me') >= 0 || /懒人听书|lrts/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="搜索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (host.indexOf('libvideo.com') >= 0 || /知识视界|libvideo/i.test(title)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
+    }
+    if (full && /zhangyue|drcnet|pkulaw|hnhzjcm/i.test(full)) {
+      return { input: ['input#searchText', 'input[name="q"]', 'input[name="keyword"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'input.search-btn'] }
     }
     return { input: [], button: [] }
   }
@@ -1480,17 +1571,18 @@
    */
   function autoSearch(query) {
     var q = clean(query, 300)
-    if (!q) return { submitted: false, reason: 'empty-query' }
-    var records = collectRecords(2)
-    if (detectLoginWall(records.length)) return { submitted: false, reason: 'login-wall' }
-    if (detectCaptcha()) return { submitted: false, reason: 'captcha' }
+    if (!q) return { submitted: false, reason: 'empty-query', adapter: adapterId(currentAdapter()) }
+    var adapter = currentAdapter()
+    var records = collectRecords(2, undefined, adapter)
+    if (detectLoginWall(records.length)) return { submitted: false, reason: 'login-wall', adapter: adapterId(adapter) }
+    if (detectCaptcha()) return { submitted: false, reason: 'captcha', adapter: adapterId(adapter) }
     var input = findSearchInput()
     var searchFrame = null
     if (!input) {
       searchFrame = findSearchFrame()
       if (searchFrame && searchFrame.contentDocument) input = findSearchInput(searchFrame.contentDocument)
     }
-    if (!input) return { submitted: false, reason: 'no-search-input' }
+    if (!input) return { submitted: false, reason: 'no-search-input', adapter: adapterId(adapter) }
     var frameDoc = input.ownerDocument || document
     var searchRoot = frameDoc
     try {
@@ -1501,14 +1593,14 @@
       input.dispatchEvent(new frameDoc.defaultView.Event('input', { bubbles: true }))
       input.dispatchEvent(new frameDoc.defaultView.Event('change', { bubbles: true }))
     } catch (error) {
-      return { submitted: false, reason: 'fill-failed' }
+      return { submitted: false, reason: 'fill-failed', adapter: adapterId(adapter) }
     }
     var button = findSearchButton(input)
     var frameWindow = frameDoc.defaultView || window
     if (button) {
       try {
         button.click()
-        return { submitted: true, reason: 'clicked', selector: selectorOf(input) }
+        return { submitted: true, reason: 'clicked', selector: selectorOf(input), adapter: adapterId(adapter) }
       } catch (error) {
         /* fall through to form submit */
       }
@@ -1518,7 +1610,7 @@
       try {
         if (typeof form.requestSubmit === 'function') form.requestSubmit()
         else form.submit()
-        return { submitted: true, reason: 'form-submit', selector: selectorOf(input) }
+        return { submitted: true, reason: 'form-submit', selector: selectorOf(input), adapter: adapterId(adapter) }
       } catch (error) {
         /* fall through to keyboard */
       }
@@ -1529,7 +1621,7 @@
         if (frameForm) {
           if (typeof frameForm.requestSubmit === 'function') frameForm.requestSubmit()
           else frameForm.submit()
-          return { submitted: true, reason: 'frame-form-submit', selector: selectorOf(input) }
+          return { submitted: true, reason: 'frame-form-submit', selector: selectorOf(input), adapter: adapterId(adapter) }
         }
       } catch (error) {
         /* fall through to keyboard */
@@ -1543,9 +1635,9 @@
       input.dispatchEvent(
         new EnterEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
       )
-      return { submitted: true, reason: 'enter-key', selector: selectorOf(input) }
+      return { submitted: true, reason: 'enter-key', selector: selectorOf(input), adapter: adapterId(adapter) }
     } catch (error) {
-      return { submitted: false, reason: 'submit-failed' }
+      return { submitted: false, reason: 'submit-failed', adapter: adapterId(adapter) }
     }
   }
 
