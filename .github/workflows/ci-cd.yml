@@ -1,0 +1,389 @@
+name: CI/CD Build Release
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sciark-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: Core checks and Windows DLL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-gnu
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-core-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-core-
+
+      - name: Install MinGW linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+
+      - name: Validate shared campus bridge and scripts
+        run: |
+          diff -q platforms/shared/campus-page.js platforms/android/app/src/main/assets/campus-page.js
+          node --check platforms/shared/campus-page.js
+          node --check scripts/release-manifest.mjs
+
+      - name: Rust format check
+        working-directory: core
+        run: cargo fmt --all -- --check
+
+      - name: Rust Clippy
+        working-directory: core
+        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+
+      - name: Rust tests
+        working-directory: core
+        run: cargo test --workspace --locked
+
+      - name: Cross-compile Windows core
+        working-directory: core
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+        run: cargo build --release --locked -p sciark-core --target x86_64-pc-windows-gnu
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-core-windows
+          path: core/target/x86_64-pc-windows-gnu/release/sciark_core.dll
+          if-no-files-found: error
+
+  native-android:
+    name: Android native libraries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-android-native-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-android-native-
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        id: ndk
+        shell: bash
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          NDK="$SDK/ndk/27.0.12077973"
+          if [ ! -d "$NDK" ]; then
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMANAGER" ]; then
+              SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+            fi
+            if [ -z "$SDKMANAGER" ]; then
+              echo "Android sdkmanager was not found; cannot install NDK 27.0.12077973." >&2
+              exit 1
+            fi
+            yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+            "$SDKMANAGER" --sdk_root="$SDK" "ndk;27.0.12077973"
+          fi
+          echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
+
+      - name: Build JNI and env libraries
+        shell: bash
+        working-directory: core
+        run: |
+          TOOLCHAIN="${{ steps.ndk.outputs.ndk }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android26-clang"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CC_x86_64_linux_android="$TOOLCHAIN/x86_64-linux-android26-clang"
+          export AR_x86_64_linux_android="$TOOLCHAIN/llvm-ar"
+
+          cargo build --release --locked -p sciark-jni --target aarch64-linux-android
+          cargo build --release --locked -p sciark-jni --target x86_64-linux-android
+
+          mkdir -p ../android-jni/arm64-v8a ../android-jni/x86_64
+          cp target/aarch64-linux-android/release/libsciark_jni.so ../android-jni/arm64-v8a/
+          cp target/x86_64-linux-android/release/libsciark_jni.so ../android-jni/x86_64/
+          "$TOOLCHAIN/aarch64-linux-android26-clang" -shared -fPIC -o ../android-jni/arm64-v8a/libsciark_env.so ../platforms/android/app/src/main/cpp/sciark_env.c
+          "$TOOLCHAIN/x86_64-linux-android26-clang" -shared -fPIC -o ../android-jni/x86_64/libsciark_env.so ../platforms/android/app/src/main/cpp/sciark_env.c
+          ls -l ../android-jni/arm64-v8a ../android-jni/x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-android-jni
+          path: android-jni
+          if-no-files-found: error
+
+  windows:
+    name: Windows build and probe
+    needs: core
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sciark-core-windows
+          path: platforms/windows/SciArk.WinUI
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build Windows solution
+        run: dotnet build platforms/windows/SciArk.Windows.sln -c Release -p:Platform=x64 --nologo -v:minimal
+
+      - name: Run NativeCore probe
+        env:
+          SCIARK_CORE_DLL: ${{ github.workspace }}\platforms\windows\SciArk.WinUI\sciark_core.dll
+          SCIARK_DATA_DIR: ${{ runner.temp }}\sciark-probe
+          SCIARK_PROBE_LIBRARY: '1'
+          SCIARK_PROBE_DEMO: '1'
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          dotnet build platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug --nologo -v:minimal
+          dotnet run --no-build --project platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug
+
+      - name: Prepare optional Windows signing
+        id: signing
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          $sign = $false
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'sciark-signing.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+            $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+            if (-not $signtool) {
+              $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1 -ExpandProperty FullName
+            }
+            if (-not $signtool) { throw 'signtool.exe was not found on this runner.' }
+            "SCIARK_SIGNTOOL=$signtool" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "SCIARK_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            if (-not [string]::IsNullOrEmpty($env:WINDOWS_PFX_PASSWORD)) {
+              "SCIARK_SIGN_PASSWORD=$($env:WINDOWS_PFX_PASSWORD)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+            $sign = $true
+          }
+          "sign=$($sign.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          if ('${{ steps.signing.outputs.sign }}' -eq 'true') {
+            & (Join-Path $PWD 'scripts/package-native.ps1') -Platform windows -Sign
+          } else {
+            & (Join-Path $PWD 'scripts/package-native.ps1') -Platform windows
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-windows-package
+          path: release/SciArk-*-win-x64.zip
+          if-no-files-found: error
+
+  android:
+    name: Android tests and release APK
+    needs: native-android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android sdkmanager was not found." >&2
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0" "platform-tools" >/dev/null
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sciark-android-jni
+          path: android-jni
+
+      - name: Install native libraries
+        shell: bash
+        run: |
+          cp -R android-jni/arm64-v8a/. platforms/android/app/src/main/jniLibs/arm64-v8a/
+          cp -R android-jni/x86_64/. platforms/android/app/src/main/jniLibs/x86_64/
+          chmod +x platforms/android/gradlew
+          ls -l platforms/android/app/src/main/jniLibs/arm64-v8a platforms/android/app/src/main/jniLibs/x86_64
+
+      - name: Prepare optional Android signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sciark-release.keystore"
+            chmod 600 "$RUNNER_TEMP/sciark-release.keystore"
+            {
+              echo "SCIARK_KEYSTORE_PATH=$RUNNER_TEMP/sciark-release.keystore"
+              echo "SCIARK_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "SCIARK_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "SCIARK_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Android release signing configured."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret; building unsigned release APK."
+          fi
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('platforms/android/**/*.kts', 'platforms/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Test and assemble release APK
+        working-directory: platforms/android
+        run: bash ./gradlew --no-daemon clean testDebugUnitTest assembleRelease
+
+      - name: Collect Android release artifact
+        shell: bash
+        run: |
+          version=$(awk -F'"' '/^\[workspace\.package\]/{flag=1;next}/^\[/{flag=0}flag && /^version *=/{print $2;exit}' core/Cargo.toml)
+          test -n "$version"
+          mkdir -p release
+          if [ -f platforms/android/app/build/outputs/apk/release/app-release.apk ]; then
+            apk=platforms/android/app/build/outputs/apk/release/app-release.apk
+          elif [ -f platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            apk=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          else
+            echo "No release APK was produced." >&2
+            exit 1
+          fi
+          cp "$apk" "release/SciArk-${version}-android.apk"
+          ls -l "release/SciArk-${version}-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-android-package
+          path: release/SciArk-*-android.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [windows, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sciark-windows-package
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sciark-android-package
+          path: release
+
+      - name: Verify tag and generate release manifest
+        shell: bash
+        run: |
+          version=$(awk -F'"' '/^\[workspace\.package\]/{flag=1;next}/^\[/{flag=0}flag && /^version *=/{print $2;exit}' core/Cargo.toml)
+          test -n "$version"
+          tag="${GITHUB_REF_NAME}"
+          if [ "$tag" != "v${version}" ]; then
+            echo "Release tag ${tag} does not match workspace version v${version}." >&2
+            exit 1
+          fi
+          test -f "release/SciArk-${version}-win-x64.zip"
+          test -f "release/SciArk-${version}-android.apk"
+          node scripts/release-manifest.mjs
+          node scripts/release-manifest.mjs --check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-release-manifest
+          path: |
+            release/manifest.json
+            release/CHECKSUMS.txt
+          if-no-files-found: error
+
+      - name: Publish release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(awk -F'"' '/^\[workspace\.package\]/{flag=1;next}/^\[/{flag=0}flag && /^version *=/{print $2;exit}' core/Cargo.toml)
+          test -n "$version"
+          tag="${GITHUB_REF_NAME}"
+          assets=(
+            "release/SciArk-${version}-win-x64.zip"
+            "release/SciArk-${version}-android.apk"
+            "release/manifest.json"
+            "release/CHECKSUMS.txt"
+          )
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --title "SciArk $version" --notes-file release/notes.md
+          else
+            gh release create "$tag" "${assets[@]}" --title "SciArk $version" --notes-file release/notes.md
+          fi
