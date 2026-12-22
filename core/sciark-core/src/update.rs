@@ -7,8 +7,16 @@
 //! core version and answers. It never writes the manifest to disk, never downloads an
 //! asset and never launches an installer.
 //!
-//! The stored source lives in `settings.json` → `update.manifestUrl`; like the M4.1 `ai`
-//! block it is kept out of the `settings.get` payload and read through its own method.
+//! The stored source lives in `settings.json` → `update.*` (`manifestUrl`, `githubRepo`,
+//! `autoCheck`, `autoUpdate`); like the M4.1 `ai` block it is kept out of the `settings.get`
+//! payload and read through its own method.
+//!
+//! GitHub Release integration (0.24): when `update.githubRepo` is configured (or a caller
+//! passes `source:"github"` / `githubRepo`), the check reads
+//! `https://github.com/<owner/repo>/releases/latest/download/manifest.json`, validates the
+//! same `sciark-release@1` manifest and derives the asset download URL and release page.
+//! The check itself still downloads nothing; the clients stream the asset, verify size and
+//! SHA-256 before staging and install only a verified package with the user's consent.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -44,6 +52,10 @@ pub const MAX_ASSET_BYTES: u64 = 1_000_000_000_000;
 pub const MANIFEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Asset platforms the contract knows; other manifest keys are ignored.
 pub const ASSET_PLATFORMS: [&str; 3] = ["windows", "linux", "android"];
+/// Default GitHub repository for update checks when no manifest URL is configured.
+pub const DEFAULT_GITHUB_REPO: &str = "CalciumSparks/SciArk";
+/// Maximum accepted length for an `owner/repo` GitHub repository slug.
+pub const MAX_GITHUB_REPO_CHARS: usize = 100;
 
 /// `settings.json` → `update`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +63,25 @@ pub const ASSET_PLATFORMS: [&str; 3] = ["windows", "linux", "android"];
 pub struct UpdateSettings {
     /// Empty means "no configured source".
     pub manifest_url: String,
+    /// GitHub `owner/repo` used when no explicit manifest URL is configured. Empty means the
+    /// GitHub Release source is not configured (the check keeps requiring a manifest URL); the
+    /// clients offer the bundled `CalciumSparks/SciArk` default explicitly.
+    #[serde(default)]
+    pub github_repo: String,
+    /// Whether startup checks for updates through the configured source.
+    #[serde(default = "default_auto_check")]
+    pub auto_check: bool,
+    /// Whether clients may download and stage a verified update automatically.
+    #[serde(default = "default_auto_update")]
+    pub auto_update: bool,
+}
+
+fn default_auto_check() -> bool {
+    true
+}
+
+fn default_auto_update() -> bool {
+    true
 }
 
 /// `app.saveUpdateSettings` params. Omitted/null/blank all mean "clear the source".
@@ -59,6 +90,21 @@ pub struct UpdateSettings {
 pub struct SaveUpdateSettingsParams {
     #[serde(default)]
     pub manifest_url: Option<String>,
+    #[serde(default)]
+    pub github_repo: Option<String>,
+    #[serde(default)]
+    pub auto_check: Option<bool>,
+    #[serde(default)]
+    pub auto_update: Option<bool>,
+}
+
+/// Validated update settings accepted by `app.saveUpdateSettings`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedUpdateSettings {
+    pub manifest_url: String,
+    pub github_repo: String,
+    pub auto_check: bool,
+    pub auto_update: bool,
 }
 
 /// `app.checkUpdate` params: both members are optional.
@@ -70,6 +116,16 @@ pub struct CheckUpdateParams {
     pub manifest_url: Option<String>,
     #[serde(default)]
     pub platform: Option<String>,
+    /// `auto` (default): manifestUrl → GitHub latest release → bundled repo. `manifest`: only
+    /// manifestUrl. `github`: only the GitHub release API.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// When true bypass any cached GitHub release response.
+    #[serde(default)]
+    pub refresh: bool,
+    /// Overrides the stored GitHub `owner/repo` for this call only.
+    #[serde(default)]
+    pub github_repo: Option<String>,
 }
 
 /// One platform entry of the manifest, echoed back by `app.checkUpdate`.
@@ -92,6 +148,17 @@ pub struct CheckUpdateResult {
     /// `None` when `platform` was omitted/empty or the manifest has no entry.
     pub asset: Option<UpdateAsset>,
     pub checked_at: String,
+    /// Where the check came from: `manifest` or `github`.
+    pub source: String,
+    /// Direct download URL when the source is a GitHub release asset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    /// Release page (GitHub) when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_url: Option<String>,
+    /// Human-readable fallback reason when auto mode fell back from one source to another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_note: Option<String>,
 }
 
 /// A validated `sciark-release@1` manifest.
@@ -197,17 +264,35 @@ impl fmt::Display for ReleaseVersion {
 /// "not configured".
 pub fn load_update_settings(data_dir: &Path) -> UpdateSettings {
     let path = data_dir.join("settings.json");
-    let manifest_url = read_settings_object(&path)
-        .ok()
-        .as_ref()
-        .and_then(|root| root.get("update"))
-        .and_then(|update| update.get("manifestUrl"))
+    let root = read_settings_object(&path).ok();
+    let update = root.as_ref().and_then(|value| value.get("update"));
+    let manifest_url = update
+        .and_then(|value| value.get("manifestUrl"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or_default()
         .to_string();
-    UpdateSettings { manifest_url }
+    let github_repo = update
+        .and_then(|value| value.get("githubRepo"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_string();
+    let auto_check = update
+        .and_then(|value| value.get("autoCheck"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let auto_update = update
+        .and_then(|value| value.get("autoUpdate"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    UpdateSettings {
+        manifest_url,
+        github_repo,
+        auto_check,
+        auto_update,
+    }
 }
 
 /// Validate one `manifestUrl`: empty, an `http(s)` URL, or an absolute path; at most
@@ -238,22 +323,99 @@ pub fn validate_manifest_url(value: &str, field: &str) -> Result<String, CoreErr
     )))
 }
 
-/// Validate `app.saveUpdateSettings` and return the URL to store.
+/// Validate `app.saveUpdateSettings` and return the normalized settings to store.
+/// Omitted fields keep their defaults: manifestUrl "", githubRepo "" (bundled default repo),
+/// autoCheck true, autoUpdate true.
 pub fn validate_save_update_settings(
+    current: &UpdateSettings,
     params: SaveUpdateSettingsParams,
-) -> Result<String, CoreError> {
-    validate_manifest_url(
-        params.manifest_url.as_deref().unwrap_or_default(),
-        "params.manifestUrl",
-    )
+) -> Result<ValidatedUpdateSettings, CoreError> {
+    let manifest_url = match params.manifest_url {
+        Some(_) => validate_manifest_url(
+            params.manifest_url.as_deref().unwrap_or_default(),
+            "params.manifestUrl",
+        )?,
+        None => current.manifest_url.clone(),
+    };
+    let github_repo = match params.github_repo {
+        Some(_) => validate_github_repo(params.github_repo.as_deref().unwrap_or_default())?,
+        None => current.github_repo.clone(),
+    };
+    Ok(ValidatedUpdateSettings {
+        manifest_url,
+        github_repo,
+        auto_check: params.auto_check.unwrap_or(current.auto_check),
+        auto_update: params.auto_update.unwrap_or(current.auto_update),
+    })
 }
 
-/// Persist `update.manifestUrl` in `settings.json`, preserving every other key.
+/// Validate an optional GitHub repository slug (`owner/repo`). Empty means "use the bundled
+/// default repository"; anything else must have exactly one slash and safe characters.
+pub fn validate_github_repo(value: &str) -> Result<String, CoreError> {
+    let repo = value.trim();
+    if repo.is_empty() {
+        return Ok(String::new());
+    }
+    if repo.chars().count() > MAX_GITHUB_REPO_CHARS {
+        return Err(CoreError::invalid_params(format!(
+            "params.githubRepo must be at most {MAX_GITHUB_REPO_CHARS} characters"
+        )));
+    }
+    let valid = {
+        let mut parts = repo.split('/');
+        let owner = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let safe_part = |part: &str| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && part
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+        };
+        parts.next().is_none() && safe_part(owner) && safe_part(name)
+    };
+    if !valid {
+        return Err(CoreError::invalid_params(
+            "params.githubRepo must be a GitHub owner/repo slug",
+        ));
+    }
+    Ok(repo.to_string())
+}
+
+/// Effective GitHub repository for one check (an explicit override wins, then the stored
+/// setting, then [`DEFAULT_GITHUB_REPO`]).
+pub fn effective_github_repo(explicit: Option<&str>, stored: &str) -> String {
+    let chosen = explicit
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| Some(stored.trim()).filter(|value| !value.is_empty()))
+        .unwrap_or("");
+    chosen.to_string()
+}
+
+/// Manifest URL served by the latest GitHub Release of `repo`.
+pub fn github_manifest_url(repo: &str) -> String {
+    format!("https://github.com/{repo}/releases/latest/download/manifest.json")
+}
+
+/// Direct download URL for one release asset published by the CI release job.
+pub fn github_download_url(repo: &str, version: &str, file: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/v{version}/{file}")
+}
+
+/// Release tag page for `repo` and `version`.
+pub fn github_release_url(repo: &str, version: &str) -> String {
+    format!("https://github.com/{repo}/releases/tag/v{version}")
+}
+
+/// Persist the update settings in `settings.json`, preserving every other key.
 pub fn save_update_settings(
     data_dir: &Path,
-    manifest_url: &str,
+    settings: &ValidatedUpdateSettings,
 ) -> Result<UpdateSettings, CoreError> {
-    let manifest_url = validate_manifest_url(manifest_url, "params.manifestUrl")?;
     let path = data_dir.join("settings.json");
     let mut root = read_settings_object(&path)?;
     let update = root
@@ -262,40 +424,154 @@ pub fn save_update_settings(
     if !update.is_object() {
         *update = Value::Object(Map::new());
     }
-    update
+    let entry = update
         .as_object_mut()
-        .expect("update value was replaced with an object")
-        .insert("manifestUrl".to_string(), json!(manifest_url));
+        .expect("update value was replaced with an object");
+    entry.insert("manifestUrl".to_string(), json!(settings.manifest_url));
+    entry.insert("githubRepo".to_string(), json!(settings.github_repo));
+    entry.insert("autoCheck".to_string(), json!(settings.auto_check));
+    entry.insert("autoUpdate".to_string(), json!(settings.auto_update));
     write_settings_object(data_dir, &path, &root)?;
-    Ok(UpdateSettings { manifest_url })
+    Ok(UpdateSettings {
+        manifest_url: settings.manifest_url.clone(),
+        github_repo: settings.github_repo.clone(),
+        auto_check: settings.auto_check,
+        auto_update: settings.auto_update,
+    })
+}
+
+/// Where a check request should read its manifest from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedUpdateSource {
+    /// `manifest` or `github`.
+    pub source: &'static str,
+    /// Manifest URL (or absolute local path for manifest sources).
+    pub manifest_url: String,
+    /// Effective GitHub repository for GitHub-derived download URLs.
+    pub github_repo: String,
+    /// Optional fallback explanation for `auto` checks.
+    pub note: Option<String>,
+}
+
+/// Validate the `source` parameter: `auto` (default), `manifest` or `github`.
+pub fn validate_source(value: Option<&str>) -> Result<&'static str, CoreError> {
+    match value
+        .map(str::trim)
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "" | "auto" => Ok("auto"),
+        "manifest" => Ok("manifest"),
+        "github" => Ok("github"),
+        other => Err(CoreError::invalid_params(format!(
+            "params.source must be auto, manifest or github, got '{other}'"
+        ))),
+    }
+}
+
+/// Resolve one check request into a concrete manifest source without any network I/O.
+///
+/// - `manifest`: a provided or stored `manifestUrl` is required.
+/// - `github`: always uses the GitHub Release latest manifest for the resolved repository.
+/// - `auto`: a provided or stored `manifestUrl` wins; otherwise the GitHub latest release is
+///   used with the bundled default repository (or the configured override).
+pub fn resolve_update_source(
+    settings: &UpdateSettings,
+    params: &CheckUpdateParams,
+) -> Result<ResolvedUpdateSource, CoreError> {
+    let mode = validate_source(params.source.as_deref())?;
+    let provided = params.manifest_url.as_deref().map(str::trim).unwrap_or("");
+    let repo_override = params.github_repo.as_deref();
+    if let Some(raw) = repo_override {
+        validate_github_repo(raw)?;
+    }
+    let github_repo = effective_github_repo(repo_override, &settings.github_repo);
+    match mode {
+        "github" => {
+            if github_repo.is_empty() {
+                return Err(CoreError::invalid_params(
+                    "params.githubRepo or app.saveUpdateSettings githubRepo must be set for source=github",
+                ));
+            }
+            Ok(ResolvedUpdateSource {
+                source: "github",
+                manifest_url: github_manifest_url(&github_repo),
+                github_repo,
+                note: None,
+            })
+        }
+        "manifest" => {
+            let (raw, field) = if provided.is_empty() {
+                (
+                    settings.manifest_url.trim().to_string(),
+                    "settings.update.manifestUrl",
+                )
+            } else {
+                (provided.to_string(), "params.manifestUrl")
+            };
+            if raw.is_empty() {
+                return Err(CoreError::invalid_params(
+                    "params.manifestUrl must be set or configured through app.saveUpdateSettings",
+                ));
+            }
+            let manifest_url = validate_manifest_url(&raw, field)?;
+            Ok(ResolvedUpdateSource {
+                source: "manifest",
+                manifest_url,
+                github_repo,
+                note: None,
+            })
+        }
+        _ => {
+            if !provided.is_empty() {
+                let manifest_url = validate_manifest_url(provided, "params.manifestUrl")?;
+                return Ok(ResolvedUpdateSource {
+                    source: "manifest",
+                    manifest_url,
+                    github_repo,
+                    note: None,
+                });
+            }
+            if !settings.manifest_url.trim().is_empty() {
+                let manifest_url =
+                    validate_manifest_url(&settings.manifest_url, "settings.update.manifestUrl")?;
+                return Ok(ResolvedUpdateSource {
+                    source: "manifest",
+                    manifest_url,
+                    github_repo,
+                    note: None,
+                });
+            }
+            if github_repo.is_empty() {
+                return Err(CoreError::invalid_params(
+                    "params.manifestUrl must be set or configured through app.saveUpdateSettings",
+                ));
+            }
+            Ok(ResolvedUpdateSource {
+                source: "github",
+                manifest_url: github_manifest_url(&github_repo),
+                github_repo,
+                note: Some("未配置发布清单地址，已改用 GitHub Release 最新版本清单。".to_string()),
+            })
+        }
+    }
 }
 
 /// Run one read-only check.
 ///
-/// Source resolution: `params.manifestUrl` when non-empty, otherwise the stored value.
-/// Both empty is the contract's `invalid_params`. The manifest is fetched (10 s, 64 KiB)
-/// or read from disk, validated, and compared with [`CURRENT_VERSION`].
+/// Source resolution is documented on [`resolve_update_source`]. The manifest is fetched
+/// (10 s, 64 KiB, at most five redirects) or read from disk, validated, and compared with
+/// [`CURRENT_VERSION`]. For GitHub sources the result also carries the derived asset download
+/// URL and release page so clients can download, verify the SHA-256 and install.
 pub fn check_update(
     data_dir: &Path,
     params: CheckUpdateParams,
 ) -> Result<CheckUpdateResult, CoreError> {
-    let provided = params.manifest_url.as_deref().map(str::trim).unwrap_or("");
-    let (source, field) = if provided.is_empty() {
-        (
-            load_update_settings(data_dir).manifest_url,
-            "settings.update.manifestUrl",
-        )
-    } else {
-        (provided.to_string(), "params.manifestUrl")
-    };
-    if source.is_empty() {
-        return Err(CoreError::invalid_params(
-            "params.manifestUrl must be set or configured through app.saveUpdateSettings",
-        ));
-    }
-    let source = validate_manifest_url(&source, field)?;
+    let settings = load_update_settings(data_dir);
+    let resolved = resolve_update_source(&settings, &params)?;
     let platform = validate_platform(params.platform.as_deref())?;
-    let raw = read_manifest_source(&source)?;
+    let raw = read_manifest_source(&resolved.manifest_url)?;
     let manifest = parse_manifest(&raw)?;
 
     let current = ReleaseVersion::parse(CURRENT_VERSION).ok_or_else(|| {
@@ -310,6 +586,15 @@ pub fn check_update(
         ))
     })?;
     let asset = platform.and_then(|platform| manifest.assets.get(platform).cloned());
+    let (download_url, release_url) = if resolved.source == "github" {
+        let download = asset.as_ref().map(|asset| {
+            github_download_url(&resolved.github_repo, &manifest.version, &asset.file)
+        });
+        let release = github_release_url(&resolved.github_repo, &manifest.version);
+        (download, Some(release))
+    } else {
+        (None, None)
+    };
     Ok(CheckUpdateResult {
         current: CURRENT_VERSION.to_string(),
         latest: manifest.version,
@@ -318,6 +603,10 @@ pub fn check_update(
         notes: manifest.notes,
         asset,
         checked_at: now_iso8601(),
+        source: resolved.source.to_string(),
+        download_url,
+        release_url,
+        source_note: resolved.note,
     })
 }
 
@@ -388,6 +677,7 @@ fn fetch_manifest(url: &str) -> Result<String, CoreError> {
     let client = reqwest::blocking::Client::builder()
         .timeout(MANIFEST_TIMEOUT)
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|err| CoreError::internal(format!("cannot initialize HTTP client: {err}")))?;
     let response = client

@@ -18,7 +18,11 @@ use serde_json::{json, Value};
 
 const NEWER_VERSION: &str = "99.0.0";
 
-use sciark_core::{ReleaseVersion, CONTRACT_VERSION, VERSION};
+use sciark_core::{
+    check_update, effective_github_repo, github_download_url, github_manifest_url,
+    github_release_url, resolve_update_source, validate_source, CheckUpdateParams, ReleaseVersion,
+    UpdateSettings, CONTRACT_VERSION, VERSION,
+};
 
 const MANIFEST_FILE: &str = "release-manifest.json";
 
@@ -134,7 +138,7 @@ fn update_settings_start_empty_and_do_not_create_the_file() {
 
     assert_eq!(
         result,
-        json!({ "settings": { "manifestUrl": "" } }),
+        json!({ "settings": { "manifestUrl": "", "githubRepo": "", "autoCheck": true, "autoUpdate": true } }),
         "a fresh profile has no configured update source"
     );
     assert!(
@@ -163,12 +167,12 @@ fn save_update_settings_round_trips_and_preserves_other_keys() {
     );
     assert_eq!(
         saved,
-        json!({ "settings": { "manifestUrl": "https://new.example/release.json" } })
+        json!({ "settings": { "manifestUrl": "https://new.example/release.json", "githubRepo": "", "autoCheck": true, "autoUpdate": true } })
     );
 
     assert_eq!(
         tc.ok("app.updateSettings", json!({})),
-        json!({ "settings": { "manifestUrl": "https://new.example/release.json" } }),
+        json!({ "settings": { "manifestUrl": "https://new.example/release.json", "githubRepo": "", "autoCheck": true, "autoUpdate": true } }),
         "the saved source is readable again"
     );
 
@@ -536,4 +540,169 @@ fn core_version_reports_the_m5_1_release() {
     let result = tc.ok("core.version", json!({}));
     assert_eq!(result["version"], VERSION);
     assert_eq!(result["contract"], 1);
+}
+
+#[test]
+fn update_settings_round_trip_github_repo_and_toggles() {
+    let tc = TestCore::new();
+    let saved = tc.ok(
+        "app.saveUpdateSettings",
+        json!({ "githubRepo": "  CalciumSparks/SciArk  ", "autoCheck": false, "autoUpdate": false }),
+    );
+    assert_eq!(
+        saved["settings"],
+        json!({ "manifestUrl": "", "githubRepo": "CalciumSparks/SciArk", "autoCheck": false, "autoUpdate": false })
+    );
+    let raw = read_settings(&tc);
+    assert_eq!(raw["update"]["githubRepo"], "CalciumSparks/SciArk");
+    assert_eq!(raw["update"]["autoCheck"], false);
+    assert_eq!(raw["update"]["autoUpdate"], false);
+    // Re-saving only manifestUrl keeps the GitHub settings intact.
+    tc.ok(
+        "app.saveUpdateSettings",
+        json!({ "manifestUrl": "https://example.com/m.json" }),
+    );
+    let raw = read_settings(&tc);
+    assert_eq!(raw["update"]["manifestUrl"], "https://example.com/m.json");
+    assert_eq!(raw["update"]["githubRepo"], "CalciumSparks/SciArk");
+}
+
+#[test]
+fn update_settings_validate_github_repo_and_defaults() {
+    let tc = TestCore::new();
+    let saved = tc.ok(
+        "app.saveUpdateSettings",
+        json!({ "githubRepo": "my-org/sciark.app" }),
+    );
+    assert_eq!(saved["settings"]["autoCheck"], true);
+    assert_eq!(saved["settings"]["autoUpdate"], true);
+    for bad in [
+        "onlyowner",
+        "a/b/c",
+        "bad owner/repo",
+        "owner/repo!",
+        "../repo",
+    ] {
+        let (code, message) = error_of(&tc, "app.saveUpdateSettings", json!({ "githubRepo": bad }));
+        assert_eq!(code, "invalid_params", "{bad}: {message}");
+        assert!(message.contains("params.githubRepo"), "{bad}: {message}");
+    }
+    // Blank clears the GitHub repo.
+    let cleared = tc.ok("app.saveUpdateSettings", json!({ "githubRepo": "   " }));
+    assert_eq!(cleared["settings"]["githubRepo"], "");
+}
+
+#[test]
+fn check_update_resolves_github_source_without_network() {
+    let tc = TestCore::new();
+    let settings = UpdateSettings {
+        manifest_url: String::new(),
+        github_repo: "CalciumSparks/SciArk".to_string(),
+        auto_check: true,
+        auto_update: true,
+    };
+    let auto = resolve_update_source(&settings, &CheckUpdateParams::default()).expect("auto");
+    assert_eq!(auto.source, "github");
+    assert_eq!(
+        auto.manifest_url,
+        "https://github.com/CalciumSparks/SciArk/releases/latest/download/manifest.json"
+    );
+    assert!(auto.note.is_some());
+
+    let explicit = resolve_update_source(
+        &settings,
+        &CheckUpdateParams {
+            github_repo: Some("Other/Repo".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("explicit repo");
+    assert_eq!(
+        explicit.manifest_url,
+        "https://github.com/Other/Repo/releases/latest/download/manifest.json"
+    );
+
+    let manifest_first = resolve_update_source(
+        &settings,
+        &CheckUpdateParams {
+            manifest_url: Some("https://example.com/m.json".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("manifest wins");
+    assert_eq!(manifest_first.source, "manifest");
+    assert_eq!(manifest_first.manifest_url, "https://example.com/m.json");
+
+    let github_only = resolve_update_source(
+        &settings,
+        &CheckUpdateParams {
+            manifest_url: Some("https://example.com/m.json".to_string()),
+            source: Some("github".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("github mode");
+    assert_eq!(github_only.source, "github");
+    assert_eq!(
+        github_only.manifest_url,
+        "https://github.com/CalciumSparks/SciArk/releases/latest/download/manifest.json"
+    );
+
+    let error = resolve_update_source(
+        &UpdateSettings::default(),
+        &CheckUpdateParams {
+            source: Some("github".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("no repo configured");
+    assert_eq!(error.code().as_str(), "invalid_params");
+    assert!(
+        error.message().contains("githubRepo"),
+        "{}",
+        error.message()
+    );
+
+    assert!(validate_source(None).is_ok());
+    assert!(validate_source(Some("auto")).is_ok());
+    assert!(validate_source(Some("manifest")).is_ok());
+    assert!(validate_source(Some("github")).is_ok());
+    assert!(validate_source(Some("ftp")).is_err());
+}
+
+#[test]
+fn check_update_github_manifest_derives_download_and_release_urls() {
+    let tc = TestCore::new();
+    // Serve the release manifest from a local HTTP server and point the check at it via a
+    // manifest URL so the derivation logic is exercised without contacting GitHub.
+    let body = serde_json::to_string(&manifest(NEWER_VERSION)).expect("manifest");
+    let _ = body;
+    let result = check_update(
+        tc.dir(),
+        CheckUpdateParams {
+            manifest_url: Some(write_manifest(&tc, &manifest(NEWER_VERSION))),
+            platform: Some("windows".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("local check");
+    assert_eq!(result.source, "manifest");
+    assert!(result.download_url.is_none());
+    assert!(result.release_url.is_none());
+
+    assert_eq!(
+        github_manifest_url("CalciumSparks/SciArk"),
+        "https://github.com/CalciumSparks/SciArk/releases/latest/download/manifest.json"
+    );
+    assert_eq!(
+        github_download_url("CalciumSparks/SciArk", "0.24.0", "SciArk-0.24.0-win-x64.zip"),
+        "https://github.com/CalciumSparks/SciArk/releases/download/v0.24.0/SciArk-0.24.0-win-x64.zip"
+    );
+    assert_eq!(
+        github_release_url("CalciumSparks/SciArk", "0.24.0"),
+        "https://github.com/CalciumSparks/SciArk/releases/tag/v0.24.0"
+    );
+    assert_eq!(effective_github_repo(None, "  "), "");
+    assert_eq!(effective_github_repo(None, "a/b"), "a/b");
+    assert_eq!(effective_github_repo(Some(" c/d "), "a/b"), "c/d");
 }

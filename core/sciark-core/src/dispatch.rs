@@ -487,8 +487,9 @@ impl Core {
                             "invalid app.saveUpdateSettings params: {err}"
                         ))
                     })?;
-                let manifest_url = update::validate_save_update_settings(input)?;
-                let saved = update::save_update_settings(&self.paths.data_dir, &manifest_url)?;
+                let current = update::load_update_settings(&self.paths.data_dir);
+                let settings = update::validate_save_update_settings(&current, input)?;
+                let saved = update::save_update_settings(&self.paths.data_dir, &settings)?;
                 Ok(json!({ "settings": saved }))
             }
             "app.checkUpdate" => {
