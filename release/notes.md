@@ -1,10 +1,10 @@
 SciArk 0.24.0 — GitHub Release 自动更新、MCP 接口与项目文件夹
 
 - 版本统一 0.24.0（core / Windows / Android，Android versionCode 12）。
-- 从 GitHub Release 检查更新与自动更新：核心 `app.updateSettings` / `app.saveUpdateSettings` 新增 `githubRepo`（owner/repo，客户端默认提示 `CalciumSparks/SciArk`）、`autoCheck`、`autoUpdate`；`app.checkUpdate` 新增 `source`（auto/manifest/github）、`refresh`、`githubRepo`，结果新增 `source`、`downloadUrl`、`releaseUrl`、`sourceNote`。已配置清单地址优先，否则从 `releases/latest/download/manifest.json` 读取并派生版本化资产地址；核心仍只读清单，不下载不安装。
-- 自动更新流程（双端）：启动时按 `autoCheck` 自动检查一次；`autoUpdate` 开启且发现新版本 GitHub 资产时后台流式下载到临时 `.part`，按发布清单字节数与 SHA-256 校验通过后才转正；失败删除临时文件并保留当前版本。Windows 将已校验 zip 安全解压到 `%LOCALAPPDATA%\SciArk\updates\<version>\app`（校验路径不越界与关键文件齐全），用户确认「安装并重启」后启动新版本并退出当前进程；Android 将已校验 APK 存入应用缓存并通过 FileProvider 调用系统安装器（需用户允许安装未知应用），不静默安装。启动页与模型与隐私页提供来源设置、检查、下载进度、安装与打开发布页。
-- MCP 接口（AI Agent）：新增 `sciark-mcp`（Rust 工作区成员 `core/sciark-mcp`），支持 stdio 与本地 Streamable HTTP（`--http 127.0.0.1:8765`）、`--read-only`、`--data-dir`/`--db`。提供 39 个工具（27 只读 + 12 写入：项目、检索、段落、证据卡、断言、复核、文档 CAS、AI 建议收件箱、AI 任务 prepare/verify 等）、资源和提示；全部经共享核心 JSON RPC 执行，核心仍是唯一 SQLite 写入者，不保存密钥、不调用模型、不绕过登录/付费墙。
-- 「发现」收入反馈修复：Windows/Android 点击「收入课题」后在结果列表旁显示明确的进行中/成功（已收入 N 篇、跳过 M 篇重复、当前课题文献库共 X 篇）/失败提示；已收入条目的按钮变为「已收入课题 ✓」并禁用，文献库计数与列表即时刷新。Android 同时保留共用 Snackbar 提示。
-- 项目文件夹：`ProjectSummary` 新增 `workspaceDir`（项目导出/附件/任务产物目录，默认 `<dataDir>/projects/<id>`）；`projects.create` 接受可选绝对 `workspaceDir`（校验并创建目录，相对路径拒绝），`projects.update` 可移动（旧文件不搬移）或用空串恢复默认。Windows 新建课题表单与案头支持选择/编辑/打开/恢复默认文件夹，启动页项目卡片与工作区左侧栏显示文件夹，并明确显示数据目录（`sciark.db`/`settings.json` 所在位置）；Android 新建课题、启动页数据目录与文件夹行、案头项目档案支持填写绝对路径或留空默认，并显示数据目录。
-- 验证：Rust fmt/clippy/test 全通过（含 `sciark-mcp` 18 项、`project_workspace` 5 项）；Windows 解决方案 0 警告 0 错误，NativeCore Probe 对 0.24.0 核心通过；Android JUnit 测试（497 项）与 release APK 构建通过；`node scripts/campus-fixtures.mjs` 31/31 适配器 + 9/9 行为用例通过；`release/manifest.json` 与 `CHECKSUMS.txt` 由 CI 生成并校验。
-- 边界：未配置 Windows 代码签名/Android 发布签名时产物保持未签名；校园夹具仍为合成 DOM 回归；自动更新只安装校验通过的官方 Release 资产且始终需要用户确认。
+- GitHub Release 检查更新与自动更新：`app.updateSettings`/`app.saveUpdateSettings` 新增 `githubRepo`（默认提示 `CalciumSparks/SciArk`）、`autoCheck`、`autoUpdate`；`app.checkUpdate` 新增 `source`（auto/manifest/github）、`refresh`、`githubRepo`，返回 `source`、`downloadUrl`、`releaseUrl`、`sourceNote`。核心仍只读清单、不下载不安装。
+- 双端自动更新：启动时按 `autoCheck` 自动检查一次；`autoUpdate` 开启且发现 GitHub 新版本资产时后台下载到 `.part`，仅当字节数与 SHA-256 与清单一致才保留，失败删除并保留当前版本。Windows 校验 zip 路径与关键文件后解压到 `%LOCALAPPDATA%\SciArk\updates\<version>\app`，用户确认后启动新版本并退出；Android 将已校验 APK 存入应用缓存，经 FileProvider 交给系统安装器（需允许安装未知应用），不静默安装。
+- MCP 接口（`core/sciark-mcp`）：stdio 与本地 Streamable HTTP（`--http 127.0.0.1:8765`）、`--read-only`、`--data-dir`/`--db`；39 个工具（27 只读 + 12 写入）、资源与提示全部经共享核心 JSON RPC 执行；核心仍是唯一 SQLite 写入者，不保存密钥、不调用模型、不绕过登录/付费墙。文档见 `docs/MCP.md`。
+- 「发现」收入反馈：Windows/Android 点击「收入课题」后在结果列表旁显示进行中/成功（已收入 N 篇、跳过 M 篇重复、当前文献库共 X 篇）/失败提示；已收入条目按钮变为「已收入课题 ✓」并同步刷新文献库计数与列表。
+- 项目文件夹：`ProjectSummary.workspaceDir`（默认 `<dataDir>/projects/<id>`）；`projects.create` 接受可选绝对 `workspaceDir` 并创建目录，`projects.update` 可移动（旧文件不搬移）或空串恢复默认。Windows 新建课题与案头可选择/编辑/打开/恢复默认文件夹，启动页卡片与工作区侧栏显示文件夹及数据目录；Android 新建课题、启动页与案头支持填写绝对路径或留空默认，并展示数据目录（`sciark.db`/`settings.json` 位置）。
+- 验证：Rust fmt/clippy/test 全通过（含 `sciark-mcp` 18 项、`project_workspace` 5 项）；Windows 构建 0 警告 0 错误、NativeCore Probe 396/396；Android 497 项 JUnit 测试与 release APK 构建通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。
+- 边界：未配置签名时 Windows/Android 产物保持未签名；校园夹具为合成 DOM 回归；自动更新仅安装校验通过的官方资产且需用户确认。
