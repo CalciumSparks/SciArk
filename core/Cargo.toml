@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["sciark-core", "sciark-cli", "sciark-jni"]
-# `cargo build`/`cargo test` at the workspace root build the cross-platform core and its
-# CLI harness. The JNI crate is built explicitly by the Android client (`-p sciark-jni`).
-default-members = ["sciark-core", "sciark-cli"]
+members = ["sciark-core", "sciark-cli", "sciark-jni", "sciark-mcp"]
+# `cargo build`/`cargo test` at the workspace root build the cross-platform core, its
+# CLI harness and the MCP server. The JNI crate is built explicitly by the Android client
+# (`-p sciark-jni`).
+default-members = ["sciark-core", "sciark-cli", "sciark-mcp"]
 
 [workspace.package]
 version = "0.23.0"

@@ -2222,3 +2222,30 @@ except by additive fields and new read/report methods.
 
 The review/testing reference for campus fixtures is `platforms/shared/CAMPUS-CALIBRATION.md`
 and `node scripts/campus-fixtures.mjs`.
+
+
+## MCP adapter (`sciark-mcp`)
+
+`sciark-mcp` (crate `core/sciark-mcp`) is an optional Model Context Protocol server that lets AI
+agents call this contract. It is a transport adapter over the same JSON core methods: it adds
+**no** core RPCs, **no** storage and **no** schema changes, and dispatches every tool call through
+`Core::dispatch` (the core remains the sole SQLite writer and validator).
+
+- Transports: stdio (newline-delimited JSON-RPC 2.0, diagnostics on stderr only) and an optional
+  local Streamable-HTTP-style `POST /mcp` endpoint (`--http 127.0.0.1:8765`, plus `GET /health`).
+- Protocol: MCP `2025-06-18` (also negotiates `2025-03-26` and `2024-11-05`); tools, resources
+  (`sciark://core/status`, `sciark://projects`, `sciark://guide`), empty prompts list, ping and
+  notifications.
+- Tool calls reuse existing methods only (`projects.*`, `papers.list/import`, `literature.search`,
+  `search.query`, `document.get/apply`, `evidence.*`, `claims.*`, `review.run/decide`,
+  `editor.diagnostics/createSuggestion/decide`, `ai.tasks.*`, `ai.verify`, `app.checkUpdate`,
+  `discover.reports.*`, `analysis.*`, `index.status`, `longform.get/progress`, `trace.timeline`,
+  `connector.registry`, `fulltext.capabilities`, `campus.calibration`). Core `ok:false` responses
+  become MCP tool results with `isError: true` carrying `{ "ok": false, "error": { code, message,
+  data? } }`; invalid tool arguments are reported as corrective `参数错误` tool results; unknown
+  tools or methods are JSON-RPC `-32602`/`-32601`.
+- `editor.createSuggestion` through MCP defaults `source` to `"ai"`, so the existing fidelity
+  guard applies to agent-proposed paragraph edits.
+- `--read-only` hides and refuses every write tool. The adapter performs no model calls, stores
+  no keys, and exposes no `ai.usage.*`, `ai.budget.*`, `models.profiles.*`, `lan.*` or `vcs.*`
+  methods. See `docs/MCP.md`.

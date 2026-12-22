@@ -1186,6 +1186,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sciark-mcp"
+version = "0.23.0"
+dependencies = [
+ "sciark-core",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

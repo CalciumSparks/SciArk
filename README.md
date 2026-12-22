@@ -61,7 +61,7 @@ Rust 核心（core/sciark-core）
 
 | 目录 | 内容 |
 | --- | --- |
-| `core/` | Rust workspace：`sciark-core`（JSON 分发、SQLite、C ABI、JNI）、`sciark-cli`、`sciark-jni` |
+| `core/` | Rust workspace：`sciark-core`（JSON 分发、SQLite、C ABI、JNI）、`sciark-cli`、`sciark-jni`、`sciark-mcp`（MCP 服务） |
 | `platforms/windows/` | WinUI 3 + Windows App SDK 客户端；主入口 `ResearchDeskPage`，兼容旧页面保留但不再作为主流程 |
 | `platforms/android/` | Kotlin + Jetpack Compose 伴侣；主入口 `ui/companion` |
 | `platforms/shared/` | 共享校园页面桥 `campus-page.js`、图标源、协议样例与校园夹具 |
@@ -109,6 +109,23 @@ cd core
 cargo build --release --locked -p sciark-core --target x86_64-pc-windows-gnu
 # 将 sciark_core.dll 复制到 platforms/windows/SciArk.WinUI/
 ```
+
+### AI Agent 接口（MCP）
+
+`core/sciark-mcp` 提供 Model Context Protocol 服务 `sciark-mcp`，让 Claude Code、Claude Desktop、Cursor、Codex 等智能体通过同一 Rust 核心读写本地课题库（核心仍是唯一 SQLite 写入者；不调用模型、不保存密钥、不绕过校园登录/付费墙）：
+
+```bash
+cd core
+cargo build --release -p sciark-mcp
+# stdio（默认）：
+./target/release/sciark-mcp --data-dir /abs/path/to/sciark-data
+# 只读模式 / 本地 HTTP：
+./target/release/sciark-mcp --read-only --data-dir /abs/path/to/sciark-data
+./target/release/sciark-mcp --http 127.0.0.1:8765 --data-dir /abs/path/to/sciark-data
+claude mcp add sciark -- /abs/path/to/sciark-mcp --data-dir /abs/path/to/sciark-data
+```
+
+工具、资源、配置示例与安全边界详见 [`docs/MCP.md`](docs/MCP.md)。
 
 ### Windows
 
@@ -167,6 +184,7 @@ node scripts/release-manifest.mjs --check
 - [隐私与数据边界](docs/PRIVACY.md)
 - [数据源与校园网平台](docs/reference/data-sources.md)
 - [线协议 native-core-v1](protocol/native-core-v1.md)
+- [MCP 服务（AI Agent 接口）](docs/MCP.md)
 - [开发环境与交叉编译](docs/DEV-SETUP.md)
 - [界面与交互设计规范（Meridian）](docs/design/UI-REDESIGN.md)
 - [开发路线图 RoadMap](docs/ROADMAP-VNEXT.md)
