@@ -90,6 +90,10 @@ import com.sciark.android.data.VcsEvent
 import com.sciark.android.data.VcsStatus
 import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectFileImport
+import com.sciark.android.data.ReleaseAsset
+import com.sciark.android.data.UpdateDownloadException
+import com.sciark.android.data.UpdateDownloadRules
+import com.sciark.android.data.UpdateDownloader
 import com.sciark.android.data.UpdateRules
 import com.sciark.android.BuildConfig
 import com.sciark.android.data.LanAndroidStores
@@ -186,6 +190,10 @@ class AppViewModel(
     private val lanStores: LanAndroidStores? = null,
     private val lanClient: LanPeerClient = LanPeerClient(),
     private val lanTransport: LanUdpTransport = AndroidLanUdpTransport(),
+    /** 0.24：更新包下载器；可注入以便测试。 */
+    private val updateDownloader: UpdateDownloader = UpdateDownloader(),
+    /** 0.24：应用私有缓存目录（applicationContext.cacheDir），用于暂存已校验的更新包；为空时（单测/预览）不提供下载。 */
+    private val updateCacheDir: File? = null,
 ) : ViewModel() {
 
     /**
@@ -2373,7 +2381,10 @@ class AppViewModel(
         }
     }
 
-    // ---- M5.1 更新检查：只读发布清单，不下载、不安装 ----
+    // ---- M5.1 / 0.24 更新：检查由内核完成；下载、SHA-256 校验与安装交给客户端 ----
+
+    private var updateCheckToken: Int = 0
+    private var updateDownloadToken: Int = 0
 
     fun loadUpdateSettings() {
         _state.value = _state.value.copy(
@@ -2383,21 +2394,42 @@ class AppViewModel(
                 missingCore = false,
                 saveError = null,
                 saveNotice = null,
+                settingsError = null,
             ),
         )
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) { repository.updateSettings() }
             }.onSuccess { settings ->
+                val repo = UpdateRules.normalizeGithubRepo(settings.githubRepo)
                 _state.value = _state.value.copy(
                     update = _state.value.update.copy(
                         loading = false,
                         storedUrl = settings.manifestUrl,
                         draft = settings.manifestUrl,
+                        githubRepo = repo,
+                        githubRepoDraft = repo.ifEmpty { UpdateRules.DEFAULT_GITHUB_REPO },
+                        autoCheck = settings.autoCheck,
+                        autoUpdate = settings.autoUpdate,
+                        settingsDirty = false,
                         loadError = null,
                         missingCore = false,
+                        autoCheckNote = null,
                     ),
                 )
+                val current = _state.value.update
+                if (settings.autoCheck && !current.autoChecked) {
+                    val hasManifest = UpdateRules.normalizeManifestUrl(current.storedUrl).isNotEmpty()
+                    val effectiveRepo = UpdateRules.normalizeGithubRepo(
+                        current.githubRepo.ifEmpty { current.githubRepoDraft },
+                    )
+                    _state.value = _state.value.copy(
+                        update = _state.value.update.copy(autoChecked = true),
+                    )
+                    if (hasManifest || effectiveRepo.isNotEmpty()) {
+                        checkUpdateInternal(automatic = true)
+                    }
+                }
             }.onFailure { failure ->
                 val missing = (failure as? CoreException)
                     ?.let { CoreAvailability.isMissing(it.code) }
@@ -2417,40 +2449,105 @@ class AppViewModel(
         _state.value = _state.value.copy(
             update = _state.value.update.copy(
                 draft = value,
+                settingsDirty = true,
                 saveError = null,
                 saveNotice = null,
+                settingsError = null,
                 checkError = null,
+            ),
+        )
+    }
+
+    fun editUpdateGithubRepo(value: String) {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(
+                githubRepoDraft = value,
+                settingsDirty = true,
+                saveError = null,
+                saveNotice = null,
+                settingsError = null,
+                checkError = null,
+            ),
+        )
+    }
+
+    fun setAutoCheck(value: Boolean) {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(
+                autoCheck = value,
+                settingsDirty = true,
+                settingsError = null,
+            ),
+        )
+    }
+
+    fun setAutoUpdate(value: Boolean) {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(
+                autoUpdate = value,
+                settingsDirty = true,
+                settingsError = null,
             ),
         )
     }
 
     fun saveUpdateSettings() {
         val update = _state.value.update
-        if (update.saving) return
-        val problem = UpdateRules.validateManifestUrl(update.draft)
-        if (problem != null) {
+        if (update.saving || update.savingSettings) return
+        val urlProblem = UpdateRules.validateManifestUrl(update.draft)
+        if (urlProblem != null) {
             _state.value = _state.value.copy(
-                update = update.copy(saveError = problem, saveNotice = null),
+                update = update.copy(saveError = urlProblem, settingsError = urlProblem, saveNotice = null),
+            )
+            return
+        }
+        val repoProblem = UpdateRules.validateGithubRepo(update.githubRepoDraft)
+        if (repoProblem != null) {
+            _state.value = _state.value.copy(
+                update = update.copy(saveError = repoProblem, settingsError = repoProblem, saveNotice = null),
             )
             return
         }
         val url = UpdateRules.normalizeManifestUrl(update.draft)
+        val repo = UpdateRules.normalizeGithubRepo(update.githubRepoDraft)
         _state.value = _state.value.copy(
-            update = update.copy(saving = true, saveError = null, saveNotice = null),
+            update = update.copy(
+                saving = true,
+                savingSettings = true,
+                saveError = null,
+                settingsError = null,
+                saveNotice = null,
+            ),
         )
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { repository.saveUpdateSettings(url) }
+                withContext(Dispatchers.IO) {
+                    repository.saveUpdateSettings(
+                        manifestUrl = url,
+                        githubRepo = repo,
+                        autoCheck = update.autoCheck,
+                        autoUpdate = update.autoUpdate,
+                    )
+                }
             }.onSuccess { saved ->
+                val savedRepo = UpdateRules.normalizeGithubRepo(saved.githubRepo)
                 _state.value = _state.value.copy(
                     update = _state.value.update.copy(
                         saving = false,
+                        savingSettings = false,
                         storedUrl = saved.manifestUrl,
                         draft = saved.manifestUrl,
-                        saveNotice = if (saved.manifestUrl.isBlank()) {
-                            "已清除发布清单地址。"
-                        } else {
-                            "已保存发布清单地址。"
+                        githubRepo = savedRepo,
+                        githubRepoDraft = savedRepo,
+                        autoCheck = saved.autoCheck,
+                        autoUpdate = saved.autoUpdate,
+                        settingsDirty = false,
+                        settingsError = null,
+                        saveError = null,
+                        saveNotice = when {
+                            saved.manifestUrl.isNotBlank() -> "已保存更新设置（使用发布清单地址）。"
+                            savedRepo.isNotBlank() -> "已保存更新设置（使用 GitHub Release：${UpdateRules.githubRepoLabel(savedRepo)}）。"
+                            else -> "已清除发布清单地址与 GitHub 仓库。"
                         },
                     ),
                 )
@@ -2458,7 +2555,9 @@ class AppViewModel(
                 _state.value = _state.value.copy(
                     update = _state.value.update.copy(
                         saving = false,
-                        saveError = UpdateRules.describeFailure("保存发布清单地址", failure),
+                        savingSettings = false,
+                        saveError = UpdateRules.describeFailure("保存更新设置", failure),
+                        settingsError = UpdateRules.describeFailure("保存更新设置", failure),
                     ),
                 )
             }
@@ -2467,47 +2566,314 @@ class AppViewModel(
 
     /**
      * 检查更新。地址优先用输入框里的（未保存也能检查），否则用已保存地址；
-     * 两者都为空时只在本地提示，不发起调用。
+     * GitHub 仓库同理（输入框里的非空仓库覆盖已保存仓库）。两者都为空时只在本地提示。
      */
     fun checkUpdate() {
+        checkUpdateInternal(automatic = false)
+    }
+
+    private fun checkUpdateInternal(automatic: Boolean) {
         val update = _state.value.update
         if (update.checking) return
         val typed = UpdateRules.normalizeManifestUrl(update.draft)
         val url = typed.ifEmpty { UpdateRules.normalizeManifestUrl(update.storedUrl) }
-        if (url.isEmpty()) {
+        val typedRepo = UpdateRules.normalizeGithubRepo(update.githubRepoDraft)
+        val storedRepo = UpdateRules.normalizeGithubRepo(update.githubRepo)
+        // 仓库优先用输入框里的（加载时若未保存仓库会预填内置默认仓库），否则用已保存仓库。
+        val repoOverride = typedRepo.ifEmpty { storedRepo }
+        if (url.isEmpty() && repoOverride.isNullOrBlank()) {
+            val message = "先填写发布清单地址或 GitHub 仓库（owner/repo），或先保存一项设置。"
             _state.value = _state.value.copy(
-                update = update.copy(checkError = "先填写发布清单地址，或先保存一个地址。"),
+                update = update.copy(
+                    checking = false,
+                    checkError = if (automatic) null else message,
+                    autoCheckNote = if (automatic) "自动检查更新未完成：$message" else null,
+                    lastCheckAutomatic = automatic,
+                ),
             )
             return
         }
-        val problem = UpdateRules.validateManifestUrl(url)
+        val problem = if (url.isNotEmpty()) UpdateRules.validateManifestUrl(url) else null
         if (problem != null) {
-            _state.value = _state.value.copy(update = update.copy(checkError = problem))
+            _state.value = _state.value.copy(
+                update = update.copy(
+                    checking = false,
+                    checkError = if (automatic) null else problem,
+                    autoCheckNote = if (automatic) "自动检查更新未完成：$problem" else null,
+                    lastCheckAutomatic = automatic,
+                ),
+            )
             return
         }
+        val repoProblem = repoOverride?.let { UpdateRules.validateGithubRepo(it) }
+        if (repoProblem != null) {
+            _state.value = _state.value.copy(
+                update = update.copy(
+                    checking = false,
+                    checkError = if (automatic) null else repoProblem,
+                    autoCheckNote = if (automatic) "自动检查更新未完成：$repoProblem" else null,
+                    lastCheckAutomatic = automatic,
+                ),
+            )
+            return
+        }
+        val token = ++updateCheckToken
         _state.value = _state.value.copy(
-            update = update.copy(checking = true, checkError = null),
+            update = update.copy(
+                checking = true,
+                checkError = null,
+                autoCheckNote = if (automatic) null else update.autoCheckNote,
+                lastCheckAutomatic = automatic,
+                installNotice = null,
+            ),
         )
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { repository.checkUpdate(url) }
+                withContext(Dispatchers.IO) {
+                    repository.checkUpdate(
+                        manifestUrl = url,
+                        platform = UpdateRules.PLATFORM_ANDROID,
+                        source = "auto",
+                        refresh = false,
+                        githubRepo = repoOverride?.takeIf { it.isNotBlank() },
+                    )
+                }
             }.onSuccess { result ->
+                if (token != updateCheckToken) return@onSuccess
                 _state.value = _state.value.copy(
                     update = _state.value.update.copy(
                         checking = false,
                         result = result,
                         checkError = null,
+                        autoCheckNote = if (automatic && !result.available) {
+                            "已自动检查更新：当前已是最新（${result.current.ifBlank { "未知版本" }}）。"
+                        } else {
+                            null
+                        },
+                        lastCheckAutomatic = automatic,
                     ),
                 )
+                val latest = _state.value.update
+                if (latest.result?.available == true &&
+                    latest.result.asset != null &&
+                    latest.autoUpdate &&
+                    latest.result.source == "github" &&
+                    !latest.result.downloadUrl.isNullOrBlank()
+                ) {
+                    downloadUpdate(installAfter = false)
+                }
             }.onFailure { failure ->
+                if (token != updateCheckToken) return@onFailure
+                val message = UpdateRules.describeFailure("检查更新", failure)
                 _state.value = _state.value.copy(
                     update = _state.value.update.copy(
                         checking = false,
-                        checkError = UpdateRules.describeFailure("检查更新", failure),
+                        checkError = if (automatic) null else message,
+                        autoCheckNote = if (automatic) "自动检查更新未完成：$message" else null,
+                        lastCheckAutomatic = automatic,
                     ),
                 )
             }
         }
+    }
+
+    /** 已下载且校验通过的更新包是否与当前结果对应。 */
+    private fun currentDownloadMatches(target: File, asset: ReleaseAsset, sha: String, version: String): Boolean {
+        val update = _state.value.update
+        if (!target.isFile || target.length() != asset.bytes) return false
+        val digest = runCatching {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            target.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    md.update(buffer, 0, read)
+                }
+            }
+            md.digest().joinToString("") { java.lang.String.format(java.util.Locale.ROOT, "%02x", it.toInt() and 0xff) }
+        }.getOrNull()
+        return digest == sha && version.isNotBlank()
+    }
+
+    /**
+     * 下载更新包到应用缓存并校验大小与 SHA-256。
+     *
+     * @param installAfter 为 true 时只把状态标记为可安装并提示用户点「安装更新」；
+     *   真正的安装 Intent 由界面调用 [UpdateApkInstaller] 发起，ViewModel 不启动 Activity。
+     */
+    fun downloadUpdate(installAfter: Boolean = false) {
+        val update = _state.value.update
+        if (update.downloading) return
+        val result = update.result
+        if (result == null || !result.available) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "当前没有可下载的新版本。"),
+            )
+            return
+        }
+        val asset = result.asset
+        if (asset == null) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "发布清单没有提供 Android 更新包。"),
+            )
+            return
+        }
+        val url = result.downloadUrl?.trim().orEmpty()
+        if (url.isEmpty()) {
+            _state.value = _state.value.copy(
+                update = update.copy(
+                    downloadError = "该更新源没有提供直接下载地址（请启用 GitHub Release 更新，或打开发布页手动下载）。",
+                ),
+            )
+            return
+        }
+        val cacheRoot = updateCacheDir
+        if (cacheRoot == null) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "当前环境不支持下载更新。"),
+            )
+            return
+        }
+        val fileProblem = UpdateDownloadRules.validateAssetFileName(asset.file)
+        if (fileProblem != null) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "更新包文件名不合法：$fileProblem"),
+            )
+            return
+        }
+        val sha = UpdateDownloadRules.normalizeSha256(asset.sha256)
+        if (sha == null) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "发布清单的 SHA-256 格式无效，已拒绝下载。"),
+            )
+            return
+        }
+        if (asset.bytes !in 1L..UpdateDownloadRules.MAX_DOWNLOAD_BYTES) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "更新包大小超出允许范围（1 字节到 1 GB），已拒绝下载。"),
+            )
+            return
+        }
+        if (!UpdateDownloadRules.isAllowedDownloadUrl(url)) {
+            _state.value = _state.value.copy(
+                update = update.copy(downloadError = "更新包地址只允许 HTTPS（本地回环地址除外），已拒绝下载。"),
+            )
+            return
+        }
+        val dirName = UpdateDownloadRules.safeVersionDir(result.latest) ?: "unknown"
+        val target = File(cacheRoot, "updates/$dirName/${asset.file}")
+        val token = ++updateDownloadToken
+
+        if (currentDownloadMatches(target, asset, sha, result.latest)) {
+            _state.value = _state.value.copy(
+                update = update.copy(
+                    downloading = false,
+                    downloadedBytes = asset.bytes,
+                    downloadTotalBytes = asset.bytes,
+                    downloadedVersion = result.latest,
+                    downloadedPath = target.absolutePath,
+                    downloadError = null,
+                    installError = null,
+                    installNotice = "更新包 v${result.latest} 已下载并通过大小与 SHA-256 校验。",
+                ),
+            )
+            return
+        }
+
+        _state.value = _state.value.copy(
+            update = update.copy(
+                downloading = true,
+                downloadedBytes = 0L,
+                downloadTotalBytes = asset.bytes,
+                downloadedVersion = "",
+                downloadedPath = null,
+                downloadError = null,
+                installError = null,
+                installNotice = null,
+            ),
+        )
+        viewModelScope.launch {
+            runCatching {
+                updateDownloader.download(
+                    url = url,
+                    expectedBytes = asset.bytes,
+                    expectedSha256 = sha,
+                    target = target,
+                ) { done, total ->
+                    val current = _state.value
+                    if (token != updateDownloadToken || !current.update.downloading) return@download
+                    _state.value = current.copy(
+                        update = current.update.copy(
+                            downloadedBytes = done,
+                            downloadTotalBytes = if (total > 0L) total else asset.bytes,
+                        ),
+                    )
+                }
+            }.onSuccess { file ->
+                if (token != updateDownloadToken) return@onSuccess
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        downloading = false,
+                        downloadedBytes = asset.bytes,
+                        downloadTotalBytes = asset.bytes,
+                        downloadedVersion = result.latest,
+                        downloadedPath = file.absolutePath,
+                        downloadError = null,
+                        installNotice = if (installAfter) {
+                            "更新包 v${result.latest} 已下载并通过大小与 SHA-256 校验，请点击「安装更新」。"
+                        } else {
+                            "更新包 v${result.latest} 已下载并通过大小与 SHA-256 校验。"
+                        },
+                    ),
+                )
+            }.onFailure { failure ->
+                if (token != updateDownloadToken) return@onFailure
+                val message = when (failure) {
+                    is UpdateDownloadException -> failure.message ?: "更新包下载失败"
+                    is CancellationException -> throw failure
+                    else -> "更新包下载失败：${failure.message ?: failure::class.java.simpleName}"
+                }
+                _state.value = _state.value.copy(
+                    update = _state.value.update.copy(
+                        downloading = false,
+                        downloadedBytes = 0L,
+                        downloadedVersion = "",
+                        downloadedPath = null,
+                        downloadError = message,
+                        installNotice = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 界面启动系统安装器后，把结果（成功已交给系统 / 被系统拒绝）写回状态。 */
+    fun reportInstallOutcome(error: String? = null, notice: String? = null) {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(
+                installError = error,
+                installNotice = notice ?: _state.value.update.installNotice,
+            ),
+        )
+    }
+
+    fun dismissUpdateDownloadError() {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(downloadError = null),
+        )
+    }
+
+    fun dismissUpdateInstallError() {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(installError = null),
+        )
+    }
+
+    fun dismissUpdateAutoCheckNote() {
+        _state.value = _state.value.copy(
+            update = _state.value.update.copy(autoCheckNote = null),
+        )
     }
 
     /**

@@ -25,6 +25,8 @@ import com.sciark.android.ui.workspace.PdfCallbacks
 import com.sciark.android.ui.workspace.PdfShare
 import com.sciark.android.ui.workspace.RisCallbacks
 import com.sciark.android.ui.workspace.WorkspaceScreen
+import com.sciark.android.ui.workspace.showUpdateToast
+import com.sciark.android.ui.workspace.startUpdateInstall
 import com.sciark.android.ui.companion.CompanionRoute
 
 /**
@@ -92,6 +94,16 @@ fun SciArkApp(viewModel: AppViewModel = viewModel()) {
                 onOpen = viewModel::openProject,
                 onOpenFile = viewModel::openProjectFile,
                 onNew = viewModel::openNewProject,
+                update = state.update,
+                onUpdateCheck = viewModel::checkUpdate,
+                onUpdateDownload = { viewModel.downloadUpdate(installAfter = false) },
+                onUpdateInstall = {
+                    startUpdateInstall(
+                        context = context,
+                        viewModel = viewModel,
+                        onToast = { showUpdateToast(context, it) },
+                    )
+                },
             )
         }
         SnackbarHost(

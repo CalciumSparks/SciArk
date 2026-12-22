@@ -69,6 +69,10 @@ import com.sciark.android.ui.workspace.PdfAnnotationCallbacks
 import com.sciark.android.ui.workspace.PdfCallbacks
 import com.sciark.android.ui.workspace.PdfShare
 import com.sciark.android.ui.workspace.RisCallbacks
+import com.sciark.android.ui.workspace.UpdateCallbacks
+import com.sciark.android.ui.workspace.openReleasePage
+import com.sciark.android.ui.workspace.showUpdateToast
+import com.sciark.android.ui.workspace.startUpdateInstall
 
 /** Meridian icon per workflow space; MODELS uses the sliders utility icon. */
 val CompanionSpace.icon: ImageVector
@@ -124,6 +128,31 @@ fun CompanionRoute(appViewModel: AppViewModel) {
             appViewModel.replaceProject(updated)
         }
     }
+
+    val updateCallbacks = UpdateCallbacks(
+        onDraftChange = appViewModel::editUpdateUrl,
+        onGithubRepoChange = appViewModel::editUpdateGithubRepo,
+        onAutoCheckChange = appViewModel::setAutoCheck,
+        onAutoUpdateChange = appViewModel::setAutoUpdate,
+        onSave = appViewModel::saveUpdateSettings,
+        onCheck = appViewModel::checkUpdate,
+        onDownload = { appViewModel.downloadUpdate(installAfter = false) },
+        onInstall = {
+            startUpdateInstall(
+                context = context,
+                viewModel = appViewModel,
+                onToast = { showUpdateToast(context, it) },
+            )
+        },
+        onReload = appViewModel::loadUpdateSettings,
+        onDismissDownloadError = appViewModel::dismissUpdateDownloadError,
+        onDismissInstallError = appViewModel::dismissUpdateInstallError,
+        onDismissAutoCheckNote = appViewModel::dismissUpdateAutoCheckNote,
+        onOpenRelease = {
+            val url = appViewModel.state.value.update.result?.releaseUrl.orEmpty()
+            openReleasePage(context, url)?.let { showUpdateToast(context, it) }
+        },
+    )
 
     BackHandler {
         when {
@@ -253,6 +282,8 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onAiTest = appViewModel::testAiConnection,
                     coreLabel = appState.coreLabel,
                     dataDir = appState.dataDir,
+                    update = appState.update,
+                    updateCallbacks = updateCallbacks,
                 )
             }
             if (state.space == CompanionSpace.DESK ||

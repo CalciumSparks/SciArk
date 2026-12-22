@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
                     aiKeyStore = AiKeyStores.from(applicationContext),
                     // M4.3：配对 grant 密钥写入 Keystore；元数据只存 prefs（无 secret）。
                     lanStores = LanAndroidStores.from(applicationContext),
+                    // 0.24：更新包暂存在应用私有 cacheDir，校验后才交给系统安装器。
+                    updateCacheDir = applicationContext.cacheDir,
                 )
             }
         }

@@ -884,30 +884,53 @@ object CoreContract {
         put("limit", limit)
     }
 
-    /** M5.1 `app.saveUpdateSettings` 参数；manifestUrl 允许空串，表示未配置。 */
-    fun saveUpdateSettingsParams(manifestUrl: String): JsonObject =
-        json.encodeToJsonElement(
-            SaveUpdateSettingsParams.serializer(),
-            SaveUpdateSettingsParams(
-                manifestUrl = UpdateRules.normalizeManifestUrl(manifestUrl),
-            ),
-        ).jsonObject
+    /**
+     * M5.1 `app.saveUpdateSettings` 参数；manifestUrl 允许空串，表示未配置。
+     *
+     * 四个字段都可缺省：null 不进入 JSON，内核保留已保存的值；githubRepo 为空串表示
+     * 清除仓库，autoCheck / autoUpdate 只在非 null 时发送。
+     */
+    fun saveUpdateSettingsParams(
+        manifestUrl: String? = null,
+        githubRepo: String? = null,
+        autoCheck: Boolean? = null,
+        autoUpdate: Boolean? = null,
+    ): JsonObject = json.encodeToJsonElement(
+        SaveUpdateSettingsParams.serializer(),
+        SaveUpdateSettingsParams(
+            manifestUrl = manifestUrl?.let { UpdateRules.normalizeManifestUrl(it) },
+            githubRepo = githubRepo?.let { UpdateRules.normalizeGithubRepo(it) },
+            autoCheck = autoCheck,
+            autoUpdate = autoUpdate,
+        ),
+    ).jsonObject
 
     /**
      * M5.1 `app.checkUpdate` 参数：空的 manifestUrl / platform 不发送，交给内核
      * 使用已保存的地址或缺省行为（asset 为 null）。
+     *
+     * source 缺省（null）时由内核按 `auto` 处理；refresh 缺省时不发送；githubRepo
+     * 为本次检查覆盖已保存的仓库，空串不发送。
      */
     fun checkUpdateParams(
         manifestUrl: String,
         platform: String = UpdateRules.PLATFORM_ANDROID,
+        source: String? = null,
+        refresh: Boolean? = null,
+        githubRepo: String? = null,
     ): JsonObject {
         val url = UpdateRules.normalizeManifestUrl(manifestUrl)
         val target = UpdateRules.normalizePlatform(platform)
+        val mode = source?.trim()?.takeIf { it.isNotEmpty() }
+        val repo = githubRepo?.let { UpdateRules.normalizeGithubRepo(it) }?.takeIf { it.isNotEmpty() }
         return json.encodeToJsonElement(
             CheckUpdateParams.serializer(),
             CheckUpdateParams(
                 manifestUrl = url.takeIf { it.isNotEmpty() },
                 platform = target.takeIf { it.isNotEmpty() },
+                source = mode,
+                refresh = refresh,
+                githubRepo = repo,
             ),
         ).jsonObject
     }

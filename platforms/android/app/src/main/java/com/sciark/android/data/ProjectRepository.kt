@@ -478,33 +478,56 @@ class ProjectRepository(
         )
     }
 
-    // ── M5.1：发布清单与更新检查（只读；不下载、不安装） ──────────────────────
+    // ── M5.1 / 0.24：更新源设置与更新检查（检查只读；下载与安装由客户端完成） ──
 
-    /** M5.1：读取已保存的发布清单地址；空串表示未配置。 */
+    /** M5.1：读取已保存的更新设置；空串表示未配置。 */
     fun updateSettings(): UpdateSettings = call(
         method = "app.updateSettings",
         serializer = UpdateSettingsResult.serializer(),
     ).settings
 
-    /** M5.1：保存发布清单地址；空串表示清除。 */
-    fun saveUpdateSettings(manifestUrl: String): UpdateSettings = call(
+    /**
+     * M5.1 / 0.24：保存更新设置。空串清除 manifestUrl / GitHub 仓库；
+     * 其余参数为 null 时保持内核中已保存的值。
+     */
+    fun saveUpdateSettings(
+        manifestUrl: String? = null,
+        githubRepo: String? = null,
+        autoCheck: Boolean? = null,
+        autoUpdate: Boolean? = null,
+    ): UpdateSettings = call(
         method = "app.saveUpdateSettings",
-        params = CoreContract.saveUpdateSettingsParams(manifestUrl),
+        params = CoreContract.saveUpdateSettingsParams(
+            manifestUrl = manifestUrl,
+            githubRepo = githubRepo,
+            autoCheck = autoCheck,
+            autoUpdate = autoUpdate,
+        ),
         serializer = UpdateSettingsResult.serializer(),
     ).settings
 
     /**
-     * M5.1：读取发布清单并与当前版本比较。
+     * M5.1 / 0.24：读取发布清单并与当前版本比较。
      *
      * Android 强制带上 `platform=android`，否则内核不返回资产条目。
      * 这里不传 currentVersion：当前版本由内核决定，客户端不伪造。
+     * source 缺省（null）时内核按 `auto` 解析：优先 manifestUrl，否则 GitHub Release。
      */
     fun checkUpdate(
         manifestUrl: String,
         platform: String = UpdateRules.PLATFORM_ANDROID,
+        source: String? = null,
+        refresh: Boolean? = null,
+        githubRepo: String? = null,
     ): UpdateCheckResult = call(
         method = "app.checkUpdate",
-        params = CoreContract.checkUpdateParams(manifestUrl, platform),
+        params = CoreContract.checkUpdateParams(
+            manifestUrl = manifestUrl,
+            platform = platform,
+            source = source,
+            refresh = refresh,
+            githubRepo = githubRepo,
+        ),
         serializer = UpdateCheckResult.serializer(),
     )
 

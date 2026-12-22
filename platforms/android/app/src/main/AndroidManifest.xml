@@ -7,6 +7,11 @@
         不申请存储权限：项目文件通过系统文件选择器导入。
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+        0.24：从 GitHub Release 下载并校验更新 APK 后，通过系统安装器安装；
+        仍需用户在系统设置中允许本应用安装未知来源应用，应用不会静默安装。
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"

@@ -4,6 +4,10 @@
     <cache-path
         name="cache_exports"
         path="exports/" />
+    <!-- 0.24：更新包下载并校验后暂存在 cacheDir/updates，通过 FileProvider 交给系统安装器。 -->
+    <cache-path
+        name="cache_updates"
+        path="updates/" />
     <!-- 内核/排版导出落在 filesDir/exports，也允许只读分享。 -->
     <files-path
         name="files_exports"

@@ -34,6 +34,7 @@ import com.sciark.android.data.ModelProfile
 import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.ProviderDefaults
 import com.sciark.android.ui.AiUiState
+import com.sciark.android.ui.UpdateUiState
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.ScreenGutter
@@ -52,6 +53,8 @@ import com.sciark.android.ui.theme.PineDeep
 import com.sciark.android.ui.theme.PineSoft
 import com.sciark.android.ui.theme.Rust
 import com.sciark.android.ui.theme.RustSoft
+import com.sciark.android.ui.workspace.UpdateCallbacks
+import com.sciark.android.ui.workspace.UpdateSettingsSection
 import com.sciark.android.ui.workspace.AiSettingsSection
 
 @Composable
@@ -88,6 +91,8 @@ fun ModelsScreen(
     onLegacyTokenDanceCodeDraftChange: (String) -> Unit,
     onExchangeLegacyTokenDanceCode: () -> Unit,
     onAiTest: () -> Unit,
+    update: UpdateUiState = UpdateUiState(loading = false),
+    updateCallbacks: UpdateCallbacks = UpdateCallbacks(),
 ) {
     var pendingDelete by remember { mutableStateOf<ModelProfile?>(null) }
     var showLegacyAi by remember { mutableStateOf(false) }
@@ -409,6 +414,9 @@ fun ModelsScreen(
                 color = InkFaint,
             )
         }
+
+        // ── Update (0.24): GitHub Release / manifest check, verified download, system installer ──
+        UpdateSettingsSection(update = update, callbacks = updateCallbacks)
     }
 
     pendingDelete?.let { profile ->
