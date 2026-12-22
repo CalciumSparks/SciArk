@@ -348,7 +348,12 @@
                                                 <Button Content="清空校园数据库" Click="OnDiscoverCampusClearAllClick"
                                                         Style="{StaticResource GhostButtonStyle}" />
                                             </StackPanel>
-                                            <Grid x:Name="DiscoverCampusSourcesGrid" ColumnSpacing="12" RowSpacing="2" />
+                                            <Grid x:Name="DiscoverCampusSourcesGrid" ColumnSpacing="12" RowSpacing="2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                            </Grid>
                                         </StackPanel>
                                     </ScrollViewer>
                                     <TextBlock x:Name="DiscoverCampusSessionText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
