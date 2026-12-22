@@ -146,13 +146,21 @@ fn projects_list_returns_newest_first() {
     assert!(ids.contains(&first["id"].as_str().unwrap()));
     assert!(ids.contains(&second["id"].as_str().unwrap()));
 
-    // ORDER BY updated_at DESC — the newest timestamp must come first.
-    let newest = if first["updatedAt"].as_str() >= second["updatedAt"].as_str() {
-        first["id"].as_str().unwrap()
+    // ORDER BY updated_at DESC, then id DESC: when both timestamps land in the same
+    // millisecond (common on fast CI runners) the id tie-breaker decides, not insertion order.
+    let newest_is_first = first["updatedAt"].as_str() >= second["updatedAt"].as_str();
+    let newer = if newest_is_first { &first } else { &second };
+    let older = if newest_is_first { &second } else { &first };
+    let expected = if newer["updatedAt"] == older["updatedAt"] {
+        if newer["id"].as_str().unwrap() >= older["id"].as_str().unwrap() {
+            newer["id"].as_str().unwrap()
+        } else {
+            older["id"].as_str().unwrap()
+        }
     } else {
-        second["id"].as_str().unwrap()
+        newer["id"].as_str().unwrap()
     };
-    assert_eq!(projects[0]["id"], newest);
+    assert_eq!(projects[0]["id"], expected);
 }
 
 #[test]

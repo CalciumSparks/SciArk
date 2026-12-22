@@ -96,26 +96,42 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-android-native-
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
+      - name: Locate Android SDK and install NDK
         id: ndk
         shell: bash
         run: |
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          set -euo pipefail
+          SDK=""
+          for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk /opt/android-sdk "$HOME/Android/Sdk"; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+              SDK="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SDK" ]; then
+            echo "No Android SDK directory was found on this runner." >&2
+            exit 1
+          fi
+
           NDK="$SDK/ndk/27.0.12077973"
           if [ ! -d "$NDK" ]; then
             SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
             if [ ! -x "$SDKMANAGER" ]; then
-              SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+              SDKMANAGER="$(find "$SDK" -path '*/bin/sdkmanager' -type f -print -quit 2>/dev/null || true)"
             fi
-            if [ -z "$SDKMANAGER" ]; then
-              echo "Android sdkmanager was not found; cannot install NDK 27.0.12077973." >&2
-              exit 1
+            if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+              "$SDKMANAGER" --sdk_root="$SDK" "ndk;27.0.12077973" || true
             fi
-            yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
-            "$SDKMANAGER" --sdk_root="$SDK" "ndk;27.0.12077973"
           fi
+          if [ ! -d "$NDK" ]; then
+            echo "sdkmanager did not install NDK 27.0.12077973; downloading the official archive."
+            curl -L --fail --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/android-ndk-r27-linux.zip"               "https://dl.google.com/android/repository/android-ndk-r27-linux.zip"
+            unzip -q "$RUNNER_TEMP/android-ndk-r27-linux.zip" -d "$RUNNER_TEMP/ndk"
+            mkdir -p "$SDK/ndk"
+            mv "$RUNNER_TEMP/ndk/android-ndk-r27" "$NDK"
+          fi
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
 
       - name: Build JNI and env libraries
@@ -233,18 +249,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Configure Android SDK
         shell: bash
         run: |
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          set -euo pipefail
+          SDK=""
+          for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk /opt/android-sdk "$HOME/Android/Sdk"; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+              SDK="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SDK" ]; then
+            echo "No Android SDK directory was found on this runner." >&2
+            exit 1
+          fi
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+            SDKMANAGER="$(find "$SDK" -path '*/bin/sdkmanager' -type f -print -quit 2>/dev/null || true)"
           fi
-          if [ -z "$SDKMANAGER" ]; then
-            echo "Android sdkmanager was not found." >&2
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "Android sdkmanager was not found under $SDK." >&2
             exit 1
           fi
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
