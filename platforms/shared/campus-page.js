@@ -102,12 +102,13 @@
     return /统一身份认证|账号登录|用户名.{0,12}密码|密码.{0,12}(登录|登陆)|please\s+sign\s*in\s+to\s+continue/i.test(text)
   }
 
-  function detectLoginWall(contentCount) {
+  function detectLoginWall(contentCount, rootDocument) {
     // 门户站点常把个人登录框折在页面某处（例如 IEEE 的 personal sign-in），
     // 只要当前页已能识别出成行的文献条目，就说明用户已经进到了可检索的页面。
     if (contentCount >= 1) return false
+    var root = rootDocument || document
     try {
-      var password = document.querySelector('input[type="password"]')
+      var password = root.querySelector('input[type="password"]')
       if (password) {
         var box = password.getBoundingClientRect()
         if (box.width > 4 && box.height > 4) return true
@@ -117,21 +118,22 @@
     }
     // Only real login containers count. Treating every <form> as a login wall misfires on
     // scholarly search pages, whose header merely carries a "Sign In" link.
-    var probeNodes = document.querySelectorAll(
+    var probeNodes = root.querySelectorAll(
       '.login, .login-box, #login, #loginForm, form[action*="login" i], form[action*="cas" i], form[action*="auth" i]'
     )
     for (var i = 0; i < probeNodes.length && i < 8; i += 1) {
       if (looksLikeLoginText(textOf(probeNodes[i]))) return true
     }
     return /请先登录|登录后查看|会话已过期|session\s+(has\s+)?expired/i.test(
-      clean(document.body && document.body.innerText, 1200)
+      clean(root.body && root.body.innerText, 1200)
     )
   }
 
-  function detectCaptcha() {
+  function detectCaptcha(rootDocument) {
+    var root = rootDocument || document
     try {
-      if (document.querySelector('input[name*="captcha" i], input[id*="captcha" i], img[src*="captcha" i]')) return true
-      if (document.querySelector('[class*="captcha" i], [class*="验证码"]')) return true
+      if (root.querySelector('input[name*="captcha" i], input[id*="captcha" i], img[src*="captcha" i]')) return true
+      if (root.querySelector('[class*="captcha" i], [class*="验证码"]')) return true
     } catch (error) {
       /* ignore */
     }
@@ -336,6 +338,8 @@
   var ADAPTERS = [
     {
       id: 'cnki',
+      title: /中国知网|cnki/i,
+      path: /kns8s|kns\/defaultresult|\/kns\/brief\/defaultresult/i,
       // 结构优先：经 WebVPN 代理后 location.hostname 一律是 wvpn.*，
       // 只按主机名选适配器会全部落到通用兜底，所以先看页面结构。
       probe: '.result-table-list',
@@ -358,6 +362,8 @@
     },
     {
       id: 'webofscience',
+      title: /web of science/i,
+      path: /wos\/woscc|\/wos\/woscc\/|\/wos\/search/i,
       probe: 'app-record, #searchResults .search-results-item',
       test: function (host) {
         return host.indexOf('webofscience') >= 0
@@ -386,6 +392,8 @@
     },
     {
       id: 'sciencedirect',
+      title: /sciencedirect/i,
+      path: /\/search\?qs=|\/search\?query=/i,
       probe: 'li.ResultItem, .search-result-item',
       test: function (host) {
         return host.indexOf('sciencedirect') >= 0 || host.indexOf('elsevier') >= 0
@@ -405,6 +413,8 @@
     },
     {
       id: 'ieee',
+      title: /ieee xplore/i,
+      path: /search\/searchresult\.jsp/i,
       probe: 'xpl-results-item',
       test: function (host) {
         return host.indexOf('ieee') >= 0
@@ -447,7 +457,27 @@
       }
     },
     {
+      id: 'scifinder',
+      probe: 'app-search-result, .result-list .result-item, .search-result-item, .results-list li',
+      test: function (host) {
+        return host.indexOf('scifinder') >= 0 || host.indexOf('cas.org') >= 0
+      },
+      rows: 'app-search-result, .result-list .result-item, .search-result-item, .results-list li, .result-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href*="/detail/"]', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.journal', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: (/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0]
+        }
+      }
+    },
+    {
       id: 'wiley',
+      title: /wiley online library/i,
       probe: '.issue-item, [class*="issue-item__title"]',
       test: function (host) {
         return host.indexOf('wiley') >= 0 || host.indexOf('onlinelibrary') >= 0
@@ -487,6 +517,8 @@
     },
     {
       id: 'wanfang',
+      title: /万方/i,
+      path: /\/paper\?q=/i,
       probe: '.ResultList .Item, .normal-list .item, .normal-list .list-item',
       test: function (host) {
         return host.indexOf('wanfangdata') >= 0
@@ -506,6 +538,7 @@
     },
     {
       id: 'acs',
+      title: /acs publications|pubs\.acs\.org/i,
       probe: '.search-result__item, .articleList .articleList-item, .search-result__article',
       test: function (host) {
         return host.indexOf('pubs.acs.org') >= 0 || host.indexOf('acs.org') >= 0
@@ -525,6 +558,8 @@
     },
     {
       id: 'rsc',
+      title: /rsc publishing|royal society of chemistry/i,
+      path: /pubs\.rsc\.org\/en\/results|\/en\/results\?searchtext=/i,
       probe: '.search-results-list li, .search-result-item, .result-item',
       test: function (host) {
         return host.indexOf('pubs.rsc.org') >= 0 || host.indexOf('rsc.org') >= 0
@@ -544,6 +579,8 @@
     },
     {
       id: 'cqvip',
+      title: /维普|cqvip/i,
+      path: /qikan\/search/i,
       probe: '.search-result-list .result-item, .cqvip-result-list .result-item',
       test: function (host) {
         return host.indexOf('cqvip') >= 0
@@ -563,6 +600,7 @@
     },
     {
       id: 'scholar',
+      title: /google scholar/i,
       probe: '.gs_r, .gs_ri',
       test: function (host) {
         return host.indexOf('scholar.google') >= 0
@@ -593,6 +631,416 @@
             160
           ),
           year: yearFrom(meta),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'guodao-dds',
+      title: /国道|dds|博硕/i,
+      path: /\/result\?fast=/i,
+      probe: '.result-list li, .search-list li, .ResultList .item',
+      test: function (host) {
+        return host.indexOf('guodao.cn') >= 0 || host.indexOf('oadds.cn') >= 0
+      },
+      rows: '.ResultList .item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.school', '.journal'])),
+          year: yearFrom(textOf(row)),
+          doi: (/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0]
+        }
+      }
+    },
+    {
+      id: 'metel',
+      title: /metel|国道教学/i,
+      path: /search\/fast\/course/i,
+      probe: '.course-list li, .result-list .item, .resource-item',
+      test: function (host) {
+        return host.indexOf('metel.cn') >= 0
+      },
+      rows: '.course-list li, .result-list .item, .resource-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.teacher', '.authors']),
+          venue: textOf(first(row, ['.source', '.course', '.school'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'chaoxing',
+      title: /超星|读秀/i,
+      path: /book\/search/i,
+      probe: '.book-list li, .search-result .item, .result-item',
+      test: function (host) {
+        return host.indexOf('sslibrary.com') >= 0 || host.indexOf('chaoxing') >= 0
+      },
+      rows: '.search-result .item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-name a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source', '.journal'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'apabi',
+      title: /方正|apabi/i,
+      probe: '.book-list li, .result-item, .search-list li',
+      test: function (host) {
+        return host.indexOf('apabi.com') >= 0
+      },
+      rows: '.book-list li, .book-list .book-item, .search-result-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'drcnet',
+      title: /国研网|drcnet/i,
+      probe: '.result-list li, .search-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('drcnet.com.cn') >= 0
+      },
+      rows: '.result-list li, .search-list li, .info-list li, .article-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.organization', '.journal'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'bjinfobank',
+      title: /高校财经|bjinfobank/i,
+      probe: '.result-list li, .search-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('bjinfobank.com') >= 0
+      },
+      rows: '.result-list li, .search-list li, .info-list li, .article-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.journal'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'pkulaw',
+      title: /北大法宝|pkulaw/i,
+      probe: '.result-list li, .search-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('pkulaw.com') >= 0
+      },
+      rows: '.result-list li, .search-list li, .law-list li, .article-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.journal', '.court'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'zhiyuebook',
+      title: /知阅|zhiyue/i,
+      path: /zhiyuebook\.com\/result|\/result\?k=[^&]+&type=keyword/i,
+      probe: '.result-list li, .book-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('zhiyuebook.com') >= 0
+      },
+      rows: '.book-list li, .result-list li, .book-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'yanzhi',
+      title: /研知|kingbooks/i,
+      path: /paper\/zs\.py/i,
+      probe: '.result-list li, .search-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('yanzhi.kingbooks.com.cn') >= 0
+      },
+      rows: '.result-list li, .paper-list li, .search-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.journal', '.publisher'])),
+          year: yearFrom(textOf(row)),
+          doi: (/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0]
+        }
+      }
+    },
+    {
+      id: 'jd-reading',
+      title: /京东读书/i,
+      path: /search_dosearch/i,
+      probe: '.book-list li, .search-result li, .result-item',
+      test: function (host) {
+        return host.indexOf('jd.com') >= 0
+      },
+      rows: '.search-result li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-name a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'qq-reading',
+      title: /QQ阅读|qq阅读/i,
+      path: /responsive\/list/i,
+      probe: '.book-list li, .result-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('jinghecx.com') >= 0 || host.indexOf('qq.com') >= 0
+      },
+      rows: '.book-list li, .result-list li, .book-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'chineseall',
+      title: /书香中国|chineseall/i,
+      path: /search\/keyword/i,
+      probe: '.book-list li, .search-result li, .result-item',
+      test: function (host) {
+        return host.indexOf('chineseall.cn') >= 0
+      },
+      rows: '.search-result li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-name a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'zhangyue',
+      title: /掌阅/i,
+      path: /channel\/index/i,
+      probe: '.book-list li, .channel-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('zhangyue.com') >= 0
+      },
+      rows: '.channel-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'zhibo',
+      title: /智博|zbscholar/i,
+      probe: '.result-list li, .search-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('zbscholar.cn') >= 0
+      },
+      rows: '.result-list li, .search-list li, .scholar-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.journal'])),
+          year: yearFrom(textOf(row)),
+          doi: (/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.exec(textOf(row)) || [''])[0]
+        }
+      }
+    },
+    {
+      id: 'zhixin-psy',
+      title: /知心心理|zxpsy/i,
+      probe: '.result-list li, .search-list li, .article-item',
+      test: function (host) {
+        return host.indexOf('zxpsy.net') >= 0
+      },
+      rows: '.article-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.journal'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'iresearchbook',
+      title: /外文电子图书|iresearchbook/i,
+      probe: '.book-list li, .result-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('iresearchbook.cn') >= 0
+      },
+      rows: '.book-list li, .result-list li, .book-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'traditional-culture',
+      title: /优秀传统文化|huazhijie|视频库/i,
+      path: /huazhijie_pc/i,
+      probe: '.video-list li, .result-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('hnhzjcm.com') >= 0
+      },
+      rows: '.video-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.category'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'cipread',
+      title: /化学工业出版社|cipread/i,
+      probe: '.book-list li, .result-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('cipread.cn') >= 0
+      },
+      rows: '.book-list li, .result-list li, .book-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'lrts',
+      title: /懒人听书|lrts/i,
+      probe: '.book-list li, .result-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('lrts.me') >= 0
+      },
+      rows: '.book-list li, .result-list li, .book-item',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.book-title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.publisher', '.source'])),
+          year: yearFrom(textOf(row)),
+          doi: ''
+        }
+      }
+    },
+    {
+      id: 'zhishi-shijie',
+      title: /知识视界|libvideo/i,
+      probe: '.result-list li, .search-list li, .result-item',
+      test: function (host) {
+        return host.indexOf('zk.libvideo.com') >= 0 || host.indexOf('libvideo.com') >= 0
+      },
+      rows: '.result-list li, .search-list li, .video-list li, .resource-list li',
+      map: function (row) {
+        var link = first(row, ['a.title', 'h3 a', '.title a', 'a[href]'])
+        return {
+          title: textOf(link),
+          url: absoluteUrl(link && link.getAttribute('href')),
+          authors: textList(row, ['.author', '.authors']),
+          venue: textOf(first(row, ['.source', '.category', '.publisher'])),
+          year: yearFrom(textOf(row)),
           doi: ''
         }
       }
@@ -667,9 +1115,66 @@
     }
   }
 
-  function pickAdapter(host) {
-    // 先按页面结构判定：经 WebVPN 代理后 location.hostname 一律是 `wvpn.*`，
-    // 只按主机名判定会让所有站点落到通用兜底，抓到导航链接而不是文献。
+  function matchesAdapter(adapter, host, path, title, candidateUrl) {
+    try {
+      if (adapter.test(host)) return true
+      var targetHost = hostOf(candidateUrl)
+      if (targetHost && targetHost !== host && adapter.test(targetHost)) return true
+      if (adapter.path && adapter.path.test(path)) return true
+      if (adapter.title && adapter.title.test(title)) return true
+    } catch (error) {
+      /* ignore malformed hint */
+    }
+    return false
+  }
+
+  function pickAdapter(host, candidateUrl) {
+    // Direct host detection first (catalogue URLs or non-WebVPN origins). SciFinder is
+    // checked here rather than as a title hint so the chemistry database is not confused
+    // with CAS auth pages that merely mention the product name.
+    if (host.indexOf('scifinder') >= 0 || host.indexOf('cas.org') >= 0) {
+      for (var sf = 0; sf < ADAPTERS.length; sf += 1) {
+        if (ADAPTERS[sf].id === 'scifinder') return ADAPTERS[sf]
+      }
+    }
+    for (var j = 0; j < ADAPTERS.length; j += 1) {
+      if (ADAPTERS[j].id === 'scifinder') continue
+      try {
+        if (ADAPTERS[j].test(host)) return ADAPTERS[j]
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    // WebVPN proxies every database under the school WebVPN host, so use the original
+    // target URL (query parameters often preserve the real host), path/title hints and
+    // DOM structure instead of the proxy hostname.
+    var path = String(location.pathname || '') + String(location.search || '')
+    var title = String(document.title || '')
+    var fullUrl = String(location.href || '')
+    // Only specific path hints (search-result pages) can outrank DOM structure. Broad
+    // title words such as "博硕" or "知网" appear in many library homepages, so title
+    // hints are consulted only after the page has candidate rows and DOM probes failed.
+    for (var p = 0; p < ADAPTERS.length; p += 1) {
+      var hint = ADAPTERS[p]
+      if (hint.id === 'scifinder' || !hint.path) continue
+      try {
+        if (hint.path.test(path)) return hint
+        if (candidateUrl && matchesAdapter(hint, host, path, '', candidateUrl)) return hint
+      } catch (error) {
+        /* ignore malformed hint */
+      }
+    }
+    if (fullUrl && fullUrl !== path) {
+      for (var q = 0; q < ADAPTERS.length; q += 1) {
+        var proxyHint = ADAPTERS[q]
+        if (proxyHint.id === 'scifinder' || !proxyHint.path) continue
+        try {
+          if (proxyHint.path.test(fullUrl)) return proxyHint
+        } catch (error) {
+          /* ignore */
+        }
+      }
+    }
     for (var i = 0; i < ADAPTERS.length; i += 1) {
       var probe = ADAPTERS[i].probe
       if (!probe) continue
@@ -679,9 +1184,13 @@
         /* 选择器写错时继续尝试下一个 */
       }
     }
-    for (var j = 0; j < ADAPTERS.length; j += 1) {
+    for (var t = 0; t < ADAPTERS.length; t += 1) {
+      var titleHint = ADAPTERS[t]
+      if (titleHint.id === 'scifinder' || !titleHint.title) continue
       try {
-        if (ADAPTERS[j].test(host)) return ADAPTERS[j]
+        if (titleHint.title.test(title) || (fullUrl && titleHint.test(hostOf(fullUrl)))) {
+          return titleHint
+        }
       } catch (error) {
         /* ignore */
       }
@@ -689,9 +1198,9 @@
     return null
   }
 
-  function collectRecords(max) {
+  function collectRecords(max, candidateUrl) {
     var host = String(location.hostname || '').toLowerCase()
-    var adapter = pickAdapter(host)
+    var adapter = pickAdapter(host, candidateUrl)
     var records = []
     if (adapter) {
       var nodes = []
@@ -714,9 +1223,9 @@
     return dedupe(records).slice(0, max)
   }
 
-  function extract(limit) {
+  function extract(limit, candidateUrl) {
     var max = Math.min(MAX_RECORDS, Math.max(1, parseInt(limit, 10) || 25))
-    var records = collectRecords(max)
+    var records = collectRecords(max, candidateUrl)
     var warning = ''
     if (records.length === 0) {
       warning = detectLoginWall()
@@ -763,7 +1272,8 @@
     try {
       var rect = node.getBoundingClientRect()
       if (rect.width < 8 || rect.height < 8) return false
-      var style = window.getComputedStyle ? window.getComputedStyle(node) : null
+      var view = (node.ownerDocument && node.ownerDocument.defaultView) || window
+      var style = view.getComputedStyle ? view.getComputedStyle(node) : null
       if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
       return true
     } catch (error) {
@@ -779,8 +1289,83 @@
     }
   }
 
-  function findSearchInput() {
-    var nodes = document.querySelectorAll('input')
+  function parseHostList(list) {
+    return String(list || '')
+      .split(',')
+      .map(function (item) { return item.trim() })
+      .filter(Boolean)
+  }
+
+  /** Best-effort hint from URL/path/title: preferred search selectors for the current database. */
+  function siteSearchHints() {
+    var host = String(location.hostname || '').toLowerCase()
+    var title = String(document.title || '')
+    var path = String(location.pathname || '') + String(location.search || '')
+    var full = String(location.href || '')
+    if (/(^|[.\/])cnki\.net($|[\/])/.test(host) || /kns8s|kns\/defaultresult/i.test(path)) {
+      return { input: ['input#txt_SearchText', 'input[name="searchText"]', 'input[name="kw"]', '#SearchText', '.search-input input'], button: ['#btnSearch', 'input.search-btn', '.search-btn', 'button[type="submit"]'] }
+    }
+    if (host.indexOf('cnki') >= 0 || title.indexOf('知网') >= 0) {
+      return { input: ['input#txt_SearchText', 'input[name="searchText"]', 'input[name="kw"]', 'input[type="search"]', 'input[type="text"]'], button: ['#btnSearch', '.search-btn', 'input.search-btn', 'button[type="submit"]'] }
+    }
+    if (host.indexOf('sciencedirect') >= 0 || /sciencedirect|elsevier/i.test(title)) {
+      return { input: ['input#qs', 'input[name="qs"]', 'input[type="search"]', '.search-input input'], button: ['button[type="submit"]', '.search-button', 'button[aria-label*="Search" i]'] }
+    }
+    if (host.indexOf('ieeexplore') >= 0 || host.indexOf('ieee') >= 0 || /ieee xplore/i.test(title)) {
+      return { input: ['input#global-search', 'input[placeholder*="Search" i]', 'input[type="search"]', 'input#searchText'], button: ['button[type="submit"]', '.stats-Search-button', 'button[aria-label*="Search" i]'] }
+    }
+    if (host.indexOf('webofscience') >= 0 || /web of science/i.test(title)) {
+      return { input: ['input#searchInput', 'input[data-ta="search-input"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', 'button[data-ta="run-search"]', 'button[aria-label*="Search" i]'] }
+    }
+    if (host.indexOf('onlinelibrary.wiley') >= 0 || host.indexOf('wiley') >= 0 || /wiley online library/i.test(title)) {
+      return { input: ['input[name="AllField"]', 'input#searchField', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-button', 'button[aria-label*="Search" i]'] }
+    }
+    if (host.indexOf('pubmed') >= 0) {
+      return { input: ['input#searchbar', 'input[name="term"]', 'input[type="search"]'], button: ['button[type="submit"]', '#search', 'button.search'] }
+    }
+    if (host.indexOf('wanfang') >= 0 || /万方/i.test(title)) {
+      return { input: ['input#search-input', 'input[placeholder*="检索"]', 'input[name="q"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn', 'button[aria-label*="检索" i]'] }
+    }
+    if (host.indexOf('cqvip') >= 0 || /维普/i.test(title)) {
+      return { input: ['input#search-input', 'input[name="key"]', 'input[placeholder*="检索"]', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-btn'] }
+    }
+    if (host.indexOf('acs.org') >= 0 || /acs publications/i.test(title)) {
+      return { input: ['input[name="AllField"]', 'input#searchField', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-button'] }
+    }
+    if (host.indexOf('rsc.org') >= 0 || /rsc publishing/i.test(title)) {
+      return { input: ['input[name="searchtext"]', 'input#searchtext', 'input[type="search"]', 'input[type="text"]'], button: ['button[type="submit"]', '.search-button'] }
+    }
+    return { input: [], button: [] }
+  }
+
+  function queryWithShadow(root, selector) {
+    var direct = []
+    try { direct = Array.prototype.slice.call(root.querySelectorAll(selector)) } catch (error) { direct = [] }
+    if (direct.length) return direct
+    var all = []
+    try {
+      var hostNodes = root.querySelectorAll('*')
+      for (var i = 0; i < hostNodes.length && i < 6; i += 1) {
+        if (hostNodes[i].shadowRoot) {
+          try {
+            var nested = hostNodes[i].shadowRoot.querySelectorAll(selector)
+            for (var j = 0; j < nested.length && all.length < 20; j += 1) all.push(nested[j])
+          } catch (error) { /* ignore closed/inaccessible shadow root */ }
+        }
+      }
+    } catch (error) { /* ignore */ }
+    return all
+  }
+
+  function findSearchInput(rootDocument) {
+    var root = rootDocument || document
+    var hints = siteSearchHints()
+    for (var h = 0; h < hints.input.length; h += 1) {
+      var hinted = null
+      try { hinted = root.querySelector(hints.input[h]) } catch (error) { hinted = null }
+      if (hinted && isVisible(hinted)) return hinted
+    }
+    var nodes = root.querySelectorAll('input')
     var best = null
     var bestScore = 0
     var skipTypes = {
@@ -832,12 +1417,35 @@
     return best
   }
 
+  /** Look one level into a same-origin iframe, common for legacy library portals and WebVPN wrappers. */
+  function findSearchFrame() {
+    var frames = document.querySelectorAll('iframe')
+    for (var i = 0; i < frames.length && i < 12; i += 1) {
+      try {
+        var doc = frames[i].contentDocument
+        if (!doc || !doc.body || !isVisible(frames[i])) continue
+        if (detectLoginWall(0, doc) || detectCaptcha(doc)) continue
+        if (findSearchInput(doc)) return frames[i]
+      } catch (error) {
+        /* cross-origin frame: leave it alone */
+      }
+    }
+    return null
+  }
+
   function buttonText(node) {
     if (!node) return ''
     return clean(node.innerText || node.textContent || node.value || node.getAttribute('aria-label') || '', 80)
   }
 
   function findSearchButton(input) {
+    var hints = siteSearchHints()
+    var root = input.ownerDocument || document
+    for (var h = 0; h < hints.button.length; h += 1) {
+      var hinted = null
+      try { hinted = root.querySelector(hints.button[h]) } catch (error) { hinted = null }
+      if (hinted && isVisible(hinted)) return hinted
+    }
     var form = safeClosest(input, 'form')
     var scopes = []
     if (form) scopes.push(form)
@@ -877,18 +1485,26 @@
     if (detectLoginWall(records.length)) return { submitted: false, reason: 'login-wall' }
     if (detectCaptcha()) return { submitted: false, reason: 'captcha' }
     var input = findSearchInput()
+    var searchFrame = null
+    if (!input) {
+      searchFrame = findSearchFrame()
+      if (searchFrame && searchFrame.contentDocument) input = findSearchInput(searchFrame.contentDocument)
+    }
     if (!input) return { submitted: false, reason: 'no-search-input' }
+    var frameDoc = input.ownerDocument || document
+    var searchRoot = frameDoc
     try {
       input.focus()
-      var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')
+      var setter = Object.getOwnPropertyDescriptor(frameDoc.defaultView.HTMLInputElement.prototype, 'value')
       if (setter && typeof setter.set === 'function') setter.set.call(input, q)
       else input.value = q
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      input.dispatchEvent(new Event('change', { bubbles: true }))
+      input.dispatchEvent(new frameDoc.defaultView.Event('input', { bubbles: true }))
+      input.dispatchEvent(new frameDoc.defaultView.Event('change', { bubbles: true }))
     } catch (error) {
       return { submitted: false, reason: 'fill-failed' }
     }
     var button = findSearchButton(input)
+    var frameWindow = frameDoc.defaultView || window
     if (button) {
       try {
         button.click()
@@ -907,12 +1523,25 @@
         /* fall through to keyboard */
       }
     }
+    if (searchFrame && searchRoot && searchRoot !== document) {
+      try {
+        var frameForm = searchRoot.querySelector('form')
+        if (frameForm) {
+          if (typeof frameForm.requestSubmit === 'function') frameForm.requestSubmit()
+          else frameForm.submit()
+          return { submitted: true, reason: 'frame-form-submit', selector: selectorOf(input) }
+        }
+      } catch (error) {
+        /* fall through to keyboard */
+      }
+    }
     try {
+      var EnterEvent = frameWindow.KeyboardEvent || KeyboardEvent
       input.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
+        new EnterEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
       )
       input.dispatchEvent(
-        new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
+        new EnterEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
       )
       return { submitted: true, reason: 'enter-key', selector: selectorOf(input) }
     } catch (error) {
@@ -922,7 +1551,29 @@
 
   function pageText(max) {
     var cap = Math.min(60000, Math.max(1000, parseInt(max, 10) || 30000))
-    return clean(document.body && document.body.innerText, cap)
+    var text = clean(document.body && document.body.innerText, cap)
+    if (text.length < 80) {
+      var frames = document.querySelectorAll('iframe')
+      for (var i = 0; i < frames.length && i < 4; i += 1) {
+        try {
+          var doc = frames[i].contentDocument
+          if (doc && doc.body) {
+            text = clean(text + ' ' + (doc.body.innerText || ''), cap)
+          }
+        } catch (error) {
+          /* cross-origin frame */
+        }
+      }
+    }
+    return text
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(String(url || ''), location.href).hostname.toLowerCase()
+    } catch (error) {
+      return ''
+    }
   }
 
   window.sciarkCampus = {
