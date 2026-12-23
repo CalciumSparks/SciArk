@@ -1559,6 +1559,95 @@ and settings remain in the core data directory (`app.bootstrap.dataDir`); the fo
 per-project files, and the core remains the sole SQLite writer. Clients show the folder in the
 new-project form, the project desk/header and the workspace rail, and let the user pick or edit it.
 
+## Phase 3 - synthesis, argumentation and research desk (0.26.0, contract still 1)
+
+Core 0.26.0 adds deterministic synthesis views over the existing claim/evidence ledgers, a neutral
+recompute tool, and stored/compared research-map snapshots. Migration `006_research_maps` creates
+the additive `research_maps` table.
+
+### Evidence matrix, graph and conflicts (`synthesis.*`)
+
+All methods take `{ projectId, draftId? }` (omitted `draftId` selects the newest draft; a project
+without any draft returns `not_found`) and report `schema:"sciark-synthesis@1"`.
+
+| Method | Result |
+| --- | --- |
+| `synthesis.matrix` | `{ schema, projectId, draftId, draftTitle, generatedAt, revision, summary, rows[], conflicts[], evidence[] }` |
+| `synthesis.graph` | `{ schema, projectId, draftId, generatedAt, nodes[], edges[], summary }` |
+| `synthesis.conflicts` | `{ schema, projectId, draftId, generatedAt, conflicts[], summary:{ conflicts } }` |
+
+- `rows[]` is the evidence matrix in draft order: `id`, `claimText`, `claimHash`, `sectionKey`,
+  `blockIndex`, `relation` (`support|contradict|mention`), `confidence` (claim score), `status`,
+  `anchorInRange`, `evidenceCardId`, `passageId`, `evidence` (`MatrixEvidence|null`) and
+  `sourceStatus` (`ok`, `evidence_missing`, `anchor_out_of_range`, `claim_stale`). `MatrixEvidence`
+  carries the passage text/hash, quote/hash/status, source type/id and locator plus the paper's
+  title/authors/year/citation key/page and `linkedNoteIds`.
+- `summary` counts claims by status, evidence cards (active/stale), papers and conflicts. `evidence[]`
+  lists the distinct evidence items referenced by matrix rows.
+- `conflicts[]` reports neutral multi-source direction conflicts (`kind:"relation_conflict"`): claims
+  sharing the same normalized claim text (or hash) where at least one non-rejected/non-stale claim
+  is `support` and one is `contradict`. Each conflict has a stable 16-hex `id`, the shared
+  `claimText`, `sectionKey`/`blockIndex`, a neutral `summary`, benign `alternative`, actionable
+  neutral `question`, `supports[]`/`contradicts[]` (`ConflictSource`: claim id/passage/card/relation/
+  status/paper/quote) and `needsMaterial[]` checklist strings. The core never judges intent.
+- `synthesis.graph` derives deterministic nodes (`claim:`, `evidence:`, `paper:`, `note:`,
+  `conflict:` ids; types `claim|evidence|paper|passage|note|conflict`) and edges (`claim_evidence`,
+  `evidence_paper`, `claim_conflict`, `note_evidence`, `note_paper`) from the same state; only
+  `generatedAt` varies between identical calls.
+
+### Deterministic recompute (`synthesis.recompute`)
+
+`{ projectId, draftId?, sectionKey?, blockIndex? }` → `{ schema:"sciark-recompute@1", projectId,
+draftId, generatedAt, items[], summary:{ total, match, mismatch, cannotVerify }, filters }`.
+
+Each `item` has `id`, `kind` (`arithmetic|percentage|sample_size|number|citation_p|citation_key`),
+`verdict` (only `match` 吻合 / `mismatch` 不一致 / `cannot_verify` 无法核验), the literal `claim`
+expression, a neutral `detail`, `inputs[]` used values, `source` (matching evidence card/passage/
+paper title or null) and `anchor` (section/paragraph/snippet). Rules:
+
+- `arithmetic`: simple `A op B [op C …] = T` equations with `+ - × * ÷ /`; the computed value is
+  compared with `T` within a rounding tolerance; division by zero is `cannot_verify`.
+- `percentage`: `X / Y = Z%` (and optional Chinese `X 占 Y 的 Z%`) recomputed as `X / Y * 100`.
+- `sample_size`: `n = 120`, `样本量 120`, `120 名参与者`-style values are checked against the numeric
+  tokens of active evidence quotes (`match` when found; otherwise `cannot_verify`, never
+  `mismatch` because the source may hold raw data).
+- `number`: quantitative tokens (percentages, decimals, values after `=`, `<`, `>`, `≈`, `±`) are
+  compared with active evidence quotes; missing evidence or missing token is `cannot_verify`.
+- `citation_p`: `[P#]` markers are checked against the project paper library count/positions.
+- `citation_key`: `\cite{key}` and standalone `@key` references are checked against the project's
+  BibTeX keys; missing library is `cannot_verify`.
+
+Items are ordered deterministically and reuse the same paragraph block indices as claims/review.
+
+### Research maps (`researchmap.*`)
+
+A `ResearchMap` is `{ schema:"sciark-researchmap@1", projectId, label, draftId, revision,
+generatedAt, topics[], methods[], populations[], controversies[], gaps[], evidenceGaps[],
+counts{ papers, analyzed, missingAnalysis, evidence, activeEvidence, staleEvidence, claims,
+acceptedClaims, pendingClaims, materials, notes, glossaryTerms } }`. `topics[]` combines the
+analysis coverage rows with paper lists, stance counts, designs/methods/populations, evidence
+counts and claim counts; `methods[]`/`populations[]` are `{ name, count, paperIds[] }`; `gaps[]`
+mirror coverage gaps and `evidenceGaps[]` flag topics without active evidence, with stale
+evidence or with pending claims. `controversies[]` use the same neutral `Conflict` shape.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `researchmap.generate` | `{ projectId, label?, draftId? }` | `{ map: ResearchMap }` |
+| `researchmap.save` | `{ projectId, label?, draftId? }` | `{ snapshot: ResearchMapMeta }` |
+| `researchmap.list` | `{ projectId, limit? }` | `{ snapshots: ResearchMapMeta[] }` |
+| `researchmap.get` | `{ projectId, id }` | `{ snapshot: ResearchMapSnapshot }` |
+| `researchmap.delete` | `{ projectId, id }` | `{ deleted:true }` |
+| `researchmap.diff` | `{ projectId, fromId, toId }` | `ResearchMapDiff` |
+
+`ResearchMapMeta` is `{ id, projectId, label, draftId, revision, contentHash, createdAt, counts }`;
+`researchmap.get` returns the meta plus `payload` (the stored map). `contentHash` is the SHA-256 of
+the canonical map payload excluding `generatedAt` and `label`, so unchanged database state yields
+the same hash and `researchmap.diff` can report `sameContent:true`. The diff lists
+`topicsAdded`/`topicsRemoved`, `topicChanges[]` (changed `fields[]` with before/after values),
+`methodsAdded`/`methodsRemoved`, `gapsAdded`/`gapsRemoved`, `controversiesAdded`/
+`controversiesRemoved` and per-count `before`/`after` values with a Chinese `summary`. Maps are
+local snapshots; they never call a model or upload data.
+
 ## Phase 2 - reading, evidence and knowledge archive (0.25.0, contract still 1)
 
 Core 0.25.0 adds multi-format material ingestion with snapshot provenance, note/screenshot archives,

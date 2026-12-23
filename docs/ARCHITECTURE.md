@@ -80,3 +80,11 @@ SQLite (+ backups/)
 - **证据升级**：证据卡附加 `paperTitle/paperAuthors/paperYear/citationKey/page/linkedNoteIds`（旧库缺表/列时安全回退）；新增 `evidence.summary`（状态/来源/论文聚合）、`evidence.revalidateAll`（逐条重验并给出 reason）、`evidence.diff`（exact_match/passage_changed/passage_missing/quote_mismatch 解释）。
 - **知识工作台（`archive.rs`）**：`notes.*` 笔记/截图/归档（附件复制 + SHA-256、文件夹、标签、按来源/文件夹/全文检索、`notes.folders`、与证据/材料/文献双向链接 `notes.link/unlink`）；`glossary.*` 项目术语表 upsert/查询/删除；`explain.*` 记录、历史与查看精讲结果；`copilot.explain` 准备扩展 `kind`（sentence/term/formula/figure/table）与 `referenceNote`（≤300 字），保持三档三问提示与出站统计。
 - **客户端**：Windows「研读」与 Android 研读页新增材料导入（文件选择/粘贴文本）、材料列表/预览/快照/差异/删除、证据摘要与批量重验/差异说明、笔记截图归档（新建/编辑/附件/关联/检索/文件夹/复制出处）、术语表、精讲历史（查看/回到原句高亮）；Copilot 精讲支持类型与引用备注并在完成后记录历史。
+
+## 综合、论证与研究工作台（0.26.0 / Phase 3）
+
+- **迁移 006**：追加 `006_research_maps`（`research_maps` 表与索引；只新增表）。
+- **证据矩阵与断言图（`core/sciark-core/src/synthesis.rs`）**：`synthesis.matrix` 按草稿章节/段落顺序输出断言行（关系、置信度、状态、锚点是否在范围内、`sourceStatus`）及关联证据对象（段落文本/哈希/摘录/来源/文献题录/引用键/页码/关联笔记）；`synthesis.graph` 生成确定性节点与边（claim/evidence/paper/note/conflict）；`synthesis.conflicts` 对同规范断言文本中同时出现支持与矛盾（排除已拒绝/已过期）给出中性方向冲突与需补材料清单。
+- **确定性重算**：`synthesis.recompute` 对段落内算式、百分比、样本量、数值、`[P#]`、BibTeX 引用键进行本地规则核验，输出 match / mismatch / cannot_verify、输入值、来源证据与段落锚点；可按 `sectionKey`/`blockIndex` 过滤，结果可复制为报告。
+- **研究地图（`core/sciark-core/src/researchmap.rs`）**：`researchmap.generate/save/list/get/delete/diff` 组合 `analysis.coverage`、证据卡、断言、材料/笔记/术语表计数生成主题/方法/人群/争议/缺口快照，保存时计算排除 `generatedAt` 与 `label` 的内容哈希；`researchmap.diff` 给出主题/方法/缺口/争议/计数的新增/删除/字段变化与中文摘要。
+- **客户端**：Windows「04 综合」与 Android 综合页新增证据矩阵与冲突提示、可展开断言图摘要、确定性重算、研究地图生成/预览/保存/查看/删除/两份快照对比；`ResearchIntent` 本地关键词路由增加「重算」「研究地图」「地图」「冲突」「矛盾」等任务入口与建议芯片。
