@@ -378,3 +378,14 @@ Android 侧窗口相关规格：状态栏透明、浅色图标；导航栏底色
 - **Windows**：`dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64` — 0 警告 / 0 错误。
 - **Android**：`gradlew.bat --no-daemon testDebugUnitTest assembleDebug`（JDK 21）— 测试与构建通过（含 `RedactionRulesTest` 与 `CopilotExplainContractsTest`）；JNI 库已用 NDK r27 重新编译 `arm64-v8a` / `x86_64` 两个 ABI，包含 `review.run` / `review.decide` / `copilot.explain`。
 - **已知环境限制**：`platforms/android/app/src/main/jniLibs/*/libsciark_jni.so` 为构建产物且不随提交更新，干净检出后需按 `docs/DEV-SETUP.md` 重新交叉编译并替换，旧 `.so` 下相关页面会显示明确错误提示。
+
+---
+
+## 12. Phase 6 体验收敛（0.29.0）
+
+- **Windows 新手引导**：研究工作台内置「研究入门」六步清单（连接模型 → 检索文献 → 收入课题文献库 → 摘录证据卡 → 生成/确认断言建议 → 采纳建议与复核），按本机数据真实进度打勾，支持「继续下一步」「刷新进度」「跳过引导」与随时重新打开（标题栏按钮或 `F1`/`Ctrl+Shift+H`），跳过状态保存在本机 `onboarding.json`，不写数据库；文案强调本地完成与密钥只存本机。
+- **键盘与焦点**：保留 `Ctrl+1..6` 六站切换、`Ctrl+Shift+C` Copilot、`Ctrl+K` 任务入口、`Esc` 停止生成，新增 `Ctrl+Shift+H`/`F1` 引导、`Ctrl+Shift+M` 模型与隐私、`Ctrl+Shift+R` 刷新当前站；切站后焦点落在该站主输入框；导航按钮带快捷键提示与顺序 TabIndex。
+- **高 DPI 与窄屏**：窗口宽度 ≥1100 左栏 232px、860–1099 为 184px、<860 收窄为 72px 图标栏（隐藏品牌文字与标签，ToolTip 保留），内容区保持横向不滚动、纵向可滚动；`app.manifest` 保持 PerMonitorV2 感知。
+- **旧兼容页边界**：`WorkspacePage` 顶部固定「旧版兼容工作区」提示条与「打开研究工作台」入口；旧版写作/诊断/长文模块内提示推荐路径在「研究工作台」，不再与六站主路线竞争入口。
+- **Android 伴侣**：启动页与案头新增「研究入门」清单（可跳过、可重新打开），长文、本地 ONNX 模型、批量与重计算步骤用统一「在 Windows 完成」提示；新增仪器化验收源集与 `testInstrumentationRunner`，签名配置沿用 `SCIARK_KEYSTORE_*` 并增加 `verifyReleaseSigningConfig` 任务。
+- **可选本地重排**：`LocalRerank` 对 `bge-reranker-v2-m3` 保持 `pending-pin`（未固定 SHA-256、不下载），检索排序走确定性词法回退并记录回退原因；不冒充已交付 ONNX 重排。

@@ -130,3 +130,10 @@ cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
 - 原生二进制（`sciark_core.dll`、`jniLibs/**/libsciark_jni.so`）按仓库规则不提交，新检出的机器需按第 4 节重新交叉编译并部署；因此干净检出中的 Android 测试与构建可用，但运行时需先替换为新 `.so` 才能使用 `review.*` / `copilot.explain`。
 
 见 `docs/design/UI-REDESIGN.md` 第 11 节与根 `README.md`；核心命令均已在上述配置下实际运行通过。
+
+## 6. Android 仪器化验收与发布签名（0.29.0）
+
+- 仪器化验收：`platforms/android/app/src/androidTest/java/com/sciark/android/` 下提供 `CoreFlowSmokeTest`（真机/模拟器启动 `MainActivity` 走查启动页与研究工作台入口）与 Compose 组件验收（研究入门清单、Windows 完成提示）。本机无模拟器时可用：
+  `cd platforms/android && JAVA_HOME='C:\Android\tools\jdk21' ./gradlew.bat --no-daemon connectedDebugAndroidTest`（需已连接设备或运行中的 AVD；CI 默认不运行仪器化测试以保持离线可复现）。
+- 发布签名配置：`build.gradle.kts` 仅从环境变量读取 `SCIARK_KEYSTORE_PATH`、`SCIARK_KEYSTORE_PASSWORD`、`SCIARK_KEY_ALIAS`、`SCIARK_KEY_PASSWORD`；四个齐全时 `assembleRelease` 生成已签名 APK，否则保持未签名。可运行 `./gradlew.bat --no-daemon verifyReleaseSigningConfig` 查看当前签名状态（只输出是否配置与缺失变量名，不打印口令）；CI 通过 `ANDROID_KEYSTORE_BASE64` 等 Secrets 配置正式签名，签名文件与口令永不进入仓库。
+- 本地模型包：Windows 可选重排包 `bge-reranker-v2-m3` 尚未固定模型文件 SHA-256，因此当前状态为 `pending-pin`，不提供下载也不冒充已交付；检索排序自动回退到本地词法重排（`LocalRerank.RerankCandidates`），界面在「模型与隐私」如实说明。嵌入包 `multilingual-e5-small-qint8` 保持原有固定 SHA-256 下载与校验。

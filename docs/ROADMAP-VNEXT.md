@@ -192,6 +192,8 @@ CI 必须保持 `.github/workflows/ci-cd.yml` 的 `CI/CD Build Release` 绿灯�
 
 验收门：新手用户能在引导下完成「连接模型 → 检索/聚合 → 收入文献 → 摘录证据 → 生成建议 → 采纳/复核」；Windows/Android 核心工作流各有一键可复现的检查；发布资产可下载且 checksums 一致。
 
+> **2026-12-23 状态**：Phase 0–5 已交付并发布（v0.22.0–v0.28.0）；Phase 6 于 0.29.0 交付：Windows/Android 新手引导与「在 Windows 完成」标记、快捷键/焦点与窄屏左栏收窄、旧兼容页边界提示、Android 仪器化验收源集与 `verifyReleaseSigningConfig`、`LocalRerank` 词法回退（`bge-reranker-v2-m3` 因未固定模型文件 SHA-256 保持 `pending-pin`，不冒充已交付）；版面/OCR/节奏包仍为可选延后项。文档与 CI 同步见 `docs/DEV-SETUP.md`、`docs/design/UI-REDESIGN.md` 与 README。
+
 ## 6. 里程碑与优先级总表
 
 | ID | 里程碑 | 优先级 | 依赖 | 交付物 | 验收要点 |
