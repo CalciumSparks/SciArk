@@ -429,8 +429,8 @@ fn matrix_rows_summary_evidence_and_conflicts_are_deterministic() {
     let conflict = &conflicts[0];
     assert_eq!(conflict["kind"], "relation_conflict");
     assert_eq!(conflict["claimText"], "该剂量降低了浊度");
-    // Anchor comes from the first claim by id, which is the contradict claim in discussion.
-    assert_eq!(conflict["sectionKey"], "discussion");
+    // Anchor comes from the earliest claim in draft order (the accepted support claim in intro).
+    assert_eq!(conflict["sectionKey"], "intro");
     assert_eq!(conflict["blockIndex"], 0);
     assert_eq!(conflict["id"].as_str().unwrap().len(), 16);
     assert!(conflict["summary"].as_str().unwrap().contains("支持"));

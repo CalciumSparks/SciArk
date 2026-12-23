@@ -643,6 +643,13 @@ fn compute_conflicts(claims: &[ClaimLink], rows: &[ClaimRow]) -> Vec<Conflict> {
         }
     }
     let row_map: HashMap<&str, &ClaimRow> = rows.iter().map(|row| (row.id.as_str(), row)).collect();
+    // The conflict anchor follows draft order (section order, then block index) rather than
+    // random claim UUIDs, so the same database state always yields the same anchor.
+    let row_position: HashMap<&str, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| (row.id.as_str(), index))
+        .collect();
 
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for index in 0..claims.len() {
@@ -675,7 +682,16 @@ fn compute_conflicts(claims: &[ClaimLink], rows: &[ClaimRow]) -> Vec<Conflict> {
         }
         let first_index = *active
             .iter()
-            .min_by(|a, b| claims[**a].id.cmp(&claims[**b].id))
+            .min_by_key(|&&index| {
+                let claim = &claims[index];
+                (
+                    row_position
+                        .get(claim.id.as_str())
+                        .copied()
+                        .unwrap_or(usize::MAX),
+                    claim.id.as_str(),
+                )
+            })
             .expect("active group is non-empty");
         let first_claim = &claims[first_index];
         let claim_text = first_claim.claim_text.trim().to_string();
