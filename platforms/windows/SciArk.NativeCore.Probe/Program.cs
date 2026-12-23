@@ -7775,6 +7775,384 @@ Check("ModelGateway EmbedAsync rejects local-cli with a clear message",
     !byokEmbedLocalCli.Success && byokEmbedLocalCli.Error?.Contains("local-cli 仅用于聊天模型", StringComparison.Ordinal) == true,
     byokEmbedLocalCli.Error);
 
+// Model list fetching (OpenAI-compatible GET {baseUrl}/models): pure parse, endpoint policy and HTTP.
+var openAiModels = ModelGateway.ParseModelListJson(
+    """{"object":"list","data":[{"id":"  gpt-4o  ","object":"model"},{"id":"gpt-4o-mini"},{"id":""},{"id":"   "},{"id":"gpt-4o"},{"id":"bad\u0001id"},{"id":"Model"},{"id":"model"}]}""");
+Check("ParseModelListJson trims, skips blanks/control chars, dedupes case-sensitively and keeps provider order",
+    openAiModels.SequenceEqual(["gpt-4o", "gpt-4o-mini", "Model", "model"]),
+    string.Join("|", openAiModels));
+
+var providerAliasModels = ModelGateway.ParseModelListJson("""{"models":[{"id":"m1"},{"id":"m2"},{"id":"m1"},"m3"]}""");
+Check("ParseModelListJson tolerates a models[] array of objects and strings",
+    providerAliasModels.SequenceEqual(["m1", "m2", "m3"]), string.Join("|", providerAliasModels));
+
+var topArrayModels = ModelGateway.ParseModelListJson("""[{"id":"x"},"y",{"name":"ignored"},{"id":"x"}]""");
+Check("ParseModelListJson tolerates a top-level array of {id} objects and strings",
+    topArrayModels.SequenceEqual(["x", "y"]), string.Join("|", topArrayModels));
+
+var emptyArrayModels = ModelGateway.ParseModelListJson("""{"object":"list","data":[]}""");
+Check("ParseModelListJson accepts an empty data array as an empty successful list",
+    emptyArrayModels.Count == 0, $"count={emptyArrayModels.Count}");
+
+Check("TryParseModelListJson rejects invalid JSON, non-list objects and unusable entries",
+    !ModelGateway.TryParseModelListJson("not json", out _, out var badJsonError)
+        && badJsonError?.Contains("无法解析的模型列表", StringComparison.Ordinal) == true
+        && !ModelGateway.TryParseModelListJson("""{"foo":1}""", out _, out _)
+        && !ModelGateway.TryParseModelListJson("""{"data":[{"id":""},123,{"id":"bad\nid"}]}""", out _, out _)
+        && !ModelGateway.TryParseModelListJson("""{"data":"nope"}""", out _, out _),
+    badJsonError);
+
+var longIdModel = new string('a', 200);
+var overLengthModel = new string('b', 201);
+var cappedModels = ModelGateway.ParseModelListJson(
+    "{\"data\":[" + string.Join(",", Enumerable.Range(0, 510).Select(i => $"{{\"id\":\"m{i}\"}}")) + ",{\"id\":\"" + longIdModel + "\"}]}");
+Check("ParseModelListJson keeps ids up to 200 chars and caps the list at 500 entries",
+    cappedModels.Count == ModelGateway.MaxModelListEntries
+        && cappedModels[0] == "m0"
+        && cappedModels[^1] == "m499",
+    $"count={cappedModels.Count} first={cappedModels.FirstOrDefault()} last={cappedModels.LastOrDefault()}");
+var boundaryLength = ModelGateway.ParseModelListJson($$"""{"data":[{"id":"{{longIdModel}}"},{"id":"{{overLengthModel}}"}]}""");
+Check("ParseModelListJson keeps a 200-char id and drops a 201-char id",
+    boundaryLength.Count == 1 && boundaryLength[0].Length == 200, $"count={boundaryLength.Count}");
+
+var openAiEndpointOk = ModelGateway.TryBuildModelListEndpoint("https://api.openai.com/v1", out var modelsEndpointOpenAi, out _);
+var slashEndpointOk = ModelGateway.TryBuildModelListEndpoint("https://api.openai.com/v1/", out var modelsEndpointSlash, out _);
+var localhostEndpointOk = ModelGateway.TryBuildModelListEndpoint("http://localhost:11434/v1", out var modelsEndpointLocalhost, out _);
+var loopbackIpEndpointOk = ModelGateway.TryBuildModelListEndpoint("http://127.0.0.1:1234/v1", out _, out _);
+Check("TryBuildModelListEndpoint builds {baseUrl}/models with https and loopback http rules",
+    openAiEndpointOk
+        && modelsEndpointOpenAi.ToString() == "https://api.openai.com/v1/models"
+        && slashEndpointOk
+        && modelsEndpointSlash.ToString() == "https://api.openai.com/v1/models"
+        && localhostEndpointOk
+        && modelsEndpointLocalhost.ToString() == "http://localhost:11434/v1/models"
+        && loopbackIpEndpointOk,
+    $"openai={modelsEndpointOpenAi} slash={modelsEndpointSlash} localhost={modelsEndpointLocalhost}");
+var remoteHttpRejected = !ModelGateway.TryBuildModelListEndpoint("http://api.example.com/v1", out _, out var remoteHttpError);
+var queryRejected = !ModelGateway.TryBuildModelListEndpoint("https://api.example.com/v1?x=1", out _, out _);
+var fragmentRejected = !ModelGateway.TryBuildModelListEndpoint("https://api.example.com/v1#frag", out _, out _);
+var blankBaseUrlRejected = !ModelGateway.TryBuildModelListEndpoint("", out _, out _);
+Check("TryBuildModelListEndpoint rejects remote http, query, fragment and userinfo base urls",
+    remoteHttpRejected
+        && remoteHttpError?.Contains("https://", StringComparison.Ordinal) == true
+        && queryRejected
+        && fragmentRejected
+        && blankBaseUrlRejected,
+    remoteHttpError);
+
+var modelListByokProfile = new ModelProfile
+{
+    Id = "probe-list-byok",
+    Label = "Probe BYOK list",
+    Kind = "chat",
+    Transport = "byok",
+    BaseUrl = "https://api.example.com/v1",
+    Model = string.Empty,
+    Enabled = true,
+};
+string? listMethod = null;
+string? listUrl = null;
+string? listAuthorization = null;
+string? listAccept = null;
+string? listAppUrl = null;
+var listHasBody = true;
+var listCalls = 0;
+using (var listGateway = new ModelGateway(new ProbeHttpHandler(request =>
+{
+    listCalls++;
+    listMethod = request.Method.Method;
+    listUrl = request.RequestUri?.ToString();
+    listAuthorization = request.Headers.TryGetValues("Authorization", out var authValues) ? authValues.FirstOrDefault() : null;
+    listAccept = request.Headers.Accept.FirstOrDefault()?.MediaType;
+    listAppUrl = request.Headers.TryGetValues("X-App-URL", out var appValues) ? appValues.FirstOrDefault() : null;
+    listHasBody = request.Content is not null;
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent("""{"object":"list","data":[{"id":"gpt-4o-mini"},{"id":"deepseek-chat"},{"id":"gpt-4o-mini"}]}""", Encoding.UTF8, "application/json"),
+    });
+})))
+{
+    var listedModels = listGateway.ListModelsAsync(modelListByokProfile, "sk-byok-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync sends GET {baseUrl}/models with Bearer, Accept json, no body and no X-App-URL for byok",
+        listedModels.Success
+            && listCalls == 1
+            && listMethod == "GET"
+            && listUrl == "https://api.example.com/v1/models"
+            && listAuthorization == "Bearer sk-byok-not-real"
+            && listAccept == "application/json"
+            && listAppUrl is null
+            && !listHasBody
+            && listedModels.Models.SequenceEqual(["gpt-4o-mini", "deepseek-chat"])
+            && listedModels.StatusCode == 200
+            && listedModels.Error is null,
+        $"success={listedModels.Success} method={listMethod} url={listUrl} accept={listAccept} appUrl={listAppUrl ?? "(none)"} body={listHasBody} models={string.Join("|", listedModels.Models)} error={listedModels.Error}");
+}
+
+// Embedding and rerank profiles use the same endpoint; blank model is allowed.
+foreach (var kind in new[] { "embedding", "rerank" })
+{
+    using var kindGateway = new ModelGateway(new ProbeHttpHandler(request =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"data":[{"id":"bge-reranker-v2-m3"}]}""", Encoding.UTF8, "application/json"),
+        })));
+    var kindResult = kindGateway.ListModelsAsync(
+        new ModelProfile { Id = "", Label = "k", Kind = kind, Transport = "byok", BaseUrl = "https://api.example.com/v1", Model = "" },
+        "sk-byok-not-real").GetAwaiter().GetResult();
+    Check($"ModelGateway.ListModelsAsync accepts {kind} profiles with a blank model",
+        kindResult.Success && kindResult.Models.SequenceEqual(["bge-reranker-v2-m3"]),
+        kindResult.Error);
+}
+
+string? tokenDanceListAppUrl = null;
+string? tokenDanceListUrl = null;
+using (var tokenDanceListGateway = new ModelGateway(new ProbeHttpHandler(request =>
+{
+    tokenDanceListAppUrl = request.Headers.TryGetValues("X-App-URL", out var appValues) ? appValues.FirstOrDefault() : null;
+    tokenDanceListUrl = request.RequestUri?.ToString();
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent("""{"data":[{"id":"deepseek-flash-latest"}]}""", Encoding.UTF8, "application/json"),
+    });
+})))
+{
+    var tdListResult = tokenDanceListGateway.ListModelsAsync(
+        new ModelProfile { Id = "probe-td-list", Label = "TokenDance", Kind = "chat", Transport = "openai", BaseUrl = TokenDanceOAuth.BaseUrl, Model = "" },
+        "sk-td-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync keeps X-App-URL attribution on the TokenDance host",
+        tdListResult.Success
+            && tdListResult.Models.SequenceEqual(["deepseek-flash-latest"])
+            && tokenDanceListUrl == TokenDanceOAuth.BaseUrl + "/models"
+            && tokenDanceListAppUrl == TokenDanceOAuth.AppUrl,
+        $"success={tdListResult.Success} url={tokenDanceListUrl} X-App-URL={tokenDanceListAppUrl}");
+}
+
+using (var unauthorizedListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+    {
+        Content = new StringContent("""{"error":"stub"}""", Encoding.UTF8, "application/json"),
+    }))))
+{
+    var unauthorizedList = unauthorizedListGateway.ListModelsAsync(modelListByokProfile, "sk-secret-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync maps HTTP 401 to a Chinese failure without echoing the key",
+        !unauthorizedList.Success
+            && unauthorizedList.StatusCode == 401
+            && unauthorizedList.Error?.Contains("密钥无效或未授权", StringComparison.Ordinal) == true
+            && unauthorizedList.Error?.Contains("sk-secret-not-real", StringComparison.Ordinal) == false
+            && unauthorizedList.Models.Count == 0,
+        unauthorizedList.Error);
+}
+
+using (var redirectListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+{
+    var redirect = new HttpResponseMessage(HttpStatusCode.Found)
+    {
+        Content = new StringContent("stub", Encoding.UTF8, "text/plain"),
+    };
+    redirect.Headers.Location = new Uri("https://evil.example.com/models");
+    return Task.FromResult(redirect);
+})))
+{
+    var crossOriginList = redirectListGateway.ListModelsAsync(modelListByokProfile, "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync rejects a cross-origin redirect without following it",
+        !crossOriginList.Success
+            && crossOriginList.StatusCode == 302
+            && crossOriginList.Error?.Contains("跨源重定向", StringComparison.Ordinal) == true
+            && crossOriginList.Error?.Contains("已拒绝", StringComparison.Ordinal) == true,
+        crossOriginList.Error);
+}
+
+using (var sameOriginRedirectListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+{
+    var redirect = new HttpResponseMessage(HttpStatusCode.MovedPermanently)
+    {
+        Content = new StringContent("stub", Encoding.UTF8, "text/plain"),
+    };
+    redirect.Headers.Location = new Uri("/v1/models2", UriKind.Relative);
+    return Task.FromResult(redirect);
+})))
+{
+    var sameOriginList = sameOriginRedirectListGateway.ListModelsAsync(modelListByokProfile, "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync rejects a same-origin redirect without following it",
+        !sameOriginList.Success
+            && sameOriginList.StatusCode == 301
+            && sameOriginList.Error?.Contains("未自动跟随", StringComparison.Ordinal) == true,
+        sameOriginList.Error);
+}
+
+using (var oversizedListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent("{\"data\":[{\"id\":\"" + new string('x', ModelGateway.MaxModelListResponseBytes + 16) + "\"}]}", Encoding.UTF8, "application/json"),
+    }))))
+{
+    var oversizedList = oversizedListGateway.ListModelsAsync(modelListByokProfile, "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync enforces the 1 MiB response cap",
+        !oversizedList.Success
+            && oversizedList.Error?.Contains(ModelGateway.MaxModelListResponseBytes.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) == true
+            && oversizedList.Error?.Contains("字节上限", StringComparison.Ordinal) == true
+            && oversizedList.Error?.Contains("sk-not-real", StringComparison.Ordinal) == false,
+        oversizedList.Error);
+}
+
+using (var malformedListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent("not-json", Encoding.UTF8, "application/json"),
+    }))))
+{
+    var malformedList = malformedListGateway.ListModelsAsync(modelListByokProfile, "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync reports unparseable responses in Chinese",
+        !malformedList.Success && malformedList.Error?.Contains("无法解析的模型列表", StringComparison.Ordinal) == true,
+        malformedList.Error);
+}
+
+using (var emptyListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent("""{"object":"list","data":[]}""", Encoding.UTF8, "application/json"),
+    }))))
+{
+    var emptyList = emptyListGateway.ListModelsAsync(modelListByokProfile, "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync succeeds with an empty list when data is empty",
+        emptyList.Success && emptyList.Models.Count == 0 && emptyList.Error is null,
+        emptyList.Error);
+}
+
+using (var timeoutListGateway = new ModelGateway(new DelayedProbeHttpHandler(async (_, cancellationToken) =>
+{
+    await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+    return new HttpResponseMessage(HttpStatusCode.OK);
+}))
+{
+    ModelListTimeout = TimeSpan.FromMilliseconds(50),
+})
+{
+    var timeoutList = timeoutListGateway.ListModelsAsync(modelListByokProfile, "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync times out with Chinese guidance",
+        !timeoutList.Success
+            && timeoutList.Error?.Contains("模型列表请求超时", StringComparison.Ordinal) == true
+            && timeoutList.Error?.Contains("baseUrl", StringComparison.Ordinal) == true,
+        timeoutList.Error);
+}
+
+var listHttpCalls = 0;
+using (var localCliListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+{
+    listHttpCalls++;
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+})))
+{
+    var localCliList = localCliListGateway.ListModelsAsync(
+        new ModelProfile { Id = "probe-list-cli", Label = "CLI", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" }).GetAwaiter().GetResult();
+    var localCliExplicitList = localCliListGateway.ListModelsAsync(
+        new ModelProfile { Id = "probe-list-cli", Label = "CLI", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "" }, "sk-not-real").GetAwaiter().GetResult();
+    var localOnnxList = localCliListGateway.ListModelsAsync(
+        new ModelProfile { Id = "probe-list-onnx", Label = "ONNX", Kind = "embedding", Transport = "local-onnx", BaseUrl = "", Model = "multilingual-e5-small-qint8" }).GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync rejects local-cli and local-onnx profiles without HTTP",
+        !localCliList.Success && !localCliExplicitList.Success && !localOnnxList.Success
+            && localCliList.Error?.Contains("仅 TokenDance 与 BYOK", StringComparison.Ordinal) == true
+            && localCliExplicitList.Error?.Contains("仅 TokenDance 与 BYOK", StringComparison.Ordinal) == true
+            && localOnnxList.Error?.Contains("仅 TokenDance 与 BYOK", StringComparison.Ordinal) == true
+            && listHttpCalls == 0,
+        $"httpCalls={listHttpCalls} cli={localCliList.Error} cliKey={localCliExplicitList.Error} onnx={localOnnxList.Error}");
+}
+
+using (var invalidKindListGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)))))
+{
+    var layoutList = invalidKindListGateway.ListModelsAsync(
+        new ModelProfile { Id = "probe-list-layout", Label = "Layout", Kind = "layout", Transport = "openai", BaseUrl = TokenDanceOAuth.BaseUrl, Model = "" },
+        "sk-not-real").GetAwaiter().GetResult();
+    Check("ModelGateway.ListModelsAsync rejects layout kind profiles",
+        !layoutList.Success && layoutList.Error?.Contains("只有聊天/嵌入/重排", StringComparison.Ordinal) == true,
+        layoutList.Error);
+}
+
+var emptyKeyList = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)))).ListModelsAsync(modelListByokProfile, "   ").GetAwaiter().GetResult();
+Check("ModelGateway.ListModelsAsync explicit-key overload rejects an empty key with a Chinese prompt",
+    !emptyKeyList.Success && emptyKeyList.Error == "请先填写 API Key。", emptyKeyList.Error);
+
+var missingStoredKeyList = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))))
+    .ListModelsAsync(
+        new ModelProfile
+        {
+            Id = "probe-list-nokey-" + Guid.NewGuid().ToString("N"),
+            Label = "BYOK no key",
+            Kind = "chat",
+            Transport = "byok",
+            BaseUrl = "https://api.example.com/v1",
+            Model = "",
+            Enabled = true,
+        }).GetAwaiter().GetResult();
+Check("ModelGateway.ListModelsAsync without explicit key reports a missing stored key (byok)",
+    !missingStoredKeyList.Success && missingStoredKeyList.Error?.Contains("尚未保存", StringComparison.Ordinal) == true,
+    missingStoredKeyList.Error);
+
+var missingStoredKeyTokenDance = new ModelGateway(new ProbeHttpHandler(_ =>
+    Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))))
+    .ListModelsAsync(
+        new ModelProfile
+        {
+            Id = "probe-list-nokey-td-" + Guid.NewGuid().ToString("N"),
+            Label = "TokenDance no key",
+            Kind = "chat",
+            Transport = "openai",
+            BaseUrl = TokenDanceOAuth.BaseUrl,
+            Model = "",
+            Enabled = true,
+        }).GetAwaiter().GetResult();
+Check("ModelGateway.ListModelsAsync without explicit key reports a missing stored key (TokenDance)",
+    !missingStoredKeyTokenDance.Success && missingStoredKeyTokenDance.Error?.Contains("尚未保存", StringComparison.Ordinal) == true,
+    missingStoredKeyTokenDance.Error);
+
+if (OperatingSystem.IsWindows())
+{
+    // Stored-key path: save a throwaway DPAPI key under an isolated key directory and verify the
+    // no-explicit-key overload loads it and sends Bearer.
+    var listKeyDir = Path.Combine(AppContext.BaseDirectory, "probe-scratch", "list-keys-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(listKeyDir);
+    var previousKeyDir = Environment.GetEnvironmentVariable("SCIARK_MODEL_KEY_DIR");
+    Environment.SetEnvironmentVariable("SCIARK_MODEL_KEY_DIR", listKeyDir);
+    try
+    {
+        var storedProfile = new ModelProfile
+        {
+            Id = "probe-list-stored-" + Guid.NewGuid().ToString("N")[..8],
+            Label = "Stored key BYOK",
+            Kind = "chat",
+            Transport = "byok",
+            BaseUrl = "https://api.example.com/v1",
+            Model = "",
+            Enabled = true,
+        };
+        var savedListKey = ModelKeyVault.SaveKey(storedProfile.Id, storedProfile.BaseUrl, "sk-stored-not-real", out var listKeySaveError);
+        string? storedAuthorization = null;
+        using var storedKeyGateway = new ModelGateway(new ProbeHttpHandler(request =>
+        {
+            storedAuthorization = request.Headers.TryGetValues("Authorization", out var authValues) ? authValues.FirstOrDefault() : null;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"data":[{"id":"gpt-4o-mini"}]}""", Encoding.UTF8, "application/json"),
+            });
+        }));
+        var storedList = storedKeyGateway.ListModelsAsync(storedProfile).GetAwaiter().GetResult();
+        Check("ModelGateway.ListModelsAsync loads the origin-bound stored DPAPI key when no explicit key is given",
+            savedListKey
+                && storedList.Success
+                && storedList.Models.SequenceEqual(["gpt-4o-mini"])
+                && storedAuthorization == "Bearer sk-stored-not-real",
+            $"saved={savedListKey} saveErr={listKeySaveError} success={storedList.Success} auth={(storedAuthorization is null ? "(missing)" : "Bearer ***")} error={storedList.Error}");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("SCIARK_MODEL_KEY_DIR", previousKeyDir);
+        try { if (Directory.Exists(listKeyDir)) Directory.Delete(listKeyDir, recursive: true); } catch (Exception) { }
+    }
+}
+
 // Process-based offline tests with fake CLI scripts (Node inside .cmd wrappers).
 if (OperatingSystem.IsWindows() && FindOnPath("node.exe") is { } nodePath)
 {
@@ -8566,6 +8944,15 @@ internal sealed class ProbeHttpHandler(Func<HttpRequestMessage, Task<HttpRespons
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken) => handler(request);
+}
+
+/// <summary>Fake transport whose handler receives the caller's cancellation token (for timeout checks).</summary>
+internal sealed class DelayedProbeHttpHandler(
+    Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken) => handler(request, cancellationToken);
 }
 
 /// <summary>In-memory job store for the compute-runner checks; mirrors the core's log bookkeeping.</summary>

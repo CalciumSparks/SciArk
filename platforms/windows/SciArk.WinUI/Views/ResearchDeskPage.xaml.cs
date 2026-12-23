@@ -3676,7 +3676,55 @@ public sealed partial class ResearchDeskPage : Page
             }
         });
         var baseUrlBox = new TextBox { Text = TokenDanceOAuth.BaseUrl, IsReadOnly = true, Style = St("FieldTextBoxStyle") };
-        var modelBox = new TextBox { Text = TokenDanceOAuth.DefaultChatModel, PlaceholderText = "TokenDance 模型 ID", Style = St("FieldTextBoxStyle") };
+        var modelBox = new TextBox { Text = TokenDanceOAuth.DefaultChatModel, PlaceholderText = "TokenDance 模型 ID", Style = St("FieldTextBoxStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var modelLabel = captionBlock("模型 ID（可手动填写，或点「拉取模型列表」从服务商获取）");
+        var modelRow = new Grid { ColumnSpacing = 8 };
+        modelRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        modelRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(modelBox, 0);
+        modelRow.Children.Add(modelBox);
+        var fetchModelsButton = ActionButton("拉取模型列表", "SecondaryButtonStyle", (_, _) => { });
+        fetchModelsButton.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(fetchModelsButton, 1);
+        modelRow.Children.Add(fetchModelsButton);
+        var fetchingModels = false;
+
+        // Inline model picker (shown after a successful fetch). It lives inside the same dialog
+        // because WinUI allows only one ContentDialog to be open at a time; choosing a model never
+        // changes the model ID until the user confirms with「使用所选模型」.
+        List<string> fetchedModels = [];
+        var pickModelFilterBox = new TextBox
+        {
+            Style = St("FieldTextBoxStyle"),
+            PlaceholderText = "按模型 ID 筛选…"
+        };
+        var pickModelList = new ListView
+        {
+            MaxHeight = 360,
+            SelectionMode = ListViewSelectionMode.Single
+        };
+        var pickModelStatus = Caption(string.Empty);
+        var usePickedModelButton = ActionButton("使用所选模型", "PrimaryButtonStyle", (_, _) => { });
+        var cancelPickedModelButton = ActionButton("取消", "GhostButtonStyle", (_, _) => { });
+        var pickedModelActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { usePickedModelButton, cancelPickedModelButton }
+        };
+        var modelPickerPanel = new StackPanel
+        {
+            Spacing = 6,
+            Visibility = Visibility.Collapsed,
+            Children =
+            {
+                captionBlock("选择模型"),
+                pickModelFilterBox,
+                pickModelList,
+                pickModelStatus,
+                pickedModelActions
+            }
+        };
         var dialogStatus = Caption("默认无需手动填写 API Key：点击「连接 TokenDance 账户」后由浏览器授权，并把密钥写入本机 Windows DPAPI。也可配置 BYOK 或本地 CLI，无需 TokenDance 账号。");
         var labelBox = new TextBox { Text = "TokenDance", PlaceholderText = "配置名称（默认 TokenDance）", Style = St("FieldTextBoxStyle") };
         var kindBox = new ComboBox { Style = St("FieldComboBoxStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -4071,6 +4119,168 @@ public sealed partial class ResearchDeskPage : Page
                 localCliTestButton.IsEnabled = true;
             }
         };
+        void RenderFetchedModels()
+        {
+            if (fetchedModels.Count == 0)
+            {
+                pickModelList.ItemsSource = null;
+                pickModelList.SelectedItem = null;
+                pickModelStatus.Text = "服务商返回了空列表，请手动填写模型 ID。";
+                usePickedModelButton.IsEnabled = false;
+                return;
+            }
+
+            var filter = pickModelFilterBox.Text.Trim();
+            var filtered = filter.Length == 0
+                ? fetchedModels
+                : fetchedModels.Where(id => id.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+            pickModelList.ItemsSource = filtered;
+            var current = modelBox.Text.Trim();
+            pickModelList.SelectedItem = filtered.FirstOrDefault(id => string.Equals(id, current, StringComparison.Ordinal));
+            pickModelStatus.Text = filtered.Count == 0
+                ? $"没有匹配「{filter}」的模型（共 {fetchedModels.Count} 个可用模型）。"
+                : filtered.Count == fetchedModels.Count
+                    ? $"共 {fetchedModels.Count} 个可用模型；选中后点「使用所选模型」填入模型 ID。"
+                    : $"共 {fetchedModels.Count} 个可用模型，筛选后 {filtered.Count} 个。";
+            usePickedModelButton.IsEnabled = filtered.Count > 0;
+        }
+        pickModelFilterBox.TextChanged += (_, _) => RenderFetchedModels();
+        usePickedModelButton.Click += (_, _) =>
+        {
+            if (pickModelList.SelectedItem is not string chosen || chosen.Length == 0)
+            {
+                pickModelStatus.Text = "请先在列表中选择一个模型。";
+                return;
+            }
+
+            modelBox.Text = chosen;
+            modelPickerPanel.Visibility = Visibility.Collapsed;
+            dialogStatus.Text = $"已选择模型 {chosen}（共 {fetchedModels.Count} 个可用模型）。";
+        };
+        cancelPickedModelButton.Click += (_, _) =>
+        {
+            modelPickerPanel.Visibility = Visibility.Collapsed;
+            dialogStatus.Text = "已取消选择，模型 ID 保持不变。";
+        };
+        fetchModelsButton.Click += async (_, _) =>
+        {
+            if (fetchingModels) return;
+            var kind = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+            var transport = (transportBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai";
+            if (transport is not ("openai" or "byok") || kind is not ("chat" or "embedding" or "rerank"))
+            {
+                dialogStatus.Text = "仅 TokenDance 网关与 BYOK 的聊天/嵌入/重排配置支持拉取模型列表。";
+                return;
+            }
+
+            var baseUrl = transport == "openai" ? TokenDanceOAuth.BaseUrl : byokEndpointBox.Text.Trim();
+            if (baseUrl.Length == 0)
+            {
+                dialogStatus.Text = "请先填写接口地址（OpenAI 兼容 baseUrl），再拉取模型列表。";
+                return;
+            }
+
+            string? apiKey = null;
+            try
+            {
+                if (transport == "byok")
+                {
+                    apiKey = byokKeyBox.Password?.Trim() ?? string.Empty;
+                    if (apiKey.Length == 0)
+                    {
+                        // The key box is empty after「仅保存 API Key」or on reopening the dialog: reuse
+                        // the saved origin-bound DPAPI key of the matching BYOK profile if there is one.
+                        var existingByok = FindExistingProfile(kind, "byok", ProfileLabel());
+                        if (existingByok is not null)
+                        {
+                            apiKey = ModelKeyVault.TryLoadKey(existingByok.Id, baseUrl);
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        dialogStatus.Text = "请先填写 API Key（或保存密钥后）再拉取模型列表。";
+                        return;
+                    }
+                }
+                else
+                {
+                    // TokenDance gateway has no key box: reuse the DPAPI key saved by「连接 TokenDance
+                    // 账户」on a saved TokenDance profile (chat key also serves embedding/rerank).
+                    var tokenDanceKeyHolder = FindExistingProfile(kind, "openai", ProfileLabel());
+                    if (tokenDanceKeyHolder is null || !ModelKeyVault.HasKey(tokenDanceKeyHolder.Id, baseUrl))
+                    {
+                        tokenDanceKeyHolder = _profiles.FirstOrDefault(profile =>
+                            profile.Kind == "chat"
+                            && string.Equals(profile.Transport, "openai", StringComparison.OrdinalIgnoreCase)
+                            && ModelKeyVault.HasKey(profile.Id, baseUrl));
+                    }
+
+                    if (tokenDanceKeyHolder is not null)
+                    {
+                        apiKey = ModelKeyVault.TryLoadKey(tokenDanceKeyHolder.Id, baseUrl);
+                    }
+
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        dialogStatus.Text = "请先点「连接 TokenDance 账户」完成授权并保存密钥，再拉取模型列表。";
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                dialogStatus.Text = "读取本机 API 密钥失败：" + ErrorMessage(ex);
+                return;
+            }
+
+            fetchingModels = true;
+            fetchModelsButton.IsEnabled = false;
+            modelPickerPanel.Visibility = Visibility.Collapsed;
+            dialogStatus.Text = "正在拉取模型列表…";
+            try
+            {
+                var profile = new ModelProfile
+                {
+                    Id = string.Empty,
+                    Label = ProfileLabel(),
+                    Kind = kind,
+                    Transport = transport,
+                    BaseUrl = baseUrl,
+                    Model = modelBox.Text.Trim(),
+                    Enabled = true,
+                };
+                using var gateway = new ModelGateway();
+                var result = await gateway.ListModelsAsync(profile, apiKey);
+                if (!result.Success)
+                {
+                    dialogStatus.Text = "拉取模型列表失败：" + (result.Error ?? "未知错误");
+                    return;
+                }
+
+                if (result.Models.Count == 0)
+                {
+                    dialogStatus.Text = "服务商返回了空列表，请手动填写模型 ID。";
+                    return;
+                }
+
+                fetchedModels = result.Models;
+                pickModelFilterBox.Text = string.Empty;
+                RenderFetchedModels();
+                modelPickerPanel.Visibility = Visibility.Visible;
+                dialogStatus.Text = $"已拉取 {fetchedModels.Count} 个模型，请在下方选择后点「使用所选模型」（当前模型 ID 不作改动）。";
+            }
+            catch (Exception ex)
+            {
+                dialogStatus.Text = "拉取模型列表失败：" + ErrorMessage(ex);
+            }
+            finally
+            {
+                fetchingModels = false;
+                fetchModelsButton.IsEnabled = true;
+                fetchModelsButton.Content = "拉取模型列表";
+            }
+        };
         var connectTokenDanceButton = ActionButton("连接 TokenDance 账户", "PrimaryButtonStyle", async (_, _) =>
         {
             if (kindBox.SelectedItem is not ComboBoxItem { Tag: "chat" } ||
@@ -4120,7 +4330,7 @@ public sealed partial class ResearchDeskPage : Page
                 captionBlock("接口地址（OpenAI 兼容 baseUrl）"), byokEndpointBox,
                 captionBlock("API Key"), byokKeyBox,
                 saveByokKeyButton,
-                Caption("API Key 仅用 Windows DPAPI（CurrentUser）按配置 ID + 接口来源加密保存在本机，不发送到 TokenDance，也不写入课题数据库；保存密钥后文本框会清空。"),
+                Caption("API Key 仅用 Windows DPAPI（CurrentUser）按配置 ID + 接口来源加密保存在本机，不发送到 TokenDance，也不写入课题数据库；保存密钥后文本框会清空。填好接口地址与 API Key 后，点下方「拉取模型列表」可从服务商获取可选模型 ID。"),
                 byokTestButton,
             }
         };
@@ -4178,6 +4388,23 @@ public sealed partial class ResearchDeskPage : Page
                 _ => "模型 ID",
             };
             modelBox.IsReadOnly = transportTag == "local-onnx";
+            var canFetchModels = (tokenDanceEndpoint || byokEndpoint) && kindTag is "chat" or "embedding" or "rerank";
+            fetchModelsButton.Visibility = canFetchModels ? Visibility.Visible : Visibility.Collapsed;
+            fetchModelsButton.IsEnabled = canFetchModels && !fetchingModels;
+            fetchModelsButton.Content = fetchingModels ? "正在拉取…" : "拉取模型列表";
+            if (!canFetchModels)
+            {
+                fetchedModels = [];
+                pickModelList.ItemsSource = null;
+                pickModelList.SelectedItem = null;
+                modelPickerPanel.Visibility = Visibility.Collapsed;
+            }
+            modelLabel.Text = canFetchModels
+                ? "模型 ID（可手动填写，或点「拉取模型列表」从服务商获取）"
+                : transportTag == "local-cli"
+                    ? "模型 ID（可选：CLI 模型覆盖，留空使用 Agent 默认）"
+                    : "模型 ID";
+            modelBox.HorizontalAlignment = HorizontalAlignment.Stretch;
             connectTokenDanceButton.Visibility = kindTag == "chat" && tokenDanceEndpoint ? Visibility.Visible : Visibility.Collapsed;
             connectTokenDanceButton.IsEnabled = kindTag == "chat" && tokenDanceEndpoint;
             byokTestButton.Visibility = byokEndpoint && kindTag == "chat" ? Visibility.Visible : Visibility.Collapsed;
@@ -4244,7 +4471,7 @@ public sealed partial class ResearchDeskPage : Page
             {
                 captionBlock("三种聊天模型连接方式（任选其一，均无需强制 TokenDance 账号）"),
                 Caption("① TokenDance 网关：保持「用途：聊天模型」与「传输：TokenDance 网关」，点击「连接 TokenDance 账户」自动保存配置并完成浏览器授权。"),
-                Caption("② BYOK：传输选「BYOK · 自填 API Key」，填接口地址、模型 ID 和你的 API Key，点「保存并测试连接」验证；无需 TokenDance 账号，费用由模型服务商收取，不消耗 TokenDance 额度。"),
+                Caption("② BYOK：传输选「BYOK · 自填 API Key」，填接口地址和你的 API Key，点「拉取模型列表」选择模型 ID（或手动填写），再点「保存并测试连接」验证；无需 TokenDance 账号，费用由模型服务商收取，不消耗 TokenDance 额度。"),
                 Caption("③ 本地 CLI：传输选「本地 CLI（Claude Code / Codex）」，确认本机已安装并登录对应 Agent 后点「保存配置」或「测试本地 CLI 连接」；无需 TokenDance 账号，费用按你的 Agent 订阅或 API 计费。"),
                 Caption("连接后到课题右侧「证据 Copilot」选择对应配置即可提问；每次发送前都会显示目标服务商或本机 Agent、模型与发送范围并单独确认。"),
             }
@@ -4264,7 +4491,7 @@ public sealed partial class ResearchDeskPage : Page
                 captionBlock("TokenDance 网关地址"), baseUrlBox,
                 byokSheet,
                 localCliSheet,
-                captionBlock("模型 ID"), modelBox,
+                modelLabel, modelRow, modelPickerPanel,
                 connectTokenDanceButton,
                 saveButton,
                 dialogStatus,

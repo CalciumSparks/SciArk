@@ -93,13 +93,30 @@ public sealed class ModelEmbeddingResult
     public string? Error { get; init; }
 }
 
+/// <summary>Outcome of one gateway model-list call. Ids keep provider order, trimmed and deduped.</summary>
+public sealed class ModelListResult
+{
+    public bool Success { get; init; }
+
+    /// <summary>Model ids in provider order, trimmed, deduped and capped at 500.</summary>
+    public List<string> Models { get; init; } = [];
+
+    public int? StatusCode { get; init; }
+
+    public long ElapsedMilliseconds { get; init; }
+
+    /// <summary>Chinese failure explanation; null on success.</summary>
+    public string? Error { get; init; }
+}
+
 /// <summary>
 /// Secure client-side model gateway for the non-secret <see cref="ModelProfile"/> records. It is
 /// deliberately independent of the legacy <see cref="AiSettings"/> / <see cref="AiClient"/> path.
 /// <para>
 /// Policy: HTTPS is mandatory except plain HTTP for exactly localhost, 127.0.0.1 or [::1];
 /// redirects are never followed (the default handler disables auto-redirect and every 3xx is
-/// rejected); response bodies are read with a hard byte cap (2 MiB chat / 16 MiB embeddings);
+/// rejected); response bodies are read with a hard byte cap (2 MiB chat / 16 MiB embeddings /
+/// 1 MiB model list);
 /// per-call timeouts are linked with the caller token; keys only go into the Authorization header
 /// and never into logs, result errors or exception messages. Response bodies and error bodies are
 /// never echoed back.
@@ -109,6 +126,9 @@ public sealed class ModelGateway : IDisposable
 {
     public const int MaxChatResponseBytes = 2 * 1024 * 1024;
     public const int MaxEmbeddingResponseBytes = 16 * 1024 * 1024;
+    public const int MaxModelListResponseBytes = 1024 * 1024;
+    public const int MaxModelListEntries = 500;
+    private const int MaxModelIdLength = 200;
     private const int MaxApiKeyLength = 8192;
     private const int ReadBufferSize = 64 * 1024;
 
@@ -126,6 +146,9 @@ public sealed class ModelGateway : IDisposable
 
     /// <summary>Per-request timeout for embedding calls; default 120 seconds.</summary>
     public TimeSpan EmbeddingTimeout { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>Per-request timeout for model-list calls; default 20 seconds.</summary>
+    public TimeSpan ModelListTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     public ModelGateway()
         : this(CreateDefaultHandler(), disposeHandler: true)
@@ -802,6 +825,277 @@ public sealed class ModelGateway : IDisposable
     }
 
     // -----------------------------------------------------------------------------------------
+    // Model list (OpenAI-compatible GET {baseUrl}/models)
+    // -----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Loads the profile's DPAPI key for its current origin and calls <c>GET {baseUrl}/models</c>.
+    /// Only <c>openai</c> (TokenDance) and <c>byok</c> transports with kind chat/embedding/rerank
+    /// are supported; <c>local-cli</c> and <c>local-onnx</c> fail with a Chinese explanation.
+    /// </summary>
+    public Task<ModelListResult> ListModelsAsync(ModelProfile profile, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var stopwatch = Stopwatch.StartNew();
+        if (!TryValidateModelListTransport(profile, out var transportError))
+        {
+            return Task.FromResult(ModelListFailure(transportError!, stopwatch, null));
+        }
+
+        if (!TryLoadProfileKey(profile, out var apiKey, out var keyError))
+        {
+            return Task.FromResult(ModelListFailure(keyError!, stopwatch, null));
+        }
+
+        return ListModelsCoreAsync(profile, apiKey, stopwatch, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET {baseUrl}/models</c> with an explicit key (never logged or returned), so the UI
+    /// can test a key typed in the editor before saving it. An empty key fails with a Chinese prompt.
+    /// </summary>
+    public Task<ModelListResult> ListModelsAsync(
+        ModelProfile profile,
+        string apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var stopwatch = Stopwatch.StartNew();
+        if (!TryValidateModelListTransport(profile, out var transportError))
+        {
+            return Task.FromResult(ModelListFailure(transportError!, stopwatch, null));
+        }
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return Task.FromResult(ModelListFailure("请先填写 API Key。", stopwatch, null));
+        }
+
+        return ListModelsCoreAsync(profile, apiKey, stopwatch, cancellationToken);
+    }
+
+    private static bool TryValidateModelListTransport(ModelProfile profile, out string? error)
+    {
+        error = null;
+        var transport = profile.Transport?.Trim();
+        if (!string.Equals(transport, "openai", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(transport, "byok", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "该传输不支持拉取模型列表（仅 TokenDance 与 BYOK 的 OpenAI 兼容接口支持）。";
+            return false;
+        }
+
+        var kind = profile.Kind?.Trim();
+        if (!string.Equals(kind, "chat", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(kind, "embedding", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(kind, "rerank", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "只有聊天/嵌入/重排的 OpenAI 兼容配置可以拉取模型列表。";
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task<ModelListResult> ListModelsCoreAsync(
+        ModelProfile profile,
+        string apiKey,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
+    {
+        // The model field may be blank while the user is picking one, so only the endpoint,
+        // transport and kind are validated here.
+        if (!TryBuildModelListEndpoint(profile.BaseUrl, out var endpoint, out var endpointError))
+        {
+            return ModelListFailure(endpointError!, stopwatch, null);
+        }
+
+        if (!TryValidateApiKey(apiKey, out var key, out var keyValidationError))
+        {
+            return ModelListFailure(keyValidationError!, stopwatch, null);
+        }
+
+        if (ModelListTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(ModelListTimeout), "ModelListTimeout must be positive.");
+
+        var raw = await SendCoreAsync(
+            endpoint,
+            HttpMethod.Get,
+            null,
+            key,
+            MaxModelListResponseBytes,
+            ModelListTimeout,
+            "模型列表请求超时。请检查网络或 baseUrl。",
+            cancellationToken).ConfigureAwait(false);
+        if (!raw.Success) return ModelListFailure(raw.Error!, stopwatch, raw.StatusCode);
+
+        var body = raw.Body!;
+        try
+        {
+            string json;
+            try
+            {
+                json = DecodeJsonBody(body);
+            }
+            catch (DecoderFallbackException)
+            {
+                return ModelListFailure("模型服务返回了无法解析的模型列表。", stopwatch, raw.StatusCode);
+            }
+
+            if (!TryParseModelListJson(json, out var models, out var parseError))
+            {
+                return ModelListFailure(parseError ?? "模型服务返回了无法解析的模型列表。", stopwatch, raw.StatusCode);
+            }
+
+            stopwatch.Stop();
+            return new ModelListResult
+            {
+                Success = true,
+                Models = models,
+                StatusCode = raw.StatusCode,
+                ElapsedMilliseconds = stopwatch.ElapsedMilliseconds,
+            };
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(body);
+        }
+    }
+
+    /// <summary>
+    /// Builds the OpenAI-compatible model-list endpoint <c>{baseUrl}/models</c> using the same
+    /// HTTPS/loopback and query/fragment/userinfo policy as chat and embeddings calls.
+    /// </summary>
+    public static bool TryBuildModelListEndpoint(string? baseUrl, out Uri endpoint, out string? error) =>
+        ModelEndpointPolicy.TryCreateEndpoint(baseUrl, "models", out endpoint, out error);
+
+    /// <summary>
+    /// Parses an OpenAI-compatible model-list JSON payload. Tolerates <c>data[]</c>, <c>models[]</c>,
+    /// top-level arrays, and both <c>{ "id": "..." }</c> objects and bare strings. Ids are trimmed,
+    /// blanks/control characters/ids over 200 chars are ignored, duplicates are removed
+    /// case-sensitively keeping the first appearance, provider order is preserved and the list is
+    /// capped at 500. A valid, empty list array succeeds with zero models; a payload without any
+    /// recognised list array or with no usable id fails with a Chinese explanation.
+    /// </summary>
+    public static bool TryParseModelListJson(string json, out List<string> models, out string? error)
+    {
+        models = [];
+        error = null;
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json ?? string.Empty);
+        }
+        catch (JsonException)
+        {
+            error = "模型服务返回了无法解析的模型列表。";
+            return false;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            JsonElement array;
+            var hasArray = false;
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                array = root;
+                hasArray = true;
+            }
+            else if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (TryGetPropertyIgnoreCase(root, "data", out var data) && data.ValueKind == JsonValueKind.Array)
+                {
+                    array = data;
+                    hasArray = true;
+                }
+                else if (TryGetPropertyIgnoreCase(root, "models", out var providerModels) && providerModels.ValueKind == JsonValueKind.Array)
+                {
+                    array = providerModels;
+                    hasArray = true;
+                }
+                else
+                {
+                    array = default;
+                }
+            }
+            else
+            {
+                array = default;
+            }
+
+            if (!hasArray)
+            {
+                error = "模型服务返回了无法解析的模型列表。";
+                return false;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var entryCount = 0;
+            foreach (var entry in array.EnumerateArray())
+            {
+                entryCount++;
+                var candidate = entry.ValueKind switch
+                {
+                    JsonValueKind.String => entry.GetString(),
+                    JsonValueKind.Object when TryGetPropertyIgnoreCase(entry, "id", out var idElement) && idElement.ValueKind == JsonValueKind.String => idElement.GetString(),
+                    _ => null,
+                };
+                if (candidate is null) continue;
+                var id = candidate.Trim();
+                if (id.Length == 0 || id.Length > MaxModelIdLength || id.Any(char.IsControl)) continue;
+                if (!seen.Add(id)) continue;
+                models.Add(id);
+                if (models.Count >= MaxModelListEntries) break;
+            }
+
+            if (models.Count == 0 && entryCount > 0)
+            {
+                models = [];
+                error = "模型服务返回了无法解析的模型列表。";
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Convenience wrapper around <see cref="TryParseModelListJson"/> that returns the parsed ids
+    /// and throws <see cref="FormatException"/> when the payload is not a usable model list.
+    /// </summary>
+    public static List<string> ParseModelListJson(string json)
+    {
+        if (!TryParseModelListJson(json, out var models, out var error))
+        {
+            throw new FormatException(error ?? "模型服务返回了无法解析的模型列表。");
+        }
+
+        return models;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static string DecodeJsonBody(byte[] body)
+    {
+        var span = body.AsSpan();
+        if (span.Length >= 3 && span[0] == 0xEF && span[1] == 0xBB && span[2] == 0xBF) span = span[3..];
+        return StrictUtf8.GetString(span);
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Shared transport / validation
     // -----------------------------------------------------------------------------------------
 
@@ -883,17 +1177,40 @@ public sealed class ModelGateway : IDisposable
         return ModelEndpointPolicy.TryCreateEndpoint(profile.BaseUrl, endpointSuffix, out endpoint, out error);
     }
 
-    private async Task<RawResponse> SendAsync(
+    private Task<RawResponse> SendAsync(
         Uri endpoint,
         string apiKey,
         string json,
         int maxBytes,
         TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        SendCoreAsync(
+            endpoint,
+            HttpMethod.Post,
+            new StringContent(json, Encoding.UTF8, "application/json"),
+            apiKey,
+            maxBytes,
+            timeout,
+            "请求超时。请检查网络或 baseUrl。",
+            cancellationToken);
+
+    /// <summary>
+    /// Shared transport for chat, embeddings and model-list calls. Never follows redirects, never
+    /// echoes response bodies, enforces the response byte cap and never puts the key into errors.
+    /// </summary>
+    private async Task<RawResponse> SendCoreAsync(
+        Uri endpoint,
+        HttpMethod method,
+        HttpContent? content,
+        string apiKey,
+        int maxBytes,
+        TimeSpan timeout,
+        string timeoutMessage,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        using var request = new HttpRequestMessage(method, endpoint)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            Content = content,
         };
         AddTokenDanceAttribution(request, endpoint);
         // TryAddWithoutValidation avoids exception messages that could echo header input; the key
@@ -942,7 +1259,7 @@ public sealed class ModelGateway : IDisposable
         }
         catch (OperationCanceledException)
         {
-            return RawResponse.Fail("请求超时。请检查网络或 baseUrl。", null);
+            return RawResponse.Fail(timeoutMessage, null);
         }
         catch (HttpRequestException ex)
         {
@@ -1034,6 +1351,12 @@ public sealed class ModelGateway : IDisposable
     {
         stopwatch.Stop();
         return new ModelEmbeddingResult { Error = error, StatusCode = statusCode, ElapsedMilliseconds = stopwatch.ElapsedMilliseconds };
+    }
+
+    private static ModelListResult ModelListFailure(string error, Stopwatch stopwatch, int? statusCode)
+    {
+        stopwatch.Stop();
+        return new ModelListResult { Error = error, StatusCode = statusCode, ElapsedMilliseconds = stopwatch.ElapsedMilliseconds };
     }
 
     /// <summary>Disposes the internally-owned <see cref="HttpClient"/> (and default secure handler).</summary>
