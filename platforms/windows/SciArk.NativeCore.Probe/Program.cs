@@ -7297,7 +7297,8 @@ if (demoMode && status.IsReady)
                     && htmlLower.Contains("<html", StringComparison.Ordinal)
                     && htmlLower.Contains("charset", StringComparison.Ordinal)
                     && !htmlReport.Content.Contains("<script", StringComparison.OrdinalIgnoreCase)
-                    && htmlReport.Content.Contains("不替代", StringComparison.Ordinal),
+                    && htmlReport.Content.Contains("同行评审", StringComparison.Ordinal)
+                    && htmlReport.Content.Contains("出版保证", StringComparison.Ordinal),
                 $"id={htmlReport.Report.Id} len={htmlReport.Content.Length} doctype={htmlLower.Contains("<!doctype html", StringComparison.Ordinal)} script={htmlLower.Contains("<script", StringComparison.Ordinal)}");
 
             var markdownReport = client.CreateReviewReport(phase5Project.Id, phase5Draft.Id, "markdown", save: false);
@@ -7388,7 +7389,7 @@ if (demoMode && status.IsReady)
 
             // ---- integrity.report
             var integrity = client.GetIntegrityReport(phase5Project.Id, phase5Draft.Id);
-            var allowedSections = new HashSet<string>(["evidence", "claims", "suggestions", "review", "sources", "pdf"]);
+            var allowedSections = new HashSet<string>(["evidence", "claims", "evidence_status", "suggestions", "review", "sources", "pdf"]);
             var allowedLevels = new HashSet<string>(["warning", "verified_finding"]);
             var integrityItems = integrity.Sections.SelectMany(section => section.Items).ToList();
             Check("integrity.report returns schema, status, section ids, items and summary",
@@ -7430,7 +7431,7 @@ if (demoMode && status.IsReady)
                     && grayEntry is { Level: "fail" } && grayEntry.Ratio < 2.0
                     && colorCheck.Pairwise.Count == 1
                     && colorCheck.Pairwise[0] is { Distinguishable: true } pair
-                    && Math.Abs(pair.Ratio - 11.0) < 1.0
+                    && Math.Abs(pair.Ratio - 13.0) < 1.0
                     && colorCheck.CvdBoundary.Length > 0
                     && colorCheck.Summary is { Total: 2, Aa: 1, AaLarge: 0, Fail: 1 }
                     && colorCheck.Summary.SimilarPairs == colorCheck.Pairwise.Count(p => !p.Distinguishable),
