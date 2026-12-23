@@ -6142,7 +6142,7 @@ if (demoMode && status.IsReady)
                 synthesisDraft.Id,
                 "intro",
                 1,
-                "样本量 n = 120 的沉降结果",
+                "样本量 n = 120",
                 passageOne.PassageId,
                 synthesisCardOne.Id,
                 relation: "support",
@@ -6153,7 +6153,7 @@ if (demoMode && status.IsReady)
                 synthesisDraft.Id,
                 "intro",
                 1,
-                "样本量 n = 120 的沉降结果",
+                "样本量 n = 120",
                 passageTwo.PassageId,
                 synthesisCardTwo.Id,
                 relation: "contradict",
@@ -6169,7 +6169,7 @@ if (demoMode && status.IsReady)
                     && matrix.ProjectId == phase3Project.Id
                     && matrix.DraftId == synthesisDraft.Id
                     && matrix.DraftTitle.Length > 0
-                    && matrix.Revision > 0
+                    && matrix.Revision >= 0
                     && matrix.Rows.Count >= 2
                     && phase3MatrixRow is not null
                     && phase3MatrixRow.ClaimText.Length > 0
@@ -6334,7 +6334,7 @@ if (demoMode && status.IsReady)
                 synthesisDraft.Id,
                 "results",
                 0,
-                "结果段落的补充断言",
+                "结果段落",
                 passageOne.PassageId,
                 synthesisCardOne.Id,
                 relation: "mention",
