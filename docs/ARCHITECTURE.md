@@ -72,3 +72,11 @@ SQLite (+ backups/)
 
 - `ProjectSummary.workspaceDir` 由核心在 `app.bootstrap`/`projects.*` 中计算并返回：显式记录文件夹 → 旧 `.sciarkproj` 的父目录 → `<dataDir>/projects/<id>`。`projects.create` / `projects.update` 接受可选绝对 `workspaceDir`（校验长度、控制字符、必须绝对路径；创建目录失败返回 `storage_error` 且不写行；空串恢复默认；旧文件不搬移）。
 - Windows 与 Android 在新建课题表单、案头项目档案与工作区路径/卡片中显示并可编辑/选择该文件夹；同时显示数据目录（数据库所在位置）。「发现」站收入课题后在结果列表旁给出明确、就近的成功/失败提示，已收入条目的按钮变为「已收入课题 ✓」，并同步刷新文献库计数与列表。
+
+## 研读、证据与知识归档（0.25.0 / Phase 2）
+
+- **迁移 005**：`workspace.rs` 追加 `005_knowledge_archive`，新增 `materials`、`material_texts`、`material_snapshots`、`notes`、`note_links`、`glossary_terms`、`explain_history`（只加表/索引，旧库迁移前仍自动 `VACUUM INTO` 备份）。
+- **多格式导入（`core/sciark-core/src/ingest.rs`）**：`materials.*` 支持 PDF（`lopdf` 逐页提字，无文本→`needs_manual/no_extractable_text`，损坏→`failed/pdf_parse_failed`，`ocr:true`→`failed/ocr_unavailable`）、DOCX（纯 Rust ZIP + `word/document.xml` 解析，`flate2` 解压）、Markdown/TXT、RIS（复用 `papers.validate_import_ris`）与 BibTeX（内置解析器）；PDF/DOCX/MD/TXT 关联/去重文献并生成带 `page`/`part` 定位的 `sourceType:"material"` 段落；初始及手动快照保存全文/段落哈希，`materials.diff` 按 ordinal 输出 added/modified/removed/unchanged。
+- **证据升级**：证据卡附加 `paperTitle/paperAuthors/paperYear/citationKey/page/linkedNoteIds`（旧库缺表/列时安全回退）；新增 `evidence.summary`（状态/来源/论文聚合）、`evidence.revalidateAll`（逐条重验并给出 reason）、`evidence.diff`（exact_match/passage_changed/passage_missing/quote_mismatch 解释）。
+- **知识工作台（`archive.rs`）**：`notes.*` 笔记/截图/归档（附件复制 + SHA-256、文件夹、标签、按来源/文件夹/全文检索、`notes.folders`、与证据/材料/文献双向链接 `notes.link/unlink`）；`glossary.*` 项目术语表 upsert/查询/删除；`explain.*` 记录、历史与查看精讲结果；`copilot.explain` 准备扩展 `kind`（sentence/term/formula/figure/table）与 `referenceNote`（≤300 字），保持三档三问提示与出站统计。
+- **客户端**：Windows「研读」与 Android 研读页新增材料导入（文件选择/粘贴文本）、材料列表/预览/快照/差异/删除、证据摘要与批量重验/差异说明、笔记截图归档（新建/编辑/附件/关联/检索/文件夹/复制出处）、术语表、精讲历史（查看/回到原句高亮）；Copilot 精讲支持类型与引用备注并在完成后记录历史。

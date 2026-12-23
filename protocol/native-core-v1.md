@@ -1559,6 +1559,105 @@ and settings remain in the core data directory (`app.bootstrap.dataDir`); the fo
 per-project files, and the core remains the sole SQLite writer. Clients show the folder in the
 new-project form, the project desk/header and the workspace rail, and let the user pick or edit it.
 
+## Phase 2 - reading, evidence and knowledge archive (0.25.0, contract still 1)
+
+Core 0.25.0 adds multi-format material ingestion with snapshot provenance, note/screenshot archives,
+a project glossary and explain history. Migration `005_knowledge_archive` creates the additive
+tables `materials`, `material_texts`, `material_snapshots`, `notes`, `note_links`,
+`glossary_terms` and `explain_history`.
+
+### Materials (PDF / DOCX / Markdown / TXT / RIS / BibTeX)
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `materials.capabilities` | `{}` | `{ schema:"sciark-ingest@1", parserVersion:"sciark-ingest@1", formats[], ocr:{ available:false, note }, limits:{ maxBytes, maxTextChars }, passageChars }` |
+| `materials.import` | `{ projectId, format, fileName?, sourcePath?, text?, title?, authors?, year?, doi?, source?, ocr? }` | `{ material, text:{ chars, preview }, snapshot, passageCount, paperId, imported?, duplicates?, createdPaper? }` |
+| `materials.list` | `{ projectId, kind?, paperId?, limit? }` | `{ materials[] }` |
+| `materials.get` / `materials.read` | `{ projectId, id }` | `{ material }` / `{ material, text }` |
+| `materials.delete` | `{ projectId, id }` | `{ deleted:true }` |
+| `materials.snapshots` | `{ projectId, materialId?, limit? }` | `{ snapshots[] }` |
+| `materials.snapshot` | `{ projectId, materialId }` | `{ snapshot }` |
+| `materials.diff` | `{ projectId, materialId, fromSnapshotId?, toSnapshotId? }` | `{ materialId, from, to, added[], modified[], removed[], unchanged, summary }` |
+
+- `format` is one of `pdf`, `docx`, `md`, `txt`, `bibtex`, `ris`. `pdf`/`docx` require a readable
+  `sourcePath` ≤50 MiB; text formats accept `text` or a UTF-8 `sourcePath`. Files are copied to the
+  project's `materials/` folder; `sha256`, `bytes`, `fileName` describe the stored copy.
+- PDF text is extracted page by page with `lopdf`; a valid PDF with no extractable text (scanned)
+  returns status `needs_manual` with `errorCode:"no_extractable_text"` and an honest message; a
+  corrupt PDF returns status `failed` with `pdf_parse_failed`. `ocr:true` never fakes OCR: it
+  records status `failed` with `errorCode:"ocr_unavailable"` (no OCR engine is bundled).
+- DOCX text is parsed from `word/document.xml` inside the ZIP (stored/deflate entries, paragraph
+  and line-break elements, XML entities); corrupt archives return `docx_parse_failed`.
+- Materials for PDF/DOCX/MD/TXT link a paper (deduplicated by DOI then normalized title) and are
+  indexed as passages with `sourceType:"material"`; PDF page chunks carry `locator.page`.
+  `index.sync` includes parsed material texts, and evidence depending on changed material passages
+  becomes `stale` exactly like abstract/fulltext passages.
+- RIS and BibTeX materials parse records and import them through the same paper deduplication,
+  reporting `imported`/`duplicates`; text without a recognizable record is `invalid_params`.
+- Each parsed import writes an initial snapshot (`contentHash` of the full text, per-passage
+  hashes/snippets with ordinals/pages). `materials.snapshot` records another immutable snapshot;
+  `materials.diff` compares two snapshots by ordinal and reports `added` / `modified` / `removed`
+  (with snippets) plus `unchanged` and a Chinese summary. Default `to` is the newest snapshot and
+  `from` the previous one.
+- `materials.capabilities` reports `ocr.available: false` and the supported formats so clients do
+  not promise OCR. `materials.delete` removes the stored copy (only inside the project/data dirs),
+  snapshots and passages, marking dependent evidence stale.
+
+### Evidence upgrades
+
+- Every evidence card adds `paperTitle`, `paperAuthors`, `paperYear` (optional), `citationKey`
+  (same key algorithm as `papers.bibtex`), `page` (optional, from the passage locator) and
+  `linkedNoteIds[]` (sorted note ids linked to the evidence card). Existing fields are unchanged.
+- `evidence.summary { projectId }` → `{ schema:"sciark-evidence@1", total, active, stale,
+  byStatus[], bySourceType[], byPaper[] }`.
+- `evidence.revalidateAll { projectId }` re-checks every card's quote against its current passage
+  and returns `{ revalidated, active, stale, items:[{ id, paperId, beforeStatus, afterStatus,
+  reason }] }` where `reason` is `quote_still_matches`, `quote_not_found` or `passage_missing`.
+- `evidence.diff { projectId, id }` explains one card's status against the current passage:
+  `{ card, explanation:{ status, reason, quoteFound, passageExists, beforeQuoteHash,
+  currentPassageHash?, currentSnippet?, message } }` with `reason` one of `exact_match`,
+  `passage_changed`, `passage_missing`, `quote_mismatch`.
+
+### Notes / screenshots / archive
+
+A note is `{ id, projectId, kind ("note"|"screenshot"|"archive"), title, body, folder, paperId,
+evidenceCardId, fileName, storedPath, sha256, bytes, mime, tags[], links[{ targetType, targetId }],
+createdAt, updatedAt }`.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `notes.create` | `{ projectId, kind?, title, body?, folder?, paperId?, evidenceCardId?, tags?, sourcePath?, fileName?, mime? }` | `{ note }` |
+| `notes.update` | `{ projectId, id, title?, body?, folder?, tags? }` | `{ note }` |
+| `notes.get` / `notes.delete` | `{ projectId, id }` | `{ note }` / `{ deleted:true }` |
+| `notes.list` | `{ projectId, kind?, folder?, paperId?, evidenceCardId?, targetType?, targetId?, query?, limit? }` | `{ notes[] }` |
+| `notes.folders` | `{ projectId }` | `{ folders:[{ folder, count, kinds:[{ kind, count }] }], total }` |
+| `notes.link` / `notes.unlink` | `{ projectId, noteId, targetType, targetId }` | `{ note }` |
+
+`sourcePath` copies an attachment (screenshot or archived file ≤50 MiB) into the project materials
+folder and records `fileName`/`bytes`/`sha256`/`mime`. `notes.create`/`update` validate optional
+`paperId`/`evidenceCardId` against the project and create an `evidence` link for an
+`evidenceCardId`. Link targets are `evidence|material|paper` and must exist in the project; `link`
+is idempotent, `unlink` is forgiving. `notes.list` orders newest updated first and supports
+case-insensitive substring `query` over title/body/folder/tags. `notes.delete` removes links and
+the stored attachment copy.
+
+### Glossary and explain history
+
+- `glossary_terms` is unique per `(projectId, normalizedTerm)` where normalization lowercases and
+  collapses whitespace. `glossary.add { projectId, term, definition, aliases?, sourcePaperId?,
+  sourcePassageId? }` upserts and returns `{ term }`. `glossary.list { projectId, query?, limit? }`
+  returns `{ terms[] }` sorted by normalized term; `glossary.delete { projectId, id }`.
+- `explain.record { projectId, paperId?, passageId?, sourceType?, sourceId?, sentence, kind?,
+  context?, background?, answer, modelId?, verified? }` stores a completed explanation in
+  `explain_history` (`sentence` 4..1200 chars, `answer` 1..20000, `context` ≤1600, `background`
+  ≤300, `kind` in `sentence|term|formula|figure|table`). Optional `paperId`/`passageId` must exist
+  in the project. `explain.history { projectId, passageId?, paperId?, kind?, limit? }` returns newest
+  first; `explain.get { projectId, id }` returns `{ entry }`.
+- `copilot.explain` prepare accepts optional `kind` (default `sentence`; `term|formula|figure|table`
+  add kind guidance for symbols/diagrams/captions) and `referenceNote` (≤300 characters describing
+  a formula, term or figure/table reference); the prompt still requires the three tiers and the
+  three parts, and `egress` adds `kind` and `referenceNoteChars`. `ai.verify` is unchanged.
+
 ## Update source and automatic updates (0.24.0, contract still 1)
 
 Core 0.24.0 extends the M5.1 update surface without breaking older callers:
