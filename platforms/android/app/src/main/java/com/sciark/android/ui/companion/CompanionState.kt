@@ -11,8 +11,10 @@ import com.sciark.android.data.ClaimLinkDto
 import com.sciark.android.data.CompanionDocumentState
 import com.sciark.android.data.DocumentRevisionSummary
 import com.sciark.android.data.EditorSuggestion
+import com.sciark.android.data.EndpointPolicy
 import com.sciark.android.data.EvidenceCardDto
 import com.sciark.android.data.IndexModelStat
+import com.sciark.android.data.ModelListRules
 import com.sciark.android.data.ModelProfile
 import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.ProjectSummary
@@ -158,9 +160,114 @@ data class ProfileEditorState(
     val dimensions: String = "",
     /** Only used by `local-cli` profiles: `claude` or `codex`. */
     val cliAgent: String = "claude",
+    /**
+     * BYOK draft API Key (write-only). Kept in memory only so the user can fetch the model list
+     * before saving; it is encrypted into the Keystore when the profile is saved.
+     */
+    val apiKeyDraft: String = "",
+    /** Models returned by the last successful `GET {baseUrl}/models` fetch for this draft. */
+    val availableModels: List<String> = emptyList(),
+    val modelsLoading: Boolean = false,
+    val modelsError: String? = null,
+    val modelsNotice: String? = null,
+    /** Normalized base URL that produced [availableModels], for display. */
+    val modelsSource: String = "",
+    val modelFilter: String = "",
     val saving: Boolean = false,
     val error: String? = null,
-)
+) {
+    /** True when the list request is relevant for this draft's kind/transport. */
+    val canFetchModels: Boolean
+        get() = ModelListRules.supports(kind, transport)
+
+    /** Keeps only the model list + draft key state; cleared when endpoint/transport changes. */
+    fun withoutModelList(): ProfileEditorState = copy(
+        availableModels = emptyList(),
+        modelsLoading = false,
+        modelsError = null,
+        modelsNotice = null,
+        modelsSource = "",
+        modelFilter = "",
+    )
+}
+
+/** Pure editor-state helpers for fetching and picking a model id (kept in the state layer for tests). */
+object ProfileModelListRules {
+    fun withModelsLoading(editor: ProfileEditorState): ProfileEditorState = editor.copy(
+        modelsLoading = true,
+        modelsError = null,
+        modelsNotice = null,
+    )
+
+    fun withModels(editor: ProfileEditorState, baseUrl: String, models: List<String>): ProfileEditorState = editor.copy(
+        availableModels = models,
+        modelsLoading = false,
+        modelsError = null,
+        modelsNotice = ModelListRules.notice(models.size),
+        modelsSource = EndpointPolicy.normalizeBaseUrl(baseUrl),
+        modelFilter = "",
+    )
+
+    fun withModelsError(editor: ProfileEditorState, message: String): ProfileEditorState = editor.copy(
+        modelsLoading = false,
+        modelsError = message,
+        modelsNotice = null,
+    )
+
+    fun withSelectedModel(editor: ProfileEditorState, modelId: String): ProfileEditorState {
+        val value = modelId.trim()
+        return editor.copy(
+            model = value,
+            modelsNotice = ModelListRules.selectNotice(value),
+            modelsError = null,
+        )
+    }
+
+    fun withFilter(editor: ProfileEditorState, filter: String): ProfileEditorState =
+        editor.copy(modelFilter = filter.take(ModelListRules.MAX_MODEL_FILTER_LENGTH))
+
+    /** True when the user changed the endpoint/transport/kind since the list was fetched. */
+    fun modelsStale(editor: ProfileEditorState): Boolean =
+        editor.availableModels.isNotEmpty() &&
+            EndpointPolicy.normalizeBaseUrl(editor.baseUrl) != editor.modelsSource
+
+    /**
+     * Resolves the API key available for a model-list request:
+     * 1. BYOK draft key typed in the editor, when non-blank;
+     * 2. the saved binding of this profile (or, for TokenDance, the active key profile) when the
+     *    typed base URL normalizes to the same endpoint and origin;
+     * 3. otherwise null (the caller shows a transport-specific hint).
+     */
+    fun resolveApiKey(
+        editor: ProfileEditorState,
+        profiles: List<ModelProfile>,
+        activeKeyProfileId: String? = null,
+        loadBoundKey: (profileId: String, baseUrl: String) -> String?,
+    ): String? {
+        val transport = editor.transport.trim().lowercase()
+        if (transport != ModelProfileRules.TRANSPORT_OPENAI && transport != ModelProfileRules.TRANSPORT_BYOK) return null
+        if (editor.apiKeyDraft.isNotBlank()) return editor.apiKeyDraft.trim()
+        val typedBase = EndpointPolicy.normalizeBaseUrl(editor.baseUrl)
+        if (typedBase.isEmpty()) return null
+        val typedOrigin = EndpointPolicy.originOf(typedBase) ?: return null
+        val candidates = profiles.filter { profile ->
+            profile.transport.trim().lowercase() == transport &&
+                profile.kind == editor.kind &&
+                EndpointPolicy.normalizeBaseUrl(profile.baseUrl) == typedBase
+        }
+        // Prefer the profile being edited, then the active key profile, then any same-endpoint candidate.
+        val ordered = candidates.sortedWith(
+            compareByDescending<ModelProfile> { it.id == editor.id }
+                .thenByDescending { it.id == activeKeyProfileId },
+        )
+        for (candidate in ordered) {
+            if (EndpointPolicy.originOf(candidate.baseUrl) != typedOrigin) continue
+            val key = loadBoundKey(candidate.id, candidate.baseUrl)
+            if (!key.isNullOrBlank()) return key.trim()
+        }
+        return null
+    }
+}
 
 data class CompanionUiState(
     val projectId: String = "",

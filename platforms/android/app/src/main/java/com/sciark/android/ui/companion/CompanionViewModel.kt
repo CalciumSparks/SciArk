@@ -43,6 +43,7 @@ import com.sciark.android.data.ExplainEntryDto
 import com.sciark.android.data.GlossaryTermDto
 import com.sciark.android.data.ListClaimsParams
 import com.sciark.android.data.ListEvidenceParams
+import com.sciark.android.data.ModelListRules
 import com.sciark.android.data.ModelProfile
 import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.ProviderDefaults
@@ -102,6 +103,8 @@ class CompanionViewModel(
     private var claimsToken: Int = 0
     private var reviewToken: Int = 0
     private var profilesToken: Int = 0
+    /** Discards late `GET /models` responses after editor close/kind/transport/endpoint changes. */
+    private var profileModelsToken: Int = 0
     private var usageToken: Int = 0
     // 0.25 reading archive tokens
     private var materialsToken: Int = 0
@@ -189,6 +192,8 @@ class CompanionViewModel(
         savingLoopActive = false
         documentToken += 1
         reviewToken += 1
+        profilesToken += 1
+        profileModelsToken += 1
         copilotToken += 1
         usageToken += 1
         materialsToken += 1
@@ -5362,6 +5367,7 @@ class CompanionViewModel(
     }
 
     fun startNewProfile() {
+        profileModelsToken += 1
         val preset = ProviderDefaults.forProvider("tokendance")
         updateState {
             it.copy(
@@ -5379,6 +5385,7 @@ class CompanionViewModel(
     }
 
     fun startNewByokProfile() {
+        profileModelsToken += 1
         updateState {
             it.copy(
                 profileEditor = ProfileEditorState(
@@ -5397,6 +5404,7 @@ class CompanionViewModel(
     }
 
     fun startNewLocalCliProfile() {
+        profileModelsToken += 1
         updateState {
             it.copy(
                 profileEditor = ProfileEditorState(
@@ -5415,6 +5423,7 @@ class CompanionViewModel(
     }
 
     fun editProfile(profile: ModelProfile) {
+        profileModelsToken += 1
         updateState {
             it.copy(
                 profileEditor = ProfileEditorState(
@@ -5437,18 +5446,41 @@ class CompanionViewModel(
     }
 
     fun updateProfileEditor(editor: ProfileEditorState) {
-        updateState { it.copy(profileEditor = editor.copy(error = null)) }
+        val current = _state.value.profileEditor
+        val baseChanged = current != null &&
+            EndpointPolicy.normalizeBaseUrl(current.baseUrl) != EndpointPolicy.normalizeBaseUrl(editor.baseUrl)
+        val kindChanged = current != null && current.kind != editor.kind
+        val transportChanged = current != null && current.transport != editor.transport
+        val resetList = current != null && (baseChanged || kindChanged || transportChanged)
+        if (resetList) profileModelsToken += 1
+        val next = if (resetList) {
+            editor.withoutModelList().let { cleared ->
+                if (cleared.transport.trim().lowercase() != ModelProfileRules.TRANSPORT_BYOK) {
+                    cleared.copy(apiKeyDraft = "")
+                } else {
+                    cleared
+                }
+            }
+        } else {
+            editor
+        }
+        updateState {
+            it.copy(profileEditor = next.copy(error = null))
+        }
     }
 
     fun closeProfileEditor() {
         if (_state.value.profileEditor?.saving == true) return
+        profileModelsToken += 1
         updateState { it.copy(profileEditor = null) }
     }
 
     fun setProfileKind(kind: String) {
         val editor = _state.value.profileEditor ?: return
+        profileModelsToken += 1
         val transport = ModelProfileRules.transportFor(kind, editor.transport)
-        var next = editor.copy(kind = kind, transport = transport, error = null)
+        var next = editor.copy(kind = kind, transport = transport, error = null).withoutModelList()
+        if (transport != ModelProfileRules.TRANSPORT_BYOK) next = next.copy(apiKeyDraft = "")
         if (kind == ModelProfileRules.KIND_LAYOUT) next = next.copy(baseUrl = "", dimensions = "")
         if (transport == ModelProfileRules.TRANSPORT_OPENAI && kind != ModelProfileRules.KIND_LAYOUT && next.baseUrl.isBlank()) {
             val preset = ProviderDefaults.forProvider("tokendance")
@@ -5471,10 +5503,11 @@ class CompanionViewModel(
     /** Selecting a provider replaces endpoint/model with that provider's defaults (custom clears). */
     fun applyProfileProvider(provider: String) {
         val editor = _state.value.profileEditor ?: return
+        profileModelsToken += 1
         val preset = ProviderDefaults.forProvider(provider)
         updateState {
             it.copy(
-                profileEditor = editor.copy(
+                profileEditor = editor.withoutModelList().copy(
                     baseUrl = preset?.baseUrl.orEmpty(),
                     model = preset?.model.orEmpty(),
                     error = null,
@@ -5487,14 +5520,169 @@ class CompanionViewModel(
     fun applyByokPreset(presetId: String) {
         val editor = _state.value.profileEditor ?: return
         val preset = ByokPresets.forId(presetId) ?: return
+        profileModelsToken += 1
         updateState {
             it.copy(
-                profileEditor = editor.copy(
+                profileEditor = editor.withoutModelList().copy(
                     baseUrl = preset.baseUrl,
                     model = preset.model,
                     error = null,
                 ),
             )
+        }
+    }
+
+    /** Updates the BYOK draft key (write-only); clearing a stale list error keeps feedback honest. */
+    fun updateProfileApiKeyDraft(value: String) {
+        val editor = _state.value.profileEditor ?: return
+        if (editor.transport.trim().lowercase() != ModelProfileRules.TRANSPORT_BYOK) return
+        updateState {
+            it.copy(profileEditor = editor.copy(apiKeyDraft = value, modelsError = null))
+        }
+    }
+
+    fun setProfileModelFilter(value: String) {
+        val editor = _state.value.profileEditor ?: return
+        updateState {
+            it.copy(profileEditor = ProfileModelListRules.withFilter(editor, value))
+        }
+    }
+
+    fun selectProfileModel(modelId: String) {
+        val editor = _state.value.profileEditor ?: return
+        val value = modelId.trim()
+        if (value.isEmpty()) return
+        updateState {
+            it.copy(profileEditor = ProfileModelListRules.withSelectedModel(editor, value))
+        }
+    }
+
+    /**
+     * Fetches the OpenAI-compatible `GET {baseUrl}/models` list for the profile editor draft and
+     * fills the editor's selectable model chips. TokenDance uses the bound gateway key, BYOK
+     * uses the draft key or a key already bound to the profile being edited. Results are
+     * discarded if the editor closes or its endpoint/kind/transport changes meanwhile.
+     */
+    fun fetchProfileModels() {
+        val editor = _state.value.profileEditor ?: return
+        if (editor.modelsLoading) return
+        if (!ModelListRules.supports(editor.kind, editor.transport)) {
+            updateState {
+                it.copy(profileEditor = ProfileModelListRules.withModelsError(editor, ModelListRules.UNSUPPORTED_MESSAGE))
+            }
+            return
+        }
+        val baseUrl = EndpointPolicy.normalizeBaseUrl(editor.baseUrl)
+        if (baseUrl.isEmpty()) {
+            updateState {
+                it.copy(profileEditor = ProfileModelListRules.withModelsError(editor, ModelListRules.BASE_URL_REQUIRED_MESSAGE))
+            }
+            return
+        }
+        EndpointPolicy.validateBaseUrl(baseUrl)?.let { problem ->
+            updateState {
+                it.copy(profileEditor = ProfileModelListRules.withModelsError(editor, "接口地址无效：$problem"))
+            }
+            return
+        }
+        val projectId = boundProjectId
+        val gen = generation
+        val token = ++profileModelsToken
+        val editorId = editor.id
+        val transport = editor.transport.trim().lowercase()
+        val draftKey = if (transport == ModelProfileRules.TRANSPORT_BYOK) editor.apiKeyDraft.trim() else ""
+        val profilesSnapshot = _state.value.profiles
+        val activeKeyProfileId = _state.value.keyProfileId
+        val model = editor.model.trim().ifBlank { "model-list" }
+        val missingKeyMessage = if (transport == ModelProfileRules.TRANSPORT_OPENAI) {
+            ModelListRules.TOKENDANCE_KEY_REQUIRED_MESSAGE
+        } else {
+            ModelListRules.BYOK_KEY_REQUIRED_MESSAGE
+        }
+        updateState {
+            val live = it.profileEditor
+            if (live == null || live.id != editorId || EndpointPolicy.normalizeBaseUrl(live.baseUrl) != baseUrl) {
+                it
+            } else {
+                it.copy(profileEditor = ProfileModelListRules.withModelsLoading(live))
+            }
+        }
+        viewModelScope.launch {
+            var keyError: String? = null
+            val key: String? = try {
+                withContext(Dispatchers.IO) {
+                    if (draftKey.isNotEmpty()) {
+                        draftKey
+                    } else {
+                        val store = aiKeyStore ?: throw AiKeyException(KEY_UNAVAILABLE)
+                        ProfileModelListRules.resolveApiKey(
+                            editor = editor,
+                            profiles = profilesSnapshot,
+                            activeKeyProfileId = activeKeyProfileId,
+                        ) { profileId, url -> store.loadBinding(profileId, url) }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                keyError = "拉取模型列表失败：${describeFailure(e)}"
+                null
+            }
+            if (!isCurrent(gen, projectId) || token != profileModelsToken) return@launch
+            if (keyError != null) {
+                finishModelFetch(token, editorId, baseUrl, error = keyError)
+                return@launch
+            }
+            if (key.isNullOrBlank()) {
+                finishModelFetch(token, editorId, baseUrl, error = missingKeyMessage)
+                return@launch
+            }
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    aiClient.listModels(
+                        settings = AiSettings(
+                            provider = "custom",
+                            baseUrl = baseUrl,
+                            model = model,
+                            temperature = 0.2,
+                            maxTokens = 32,
+                            enabled = true,
+                        ),
+                        apiKey = key,
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != profileModelsToken) return@launch
+            val failure = outcome.exceptionOrNull()
+            if (failure != null) {
+                if (failure is CancellationException) return@launch
+                finishModelFetch(token, editorId, baseUrl, error = "拉取模型列表失败：${describeFailure(failure)}")
+                return@launch
+            }
+            finishModelFetch(token, editorId, baseUrl, models = outcome.getOrThrow())
+        }
+    }
+
+    /** Applies a model-list result only if the same editor draft/endpoint/token is still active. */
+    private fun finishModelFetch(
+        token: Int,
+        editorId: String?,
+        baseUrl: String,
+        models: List<String>? = null,
+        error: String? = null,
+    ) {
+        if (token != profileModelsToken) return
+        updateState { state ->
+            val current = state.profileEditor
+            if (current == null || current.id != editorId ||
+                EndpointPolicy.normalizeBaseUrl(current.baseUrl) != baseUrl
+            ) {
+                state
+            } else if (error != null) {
+                state.copy(profileEditor = ProfileModelListRules.withModelsError(current, error))
+            } else {
+                state.copy(profileEditor = ProfileModelListRules.withModels(current, baseUrl, models.orEmpty()))
+            }
         }
     }
 
@@ -5516,6 +5704,11 @@ class CompanionViewModel(
         }
         val projectId = boundProjectId
         val gen = generation
+        val draftKey = if (editor.transport.trim().lowercase() == ModelProfileRules.TRANSPORT_BYOK) {
+            editor.apiKeyDraft.trim()
+        } else {
+            ""
+        }
         updateState { it.copy(profileEditor = editor.copy(saving = true, error = null)) }
         viewModelScope.launch {
             val params = SaveProfileParams(
@@ -5533,38 +5726,61 @@ class CompanionViewModel(
                 withContext(Dispatchers.IO) { repository.modelsProfileSave(params) }
             }
             if (!isCurrent(gen, projectId)) return@launch
-            outcome.onSuccess { saved ->
-                val previousActive = _state.value.chatProfileId
-                val shouldActivate = saved.kind == "chat" && saved.enabled &&
-                    (previousActive == null || previousActive == saved.id)
-                updateState {
-                    val profiles = if (it.profiles.any { p -> p.id == saved.id }) {
-                        it.profiles.map { p -> if (p.id == saved.id) saved else p }
-                    } else {
-                        it.profiles + saved
-                    }
-                    it.copy(
-                        profiles = profiles,
-                        profileEditor = null,
-                        profilesError = null,
-                        profilesNotice = ModelProfileRules.savedNotice(saved),
-                        chatProfileId = if (shouldActivate) saved.id else it.chatProfileId,
-                        keyProfileId = if (saved.kind == ModelProfileRules.KIND_CHAT && it.keyProfileId == saved.id) saved.id else it.keyProfileId,
-                        profileTestNotice = null,
-                        profileTestError = null,
-                    )
-                }
-                loadProfiles(showLoading = false)
-            }.onFailure { failure ->
+            val saved = outcome.getOrNull()
+            if (saved == null) {
+                val failure = outcome.exceptionOrNull()
                 updateState {
                     it.copy(
                         profileEditor = editor.copy(
                             saving = false,
-                            error = "保存模型配置失败：${describeFailure(failure)}",
+                            error = "保存模型配置失败：${describeFailure(failure ?: IllegalStateException("未知错误"))}",
                         ),
                     )
                 }
+                return@launch
             }
+            var keySaved = false
+            var keyFailure: Throwable? = null
+            if (draftKey.isNotEmpty()) {
+                val store = aiKeyStore
+                if (store == null) {
+                    keyFailure = AiKeyException(KEY_UNAVAILABLE)
+                } else {
+                    val keyOutcome = runCatching {
+                        withContext(Dispatchers.IO) { store.saveBinding(saved.id, saved.baseUrl, draftKey) }
+                    }
+                    keySaved = keyOutcome.isSuccess
+                    keyFailure = keyOutcome.exceptionOrNull()
+                }
+                if (!isCurrent(gen, projectId)) return@launch
+            }
+            profileModelsToken += 1
+            val previousActive = _state.value.chatProfileId
+            val shouldActivate = saved.kind == "chat" && saved.enabled &&
+                (previousActive == null || previousActive == saved.id)
+            updateState {
+                val profiles = if (it.profiles.any { p -> p.id == saved.id }) {
+                    it.profiles.map { p -> if (p.id == saved.id) saved else p }
+                } else {
+                    it.profiles + saved
+                }
+                it.copy(
+                    profiles = profiles,
+                    profileEditor = null,
+                    profilesError = null,
+                    profilesNotice = when {
+                        keySaved -> "已保存 BYOK 配置「${saved.label}」并加密保存 API Key。"
+                        keyFailure != null ->
+                            "已保存配置「${saved.label}」，但 API Key 保存失败：${describeFailure(keyFailure)}。请在下方重新保存 API Key。"
+                        else -> ModelProfileRules.savedNotice(saved)
+                    },
+                    chatProfileId = if (shouldActivate) saved.id else it.chatProfileId,
+                    keyProfileId = if (saved.kind == ModelProfileRules.KIND_CHAT && it.keyProfileId == saved.id) saved.id else it.keyProfileId,
+                    profileTestNotice = null,
+                    profileTestError = null,
+                )
+            }
+            loadProfiles(showLoading = false)
         }
     }
 

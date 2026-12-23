@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -26,12 +28,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sciark.android.BuildConfig
 import com.sciark.android.data.AiKeyBinding
 import com.sciark.android.data.AiSettingsEditor
 import com.sciark.android.data.AiUsageRules
 import com.sciark.android.data.ByokPresets
+import com.sciark.android.data.ModelListRules
 import com.sciark.android.data.ModelProfile
 import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.ProviderDefaults
@@ -85,6 +90,10 @@ fun ModelsScreen(
     onApplyByokPreset: (String) -> Unit = {},
     onNewByokProfile: () -> Unit = {},
     onNewLocalCliProfile: () -> Unit = {},
+    onFetchModels: () -> Unit = {},
+    onSelectModel: (String) -> Unit = {},
+    onApiKeyDraftChange: (String) -> Unit = {},
+    onModelFilterChange: (String) -> Unit = {},
     onClearKey: () -> Unit,
     onBeginTokenDance: () -> Unit,
     onTokenDanceCodeDraftChange: (String) -> Unit,
@@ -288,6 +297,10 @@ fun ModelsScreen(
                 onProviderPreset = onProviderPreset,
                 onApplyByokPreset = onApplyByokPreset,
                 onSave = onSaveProfile,
+                onFetchModels = onFetchModels,
+                onSelectModel = onSelectModel,
+                onApiKeyDraftChange = onApiKeyDraftChange,
+                onModelFilterChange = onModelFilterChange,
             )
         }
 
@@ -636,6 +649,66 @@ fun ModelsScreen(
     }
 }
 
+/** Model-list fetch feedback plus the filterable chip list; tapping a chip fills the model ID. */
+@Composable
+private fun ModelListFeedback(
+    editor: ProfileEditorState,
+    onSelectModel: (String) -> Unit,
+    onModelFilterChange: (String) -> Unit,
+) {
+    if (editor.modelsError != null) {
+        Spacer(Modifier.height(8.dp))
+        ErrorNotice(message = editor.modelsError, title = "模型列表")
+    }
+    if (editor.modelsNotice != null) {
+        Spacer(Modifier.height(8.dp))
+        TintedNote(editor.modelsNotice, PineSoft, PineDeep)
+    }
+    if (editor.availableModels.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = editor.modelFilter,
+            onValueChange = onModelFilterChange,
+            label = { Text("筛选模型 ID（不区分大小写）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val filtered = ModelListRules.filterModels(editor.availableModels, editor.modelFilter)
+        val total = ModelListRules.filteredCount(editor.availableModels, editor.modelFilter)
+        Spacer(Modifier.height(6.dp))
+        if (filtered.isEmpty()) {
+            Text(
+                ModelListRules.EMPTY_FILTER_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSoft,
+            )
+        } else {
+            if (total > filtered.size) {
+                Text(
+                    ModelListRules.truncatedNote(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkFaint,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                filtered.forEach { id ->
+                    SelectChip(
+                        selected = editor.model.trim() == id,
+                        label = id,
+                    ) { onSelectModel(id) }
+                }
+            }
+        }
+    }
+}
+
 /** Shared feedback lines for the "第二步" key/connection card (key + explicit test result). */
 @Composable
 private fun KeyFeedback(
@@ -664,20 +737,22 @@ private fun KeyFeedback(
 
 /** Pure editor transition when the user taps a transport chip; keeps chat/BYOK/CLI/ONNX drafts valid. */
 internal fun applyEditorTransport(editor: ProfileEditorState, transport: String): ProfileEditorState {
-    val next = editor.copy(transport = transport, error = null)
+    val next = editor.copy(transport = transport, error = null).withoutModelList()
+    val keepByokKey = editor.transport == ModelProfileRules.TRANSPORT_BYOK && transport == ModelProfileRules.TRANSPORT_BYOK
+    val withKey = if (keepByokKey) next else next.copy(apiKeyDraft = "")
     val isChat = editor.kind == ModelProfileRules.KIND_CHAT
     return when (transport) {
         ModelProfileRules.TRANSPORT_OPENAI -> {
             val preset = ProviderDefaults.forProvider("tokendance")
             val fromOther = editor.transport == ModelProfileRules.TRANSPORT_BYOK ||
                 editor.transport == ModelProfileRules.TRANSPORT_LOCAL_CLI
-            next.copy(
+            withKey.copy(
                 baseUrl = if (fromOther || next.baseUrl.isBlank()) preset?.baseUrl.orEmpty() else next.baseUrl,
                 model = if (isChat) next.model.ifBlank { preset?.model.orEmpty() } else next.model,
                 cliAgent = ModelProfileRules.CLI_AGENT_DEFAULT,
             )
         }
-        ModelProfileRules.TRANSPORT_BYOK -> next.copy(
+        ModelProfileRules.TRANSPORT_BYOK -> withKey.copy(
             baseUrl = if (editor.transport == ModelProfileRules.TRANSPORT_OPENAI ||
                 editor.transport == ModelProfileRules.TRANSPORT_LOCAL_CLI
             ) {
@@ -694,13 +769,13 @@ internal fun applyEditorTransport(editor: ProfileEditorState, transport: String)
             },
             cliAgent = ModelProfileRules.CLI_AGENT_DEFAULT,
         )
-        ModelProfileRules.TRANSPORT_LOCAL_CLI -> next.copy(
+        ModelProfileRules.TRANSPORT_LOCAL_CLI -> withKey.copy(
             baseUrl = "",
             model = "",
             dimensions = "",
             cliAgent = editor.cliAgent.ifBlank { ModelProfileRules.CLI_AGENT_DEFAULT },
         )
-        else -> next.copy(
+        else -> withKey.copy(
             baseUrl = "",
             cliAgent = ModelProfileRules.CLI_AGENT_DEFAULT,
         )
@@ -716,6 +791,10 @@ private fun ProfileEditorCard(
     onProviderPreset: (String) -> Unit,
     onApplyByokPreset: (String) -> Unit,
     onSave: () -> Unit,
+    onFetchModels: () -> Unit,
+    onSelectModel: (String) -> Unit,
+    onApiKeyDraftChange: (String) -> Unit,
+    onModelFilterChange: (String) -> Unit,
 ) {
     val isChat = editor.kind == ModelProfileRules.KIND_CHAT
     val isLayout = editor.kind == ModelProfileRules.KIND_LAYOUT
@@ -808,7 +887,7 @@ private fun ProfileEditorCard(
             isByok -> {
                 Spacer(Modifier.height(10.dp))
                 TintedNote(
-                    "BYOK：无需 TokenDance 账号；密钥与配置保存在本机，费用由服务商收取，不消耗 TokenDance 额度。SciArk 只向此接口地址发送已确认的证据上下文。",
+                    "BYOK：无需 TokenDance 账号；密钥与配置保存在本机，费用由服务商收取，不消耗 TokenDance 额度。可先填写 API Key（只写不显示）直接拉取模型列表；保存配置时 API Key 会一并加密保存。SciArk 只向此接口地址发送已确认的证据上下文。",
                     PineSoft,
                     PineDeep,
                 )
@@ -834,6 +913,23 @@ private fun ProfileEditorCard(
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = editor.apiKeyDraft,
+                    onValueChange = onApiKeyDraftChange,
+                    label = { Text("API Key（只写不显示，可填写后直接拉取模型列表）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    enabled = !editor.saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "API Key 仅在本机 Android Keystore 中加密保存，只绑定此配置与接口 origin；不写入内核，也不随配置同步。留空则在保存后到下方「第二步」填写。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkFaint,
+                )
             }
             isLocalCli -> {
                 Spacer(Modifier.height(10.dp))
@@ -882,6 +978,7 @@ private fun ProfileEditorCard(
             }
         }
 
+        val supportsModelList = editor.canFetchModels
         if (!isLocalCli) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
@@ -908,6 +1005,43 @@ private fun ProfileEditorCard(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (supportsModelList) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onFetchModels,
+                        enabled = !editor.modelsLoading && !editor.saving,
+                    ) {
+                        Text(if (editor.modelsLoading) "拉取中…" else "拉取模型列表")
+                    }
+                    if (editor.availableModels.isNotEmpty() && editor.modelsSource.isNotBlank()) {
+                        Text(
+                            "来源：${editor.modelsSource}/models",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkFaint,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (isByok) {
+                        "从 OpenAI 兼容接口的 GET {接口地址}/models 拉取模型列表：使用上方填写的 API Key，或已保存到当前配置（同一接口地址）的密钥；只读不发送任何项目内容。"
+                    } else {
+                        "从 TokenDance 网关的 GET {网关}/models 拉取模型列表：需要先在下方「第二步」连接 TokenDance 账户并保存密钥；只读不发送任何项目内容。"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkFaint,
+                )
+                ModelListFeedback(
+                    editor = editor,
+                    onSelectModel = onSelectModel,
+                    onModelFilterChange = onModelFilterChange,
+                )
+            }
         } else {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(

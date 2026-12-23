@@ -42,6 +42,20 @@ class AiClient(
     }
 
     /**
+     * Lists model ids from an OpenAI-compatible `GET {baseUrl}/models` endpoint.
+     *
+     * The key is only sent in the Authorization header; redirects are never followed, the
+     * response body is capped at [MAX_MODEL_LIST_BYTES], and the request timeout is clamped to
+     * [MODEL_LIST_TIMEOUT_MS]. Invalid or unexpected payloads surface as [AiClientException].
+     */
+    suspend fun listModels(
+        settings: AiSettings,
+        apiKey: String,
+    ): List<String> = withContext(Dispatchers.IO) {
+        executeListModels(settings, apiKey)
+    }
+
+    /**
      * Streaming variant for OpenAI-compatible chat completions: sends `stream:true` and parses
      * SSE `data:` lines from the live response stream. Each non-empty choices[0].delta.content
      * fragment is forwarded to [onDelta] in arrival order; `[DONE]` terminates the stream.
@@ -276,11 +290,81 @@ class AiClient(
         }
     }
 
+    private fun executeListModels(settings: AiSettings, apiKey: String): List<String> {
+        if (apiKey.isBlank()) throw AiClientException("请先填写 API Key。")
+        val baseUrl = settings.baseUrl.trim().trimEnd('/')
+        EndpointPolicy.validateBaseUrl(baseUrl)?.let { problem ->
+            throw AiClientException("服务地址不符合安全策略：$problem")
+        }
+        val endpoint = ModelListRules.modelListPath(baseUrl)
+        val requestTimeoutMs = timeoutMs.coerceAtMost(MODEL_LIST_TIMEOUT_MS)
+        var connection: HttpURLConnection? = null
+        return try {
+            val url = try {
+                URL(endpoint)
+            } catch (e: MalformedURLException) {
+                throw AiClientException("服务地址不是合法的 URL：$baseUrl", e)
+            }
+            connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.doInput = true
+            connection.doOutput = false
+            connection.useCaches = false
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = requestTimeoutMs
+            connection.readTimeout = requestTimeoutMs
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            addTokenDanceAttribution(connection, baseUrl)
+            val status = connection.responseCode
+            if (status in 300..399) {
+                throw AiClientException("模型服务返回重定向（HTTP $status），为保证安全未自动跟随。")
+            }
+            val raw = readBody(connection, status, MAX_MODEL_LIST_BYTES) { modelListTooLarge() }
+            if (status !in 200..299) {
+                throw AiClientException(httpErrorMessage(status, connection.getHeaderField("TokenDance-Recovery-Action")))
+            }
+            ModelListRules.parseModelListJson(raw)
+                ?: throw AiClientException("模型服务返回了无法解析的模型列表。")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiClientException) {
+            throw e
+        } catch (e: ResponseTooLargeException) {
+            throw modelListTooLarge()
+        } catch (e: SocketTimeoutException) {
+            throw AiClientException("请求超时（${timeoutSeconds(requestTimeoutMs)} 秒）：请检查网络或服务地址。", e)
+        } catch (e: ConnectException) {
+            throw AiClientException("无法连接 AI 服务：请检查 baseUrl 与网络。", e)
+        } catch (e: UnknownHostException) {
+            throw AiClientException("无法解析 AI 服务地址，请检查 baseUrl。", e)
+        } catch (e: SSLException) {
+            throw AiClientException("AI 服务的 TLS 连接失败：请检查证书或地址。", e)
+        } catch (e: IOException) {
+            var cause: Throwable? = e
+            while (cause != null) {
+                if (cause is ResponseTooLargeException) throw modelListTooLarge()
+                cause = cause.cause
+            }
+            throw AiClientException("网络错误：${e.message ?: "连接中断"}。", e)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     private fun timeoutSeconds(): Int = (timeoutMs / 1000).coerceAtLeast(1)
 
-    private fun readBody(connection: HttpURLConnection, status: Int): String {
+    private fun timeoutSeconds(effectiveTimeoutMs: Int): Int = (effectiveTimeoutMs / 1000).coerceAtLeast(1)
+
+    private fun readBody(
+        connection: HttpURLConnection,
+        status: Int,
+        maxBytes: Int = maxResponseBytes,
+        tooLarge: () -> AiClientException = { responseTooLarge() },
+    ): String {
         val declared = connection.contentLengthLong
-        if (declared > maxResponseBytes.toLong()) throw responseTooLarge()
+        if (declared > maxBytes.toLong()) throw tooLarge()
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             ?: return ""
         val output = ByteArrayOutputStream()
@@ -291,7 +375,7 @@ class AiClient(
                 val read = input.read(buffer)
                 if (read < 0) break
                 total += read
-                if (total > maxResponseBytes) throw responseTooLarge()
+                if (total > maxBytes) throw tooLarge()
                 output.write(buffer, 0, read)
             }
         }
@@ -300,6 +384,9 @@ class AiClient(
 
     private fun responseTooLarge(): AiClientException =
         AiClientException("AI 服务返回内容过大（上限 ${maxResponseBytes / 1024} KiB），已拒绝读取。")
+
+    private fun modelListTooLarge(): AiClientException =
+        AiClientException("模型服务返回内容过大（上限 ${MAX_MODEL_LIST_BYTES / 1024} KiB），已拒绝读取。")
 
     private class ResponseTooLargeException : IOException()
 
@@ -338,6 +425,12 @@ class AiClient(
 
         /** Hard cap for both success and error bodies; prevents a hostile endpoint exhausting memory. */
         const val MAX_RESPONSE_BYTES: Int = 1_048_576
+
+        /** Hard cap for `GET /models` responses, independent of the chat body limit. */
+        const val MAX_MODEL_LIST_BYTES: Int = 1_048_576
+
+        /** Upper bound for a model-list request even when the client's chat timeout is longer. */
+        const val MODEL_LIST_TIMEOUT_MS: Int = 20_000
 
         /** 状态码 → 协议约定的中文提示。 */
         private fun addTokenDanceAttribution(connection: HttpURLConnection, baseUrl: String) {

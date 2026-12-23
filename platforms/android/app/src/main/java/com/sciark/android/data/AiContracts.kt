@@ -2,6 +2,10 @@ package com.sciark.android.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * M4.1 AI 设置的非敏感部分，与 `settings.json → ai` 一一对应（native-core-v1）。
@@ -262,3 +266,109 @@ data class AiStreamChunk(
     val usage: AiUsage? = null,
     val error: AiStreamError? = null,
 )
+
+/**
+ * Model-list helpers for OpenAI-compatible `GET {baseUrl}/models`.
+ *
+ * Parsing accepts the common response shapes (`{"data":[...]}`, `{"models":[...]}`,
+ * top-level arrays, entries as objects with `id` or plain strings), trims and dedupes ids
+ * while dropping blank/control-character/over-long entries, and caps the result so a hostile
+ * endpoint cannot bloat the editor state.
+ */
+object ModelListRules {
+    const val MAX_MODELS: Int = 500
+    const val MAX_MODEL_ID_LENGTH: Int = 200
+    const val MAX_VISIBLE_MODELS: Int = 100
+    const val MAX_MODEL_FILTER_LENGTH: Int = 120
+    const val MAX_MODEL_LIST_BYTES: Int = AiClient.MAX_MODEL_LIST_BYTES
+    const val MODEL_LIST_TIMEOUT_MS: Int = AiClient.MODEL_LIST_TIMEOUT_MS
+
+    const val BASE_URL_REQUIRED_MESSAGE: String = "请先填写接口地址，再拉取模型列表。"
+    const val UNSUPPORTED_MESSAGE: String =
+        "该传输不支持拉取模型列表（仅 TokenDance 与 BYOK 的 OpenAI 兼容接口支持）。"
+    const val BYOK_KEY_REQUIRED_MESSAGE: String =
+        "请先填写 API Key（可在编辑区填写，或先在下方保存配置并保存 API Key）再拉取模型列表。"
+    const val TOKENDANCE_KEY_REQUIRED_MESSAGE: String = "请先连接 TokenDance 账户并保存密钥，再拉取模型列表。"
+    const val EMPTY_LIST_NOTICE: String = "服务商返回了空列表，请手动填写模型 ID。"
+    const val EMPTY_FILTER_NOTE: String = "没有匹配的模型 ID，请调整筛选条件。"
+
+    private val modelKinds: List<String> = listOf(
+        ModelProfileRules.KIND_CHAT,
+        ModelProfileRules.KIND_EMBEDDING,
+        ModelProfileRules.KIND_RERANK,
+    )
+
+    /** Model-list fetch applies only to HTTP OpenAI-compatible profiles (TokenDance / BYOK). */
+    fun supports(kind: String, transport: String): Boolean {
+        val normalizedKind = kind.trim().lowercase()
+        val normalizedTransport = transport.trim().lowercase()
+        return normalizedKind in modelKinds &&
+            (normalizedTransport == ModelProfileRules.TRANSPORT_OPENAI ||
+                normalizedTransport == ModelProfileRules.TRANSPORT_BYOK)
+    }
+
+    fun modelListPath(baseUrl: String): String = "${baseUrl.trim().trimEnd('/')}/models"
+
+    /**
+     * Parses a model-list JSON payload. Returns null when the document is not JSON or has no
+     * recognized list (`data` / `models` array, or a top-level array); a recognized but empty
+     * list yields an empty result.
+     */
+    fun parseModelListJson(raw: String): List<String>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val root: JsonElement = try {
+            CoreContract.json.parseToJsonElement(trimmed)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        val items: List<JsonElement> = when (root) {
+            is JsonArray -> root
+            is JsonObject -> {
+                val array = listOf("data", "models")
+                    .mapNotNull { key -> root[key] }
+                    .firstOrNull { it is JsonArray } as? JsonArray
+                array ?: return null
+            }
+            else -> return null
+        }
+        val ids = LinkedHashSet<String>()
+        for (element in items) {
+            val candidate = when (element) {
+                is JsonPrimitive -> if (element.isString) element.content else null
+                is JsonObject -> (element["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                else -> null
+            }?.trim() ?: continue
+            if (!isAcceptableModelId(candidate)) continue
+            ids.add(candidate)
+            if (ids.size >= MAX_MODELS) break
+        }
+        return ids.toList()
+    }
+
+    private fun isAcceptableModelId(id: String): Boolean =
+        id.isNotEmpty() && id.length <= MAX_MODEL_ID_LENGTH && id.none(Char::isISOControl)
+
+    fun notice(count: Int): String = when {
+        count <= 0 -> EMPTY_LIST_NOTICE
+        count >= MAX_MODELS -> "已拉取 $count 个模型（仅保留前 $MAX_MODELS 个），点选即可填入模型 ID。"
+        else -> "已拉取 $count 个模型，点选即可填入模型 ID。"
+    }
+
+    fun selectNotice(modelId: String): String = "已选择模型 ${modelId.trim()}"
+
+    fun truncatedNote(): String = "仅显示前 $MAX_VISIBLE_MODELS 个，请用筛选缩小范围"
+
+    /** Case-insensitive substring filter; blanks keep every model. Returns at most [limit] ids. */
+    fun filterModels(models: List<String>, filter: String, limit: Int = MAX_VISIBLE_MODELS): List<String> =
+        matchingModels(models, filter).take(limit.coerceAtLeast(0))
+
+    /** Total number of models matching [filter], before any display cap. */
+    fun filteredCount(models: List<String>, filter: String): Int = matchingModels(models, filter).size
+
+    private fun matchingModels(models: List<String>, filter: String): List<String> {
+        val needle = filter.trim().lowercase()
+        if (needle.isEmpty()) return models
+        return models.filter { it.lowercase().contains(needle) }
+    }
+}
