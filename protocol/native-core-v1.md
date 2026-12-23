@@ -2348,7 +2348,7 @@ by the new workspace.
 | `claims.list` | `{ projectId, draftId?, status?, limit? }` | `{ claims[] }` |
 | `claims.decide` | `{ projectId, id, decision }` | ClaimLink |
 | `models.profiles.get` | `{}` | `{ profiles[] }` |
-| `models.profiles.save` | `{ id?, label, kind, transport, baseUrl?, model, enabled?, dimensions? }` | `{ profile }` |
+| `models.profiles.save` | `{ id?, label, kind, transport, baseUrl?, model, enabled?, dimensions?, cliAgent? }` | `{ profile }` |
 | `models.profiles.delete` | `{ id }` | `{ deleted:true }` |
 | `ai.tasks.list` | `{}` | `{ schema:"sciark-ai-tasks@1", tasks:[{ id, version, description, temperature, maxTokens, output }], guards[] }` |
 | `ai.tasks.prepare` | `{ taskId, inputs }` | `{ schema, taskId, version, temperature, maxTokens, output, messages[{ role, content }], outputSchema?, egress:{ totalChars, evidenceCount, evidenceChars, hasFulltext, passageIds[] } }` |
@@ -2393,7 +2393,7 @@ matches; `error.data` carries `currentRevision` and `headRevisionId` for documen
   normalized), is stored with a SHA-256 quote hash, and becomes `stale` when the passage changes.
   Claims must anchor to literal text of the referenced draft block; accepting a claim re-checks the
   block and marks it `stale` if the claim no longer exists. Core never calls a model.
-- **Model profiles**: profiles are non-secret (`chat|embedding|rerank|layout`, `openai|local-onnx`).
+- **Model profiles**: profiles are non-secret (`chat|embedding|rerank|layout`, `openai|byok|local-cli|local-onnx`; 0.30 adds `byok` and `local-cli`, with optional `cliAgent` restricted to `local-cli`).
   `apiKey` and unknown fields are rejected. OpenAI-compatible endpoints must use HTTPS except for
   `localhost`, `127.0.0.1` and `[::1]`; the same policy applies to `ai.saveSettings`. Keys, model
   HTTP calls, ONNX inference and user consent remain in Windows/Android clients.
@@ -2455,6 +2455,41 @@ matches; `error.data` carries `currentRevision` and `headRevisionId` for documen
   model request and to append a usage row after each request; the core does not perform model
   calls. Windows streaming asks compatible providers for final usage with
   `stream_options.include_usage = true`. Migration `002_ai_usage` creates the table and indexes.
+
+## Optional model connections - BYOK and Local CLI (0.30.0, contract still 1)
+
+Core 0.30.0 adds two optional chat transports next to the TokenDance gateway (`openai`) and the
+local ONNX packs (`local-onnx`). Neither transport requires a TokenDance account, and the core
+continues to store only non-secret profile metadata:
+
+- `byok` (bring your own key): an OpenAI-compatible `https://` endpoint chosen by the user, with
+  an API key kept only in the client's local secret store (Windows DPAPI / Android Keystore,
+  bound to `profileId + origin`). The user fills the API key, endpoint URL and model, tests the
+  connection in the client, and the provider bills the fees directly; nothing is charged to a
+  TokenDance balance. `baseUrl` is required and validated by the existing https-except-loopback
+  policy; `model` is required (1..160 chars); `dimensions` stays optional for embedding/rerank.
+- `local-cli`: run an agent CLI already installed and logged in on the local computer. `cliAgent`
+  is required and must be `claude` (Claude Code) or `codex` (Codex CLI); `baseUrl` must be empty;
+  `model` may be empty (use the CLI agent's default model) or a 1..160 char model override;
+  `dimensions` must be omitted. Client processes the CLI in non-interactive mode with tools
+  disabled / read-only sandbox, never reads or uploads the agent's login token, and the agent
+  subscription or API fees are billed by that agent as usual.
+
+Profile validation changes in `models.profiles.save` / `models.profiles.get`:
+
+| kind | allowed transports | notes |
+| --- | --- | --- |
+| `chat` | `openai`, `byok`, `local-cli` | `local-cli` requires `cliAgent`; `openai`/`byok` require `baseUrl` and `model` |
+| `embedding` / `rerank` | `openai`, `byok`, `local-onnx` | `local-cli` is rejected |
+| `layout` | `local-onnx` | unchanged |
+
+`ModelProfile` gains optional `cliAgent` (camelCase, omitted when absent). A non-empty `cliAgent`
+on any transport other than `local-cli` is `invalid_params`; unknown `cliAgent` values are
+`invalid_params`; `local-cli` with a non-empty `baseUrl` or `dimensions` is `invalid_params`.
+`models.profiles.save` still rejects unknown fields such as `apiKey`; keys and CLI tokens never
+enter the core. Existing `openai` and `local-onnx` profiles remain valid without migration. The
+Windows client executes the CLI locally (`LocalCliRunner`) and the Android companion only syncs
+the non-secret `local-cli` profile while marking it as Windows-only (`在 Windows 完成`).
 
 ## Review - deterministic neutral draft review (0.23.0)
 

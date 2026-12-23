@@ -107,3 +107,10 @@ SQLite (+ backups/)
 - **图表溯源与配色（`figure.rs`）**：`figure.colorCheck` 用 WCAG 相对亮度计算对比度（AA≥4.5、AA_large≥3.0、fail）与两两近似可区分性；`figure.save/list/get/delete` 管理图表/表格/图表引用来源、证据/材料/参数/配色并返回对比度摘要。
 - **PDF 预检（`papers.preflight`）**：本地读取附件副本，检查可解析性、页数、A4/Letter±5pt 页面尺寸、字体嵌入、外部链接注解、标题/作者元数据与加密标记，返回 pass/warn/fail 清单和固定边界声明。
 - **客户端**：Windows「06 复核」与 Android 复核页新增导出 JSON/HTML/Markdown 报告并保存、历史报告查看/删除、统计一致性重算、完整性报告、图表配色近似检查与图表溯源保存/列表/删除、本地 PDF 预检；`ResearchIntent` 增加「预检」「统计一致性」等路由。
+
+## 可选模型连接：BYOK 与本地 CLI（0.30.0）
+
+- **核心配置（`model_profiles.rs`）**：传输扩展为 `openai | byok | local-cli | local-onnx`；chat 允许 openai/byok/local-cli，embedding/rerank 允许 openai/byok/local-onnx，layout 固定 local-onnx；`local-cli` 必填 `cliAgent`（claude|codex）、禁止 `baseUrl` 与 `dimensions`、`model` 可为空；非 local-cli 不得带 `cliAgent`；密钥仍被 `deny_unknown_fields` 拒绝。无数据库迁移。
+- **Windows 传输**：`ModelGateway` 对 `byok` 复用 OpenAI 兼容 HTTP（Key 仍由 `ModelKeyVault` 按 profileId+origin 用 DPAPI 保存）；对 `local-cli` 走 `LocalCliRunner`：探测本机 `claude`/`codex`（安装、登录状态、版本，不输出账户信息），在全新临时目录以非交互模式运行（Claude Code：`-p --output-format json --tools "" --safe-mode --no-session-persistence`；Codex：`exec --skip-git-repo-check --sandbox read-only --ephemeral --json -o <file> -`），提示词只经 stdin，解析 JSON/JSONL 或末条消息文件得到内容与 token 用量，带超时、取消与输出上限，绝不传 `--dangerously-skip-permissions`/`danger-full-access`；流式接口对 CLI 一次性输出。`ConfirmEgressAsync` 按传输显示目标主机/Agent CLI 与计费说明。
+- **Windows 界面**：模型与隐私对话框支持传输选择（TokenDance 网关 / BYOK / 本地 CLI / 本地 ONNX），BYOK 有接口地址、模型预设（OpenAI/DeepSeek/自定义）、API Key 输入与「保存并测试连接」；本地 CLI 有 Claude Code / Codex 选择、本机安装与登录状态、可选模型覆盖与「测试本地 CLI 连接」；配置列表与 Copilot 选择按传输区分就绪条件（TokenDance/BYOK 需密钥，本地 CLI 需登录）。
+- **Android**：仅 `openai` 与 `byok` 可在设备上调用 Copilot；`local-cli` 配置可同步/编辑并标注「仅 Windows 运行」，不进行网络或进程调用。BYOK 复用 `AiClient` 与 Android Keystore 绑定密钥，新增接口地址/模型/预设/API Key 输入、「保存 API Key」与「测试连接」，OAuth 仍仅限 TokenDance 网关。
