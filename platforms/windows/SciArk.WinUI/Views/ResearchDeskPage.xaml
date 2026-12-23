@@ -481,6 +481,52 @@
                                     <StackPanel x:Name="ReadResultsPanel" Spacing="10" />
                                 </StackPanel>
                             </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid>
+                                        <TextBlock Text="资料库 · 材料导入" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <TextBlock x:Name="ReadMaterialsCountText" HorizontalAlignment="Right"
+                                                   Style="{StaticResource CaptionTextStyle}" Text="共 0 份" />
+                                    </Grid>
+                                    <TextBlock Text="导入 PDF、DOCX、Markdown、纯文本或 BibTeX/RIS 参考文献；扫描版 PDF 与 OCR 暂不支持。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="ReadImportMaterialButton" Content="导入材料…"
+                                                Click="OnReadImportMaterialClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="ReadImportTextButton" Content="粘贴文本导入"
+                                                Click="OnReadImportTextClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReadMaterialStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock Text="AI 逐句精讲返回后自动记录到「精讲历史」。"
+                                               Style="{StaticResource CaptionTextStyle}" Foreground="{StaticResource InkFaintBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="资料库 · 材料与快照" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="ReadMaterialFilterBox" Grid.Column="1" Width="140"
+                                                  Style="{StaticResource FieldComboBoxStyle}" SelectedIndex="0"
+                                                  SelectionChanged="OnReadMaterialFilterChanged">
+                                            <ComboBoxItem Content="全部类型" Tag="all" />
+                                            <ComboBoxItem Content="PDF" Tag="pdf" />
+                                            <ComboBoxItem Content="DOCX" Tag="docx" />
+                                            <ComboBoxItem Content="Markdown" Tag="md" />
+                                            <ComboBoxItem Content="文本" Tag="txt" />
+                                            <ComboBoxItem Content="BibTeX" Tag="bibtex" />
+                                            <ComboBoxItem Content="RIS" Tag="ris" />
+                                        </ComboBox>
+                                        <Button Grid.Column="2" Content="刷新" Click="OnReadMaterialsRefreshClick"
+                                                Style="{StaticResource GhostButtonStyle}" />
+                                    </Grid>
+                                    <StackPanel x:Name="ReadMaterialsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
                             <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="下一步" Style="{StaticResource SectionTitleTextStyle}" />
@@ -492,14 +538,79 @@
                             </Border>
                             <Border Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
-                                    <Grid>
-                                        <TextBlock Text="证据卡" Style="{StaticResource SectionTitleTextStyle}" />
-                                        <TextBlock x:Name="ReadEvidenceCountText" HorizontalAlignment="Right"
-                                                   Style="{StaticResource CaptionTextStyle}" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="证据卡" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ReadEvidenceCountText" VerticalAlignment="Center"
+                                                       Style="{StaticResource CaptionTextStyle}" />
+                                            <Button x:Name="ReadEvidenceRevalidateAllButton" Content="全部重新验证"
+                                                    Click="OnReadEvidenceRevalidateAllClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        </StackPanel>
                                     </Grid>
+                                    <TextBlock x:Name="ReadEvidenceSummaryText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <TextBlock Text="点击检索结果里的「摘为证据」把整段设为证据，可稍后补充笔记与标签。"
                                                Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <StackPanel x:Name="ReadEvidencePanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid>
+                                        <TextBlock Text="资料库 · 笔记 / 截图 / 归档" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <TextBlock x:Name="ReadNotesCountText" HorizontalAlignment="Right"
+                                                   Style="{StaticResource CaptionTextStyle}" />
+                                    </Grid>
+                                    <TextBlock x:Name="ReadNotesFoldersText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ComboBox x:Name="ReadNoteKindBox" Width="110" Style="{StaticResource FieldComboBoxStyle}"
+                                                  SelectedIndex="0" SelectionChanged="OnReadNoteFilterChanged">
+                                            <ComboBoxItem Content="全部" Tag="all" />
+                                            <ComboBoxItem Content="笔记" Tag="note" />
+                                            <ComboBoxItem Content="截图" Tag="screenshot" />
+                                            <ComboBoxItem Content="归档" Tag="archive" />
+                                        </ComboBox>
+                                        <ComboBox x:Name="ReadNoteFolderBox" Width="140" Style="{StaticResource FieldComboBoxStyle}"
+                                                  SelectedIndex="0" SelectionChanged="OnReadNoteFilterChanged" />
+                                        <TextBox x:Name="ReadNoteQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="200" PlaceholderText="搜索标题、正文或标签" />
+                                        <Button Content="检索" Click="OnReadNotesSearchClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Content="新建笔记" Click="OnReadNoteCreateClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button Content="刷新" Click="OnReadNotesRefreshClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="ReadNotesPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="术语表" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                                        <TextBox x:Name="ReadGlossaryQueryBox" Grid.Column="1" Width="200"
+                                                 Style="{StaticResource FieldTextBoxStyle}" PlaceholderText="检索术语、别名或释义" />
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                                            <Button Content="检索" Click="OnReadGlossarySearchClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button Content="添加术语" Click="OnReadGlossaryAddClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="ReadGlossaryPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid>
+                                        <TextBlock Text="精讲历史" Style="{StaticResource SectionTitleTextStyle}" />
+                                        <Button Content="刷新" HorizontalAlignment="Right" Click="OnReadExplainHistoryRefreshClick"
+                                                Style="{StaticResource GhostButtonStyle}" />
+                                    </Grid>
+                                    <StackPanel x:Name="ReadExplainHistoryPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -353,6 +353,13 @@ public sealed class EvidenceCard
     [JsonPropertyName("locator")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Locator { get; set; }
     [JsonPropertyName("createdAt")] public string CreatedAt { get; set; } = string.Empty;
     [JsonPropertyName("updatedAt")] public string UpdatedAt { get; set; } = string.Empty;
+    // Core 0.25.0 additive fields; older cores omit them and the defaults apply.
+    [JsonPropertyName("paperTitle")] public string PaperTitle { get; set; } = string.Empty;
+    [JsonPropertyName("paperAuthors")] public List<string> PaperAuthors { get; set; } = [];
+    [JsonPropertyName("paperYear")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? PaperYear { get; set; }
+    [JsonPropertyName("citationKey")] public string CitationKey { get; set; } = string.Empty;
+    [JsonPropertyName("page")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? Page { get; set; }
+    [JsonPropertyName("linkedNoteIds")] public List<string> LinkedNoteIds { get; set; } = [];
 }
 
 public sealed class EvidenceList

@@ -428,7 +428,9 @@ public sealed partial class ResearchDeskPage : Page
                 break;
             case "read":
                 await LoadPapersAsync();
+                await LoadReadMaterialsAsync();
                 await LoadEvidenceAsync();
+                await LoadReadArchiveAsync();
                 RenderReadResults();
                 break;
             case "synthesize":
@@ -829,6 +831,7 @@ public sealed partial class ResearchDeskPage : Page
         {
             SetError("读取证据卡失败：" + ErrorMessage(ex));
         }
+        await LoadEvidenceSummaryAsync();
         RenderReadEvidence();
         RenderDesk();
     }
@@ -2467,14 +2470,20 @@ public sealed partial class ResearchDeskPage : Page
 
     private async void OnReadSearchClick(object sender, RoutedEventArgs e)
     {
-        if (_searchBusy) return;
         var query = ReadQueryBox.Text.Trim();
         if (query.Length == 0)
         {
             ReadSearchStatusText.Text = "请输入要在课题段落中检索的词或问题。";
             return;
         }
+        await RunReadSearchAsync(query);
+    }
+
+    private async Task RunReadSearchAsync(string query, ExplainEntry? locateEntry = null)
+    {
+        if (_searchBusy) return;
         _searchBusy = true;
+        _readExplainHighlightPassageId = null;
         ReadSearchStatusText.Text = "正在检索课题段落…";
         try
         {
@@ -2482,17 +2491,36 @@ public sealed partial class ResearchDeskPage : Page
             {
                 ["projectId"] = _projectId,
                 ["query"] = query,
-                ["limit"] = 12
+                ["limit"] = locateEntry is null ? 12 : 5
             };
-            var filter = ReadSourceFilter();
+            var filter = locateEntry is null ? ReadSourceFilter() : null;
             if (filter is not null) parameters["sourceType"] = filter;
             ReadSearchStatusText.Text = "正在检索课题段落（若已配置嵌入模型，会在后台补齐向量索引）…";
             await TryAttachQueryVectorAsync(parameters, query);
             var result = await CoreAsync(() => App.Core.Invoke<DeskSearchResult>("search.query", parameters));
             _readHits = result.Hits;
-            ReadSearchStatusText.Text = result.Hits.Count == 0
-                ? $"在 {result.TotalPassages} 个段落中没有命中。可以换一种表述，或在「发现」收入带摘要的文献。"
-                : $"从 {result.TotalPassages} 个段落中返回 {result.Hits.Count} 条 · 词法候选 {result.LexicalCandidates} · 向量候选 {result.VectorCandidates}";
+            if (locateEntry is not null)
+            {
+                var matched = _readHits.FirstOrDefault(hit =>
+                    (!string.IsNullOrWhiteSpace(locateEntry.PassageId) && hit.PassageId == locateEntry.PassageId)
+                    || hit.Text.Contains(Shorten(locateEntry.Sentence, 120), StringComparison.Ordinal))
+                    ?? _readHits.FirstOrDefault();
+                if (matched is not null)
+                {
+                    _readExplainHighlightPassageId = matched.PassageId;
+                    ReadSearchStatusText.Text = $"已定位原句：段落 #{matched.Ordinal + 1} · 共返回 {_readHits.Count} 条候选";
+                }
+                else
+                {
+                    ReadSearchStatusText.Text = $"在 {result.TotalPassages} 个段落中没有找到精讲原句所在段落。";
+                }
+            }
+            else
+            {
+                ReadSearchStatusText.Text = result.Hits.Count == 0
+                    ? $"在 {result.TotalPassages} 个段落中没有命中。可以换一种表述、在「发现」收入带摘要的文献，或在「研读」导入材料。"
+                    : $"从 {result.TotalPassages} 个段落中返回 {result.Hits.Count} 条 · 词法候选 {result.LexicalCandidates} · 向量候选 {result.VectorCandidates}";
+            }
             RenderReadResults();
             await LoadEvidenceAsync();
         }
@@ -2530,17 +2558,42 @@ public sealed partial class ResearchDeskPage : Page
         {
             var hit = _readHits[index];
             var body = new StackPanel { Spacing = 6 };
-            body.Children.Add(Txt(PaperTitle(hit.PaperId), "FormLabelTextStyle", selectable: true));
-            var sourceLabel = hit.SourceType == "fulltext" ? "全文" : "摘要";
+            var sourceLabel = hit.SourceType switch
+            {
+                "fulltext" => "全文",
+                "material" => "材料",
+                _ => "摘要"
+            };
+            var hitTitle = hit.SourceType == "material"
+                ? MaterialLabelFor(hit.SourceId)
+                : PaperTitle(hit.PaperId);
+            var highlighted = !string.IsNullOrWhiteSpace(_readExplainHighlightPassageId) && hit.PassageId == _readExplainHighlightPassageId;
+            var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            heading.Children.Add(Txt(hitTitle, "FormLabelTextStyle", selectable: true));
+            if (highlighted)
+            {
+                heading.Children.Add(ChipView("★ 精讲原句", "IrisSoftBrush", "IrisDeepBrush"));
+            }
+            body.Children.Add(heading);
             var parts = hit.Scores;
             body.Children.Add(Caption($"{sourceLabel} · 段落 {hit.Ordinal + 1} · 融合分 {parts.Fused:F4}（词法 {parts.Lexical:F3} / 向量 {parts.Vector:F3}）"));
             body.Children.Add(Txt(hit.Text, "BodyTextStyle", selectable: true));
             var captureIndex = index;
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             actions.Children.Add(ActionButton("摘为证据", "PrimaryButtonStyle", async (_, _) => await CaptureEvidenceAsync(captureIndex)));
-            actions.Children.Add(ActionButton("逐句精讲", "SecondaryButtonStyle", (_, _) => OpenExplainDialog(hit.Text)));
+            actions.Children.Add(ActionButton("逐句精讲", "SecondaryButtonStyle", (_, _) => _ = OpenExplainDialogAsync(
+                hit.Text,
+                paperId: hit.PaperId,
+                passageId: hit.PassageId,
+                sourceType: hit.SourceType,
+                sourceId: hit.SourceId)));
             body.Children.Add(actions);
-            ReadResultsPanel.Children.Add(Card(body));
+            var card = Card(body);
+            if (highlighted)
+            {
+                card.Background = Br("IrisSoftBrush");
+            }
+            ReadResultsPanel.Children.Add(card);
         }
     }
 
@@ -2574,6 +2627,8 @@ public sealed partial class ResearchDeskPage : Page
         ReadEvidencePanel.Children.Clear();
         if (ReadEvidenceCountText is not null)
             ReadEvidenceCountText.Text = $"{_evidence.Count} 条 · 待复核 {_evidence.Count(card => card.Status == "stale")}";
+        if (ReadEvidenceSummaryText is not null)
+            ReadEvidenceSummaryText.Text = BuildEvidenceSummaryLine();
         if (_evidence.Count == 0)
         {
             ReadEvidencePanel.Children.Add(Caption("还没有证据卡。检索到段落之后点「摘为证据」。"));
@@ -2584,11 +2639,41 @@ public sealed partial class ResearchDeskPage : Page
             var copy = card;
             var body = new StackPanel { Spacing = 5 };
             body.Children.Add(Txt("“" + Shorten(copy.Quote, 300) + "”", "QuoteTextStyle", selectable: true));
-            body.Children.Add(Caption($"{PaperTitle(copy.PaperId)} · {(copy.SourceType == "fulltext" ? "全文" : "摘要")} · {(copy.Status == "stale" ? "来源已变化 · 待复核" : "有效证据")}"));
+
+            // Citation chip + enriched bibliographic line (core 0.25.0; older cores fall back).
+            var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            if (!string.IsNullOrWhiteSpace(copy.CitationKey))
+            {
+                metaRow.Children.Add(ChipView("[@" + copy.CitationKey + "]", "PrimarySoftBrush", "PrimaryDeepBrush"));
+            }
+            var paperLabel = !string.IsNullOrWhiteSpace(copy.PaperTitle)
+                ? (copy.PaperYear is { } year ? $"{copy.PaperTitle}（{year}）" : copy.PaperTitle)
+                : PaperTitle(copy.PaperId);
+            if (!string.IsNullOrWhiteSpace(copy.PaperTitle))
+            {
+                var authors = copy.PaperAuthors.Count > 0
+                    ? string.Join(", ", copy.PaperAuthors.Take(3)) + (copy.PaperAuthors.Count > 3 ? " 等" : string.Empty)
+                    : string.Empty;
+                metaRow.Children.Add(Caption(authors.Length > 0 ? $"{authors} · {paperLabel}" : paperLabel));
+            }
+            else
+            {
+                metaRow.Children.Add(Caption(paperLabel));
+            }
+            if (copy.Page is { } page) metaRow.Children.Add(ChipView($"第 {page} 页"));
+            metaRow.Children.Add(Caption($"{(copy.SourceType == "fulltext" ? "全文" : copy.SourceType == "material" ? "材料" : "摘要")} · {(copy.Status == "stale" ? "来源已变化 · 待复核" : "有效证据")}"));
+            body.Children.Add(metaRow);
+
+            if (copy.LinkedNoteIds.Count > 0)
+            {
+                var notes = string.Join(" / ", copy.LinkedNoteIds.Take(4).Select(NoteTitleFor));
+                body.Children.Add(Caption($"关联笔记（{copy.LinkedNoteIds.Count}）：{notes}" + (copy.LinkedNoteIds.Count > 4 ? " …" : string.Empty)));
+            }
             if (!string.IsNullOrWhiteSpace(copy.Note)) body.Children.Add(Caption("笔记：" + copy.Note));
             if (copy.Tags.Count > 0) body.Children.Add(Caption("标签：" + string.Join(" / ", copy.Tags)));
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             actions.Children.Add(ActionButton("编辑笔记", "GhostButtonStyle", async (_, _) => await EditEvidenceNoteAsync(copy)));
+            actions.Children.Add(ActionButton("差异说明", "GhostButtonStyle", async (_, _) => await OpenEvidenceDiffDialogAsync(copy)));
             if (copy.Status == "stale")
             {
                 actions.Children.Add(ActionButton("重新校验", "SecondaryButtonStyle", async (_, _) =>
@@ -3901,9 +3986,38 @@ public sealed partial class ResearchDeskPage : Page
         await OpenExplainDialogAsync(sentence);
     }
 
-    private async Task OpenExplainDialogAsync(string? sentence)
+    private sealed record ExplainSource(
+        string? PaperId = null,
+        string? PassageId = null,
+        string? SourceType = null,
+        string? SourceId = null);
+
+    private async Task OpenExplainDialogAsync(
+        string? sentence,
+        string? paperId = null,
+        string? passageId = null,
+        string? sourceType = null,
+        string? sourceId = null)
     {
         if (_copilotBusy) return;
+        var kindBox = new ComboBox
+        {
+            Style = St("FieldComboBoxStyle"),
+            Width = 200,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            SelectedIndex = 0
+        };
+        kindBox.Items.Add(new ComboBoxItem { Content = "原句（逐句精讲）", Tag = "sentence" });
+        kindBox.Items.Add(new ComboBoxItem { Content = "术语 term", Tag = "term" });
+        kindBox.Items.Add(new ComboBoxItem { Content = "公式 formula", Tag = "formula" });
+        kindBox.Items.Add(new ComboBoxItem { Content = "图表引用 figure", Tag = "figure" });
+        kindBox.Items.Add(new ComboBoxItem { Content = "表格 table", Tag = "table" });
+        var referenceBox = new TextBox
+        {
+            Style = St("FieldTextBoxStyle"),
+            MaxLength = 300,
+            PlaceholderText = "公式/术语/图表/表格引用备注（可选，≤300 字）"
+        };
         var sentenceBox = new TextBox
         {
             Style = St("FieldTextBoxStyle"),
@@ -3912,7 +4026,7 @@ public sealed partial class ResearchDeskPage : Page
             MinHeight = 72,
             MaxLength = 1200,
             Text = sentence ?? string.Empty,
-            PlaceholderText = "粘贴或输入卡住的那一句…"
+            PlaceholderText = "粘贴或输入卡住的原文原句…"
         };
         var contextBox = new TextBox
         {
@@ -3935,14 +4049,18 @@ public sealed partial class ResearchDeskPage : Page
             Title = "逐句精讲 · 只发送选中原句",
             Content = new ScrollViewer
             {
-                MaxHeight = 520,
+                MaxHeight = 560,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = new StackPanel
                 {
                     Spacing = 8,
                     Children =
                     {
-                        Txt("选中一句卡住的原文，由共享内核生成三档解释（通俗易懂 / 专业解读 / 深入探究）；只发送原句、可选前后文与读者背景，不上传整篇论文。", "BodyTextStyle"),
+                        Txt("选中一句卡住的原文，由共享内核生成三档解释（通俗易懂 / 专业解读 / 深入探究）；只发送原句、可选前后文与读者背景，不上传整篇论文。可选择精讲类型（术语/公式/图表引用/表格）并附上引用备注。", "BodyTextStyle"),
+                        captionBlock("精讲类型"),
+                        kindBox,
+                        captionBlock("引用备注（可选，≤300 字）"),
+                        referenceBox,
                         captionBlock("论文原句（4–1200 字）"),
                         sentenceBox,
                         captionBlock("前后文（可选，≤1600 字）"),
@@ -3961,6 +4079,8 @@ public sealed partial class ResearchDeskPage : Page
         var sentenceText = sentenceBox.Text.Trim();
         var contextText = contextBox.Text.Trim();
         var backgroundText = backgroundBox.Text.Trim();
+        var kindText = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "sentence";
+        var referenceText = referenceBox.Text.Trim();
         if (sentenceText.Length < 4)
         {
             CopilotStatusText.Text = "请输入需要精讲的原句（至少 4 个字）。";
@@ -3969,15 +4089,28 @@ public sealed partial class ResearchDeskPage : Page
         if (sentenceText.Length > 1200) { CopilotStatusText.Text = "原句不能超过 1200 个字符。"; return; }
         if (contextText.Length > 1600) { CopilotStatusText.Text = "前后文不能超过 1600 个字符。"; return; }
         if (backgroundText.Length > 300) { CopilotStatusText.Text = "读者背景不能超过 300 个字符。"; return; }
+        if (referenceText.Length > 300) { CopilotStatusText.Text = "引用备注不能超过 300 个字符。"; return; }
 
         if (RootGrid.ColumnDefinitions[2].Width.Value == 0)
         {
             OnCopilotToggleClick(this, new RoutedEventArgs());
         }
-        await RunExplainAsync(sentenceText, contextText, backgroundText);
+        await RunExplainAsync(
+            sentenceText,
+            contextText,
+            backgroundText,
+            kindText,
+            referenceText,
+            new ExplainSource(paperId, passageId, sourceType, sourceId));
     }
 
-    private async Task RunExplainAsync(string sentence, string context, string background)
+    private async Task RunExplainAsync(
+        string sentence,
+        string context,
+        string background,
+        string kind = "sentence",
+        string referenceNote = "",
+        ExplainSource? source = null)
     {
         if (_copilotBusy) return;
         var profile = SelectedChatProfile;
@@ -3990,13 +4123,16 @@ public sealed partial class ResearchDeskPage : Page
         try
         {
             CopilotStatusText.Text = "正在准备逐句精讲…";
-            var prepared = await PrepareWorkflowTaskAsync("copilot.explain", new Dictionary<string, object?>
+            var inputs = new Dictionary<string, object?>
             {
                 ["sentence"] = sentence,
                 ["context"] = context,
                 ["background"] = background,
-                ["researchQuestion"] = _project.Question
-            });
+                ["researchQuestion"] = _project.Question,
+                ["kind"] = kind
+            };
+            if (referenceNote.Length > 0) inputs["referenceNote"] = referenceNote;
+            var prepared = await PrepareWorkflowTaskAsync("copilot.explain", inputs);
             if (prepared.Messages.Count == 0)
             {
                 CopilotStatusText.Text = "AI 任务契约未返回可发送的消息。";
@@ -4012,6 +4148,8 @@ public sealed partial class ResearchDeskPage : Page
             var scope = $"原句 {sentence.Length} 字" +
                 (context.Length > 0 ? $" + 前后文 {context.Length} 字" : string.Empty) +
                 (background.Length > 0 ? $" + 读者背景 {background.Length} 字" : string.Empty) +
+                (kind != "sentence" ? $" + 类型：{ExplainKindLabel(kind)}" : string.Empty) +
+                (referenceNote.Length > 0 ? $" + 引用备注 {referenceNote.Length} 字" : string.Empty) +
                 "（不上传整篇论文）";
             if (!await ConfirmEgressAsync("逐句精讲", profile, scope, prepared.Egress.TotalChars, Redaction.Summarize(prepared.Messages).Describe())) return;
 
@@ -4021,7 +4159,8 @@ public sealed partial class ResearchDeskPage : Page
             CopilotStatusText.Text = $"正在调用 {profile.Label}（流式输出三档精讲）…";
             CopilotStopButton.Visibility = Visibility.Visible;
             var shortSentence = Shorten(sentence, 40);
-            var streamTitle = Txt("逐句精讲（生成中）· " + shortSentence, "SectionTitleTextStyle");
+            var heading = ExplainKindLabel(kind) == "原句" ? "逐句精讲" : $"精讲 · {ExplainKindLabel(kind)}";
+            var streamTitle = Txt($"{heading}（生成中）· " + shortSentence, "SectionTitleTextStyle");
             var streamBody = Txt(string.Empty, "BodyTextStyle", selectable: true);
             var streamPanel = new StackPanel { Spacing = 6 };
             streamPanel.Children.Add(streamTitle);
@@ -4048,7 +4187,7 @@ public sealed partial class ResearchDeskPage : Page
                 var partial = streamed.ToString();
                 if (cts.IsCancellationRequested)
                 {
-                    streamTitle.Text = "逐句精讲（已停止）· " + shortSentence;
+                    streamTitle.Text = $"{heading}（已停止）· " + shortSentence;
                     if (partial.Length == 0) CopilotOutputPanel.Children.Remove(streamPanel);
                     CopilotStatusText.Text = partial.Length == 0
                         ? "已停止生成，未收到模型内容。"
@@ -4067,17 +4206,19 @@ public sealed partial class ResearchDeskPage : Page
                 ["answer"] = reply.Content,
                 ["evidenceIds"] = Array.Empty<string>()
             });
+            var historyNote = await RecordExplainHistoryAsync(profile, sentence, kind, context, background, referenceNote, reply.Content, verified.Ok, source);
             if (verified.Ok)
             {
-                CopilotStatusText.Text = $"已返回 · 三档结构与引用校验通过 · {reply.Model}" + await UsageSuffixAsync();
-                CopilotOutputPanel.Children.Insert(0, CopilotCard("逐句精讲 · " + shortSentence, reply.Content, null));
+                CopilotStatusText.Text = $"已返回 · 三档结构与引用校验通过 · {reply.Model}" + await UsageSuffixAsync() + historyNote;
+                CopilotOutputPanel.Children.Insert(0, CopilotCard($"{heading} · " + shortSentence, reply.Content, null));
             }
             else
             {
                 var issue = DescribeVerifyIssues(verified);
-                CopilotStatusText.Text = "已返回，但三档结构校验未通过，请核对后再采用。";
-                CopilotOutputPanel.Children.Insert(0, CopilotCard("逐句精讲（结构校验未通过）· " + shortSentence, reply.Content + "\n\n校验提示：" + issue, null));
+                CopilotStatusText.Text = "已返回，但三档结构校验未通过，请核对后再采用。" + historyNote;
+                CopilotOutputPanel.Children.Insert(0, CopilotCard($"{heading}（结构校验未通过）· " + shortSentence, reply.Content + "\n\n校验提示：" + issue, null));
             }
+            if (_activeTab == "read") await LoadReadExplainHistoryAsync();
         }
         catch (Exception ex)
         {
@@ -4087,6 +4228,57 @@ public sealed partial class ResearchDeskPage : Page
         {
             _copilotBusy = false;
             CopilotStopButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// Best-effort record of a completed explanation into <c>explain.record</c> (core 0.25.0).
+    /// Returns a short suffix for the status line when recording was not possible.
+    /// </summary>
+    private async Task<string> RecordExplainHistoryAsync(
+        DeskModelProfile profile,
+        string sentence,
+        string kind,
+        string context,
+        string background,
+        string referenceNote,
+        string answer,
+        bool verified,
+        ExplainSource? source)
+    {
+        try
+        {
+            var modelTag = profile.Id + ":" + profile.Model;
+            if (modelTag.Length > 160) modelTag = modelTag[..160];
+            var contextText = context;
+            if (referenceNote.Length > 0)
+            {
+                contextText = string.IsNullOrWhiteSpace(contextText) ? "引用备注：" + referenceNote : contextText + "\n引用备注：" + referenceNote;
+            }
+            var entry = await CoreAsync(() => App.Core.RecordExplain(new ExplainRecordRequest
+            {
+                ProjectId = _projectId,
+                Sentence = sentence,
+                Kind = kind,
+                Context = string.IsNullOrWhiteSpace(contextText) ? null : contextText,
+                Background = string.IsNullOrWhiteSpace(background) ? null : background,
+                Answer = answer,
+                ModelId = modelTag,
+                Verified = verified,
+                PaperId = source?.PaperId,
+                PassageId = source?.PassageId,
+                SourceType = source?.SourceType,
+                SourceId = source?.SourceId,
+            }));
+            return entry.Id.Length > 0 ? " · 已记入精讲历史" : string.Empty;
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            return string.Empty;
+        }
+        catch (Exception ex)
+        {
+            return $"（精讲历史未保存：{ErrorMessage(ex)}）";
         }
     }
 

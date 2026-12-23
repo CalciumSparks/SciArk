@@ -525,6 +525,174 @@ if (status.IsReady)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Phase 2 (core 0.25.0) archive DTOs: offline parse checks + MaterialImportRequest wire shape.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("0.25.0 archive contracts");
+
+var enrichedEvidence = JsonSerializer.Deserialize<EvidenceCard>(
+    """{"id":"ev1","projectId":"p1","paperId":"paper1","passageId":"ps1","quote":"q","quoteHash":"h","note":"","tags":[],"status":"active","createdAt":"t","updatedAt":"t","paperTitle":"Title","paperAuthors":["A. One","B. Two"],"paperYear":2024,"citationKey":"one2024","page":3,"linkedNoteIds":["n1","n2"]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("EvidenceCard parses enriched paper/citation/page/note fields",
+    enrichedEvidence is
+    {
+        PaperTitle: "Title",
+        PaperYear: 2024,
+        CitationKey: "one2024",
+        Page: 3,
+    }
+        && enrichedEvidence.PaperAuthors.Count == 2
+        && enrichedEvidence.LinkedNoteIds.Count == 2,
+    $"title='{enrichedEvidence?.PaperTitle}' year={enrichedEvidence?.PaperYear} key='{enrichedEvidence?.CitationKey}' page={enrichedEvidence?.Page}");
+
+var legacyEvidence = JsonSerializer.Deserialize<EvidenceCard>(
+    """{"id":"ev0","projectId":"p1","paperId":"paper1","passageId":"ps1","quote":"q","quoteHash":"h","note":"","tags":[],"status":"active","createdAt":"t","updatedAt":"t"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("EvidenceCard tolerates older cores without enriched fields",
+    legacyEvidence is { PaperTitle: "", CitationKey: "", PaperYear: null, Page: null }
+        && legacyEvidence.PaperAuthors.Count == 0
+        && legacyEvidence.LinkedNoteIds.Count == 0);
+
+var evidenceSummaryJson = JsonSerializer.Deserialize<EvidenceSummary>(
+    """{"schema":"sciark-evidence@1","total":3,"active":2,"stale":1,"byStatus":[{"status":"active","count":2},{"status":"stale","count":1}],"bySourceType":[{"sourceType":"fulltext","count":3}],"byPaper":[{"paperId":"p1","paperTitle":"T","total":3,"active":2,"stale":1}]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("EvidenceSummary parses totals, byStatus, bySourceType and byPaper",
+    evidenceSummaryJson is { Schema: "sciark-evidence@1", Total: 3, Active: 2, Stale: 1 }
+        && evidenceSummaryJson.ByStatus.Count == 2
+        && evidenceSummaryJson.BySourceType.Count == 1
+        && evidenceSummaryJson.ByPaper.FirstOrDefault()?.PaperTitle == "T",
+    $"schema={evidenceSummaryJson?.Schema} total={evidenceSummaryJson?.Total}");
+
+var revalidateAllJson = JsonSerializer.Deserialize<EvidenceRevalidateAllResult>(
+    """{"revalidated":2,"active":1,"stale":1,"items":[{"id":"ev1","paperId":"p1","beforeStatus":"stale","afterStatus":"active","reason":"exact_match"}]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("EvidenceRevalidateAllResult parses items and reasons",
+    revalidateAllJson is { Revalidated: 2, Active: 1, Stale: 1 }
+        && revalidateAllJson.Items.FirstOrDefault() is { BeforeStatus: "stale", AfterStatus: "active", Reason: "exact_match" });
+
+var evidenceDiffJson = JsonSerializer.Deserialize<EvidenceDiff>(
+    """{"card":{"id":"ev1","projectId":"p1","paperId":"p1","passageId":"ps1","quote":"changed","quoteHash":"h2","note":"","tags":[],"status":"stale","createdAt":"t","updatedAt":"t"},"explanation":{"status":"stale","reason":"passage_changed","quoteFound":false,"passageExists":true,"beforeQuoteHash":"h1","currentPassageHash":"h2","currentSnippet":"new text","message":"changed"}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("EvidenceDiff parses card and explanation",
+    evidenceDiffJson is { Card.Id: "ev1", Explanation: { Status: "stale", Reason: "passage_changed", PassageExists: true, CurrentSnippet: "new text" } }
+        && !evidenceDiffJson.Explanation.QuoteFound,
+    $"reason={evidenceDiffJson?.Explanation?.Reason}");
+
+var materialJson = JsonSerializer.Deserialize<MaterialSummary>(
+    """{"id":"m1","projectId":"p1","paperId":"paper1","kind":"md","fileName":"notes.md","mime":"text/markdown","source":"paste","storedPath":"/x","sha256":"abc","bytes":12,"parserVersion":"1","status":"parsed","errorCode":"","errorMessage":"","pageCount":0,"charCount":42,"ingestedAt":"t","updatedAt":"t"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("MaterialSummary parses kind/status/sha/charCount",
+    materialJson is { Kind: "md", Status: "parsed", Sha256: "abc", Bytes: 12, CharCount: 42 },
+    $"kind={materialJson?.Kind} status={materialJson?.Status}");
+
+var materialCaps = JsonSerializer.Deserialize<MaterialCapabilities>(
+    """{"schema":"sciark-materials@1","parserVersion":"1","formats":[{"id":"pdf","label":"PDF","input":"path","extractsText":true}],"ocr":{"available":false,"note":"no"},"limits":{"maxBytes":1000,"maxTextChars":500},"passageChars":400}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("MaterialCapabilities parses formats, ocr and limits",
+    materialCaps is { Schema: "sciark-materials@1", PassageChars: 400 }
+        && materialCaps.Formats.Count == 1
+        && !materialCaps.Ocr.Available
+        && materialCaps.Limits.MaxBytes == 1000);
+
+var materialDiffJson = JsonSerializer.Deserialize<MaterialDiff>(
+    """{"materialId":"m1","from":{"id":"s1","projectId":"p1","materialId":"m1","capturedAt":"t1","source":"import","sha256":"a","parserVersion":"1","contentHash":"c1","passageCount":2},"to":{"id":"s2","projectId":"p1","materialId":"m1","capturedAt":"t2","source":"snapshot","sha256":"b","parserVersion":"1","contentHash":"c2","passageCount":3},"added":[{"ordinal":2,"textHash":"h2","snippet":"new"}],"modified":[{"ordinal":0,"beforeHash":"h0","afterHash":"h1","snippet":"edit"}],"removed":[],"unchanged":1,"summary":"2 changed"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("MaterialDiff parses from/to snapshots and added/modified/removed items",
+    materialDiffJson is { MaterialId: "m1", Unchanged: 1, Summary: "2 changed" }
+        && materialDiffJson.From?.Id == "s1"
+        && materialDiffJson.To.PassageCount == 3
+        && materialDiffJson.Added.FirstOrDefault() is { Ordinal: 2, TextHash: "h2" }
+        && materialDiffJson.Modified.FirstOrDefault() is { BeforeHash: "h0", AfterHash: "h1" }
+        && materialDiffJson.Removed.Count == 0);
+
+var importWire = new MaterialImportRequest
+{
+    ProjectId = "p1",
+    Format = "md",
+    Text = "hello",
+    Title = "T",
+};
+var importWireKeys = importWire.ToWire().Keys.ToHashSet();
+Check("MaterialImportRequest.ToWire omits blank optional fields",
+    importWireKeys.SetEquals(["projectId", "format", "text", "title"])
+        && !importWireKeys.Contains("sourcePath")
+        && !importWireKeys.Contains("fileName")
+        && !importWireKeys.Contains("authors")
+        && !importWireKeys.Contains("year")
+        && !importWireKeys.Contains("ocr"),
+    string.Join(",", importWireKeys));
+
+var importWireFull = new MaterialImportRequest
+{
+    ProjectId = "p1",
+    Format = "pdf",
+    SourcePath = "C:\\x\\a.pdf",
+    FileName = "a.pdf",
+    Authors = ["A", " "],
+    Year = 2024,
+    Ocr = true,
+}.ToWire();
+Check("MaterialImportRequest.ToWire includes supplied optional values and drops blank authors",
+    (string?)importWireFull["sourcePath"] == "C:\\x\\a.pdf"
+        && (string?)importWireFull["fileName"] == "a.pdf"
+        && importWireFull["authors"] is string[] { Length: 1 }
+        && (int?)importWireFull["year"] == 2024
+        && importWireFull["ocr"] is true
+        && !importWireFull.ContainsKey("text"),
+    string.Join(",", importWireFull.Keys));
+
+var noteJson = JsonSerializer.Deserialize<NoteDto>(
+    """{"id":"n1","projectId":"p1","kind":"archive","title":"T","body":"B","folder":"F","paperId":"","evidenceCardId":"ev1","fileName":"a.pdf","storedPath":"/a","sha256":"abc","bytes":10,"mime":"application/pdf","tags":["t1"],"links":[{"targetType":"evidence","targetId":"ev1"}],"createdAt":"c","updatedAt":"u"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("NoteDto parses kind, attachment, tags and links",
+    noteJson is { Kind: "archive", Folder: "F", FileName: "a.pdf", Sha256: "abc" }
+        && noteJson.Tags.Count == 1
+        && noteJson.Links.FirstOrDefault() is { TargetType: "evidence", TargetId: "ev1" });
+
+var noteFoldersJson = JsonSerializer.Deserialize<NoteFoldersResult>(
+    """{"folders":[{"folder":"F","count":2,"kinds":[{"kind":"note","count":2}]}],"total":2}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("NoteFoldersResult parses folders, kinds and total",
+    noteFoldersJson is { Total: 2 } && noteFoldersJson.Folders.FirstOrDefault() is { Folder: "F", Count: 2 }
+        && noteFoldersJson.Folders[0].Kinds.FirstOrDefault()?.Kind == "note");
+
+var noteCreateWire = new NoteCreateRequest { ProjectId = "p1", Title = "T", Tags = [" a ", " ", "b"] }.ToWire();
+var noteCreateBare = new NoteCreateRequest { ProjectId = "p1", Title = "T" }.ToWire();
+Check("NoteCreateRequest.ToWire omits blank optional fields and trims tags",
+    noteCreateBare.Keys.ToHashSet().SetEquals(["projectId", "title"])
+        && noteCreateWire["tags"] is string[] { Length: 2 }
+        && !noteCreateWire.ContainsKey("body")
+        && !noteCreateWire.ContainsKey("sourcePath"),
+    string.Join(",", noteCreateBare.Keys));
+var noteUpdateWire = new NoteUpdateRequest { ProjectId = "p1", Id = "n1", Folder = "  " }.ToWire();
+Check("NoteUpdateRequest.ToWire sends empty folder to clear it and omits unset fields",
+    noteUpdateWire.TryGetValue("folder", out var updateFolder) && (string?)updateFolder == string.Empty
+        && !noteUpdateWire.ContainsKey("tags")
+        && !noteUpdateWire.ContainsKey("body"),
+    string.Join(",", noteUpdateWire.Keys));
+
+var glossaryJson = JsonSerializer.Deserialize<GlossaryTerm>(
+    """{"id":"g1","projectId":"p1","term":"LMP","definition":"def","aliases":["a"],"sourcePaperId":"p1","sourcePassageId":"ps1","createdAt":"c","updatedAt":"u"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("GlossaryTerm parses aliases and source ids",
+    glossaryJson is { Term: "LMP", Definition: "def", SourcePaperId: "p1", SourcePassageId: "ps1" }
+        && glossaryJson.Aliases.Count == 1);
+var glossaryWire = new GlossaryTermRequest { ProjectId = "p1", Term = "LMP", Definition = "def", Aliases = [] }.ToWire();
+Check("GlossaryTermRequest.ToWire omits blank aliases and source ids",
+    glossaryWire.Keys.ToHashSet().SetEquals(["projectId", "term", "definition"]),
+    string.Join(",", glossaryWire.Keys));
+
+var explainJson = JsonSerializer.Deserialize<ExplainEntry>(
+    """{"id":"e1","projectId":"p1","paperId":"paper1","passageId":"ps1","sourceType":"fulltext","sourceId":"paper1","sentence":"S","kind":"formula","context":"C","background":"B","answer":"A","modelId":"m:1","verified":true,"createdAt":"t"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ExplainEntry parses kind, verified and source refs",
+    explainJson is { Kind: "formula", Verified: true, PassageId: "ps1", Sentence: "S", Answer: "A" });
+var explainWire = new ExplainRecordRequest { ProjectId = "p1", Sentence = "S", Answer = "A", Kind = "term", Verified = false }.ToWire();
+Check("ExplainRecordRequest.ToWire omits unset optional fields and keeps verified=false",
+    explainWire.Keys.ToHashSet().SetEquals(["projectId", "sentence", "answer", "kind", "verified"])
+        && explainWire["verified"] is false,
+    string.Join(",", explainWire.Keys));
 var updateSettingsWire = JsonSerializer.Deserialize<UpdateSettings>(
     """{"manifestUrl":"  https://example.org/sciark-release.json  "}""", UpdateJson.Options);
 Check("UpdateSettings trims manifestUrl for display and save",
@@ -5409,6 +5577,323 @@ if (demoMode && status.IsReady)
     {
         Check("LG-1 longform.* RPCs are available", NativeCoreClient.IsOlderCore(ex),
             $"code={ex.Code} message={ex.Message}");
+    }
+}
+
+// ============================================ Phase 2 archive (core 0.25.0)
+if (demoMode && status.IsReady)
+{
+    try
+    {
+        var phase2Project = client.CreateProject(new CreateProjectRequest
+        {
+            Title = "Phase 2 资料库演示",
+            Field = "科研工程",
+            Question = "验证 materials/notes/glossary/explain 与 evidence.summary/diff 契约",
+        });
+
+        var caps = client.IngestCapabilities();
+        Check("materials.capabilities reports formats and OCR unavailable",
+            caps.Schema.Length > 0
+                && caps.Formats.Count > 0
+                && caps.Formats.Any(format => format.Id == "md" && format.ExtractsText)
+                && !caps.Ocr.Available
+                && caps.PassageChars > 0,
+            $"schema={caps.Schema} formats={caps.Formats.Count} ocr={caps.Ocr.Available} passageChars={caps.PassageChars}");
+
+        const string materialPhrase = "photocatalytic nitrogen fixation";
+        const string materialText =
+            "# 光催化固氮\n\n" +
+            "光催化固氮（photocatalytic nitrogen fixation）利用半导体吸收光子产生电子与空穴，在常温常压下将氮气还原为氨。本文评估其在微塑料共存体系中的选择性。\n\n" +
+            "第二段：实验显示，当微塑料浓度升高时，氨产率下降约百分之三十，表明传质受阻与活性位点遮蔽是主要抑制机制。\n\n" +
+            "第三段：总结：光催化固氮是低碳合成氨路线的重要候选，但长期稳定性仍需进一步验证。";
+
+        var imported = client.ImportMaterial(new MaterialImportRequest
+        {
+            ProjectId = phase2Project.Id,
+            Format = "md",
+            FileName = "phase2-terms.md",
+            Text = materialText,
+            Title = "Phase 2 Terms 材料",
+        });
+        Check("materials.import parses markdown text into passages and a paper",
+            imported.Material.Id.Length > 0
+                && imported.Material.Kind == "md"
+                && imported.Material.Status == "parsed"
+                && imported.Material.CharCount > 0
+                && imported.PassageCount > 0
+                && imported.PaperId.Length > 0
+                && imported.Snapshot.Id.Length > 0,
+            $"id={imported.Material.Id} status={imported.Material.Status} chars={imported.Material.CharCount} "
+                + $"passages={imported.PassageCount} paper={imported.PaperId}");
+
+        var materialId = imported.Material.Id;
+        var listedMaterials = client.ListMaterials(phase2Project.Id, kind: "md");
+        Check("materials.list returns the imported material",
+            listedMaterials.Any(material => material.Id == materialId)
+                && client.GetMaterial(phase2Project.Id, materialId).Id == materialId,
+            $"count={listedMaterials.Count}");
+
+        var readMaterial = client.ReadMaterial(phase2Project.Id, materialId);
+        Check("materials.read returns the extracted text",
+            readMaterial.Text.Contains(materialPhrase, StringComparison.Ordinal),
+            $"chars={readMaterial.Text.Length}");
+
+        var materialSearch = client.QuerySearch(phase2Project.Id, materialPhrase, limit: 10, sourceType: "material");
+        var materialHit = materialSearch.Hits.FirstOrDefault();
+        Check("search.query finds the material passage",
+            materialHit is not null && materialHit.SourceType == "material" && materialHit.PassageId.Length > 0,
+            $"hits={materialSearch.Hits.Count} sourceType={materialHit?.SourceType}");
+
+        var snap1 = client.SnapshotMaterial(phase2Project.Id, materialId);
+        var snapshots = client.ListMaterialSnapshots(phase2Project.Id, materialId, 20);
+        Check("materials.snapshot records an immutable snapshot",
+            snapshots.Count >= 2 && snapshots.Any(snapshot => snapshot.Id == snap1.Id),
+            $"count={snapshots.Count} latest={snapshots.FirstOrDefault()?.Id}");
+
+        var materialDiff = client.DiffMaterial(phase2Project.Id, materialId);
+        Check("materials.diff compares the newest snapshot with the previous one",
+            materialDiff.MaterialId == materialId
+                && materialDiff.To.Id.Length > 0
+                && materialDiff.From is not null
+                && materialDiff.Added.Count == 0
+                && materialDiff.Modified.Count == 0
+                && materialDiff.Removed.Count == 0
+                && materialDiff.Unchanged > 0
+                && materialDiff.Summary.Length > 0,
+            $"from={materialDiff.From?.Id} to={materialDiff.To.Id} unchanged={materialDiff.Unchanged} summary={materialDiff.Summary}");
+
+        if (materialHit is null)
+        {
+            throw new InvalidOperationException("material search returned no hits");
+        }
+
+        var card = client.CreateEvidence(phase2Project.Id, materialHit.PassageId, tags: ["材料"]);
+        Check("evidence.create from a material passage enriches bibliographic fields",
+            card.Id.Length > 0
+                && card.PaperTitle.Length > 0
+                && card.CitationKey.Length > 0
+                && card.LinkedNoteIds.Count == 0,
+            $"id={card.Id} paperTitle='{card.PaperTitle}' citationKey='{card.CitationKey}' page={card.Page}");
+
+        var fetchedEvidence = client.ListEvidence(phase2Project.Id);
+        Check("evidence.list carries citationKey, paperTitle and empty linkedNoteIds",
+            fetchedEvidence.Cards.Any(item => item.Id == card.Id
+                && item.CitationKey == card.CitationKey
+                && item.PaperTitle == card.PaperTitle
+                && item.LinkedNoteIds.Count == 0),
+            $"count={fetchedEvidence.Cards.Count}");
+
+        var summary = client.EvidenceSummary(phase2Project.Id);
+        Check("evidence.summary aggregates totals, status, source type and papers",
+            summary.Schema == "sciark-evidence@1"
+                && summary.Total == fetchedEvidence.Cards.Count
+                && summary.Active + summary.Stale == summary.Total
+                && summary.Active >= 1
+                && summary.ByStatus.Count > 0
+                && summary.BySourceType.Count > 0
+                && summary.ByPaper.Any(paper => paper.PaperId == card.PaperId && paper.Total >= 1),
+            $"schema={summary.Schema} total={summary.Total} active={summary.Active} stale={summary.Stale} "
+                + $"papers={summary.ByPaper.Count}");
+
+        var revalidateAll = client.RevalidateAllEvidence(phase2Project.Id);
+        Check("evidence.revalidateAll keeps matching quotes active",
+            revalidateAll.Revalidated == fetchedEvidence.Cards.Count
+                && revalidateAll.Active >= 1
+                && revalidateAll.Active + revalidateAll.Stale == revalidateAll.Revalidated
+                && revalidateAll.Items.Any(item => item.Id == card.Id && item.AfterStatus == "active" && item.Reason == "exact_match"),
+            $"revalidated={revalidateAll.Revalidated} active={revalidateAll.Active} stale={revalidateAll.Stale} "
+                + $"items={revalidateAll.Items.Count}");
+
+        var evidenceDiff = client.EvidenceDiff(phase2Project.Id, card.Id);
+        Check("evidence.diff explains an active exact match",
+            evidenceDiff.Card.Id == card.Id
+                && evidenceDiff.Explanation.Status == "active"
+                && evidenceDiff.Explanation.Reason == "exact_match"
+                && evidenceDiff.Explanation.QuoteFound
+                && evidenceDiff.Explanation.PassageExists
+                && evidenceDiff.Explanation.Message.Length > 0,
+            $"status={evidenceDiff.Explanation.Status} reason={evidenceDiff.Explanation.Reason} "
+                + $"quoteFound={evidenceDiff.Explanation.QuoteFound} message={evidenceDiff.Explanation.Message}");
+
+        // Notes / screenshots / archives
+        var note = client.CreateNote(new NoteCreateRequest
+        {
+            ProjectId = phase2Project.Id,
+            Kind = "archive",
+            Title = "归档笔记 Phase 2 Terms",
+            Body = "记录光催化固氮与微塑料的相互作用。",
+            Folder = "方法",
+            Tags = ["probe", "terms"],
+        });
+        Check("notes.create stores kind, folder and tags",
+            note.Id.Length > 0 && note.Kind == "archive" && note.Folder == "方法" && note.Tags.Count == 2 && note.Links.Count == 0,
+            $"id={note.Id} kind={note.Kind} folder={note.Folder} tags={note.Tags.Count}");
+
+        var listedNotes = client.ListNotes(phase2Project.Id, query: "归档笔记");
+        var folders = client.ListNoteFolders(phase2Project.Id);
+        Check("notes.list and notes.folders find the new note and folder",
+            listedNotes.Any(item => item.Id == note.Id)
+                && folders.Total >= 1
+                && folders.Folders.Any(folder => folder.Folder == "方法" && folder.Kinds.Any(kind => kind.Kind == "archive")),
+            $"notes={listedNotes.Count} total={folders.Total} folders={folders.Folders.Count}");
+
+        var linked = client.LinkNote(phase2Project.Id, note.Id, "evidence", card.Id);
+        Check("notes.link attaches the evidence target",
+            linked.Links.Any(link => link.TargetType == "evidence" && link.TargetId == card.Id),
+            $"links={linked.Links.Count}");
+        var linkedCard = client.ListEvidence(phase2Project.Id, limit: 200).Cards.FirstOrDefault(item => item.Id == card.Id);
+        Check("evidence.list reports linkedNoteIds after notes.link",
+            linkedCard is not null && linkedCard.LinkedNoteIds.Contains(note.Id),
+            $"linkedNoteIds={linkedCard?.LinkedNoteIds.Count}");
+        Check("notes.get returns the linked note",
+            client.GetNote(phase2Project.Id, note.Id).Links.Any(link => link.TargetId == card.Id));
+
+        var updatedNote = client.UpdateNote(new NoteUpdateRequest
+        {
+            ProjectId = phase2Project.Id,
+            Id = note.Id,
+            Title = "归档笔记 Phase 2 Terms（已更新）",
+            Body = "更新后的正文。",
+            Folder = "结果",
+            Tags = ["updated"],
+        });
+        Check("notes.update changes title, body, folder and tags",
+            updatedNote.Title.Contains("已更新", StringComparison.Ordinal)
+                && updatedNote.Folder == "结果"
+                && updatedNote.Tags.Count == 1 && updatedNote.Tags[0] == "updated"
+                && updatedNote.Links.Any(link => link.TargetId == card.Id),
+            $"title='{updatedNote.Title}' folder={updatedNote.Folder} links={updatedNote.Links.Count}");
+
+        var unlinked = client.UnlinkNote(phase2Project.Id, note.Id, "evidence", card.Id);
+        Check("notes.unlink removes the target",
+            unlinked.Links.All(link => link.TargetId != card.Id),
+            $"links={unlinked.Links.Count}");
+        Check("notes.delete removes the note", client.DeleteNote(phase2Project.Id, note.Id));
+
+        // Glossary
+        var glossaryTerm = client.AddGlossaryTerm(new GlossaryTermRequest
+        {
+            ProjectId = phase2Project.Id,
+            Term = "光催化固氮",
+            Definition = "利用光生电子在常温常压下将氮气还原为氨的路线。",
+            Aliases = ["photocatalytic nitrogen fixation"],
+            SourcePaperId = imported.PaperId,
+            SourcePassageId = materialHit.PassageId,
+        });
+        var glossaryList = client.ListGlossaryTerms(phase2Project.Id, "光催化");
+        Check("glossary.add/list/delete round-trip",
+            glossaryTerm.Id.Length > 0
+                && glossaryTerm.Aliases.Count == 1
+                && glossaryList.Any(term => term.Id == glossaryTerm.Id && term.SourcePassageId == materialHit.PassageId)
+                && client.DeleteGlossaryTerm(phase2Project.Id, glossaryTerm.Id),
+            $"id={glossaryTerm.Id} listed={glossaryList.Count}");
+
+        // Explain history
+        var explainEntry = client.RecordExplain(new ExplainRecordRequest
+        {
+            ProjectId = phase2Project.Id,
+            PaperId = materialHit.PaperId,
+            PassageId = materialHit.PassageId,
+            SourceType = materialHit.SourceType,
+            SourceId = materialHit.SourceId,
+            Sentence = "光催化固氮利用半导体吸收光子产生电子与空穴，在常温常压下将氮气还原为氨。",
+            Kind = "formula",
+            Context = "相邻段落上下文",
+            Background = "研究生读者",
+            Answer = "【通俗易懂】\n【专业解读】\n【深入探究】",
+            ModelId = "probe:model",
+            Verified = true,
+        });
+        var explainHistory = client.ListExplainHistory(phase2Project.Id, passageId: materialHit.PassageId);
+        var fetchedExplain = client.GetExplain(phase2Project.Id, explainEntry.Id);
+        Check("explain.record/history/get round-trip",
+            explainEntry.Id.Length > 0
+                && explainEntry.Kind == "formula"
+                && explainEntry.Verified
+                && explainHistory.Any(entry => entry.Id == explainEntry.Id)
+                && fetchedExplain.Answer == explainEntry.Answer,
+            $"id={explainEntry.Id} kind={explainEntry.Kind} history={explainHistory.Count}");
+
+        // copilot.explain kind + referenceNote
+        var explainPrepared = client.Invoke("ai.tasks.prepare", new Dictionary<string, object?>
+        {
+            ["taskId"] = "copilot.explain",
+            ["inputs"] = new Dictionary<string, object?>
+            {
+                ["sentence"] = "E = mc^2 表明质量与能量等价。",
+                ["context"] = string.Empty,
+                ["background"] = string.Empty,
+                ["researchQuestion"] = string.Empty,
+                ["kind"] = "formula",
+                ["referenceNote"] = "式(1) 质能方程",
+            },
+        });
+        var explainEgress = explainPrepared.TryGetProperty("egress", out var egressEl) ? egressEl : default;
+        var explainMessages = explainPrepared.TryGetProperty("messages", out var messagesEl) && messagesEl.ValueKind == JsonValueKind.Array
+            ? string.Join("\n", messagesEl.EnumerateArray().Select(message =>
+                message.TryGetProperty("content", out var content) ? content.GetString() ?? string.Empty : string.Empty))
+            : string.Empty;
+        var explainKindOk = explainEgress.ValueKind == JsonValueKind.Object
+            && explainEgress.TryGetProperty("kind", out var kindEl) && kindEl.GetString() == "formula"
+            && explainEgress.TryGetProperty("referenceNoteChars", out var refCharsEl)
+                && refCharsEl.TryGetInt32(out var refChars) && refChars == "式(1) 质能方程".Length;
+        Check("ai.tasks.prepare copilot.explain reports explain kind and referenceNoteChars in egress",
+            explainKindOk,
+            $"egress={explainEgress.GetRawText()}");
+        Check("copilot.explain prompt carries the reference note and three-tier headings",
+            explainMessages.Contains("式(1) 质能方程", StringComparison.Ordinal)
+                && explainMessages.Contains("【通俗易懂】", StringComparison.Ordinal)
+                && explainMessages.Contains("【专业解读】", StringComparison.Ordinal)
+                && explainMessages.Contains("【深入探究】", StringComparison.Ordinal),
+            $"chars={explainMessages.Length}");
+
+        string? invalidKindCode = null;
+        try
+        {
+            client.Invoke("ai.tasks.prepare", new Dictionary<string, object?>
+            {
+                ["taskId"] = "copilot.explain",
+                ["inputs"] = new Dictionary<string, object?>
+                {
+                    ["sentence"] = "E = mc^2 表明质量与能量等价。",
+                    ["kind"] = "bogus",
+                },
+            });
+        }
+        catch (NativeCoreException ex)
+        {
+            invalidKindCode = ex.Code;
+        }
+        Check("copilot.explain rejects an unknown kind with invalid_params", invalidKindCode == "invalid_params", $"code={invalidKindCode}");
+
+        string? longRefCode = null;
+        try
+        {
+            client.Invoke("ai.tasks.prepare", new Dictionary<string, object?>
+            {
+                ["taskId"] = "copilot.explain",
+                ["inputs"] = new Dictionary<string, object?>
+                {
+                    ["sentence"] = "E = mc^2 表明质量与能量等价。",
+                    ["kind"] = "term",
+                    ["referenceNote"] = new string('x', 301),
+                },
+            });
+        }
+        catch (NativeCoreException ex)
+        {
+            longRefCode = ex.Code;
+        }
+        Check("copilot.explain rejects referenceNote over 300 chars with invalid_params", longRefCode == "invalid_params", $"code={longRefCode}");
+    }
+    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+    {
+        Console.WriteLine($"  SKIP  Phase 2 archive RPC checks (core < 0.25.0: {ex.Code})");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("Phase 2 archive RPCs are available", false, $"code={ex.Code} message={ex.Message}");
     }
 }
 

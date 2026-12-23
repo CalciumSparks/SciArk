@@ -102,6 +102,13 @@ public sealed class DeskEvidenceCard
     [JsonPropertyName("locator")] public JsonElement? Locator { get; set; }
     [JsonPropertyName("createdAt")] public string CreatedAt { get; set; } = string.Empty;
     [JsonPropertyName("updatedAt")] public string UpdatedAt { get; set; } = string.Empty;
+    // Core 0.25.0 additive fields; older cores omit them and the defaults apply.
+    [JsonPropertyName("paperTitle")] public string PaperTitle { get; set; } = string.Empty;
+    [JsonPropertyName("paperAuthors")] public List<string> PaperAuthors { get; set; } = [];
+    [JsonPropertyName("paperYear")] public int? PaperYear { get; set; }
+    [JsonPropertyName("citationKey")] public string CitationKey { get; set; } = string.Empty;
+    [JsonPropertyName("page")] public int? Page { get; set; }
+    [JsonPropertyName("linkedNoteIds")] public List<string> LinkedNoteIds { get; set; } = [];
 }
 
 public sealed class DeskEvidenceList
@@ -181,6 +188,9 @@ public sealed class DeskTaskEgress
     [JsonPropertyName("evidenceChars")] public int EvidenceChars { get; set; }
     [JsonPropertyName("hasFulltext")] public bool HasFulltext { get; set; }
     [JsonPropertyName("passageIds")] public List<string> PassageIds { get; set; } = [];
+    // Core 0.25.0 additive egress fields for copilot.explain kinds and reference notes.
+    [JsonPropertyName("kind")] public string? Kind { get; set; }
+    [JsonPropertyName("referenceNoteChars")] public int? ReferenceNoteChars { get; set; }
 }
 
 public sealed class DeskPreparedTask
