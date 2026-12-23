@@ -17,6 +17,9 @@ android {
         targetSdk = 35
         versionCode = 16
         versionName = "0.28.0"
+        // 0.29 Phase 6：真机/模拟器仪器化验收入口。
+        // 运行：./gradlew connectedDebugAndroidTest（需要已连接的设备/模拟器与 androidTest 依赖）。
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // M5.1：发布签名信息只从环境变量读取；四个变量缺一不可，缺任何一个 release
@@ -101,5 +104,64 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
 
+    // 0.29 Phase 6：仪器化验收（src/androidTest/java，默认目录），只由 connectedAndroidTest 使用。
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // 0.29 Phase 6：ui-test-manifest 只为 androidTest 的 createComposeRule 提供宿主 Activity。
+    // 离线构建（testDebugUnitTest/assembleRelease --offline）时不解析它，避免 debugRuntimeClasspath
+    // 因缺少缓存的测试清单依赖而失败；联网时（connectedDebugAndroidTest）自动启用。
+    if (!gradle.startParameter.isOffline) {
+        debugImplementation("androidx.compose.ui:ui-test-manifest")
+    }
+}
+
+// ── 0.29 Phase 6：发布签名配置核验（只读，不改变上面的签名逻辑）──────────────────────
+// 输出状态到 build/reports/signing-config.txt，只写状态与缺失的变量名，绝不打印密钥值。
+// 规则与 app/src/main/java/com/sciark/android/data/SigningConfigRules.kt 保持一致。
+abstract class VerifyReleaseSigningConfigTask : DefaultTask() {
+    @get:Input
+    abstract val configured: Property<Boolean>
+
+    @get:Input
+    abstract val missingKeys: ListProperty<String>
+
+    @get:OutputFile
+    abstract val reportFile: RegularFileProperty
+
+    @TaskAction
+    fun writeReport() {
+        val isConfigured = configured.get()
+        val status = if (isConfigured) "signed-release-configured" else "unsigned-release-default"
+        val missing = missingKeys.get().joinToString(",")
+        val report = buildString {
+            appendLine("status=$status")
+            appendLine("configured=$isConfigured")
+            append("missing=$missing")
+        }
+        reportFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(report)
+        }
+        logger.lifecycle("release signing status: $status" + if (missing.isEmpty()) "" else " (missing: $missing)")
+    }
+}
+
+tasks.register<VerifyReleaseSigningConfigTask>("verifyReleaseSigningConfig") {
+    val signingKeys = listOf(
+        "SCIARK_KEYSTORE_PATH",
+        "SCIARK_KEYSTORE_PASSWORD",
+        "SCIARK_KEY_ALIAS",
+        "SCIARK_KEY_PASSWORD",
+    )
+    val missing = signingKeys.filter { System.getenv(it)?.trim().isNullOrEmpty() }
+    configured.set(missing.isEmpty())
+    missingKeys.set(missing)
+    reportFile.set(layout.buildDirectory.file("reports/signing-config.txt"))
+    description = "Reports whether release signing env vars are configured without printing secrets"
+    group = "verification"
 }

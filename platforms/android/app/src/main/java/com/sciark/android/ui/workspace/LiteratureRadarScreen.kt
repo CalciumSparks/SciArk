@@ -81,6 +81,7 @@ import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
 import com.sciark.android.ui.fullTextAccessLabel
 import com.sciark.android.ui.fullTextAcquisitionLabel
 import com.sciark.android.ui.theme.GoldSoft
@@ -333,6 +334,10 @@ fun LiteratureRadarScreen(
                 "收入课题后由 papers.list 读回真实题录，Android 端不直接写入数据库。" +
                 "RIS 文本同样交给 papers.importRis 解析去重；PDF 预览使用设备端 " +
                 "PdfRenderer 渲染内核 attachments 中的真实文件。",
+        )
+        Spacer(Modifier.height(8.dp))
+        WindowsCompletionNote(
+            "大批量下载全文、PDF 版面检测/OCR 与批量整理在 Windows 完成；Android 可做单篇/少量收入、RIS 与 PDF 导入。",
         )
     }
 

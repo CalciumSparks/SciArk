@@ -27,7 +27,7 @@ import com.sciark.android.ui.components.NoteLine
 import com.sciark.android.ui.components.Pill
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
-import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
 import com.sciark.android.ui.longformClock
 import com.sciark.android.ui.longformContractSummary
 import com.sciark.android.ui.longformDigestMeta
@@ -86,11 +86,9 @@ fun LongformScreen(state: LongformUiState, onRefresh: () -> Unit) {
     DigestsCard(state = state)
 
     Spacer(Modifier.height(12.dp))
-    TintedNote(
-        text = "只读页面：蓝图生成、章节状态推进与摘要写入都在桌面端完成；" +
+    WindowsCompletionNote(
+        "长文蓝图生成、章节状态推进与摘要写入在 Windows 完成；" +
             "Android 只展示内核保存的计划与进度，不修改任何章节或摘要。",
-        container = PineSoft,
-        contentColor = PineDeep,
     )
 }
 

@@ -56,6 +56,7 @@ import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
 import com.sciark.android.ui.formatUpdatedAt
 import com.sciark.android.ui.longformStatusLabel
 import com.sciark.android.ui.theme.Gold
@@ -431,6 +432,11 @@ fun LongformAuditSection(
         title = "长文蓝图与章节审计",
         description = "对照蓝图检查各章字数目标、引用预算与实际用量，并记录摘要检查点。",
     )
+    Spacer(Modifier.height(8.dp))
+    WindowsCompletionNote(
+        "长文全文生成、排版与导出在 Windows 完成；Android 可查看蓝图、摘要检查点与章节审计，并做轻量的蓝图重建与状态推进。",
+    )
+    Spacer(Modifier.height(8.dp))
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),

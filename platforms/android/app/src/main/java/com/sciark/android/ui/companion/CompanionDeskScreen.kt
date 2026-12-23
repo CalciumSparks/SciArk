@@ -47,6 +47,7 @@ import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
 import com.sciark.android.ui.theme.Beacon
 import com.sciark.android.ui.theme.BeaconDeep
 import com.sciark.android.ui.theme.BeaconSoft
@@ -82,8 +83,10 @@ fun DeskScreen(
     onSaveDesk: () -> Unit,
     onOpenSpace: (CompanionSpace) -> Unit,
     dataDir: String = "",
+    onboardingFacts: OnboardingFacts = OnboardingFacts(),
 ) {
     val desk = state.desk
+    val onboardingDismissed = rememberOnboardingDismissedState()
     var taskInput by remember { mutableStateOf("") }
     var taskError by remember { mutableStateOf<String?>(null) }
     val projectTitle = desk?.title?.takeIf { it.isNotBlank() }
@@ -113,6 +116,15 @@ fun DeskScreen(
             .padding(top = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // ── 0.29 研究入门清单：真实读数驱动完成进度；重内容标注「在 Windows 完成」────────
+        OnboardingChecklistCard(
+            facts = onboardingFacts,
+            dismissed = onboardingDismissed.dismissed,
+            onDismiss = onboardingDismissed::dismiss,
+            onReopen = onboardingDismissed::reopen,
+            onOpenSpace = onOpenSpace,
+        )
+
         // ── Welcome ────────────────────────────────────────────────────────────────
         Column {
             Text(
@@ -366,10 +378,8 @@ fun DeskScreen(
             onClick = { onOpenSpace(CompanionSpace.MODELS) },
             accent = Iris,
         )
-        Text(
-            text = "重负载仍留在 Windows：本地大模型、长文生成、LaTeX 编译、计算任务与版式检测不在 Android 运行。",
-            style = MaterialTheme.typography.bodySmall,
-            color = InkFaint,
+        WindowsCompletionNote(
+            "重负载仍留在 Windows：本地大模型（本地 ONNX 嵌入与版式推理）、长文生成、LaTeX 编译、计算任务与版式检测不在 Android 运行；Android 负责随身读、证据卡与轻量 Copilot。",
         )
 
         // ── Project profile ──────────────────────────────────────────────────────

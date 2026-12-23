@@ -53,6 +53,9 @@ import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SciArkIconButton
 import com.sciark.android.ui.components.SciArkMark
 import com.sciark.android.ui.components.SciArkTopBar
+import com.sciark.android.ui.companion.LaunchOnboardingCard
+import com.sciark.android.ui.companion.OnboardingStepsDialog
+import com.sciark.android.ui.companion.rememberOnboardingDismissedState
 import com.sciark.android.ui.theme.BeaconDeep
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
@@ -91,6 +94,8 @@ fun LaunchScreen(
     val scope = rememberCoroutineScope()
     var importError by remember { mutableStateOf<String?>(null) }
     var dismissedUpdateKey by remember { mutableStateOf<String?>(null) }
+    val onboardingDismissed = rememberOnboardingDismissedState()
+    var onboardingDialogOpen by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult<Array<String>, Uri?>(
         contract = ActivityResultContracts.OpenDocument(),
@@ -119,6 +124,12 @@ fun LaunchScreen(
             title = "研究项目",
             meta = "本地研究工作台 · Windows 与 Android 共享课题库",
             actions = {
+                TextButton(
+                    onClick = { onboardingDialogOpen = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    Text("研究入门", style = MaterialTheme.typography.labelLarge, color = Primary)
+                }
                 SciArkIconButton(
                     icon = SciArkIcons.Refresh,
                     contentDescription = "刷新项目库",
@@ -193,6 +204,15 @@ fun LaunchScreen(
                     Text("打开项目文件", style = MaterialTheme.typography.labelLarge, color = Primary)
                 }
                 DemoCoreNotice(coreLabel)
+            }
+
+            // ── 0.29 研究入门卡片：6 步路线概览；收起状态保存在本机，顶栏「研究入门」可重新打开 ──
+            if (!onboardingDismissed.dismissed) {
+                Spacer(Modifier.height(14.dp))
+                LaunchOnboardingCard(
+                    onOpenSteps = { onboardingDialogOpen = true },
+                    onDismiss = onboardingDismissed::dismiss,
+                )
             }
 
             // ── 更新横幅：发现新版本、下载进度或自动检查弱提示；忽略只作用于本次启动 ──
@@ -304,6 +324,10 @@ fun LaunchScreen(
                 }
             }
         }
+    }
+
+    if (onboardingDialogOpen) {
+        OnboardingStepsDialog(onDismiss = { onboardingDialogOpen = false })
     }
 }
 

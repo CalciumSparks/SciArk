@@ -53,6 +53,7 @@ import com.sciark.android.ui.components.Pill
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
 import com.sciark.android.ui.formatUpdatedAt
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
@@ -214,10 +215,8 @@ fun MaterialImportSection(
             ) { Text("粘贴文本导入") }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            "PDF 页面预览与 OCR 仍在桌面/独立阅读器完成；这里导入的材料可用于段落检索、快照差异与证据卡。",
-            style = MaterialTheme.typography.labelSmall,
-            color = InkFaint,
+        WindowsCompletionNote(
+            "PDF 版面 OCR 在 Windows 完成；这里导入的材料可用于段落检索、快照差异与证据卡。",
         )
     }
 

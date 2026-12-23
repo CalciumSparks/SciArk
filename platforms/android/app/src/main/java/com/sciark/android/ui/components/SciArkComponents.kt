@@ -289,12 +289,12 @@ fun SignalRule(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Pill(text: String, container: Color, contentColor: Color) {
+fun Pill(text: String, container: Color, contentColor: Color, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
         color = contentColor,
-        modifier = Modifier
+        modifier = modifier
             .background(container, RoundedCornerShape(percent = 50))
             .padding(horizontal = 9.dp, vertical = 4.dp),
     )
@@ -604,6 +604,47 @@ fun MetaPair(label: String, value: String) {
 @Composable
 fun CardColumn(content: @Composable ColumnScope.() -> Unit) {
     SectionCard(content = content)
+}
+
+/**
+ * Phase 6: small badge for work whose heavy path is completed in the Windows desk
+ * (local ONNX inference, long-form generation, batch jobs). Android keeps reading/sync only.
+ */
+@Composable
+fun WindowsOnlyBadge(
+    modifier: Modifier = Modifier,
+    text: String = "在 Windows 完成",
+) {
+    Pill(
+        text = text,
+        container = BeaconSoft,
+        contentColor = BeaconDeep,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Phase 6: reusable note rendering "在 Windows 完成 · <text>" so every Android screen uses
+ * the exact phrase when pointing users to the Windows desk for heavy work.
+ */
+@Composable
+fun WindowsCompletionNote(
+    text: String,
+    modifier: Modifier = Modifier,
+    container: Color = BeaconSoft,
+    contentColor: Color = InkSoft,
+) {
+    val line = if (text.startsWith("在 Windows 完成")) text else "在 Windows 完成 · $text"
+    Text(
+        text = line,
+        style = MaterialTheme.typography.bodySmall,
+        color = contentColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(container, MaterialTheme.shapes.medium)
+            .border(1.dp, Beacon.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    )
 }
 
 @Composable

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -42,6 +43,8 @@ import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
+import com.sciark.android.ui.components.WindowsOnlyBadge
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
@@ -107,7 +110,10 @@ fun ModelsScreen(
         SectionHeader(
             index = "工具 · 模型与隐私",
             title = "问答模型与密钥",
-            description = "聊天模型使用 TokenDance 网关与账户授权，密钥加密保存在系统密钥库；本地 ONNX 嵌入配置不需要网络密钥。Android 仅承担轻量 Copilot 请求。",
+            description = "聊天模型使用 TokenDance 网关与账户授权，密钥加密保存在系统密钥库；本地 ONNX 嵌入配置不需要网络密钥。Android 仅承担轻量 Copilot 请求，本地模型推理在 Windows 完成。",
+        )
+        WindowsCompletionNote(
+            text = "本地 ONNX 嵌入包与版式 CNN 推理；Android 仅保存和同步非机密配置，不下载或运行本地模型。",
         )
         SectionCard {
             Text("三步连接 TokenDance 账户", style = MaterialTheme.typography.titleSmall, color = Ink)
@@ -171,7 +177,16 @@ fun ModelsScreen(
                     Text("Base URL：${profile.baseUrl}", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                 }
                 if (profile.kind == "layout") {
-                    Text("版式 CNN 只在 Windows 本地运行；Android 仅同步非机密配置。", style = MaterialTheme.typography.bodySmall, color = Rust)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WindowsOnlyBadge()
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "版式 CNN 推理在 Windows 完成；Android 仅同步非机密配置。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Rust,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 Text(
                     "模型：${profile.model}" + (profile.dimensions?.let { " · 维度 $it" } ?: ""),
@@ -491,7 +506,7 @@ private fun ProfileEditorCard(
         Spacer(Modifier.height(4.dp))
         if (editor.kind == ModelProfileRules.KIND_CHAT || editor.kind == ModelProfileRules.KIND_LAYOUT) {
             Text(
-                if (editor.kind == ModelProfileRules.KIND_CHAT) "OpenAI 兼容（chat 固定）" else "本地 ONNX（layout 固定；推理只在 Windows）",
+                if (editor.kind == ModelProfileRules.KIND_CHAT) "OpenAI 兼容（chat 固定）" else "本地 ONNX（layout 固定；推理在 Windows 完成）",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkSoft,
             )
@@ -539,7 +554,7 @@ private fun ProfileEditorCard(
             )
         } else {
             Spacer(Modifier.height(8.dp))
-            TintedNote("版式 CNN 只在 Windows 运行；Android 仅保存非机密配置，不下载或运行本地模型。", GoldSoft, InkSoft)
+            WindowsCompletionNote("版式 CNN 只在 Windows 运行；Android 仅保存非机密配置，不下载或运行本地模型。")
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(

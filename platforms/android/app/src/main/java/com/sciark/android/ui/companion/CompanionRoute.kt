@@ -49,6 +49,7 @@ import com.sciark.android.data.ProjectMetadata
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.ui.AppUiState
 import com.sciark.android.ui.AppViewModel
+import com.sciark.android.ui.PapersLibraryUiState
 import com.sciark.android.ui.components.BackButton
 import com.sciark.android.ui.components.SciArkIcon
 import com.sciark.android.ui.components.SciArkIconButton
@@ -362,6 +363,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onSaveDesk = companion::saveDesk,
                     onOpenSpace = companion::selectSpace,
                     dataDir = appState.dataDir,
+                    onboardingFacts = onboardingFactsFor(appState, state, workspace.project),
                 )
 
                 CompanionSpace.DISCOVER -> DiscoverySpace(appViewModel, appState, workspace.project)
@@ -524,6 +526,43 @@ fun CompanionRoute(appViewModel: AppViewModel) {
             onClose = companion::closeCopilot,
         )
     }
+}
+
+/**
+ * Phase 6: completion facts for the onboarding checklist, built only from real project reads:
+ * model profiles (chat/embedding, or the legacy AI key), papers in the library, evidence cards,
+ * claims/suggestions, and whether a review has run or a report was saved.
+ */
+internal fun onboardingFactsFor(
+    appState: AppUiState,
+    companion: CompanionUiState,
+    project: ProjectSummary,
+): OnboardingFacts {
+    val sameProject = companion.projectId == project.id
+    val library = if (appState.library.projectId == "" || appState.library.projectId == project.id) {
+        appState.library
+    } else {
+        PapersLibraryUiState()
+    }
+    val profilesConfigured = companion.profiles.any {
+        it.enabled && (it.kind == "chat" || it.kind == "embedding" || it.kind == "rerank")
+    } || (appState.ai.hasKey && appState.ai.settings.enabled)
+    // 摘录证据卡一步按已存在的证据卡计（含暂时 stale 的卡，用户确实做过摘录）；
+    // 断言建议一步按已读到的断言连接（含 proposed）或待审改写建议计。
+    val evidence = if (sameProject) companion.evidence.size else 0
+    val claims = if (sameProject) companion.claims.size else 0
+    val suggestions = if (sameProject) companion.suggestions.size else 0
+    val reviewRun = sameProject && (companion.review != null || companion.audit.savedReports.isNotEmpty())
+    // 所有计数都来自内核真实响应（初始状态为 0/空），不把未读取状态伪造成已完成。
+    return OnboardingRules.facts(
+        profilesConfigured = profilesConfigured,
+        papers = library.total,
+        evidence = evidence,
+        claims = claims,
+        suggestions = suggestions,
+        reviewRun = reviewRun,
+        savedReports = if (sameProject) companion.audit.savedReports.size else 0,
+    )
 }
 
 @Composable
