@@ -1,9 +1,10 @@
-SciArk 0.26.0 — 证据矩阵、确定性重算与研究地图快照
+SciArk 0.27.0 — 写作安全、差异部分采纳、长文审计与双语对照
 
-- 版本统一 0.26.0（core / Windows / Android，Android versionCode 14）。
-- 证据矩阵与断言图（`synthesis.*`）：`synthesis.matrix` 按草稿顺序输出断言—证据行（关系、置信度、状态、锚点是否在范围内、证据缺失/连接过期等来源状态）与关联证据（段落文本/哈希/摘录/来源/文献题录/引用键/页码/关联笔记）；`synthesis.graph` 生成确定性节点与边（断言/证据/文献/笔记/冲突）；`synthesis.conflicts` 对同一断言同时出现支持与矛盾（排除已拒绝/已过期）给出中性方向冲突、可能的合理解释、核查问题与需补材料清单；冲突锚点按草稿顺序而非随机 id 排序，重复运行一致。
-- 确定性重算（`synthesis.recompute`）：本地规则核验段落内算式、百分比、样本量、数值、`[P#]` 引用编号与 BibTeX 引用键，只给出「吻合 / 不一致 / 无法核验」三种结果，附输入值、来源证据与段落锚点；可按章节/段落过滤并复制报告；不一致仅为核查线索，不作任何定性。
-- 研究工作台地图（`researchmap.*` + 迁移 `006_research_maps`）：组合主题覆盖、方法、人群、争议、证据缺口、读数生成研究地图；`save/list/get/delete` 管理本地快照，`contentHash` 排除生成时间与标签，状态不变时哈希稳定；`diff` 报告主题/方法/缺口/争议/计数的增删与字段前后值及中文摘要。
-- 双端综合页（Windows / Android）：展示证据矩阵、冲突提示、可展开断言图摘要、确定性重算（类型/结果徽标/复制报告）、研究地图生成预览与 JSON 导出、快照保存/查看/删除/两份快照对比；`ResearchIntent` 增加「重算」「研究地图」「地图」「冲突」「矛盾」关键词与建议芯片；旧内核如实提示需要 0.26.0。
-- 验证：Rust fmt/clippy/test 全通过（含 `phase3_synthesis` 9 项、`phase2_archive` 14 项、`sciark-mcp` 18 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 468/468；Android JUnit 553 项与 release APK 构建通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。
-- 边界：重算与冲突均为本地确定性线索，不替代人工判断或同行评审；研究地图只保存在本机；未配置签名时产物保持未签名。
+- 版本统一 0.27.0（core / Windows / Android，Android versionCode 15）。
+- 建议差异与部分采纳（`editor.previewDiff` / `editor.applyPartial` / `editor.revert`，迁移 `007_writing_guard`）：本地确定性 token diff（equal/insert/delete hunk、字符统计、保真校验摘要）；只采纳所选改动 hunk，合并后重跑数字/引文/URL/否定与限定词保真守卫；段落变化标记 stale 且不改正文；完整采纳与部分采纳都记录应用记录，撤回时校验段落哈希与修订号（否则返回 conflict + `currentRevision`），恢复原段并追加「撤回已采纳建议」恢复修订。
+- 写作诊断扩展：在原有长句/限定词/套语/三段式之外新增模板化表达、重复句、重复词组（中文四字片段/英文双词组）、段落过长（>800 字）提示，只给线索不自动改写。
+- 长文可靠性：`longform.audit` 逐章给出实际字数/目标百分比、证据/引用/图表预算与实际值、未完成/字数偏离/预算不足警告、全局 `completeBlocked`（未生成蓝图或存在未完成章节都不可视为完稿）与摘要；双端成稿页提供蓝图生成/重建、章节状态切换、摘要检查点与历史、预算不足提示。
+- 双语写作（`bilingual.*`）：段落译文与草稿锚点/原文哈希关联；`bilingual.compare` 标出缺失译文、源段落已修改、数字/引用/链接差异、否定/可能性/报道/限定语气变化与项目术语未用约定译法，状态仅 missing/aligned/needs_review；双端支持语言选择、对照卡片、译文编辑/保存/删除与回到原段，只提示待人工复核。
+- 参考文献线索核查（`reference.check`）：仅在用户确认后联网查询 Crossref 与 arXiv 公开题录，按归一化 DOI/标题给出 doi_match/title_match/unconfirmed 候选与固定边界提示「仅作线索提示」，可保存为本地发现报告；不自动写入或补造参考文献。
+- 验证：Rust fmt/clippy/test 全通过（599 项，含 `phase4_writing` 12 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 507/507；Android JUnit 569 项与 release APK 构建通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。
+- 边界：写作诊断、重算、双语与线索核查均为本地/线索型提示，不替代作者判断与同行评审；双语不静默合并主张；未配置签名时产物保持未签名。
