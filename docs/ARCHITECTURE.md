@@ -98,3 +98,12 @@ SQLite (+ backups/)
 - **双语（`bilingual.rs`）**：`bilingual.save/list/delete` 保存与列出译文；`bilingual.compare` 比较当前草稿原文与译文，标出缺失译文、源段落已修改、数字/引用/链接差异、否定/可能性/报道/限定语气变化与术语未用约定译法，状态仅 `missing/aligned/needs_review`，只提示待人工复核。
 - **参考文献线索（`reference.rs`）**：`reference.check` 复用 `literature.search` 查询 Crossref 与 arXiv 公开题录，按归一化 DOI / 标题匹配分类候选并给出 `boundary` 提示；可选把结果保存为本地发现报告；需用户显式触发，不自动写入参考文献。
 - **客户端**：Windows「05 成稿」与 Android 成稿页新增写作诊断、建议差异预览/部分采纳/撤回、长文蓝图审计（章节状态、摘要检查点、预算/警告）、双语段落对照与译文编辑、参考文献线索联网核查（先确认，只显示线索与边界）；`ResearchIntent` 增加写作诊断/长文/双语关键词。
+
+## 复核、出版准备与审计（0.28.0 / Phase 5）
+
+- **迁移 008**：`008_review_reports` 新增 `review_reports`（导出报告快照，按项目/时间倒序）与 `figure_provenance`（按 `(projectId, draftId, figureKey)` 唯一的图表溯源）。
+- **统计一致性（`review.rs` / `statcheck.rs`）**：`review.run` 保留原检查并追加算式/百分比不匹配、GRIM（百分比 vs 整数样本量，仅 N≤1000）、GRIMMER（均值/标准差/样本量，整数型近似）、p 值越界与分组样本量求和检查，全部中性表述；结果附加 `ruleVersion` 与可复现的 `inputHash`；`statcheck.run` 输出 compatible/incompatible/cannot_verify 独立条目与过滤。
+- **复核报告与完整性（`review.rs` / `audit.rs`）**：`review.report` 生成 JSON（`sciark-report@1`）/自包含无脚本 HTML/Markdown，`contentHash` 排除生成时间使相同输入稳定；`save:true` 存入 `review_reports` 并可列出、读取、删除；`integrity.report` 汇总证据/断言/建议/复核发现/来源缺口/PDF 预检的 warning 与 verified_finding 七段清单，警告为零时 status=verified。
+- **图表溯源与配色（`figure.rs`）**：`figure.colorCheck` 用 WCAG 相对亮度计算对比度（AA≥4.5、AA_large≥3.0、fail）与两两近似可区分性；`figure.save/list/get/delete` 管理图表/表格/图表引用来源、证据/材料/参数/配色并返回对比度摘要。
+- **PDF 预检（`papers.preflight`）**：本地读取附件副本，检查可解析性、页数、A4/Letter±5pt 页面尺寸、字体嵌入、外部链接注解、标题/作者元数据与加密标记，返回 pass/warn/fail 清单和固定边界声明。
+- **客户端**：Windows「06 复核」与 Android 复核页新增导出 JSON/HTML/Markdown 报告并保存、历史报告查看/删除、统计一致性重算、完整性报告、图表配色近似检查与图表溯源保存/列表/删除、本地 PDF 预检；`ResearchIntent` 增加「预检」「统计一致性」等路由。

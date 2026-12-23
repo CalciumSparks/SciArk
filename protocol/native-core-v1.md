@@ -1559,6 +1559,94 @@ and settings remain in the core data directory (`app.bootstrap.dataDir`); the fo
 per-project files, and the core remains the sole SQLite writer. Clients show the folder in the
 new-project form, the project desk/header and the workspace rail, and let the user pick or edit it.
 
+## Phase 5 - review, publication preparation and audit (0.28.0, contract still 1)
+
+Core 0.28.0 extends the deterministic neutral review with statistical consistency checks, exportable
+and stored review reports, an integrity summary, figure provenance with a local color-accessibility
+helper and a local PDF preflight. Migration `008_review_reports` adds the additive
+`review_reports` and `figure_provenance` tables.
+
+### Extended review rules and statcheck
+
+`review.run` keeps every existing finding, fingerprint and disposition behaviour and adds the
+additive fields `ruleVersion` (`sciark-review-rules@1`) and `inputHash` (SHA-256 of canonical
+draft/evidence/claim/decision state, so equal state yields equal input hashes). New `statistics`
+findings (all `clarify`, neutral wording) cover:
+
+- paragraph/table arithmetic mismatches and percentage recomputation mismatches;
+- **GRIM** boundary: a percentage and an explicit integer sample size `n` (2..=1000) that cannot be
+  produced by an integer count (`百分比与样本量不相容（GRIM）`); larger samples are not flagged because
+  the granularity is too fine;
+- **GRIMMER** boundary: when a paragraph states mean, SD and `n` in a recognized pattern
+  (`均值/标准差与样本量不相容（GRIMMER 近似）`); only integer-scored data is in scope, otherwise no
+  finding is raised;
+- p-values outside `0..1` (`p 值超出 0–1 范围或写法有歧义`);
+- grouped sample sizes whose sum differs from an explicit total (`分组样本量之和与总样本量不一致`).
+
+`statcheck.run { projectId, draftId?, sectionKey?, blockIndex? }` → `{ schema:"sciark-statcheck@1",
+projectId, draftId, generatedAt, ruleVersion:"sciark-statcheck@1", items[], summary:{ total,
+compatible, incompatible, cannotVerify } }`. Items are deterministic (`stat-001…`) with `kind`
+(`grim|grimmer|p_value|arithmetic|percentage|group_sum|sample_size`), `status`
+(`compatible` 相容 / `incompatible` 不相容 / `cannot_verify` 无法核验), literal `claim`, neutral
+`detail`, `inputs[]` and the paragraph `anchor`. Incomplete inputs are explicitly `cannot_verify`,
+never guessed.
+
+### Review reports and history
+
+`review.report { projectId, draftId?, format:"json"|"html"|"markdown", label?, save? }` → `{ report:
+ReviewReportMeta, content }`. The JSON report (`schema:"sciark-report@1"`) holds `ruleVersion`,
+`inputHash`, `generatedAt`, project/draft metadata, `summary`, `findings` (with anchors, observation,
+alternative, question, disposition, note) and `decisions`. HTML is a self-contained, script-free,
+print-friendly document with escaped text; Markdown is a readable checklist; both end with the
+boundary statement that the report is local deterministic evidence, not peer review, misconduct
+judgement or a publication guarantee. `ReviewReportMeta` is `{ id, projectId, draftId, draftTitle,
+format, label, contentHash, ruleVersion, inputHash, createdAt, findings, reviewed }`. `contentHash`
+is SHA-256 over the canonical JSON report excluding `generatedAt` (and label), so identical state
+yields the same hash. With `save:true` the canonical JSON payload is stored in `review_reports`
+(`kind:"review"`); `review.reports { projectId, limit? }` lists snapshots newest first,
+`review.reportGet { projectId, id }` returns the meta plus `payload`, and `review.reportDelete`
+removes one.
+
+### Integrity report
+
+`integrity.report { projectId, draftId? }` → `{ schema:"sciark-integrity@1", projectId, draftId,
+generatedAt, ruleVersion, status:"warning"|"verified", sections[], summary:{ warnings,
+verifiedFindings, high, clarify, note } }`. Seven stable sections always appear (`evidence`,
+`claims`, `suggestions`, `review`, `sources`, `pdf` — with Chinese titles). Items are either
+`warning` (stale evidence, pending claim links, unreviewed pending suggestions, missing abstracts or
+PDF copies, materials needing attention, PDF preflight warnings, advisory review findings) or
+`verified_finding` (ledger-backed review findings such as pending/stale evidence or claims, produced
+by `review.run`). `status` is `verified` when there are no warnings and `warning` otherwise. The
+report is a local summary and never replaces peer review or publisher checks.
+
+### Figures and color accessibility
+
+- `figure.colorCheck { colors[], background? }` → `{ schema:"sciark-colors@1", background, colors:[{
+  color, ratio, level }], pairwise:[{ first, second, ratio, distinguishable, note }], cvdBoundary,
+  summary:{ total, aa, aaLarge, fail, similarPairs } }`. Colors are `#rgb`/`#rrggbb` (1..=20);
+  background defaults to `#ffffff`. WCAG relative-luminance contrast ratios are reported with
+  `AA` (≥4.5), `AA_large` (≥3.0) or `fail`; pairs below ratio 1.5 are marked as similar. The fixed
+  `cvdBoundary` states these are approximations and do not replace color-vision simulation or
+  publisher checks.
+- `figure.save { projectId, draftId?, figureKey, title?, kind?, sourceData?, evidenceCardIds?,
+  materialId?, parameters?, colors?, notes? }` upserts one figure/table/chart provenance record per
+  `(projectId, draftId, figureKey)` (`kind` `figure|table|chart`; `sourceData` ≤2000 chars;
+  `parameters` a JSON object ≤10000 bytes; evidence ids and material id must exist in the project)
+  and returns `{ figure }` including a computed `contrast` report. `figure.list { projectId, draftId? }`
+  returns `{ schema:"sciark-figures@1", projectId, draftId, figures[] }`; `figure.get` and
+  `figure.delete` manage records by id.
+
+### Local PDF preflight
+
+`papers.preflight { projectId, paperId }` → `{ schema:"sciark-pdf-preflight@1", projectId,
+paperId, fileName, bytes, pages, sha256, status, checks:[{ id, label, status:"pass"|"warn"|"fail",
+detail }], metadata:{ title, author, subject, creator, producer }, boundary }`. Checks cover PDF
+parseability (unparseable files return `status:"failed"` with `pdf_loadable` failing), page count,
+unusual page sizes (not A4/Letter ±5 pt), embedded fonts (standard fonts without FontFile are
+flagged), external link annotations, title/author metadata, and encryption (flagged without
+bypassing anything). A missing attachment is `not_found`. The fixed `boundary` reminds the user
+that this is a pre-submission clue and not a replacement for publisher or IEEE PDF eXpress checks.
+
 ## Phase 4 - drafting, long-form safety and bilingual writing (0.27.0, contract still 1)
 
 Core 0.27.0 adds diff preview and partial adoption/revert for the suggestion inbox, extra writing
