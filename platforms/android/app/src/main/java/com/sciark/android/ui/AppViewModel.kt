@@ -71,6 +71,7 @@ import com.sciark.android.data.LiteratureSearchResult
 import com.sciark.android.data.LiteratureSmartSearch
 import com.sciark.android.data.LiteratureSourceContribution
 import com.sciark.android.data.ModelProfile
+import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.PaperRecord
 import com.sciark.android.data.RankedPaper
 import com.sciark.android.data.RedactionRules
@@ -3052,9 +3053,8 @@ class AppViewModel(
             emptyList()
         }
         val usable = profiles.firstOrNull { profile ->
-            profile.kind == "chat" &&
+            ModelProfileRules.canRunOnAndroid(profile) &&
                 profile.enabled &&
-                profile.transport.equals("openai", ignoreCase = true) &&
                 profile.baseUrl.isNotBlank() &&
                 profile.model.isNotBlank() &&
                 runCatching { store.hasBinding(profile.id, profile.baseUrl) }.getOrDefault(false)
@@ -3393,7 +3393,7 @@ class AppViewModel(
                     updateLiterature { it.copy(progress = "正在读取聊天模型配置…") }
                     profile = resolveLiteratureChatProfile()
                     if (profile == null) {
-                        notes += "未配置可用的聊天模型或密钥：已使用本地关键词回退完成聚合与排序；到「模型与隐私」连接 TokenDance 后可启用 AI 改写与筛选。"
+                        notes += "未配置可用的聊天模型或密钥：已使用本地关键词回退完成聚合与排序；到「模型与隐私」选择 TokenDance 或 BYOK 聊天配置并保存 API Key 后可启用 AI 改写与筛选。"
                     } else {
                         updateLiterature { it.copy(progress = "正在让 ${profile.label} 改写检索式…") }
                         val expanded = expandLiteratureQuery(projectId, query, profile, notes)

@@ -364,6 +364,8 @@ data class ModelProfile(
     val model: String = "",
     val enabled: Boolean = true,
     val dimensions: Int? = null,
+    /** Only for `local-cli`: `claude` or `codex`; null/empty for HTTP and ONNX profiles. */
+    val cliAgent: String? = null,
 )
 
 @Serializable
@@ -381,6 +383,7 @@ data class SaveProfileParams(
     val model: String? = null,
     val enabled: Boolean? = null,
     val dimensions: Int? = null,
+    val cliAgent: String? = null,
 )
 
 @Serializable
@@ -396,13 +399,24 @@ data class DeleteProfileParams(
 /** Allowed kinds/transports match core model_profiles.rs validation. */
 object ModelProfileRules {
     val kinds: List<String> = listOf("chat", "embedding", "rerank", "layout")
-    val transports: List<String> = listOf("openai", "local-onnx")
+    val transports: List<String> = listOf("openai", "byok", "local-cli", "local-onnx")
+    val chatTransports: List<String> = listOf("openai", "byok", "local-cli")
+    val embeddingTransports: List<String> = listOf("openai", "byok", "local-onnx")
+    val cliAgents: List<String> = listOf("claude", "codex")
     const val KIND_CHAT = "chat"
     const val KIND_EMBEDDING = "embedding"
     const val KIND_RERANK = "rerank"
     const val KIND_LAYOUT = "layout"
     const val TRANSPORT_OPENAI = "openai"
+    const val TRANSPORT_BYOK = "byok"
+    const val TRANSPORT_LOCAL_CLI = "local-cli"
     const val TRANSPORT_LOCAL = "local-onnx"
+    const val CLI_AGENT_CLAUDE = "claude"
+    const val CLI_AGENT_CODEX = "codex"
+    const val CLI_AGENT_DEFAULT = "claude"
+    const val WINDOWS_ONLY_CLI_MESSAGE: String =
+        "本地 CLI（Claude Code / Codex）仅在本机 Windows 运行；Android 请选择 TokenDance 或 BYOK 聊天配置。"
+    const val WINDOWS_ONLY_CLI_NOTE: String = "本地 CLI 只在本机 Windows 运行；Android 仅同步非机密配置。"
 
     fun kindLabel(kind: String): String = when (kind) {
         KIND_CHAT -> "问答 Chat"
@@ -413,19 +427,84 @@ object ModelProfileRules {
     }
 
     fun transportLabel(transport: String): String = when (transport) {
-        TRANSPORT_OPENAI -> "OpenAI 兼容"
+        TRANSPORT_OPENAI -> "TokenDance 网关"
+        TRANSPORT_BYOK -> "BYOK（自填 API Key）"
+        TRANSPORT_LOCAL_CLI -> "本地 CLI（仅 Windows）"
         TRANSPORT_LOCAL -> "本地 ONNX"
         else -> transport
     }
 
-    /** Mirrors core constraints; chat is OpenAI-only and layout is local-onnx only. */
-    fun transportFor(kind: String, current: String): String = when (kind) {
-        KIND_CHAT -> TRANSPORT_OPENAI
-        KIND_LAYOUT -> TRANSPORT_LOCAL
-        else -> current.takeIf { it in transports } ?: TRANSPORT_OPENAI
+    /** Short chip/button labels for the profile editor's transport picker. */
+    fun transportChipLabel(transport: String): String = when (transport) {
+        TRANSPORT_OPENAI -> "TokenDance 网关"
+        TRANSPORT_BYOK -> "BYOK"
+        TRANSPORT_LOCAL_CLI -> "本地 CLI（Windows）"
+        TRANSPORT_LOCAL -> "本地 ONNX"
+        else -> transport
     }
 
-    /** Client-side endpoint check for OpenAI-compatible profiles. Blank is only valid locally. */
+    fun cliAgentLabel(agent: String?): String = when (agent?.trim()?.lowercase()) {
+        CLI_AGENT_CLAUDE -> "Claude Code"
+        CLI_AGENT_CODEX -> "Codex CLI"
+        else -> "Agent 默认"
+    }
+
+    /** Mirrors core constraints; chat allows openai/byok/local-cli, layout is local-onnx only. */
+    fun transportFor(kind: String, current: String): String = when (kind) {
+        KIND_CHAT -> current.takeIf { it in chatTransports } ?: TRANSPORT_OPENAI
+        KIND_LAYOUT -> TRANSPORT_LOCAL
+        else -> current.takeIf { it in embeddingTransports } ?: TRANSPORT_OPENAI
+    }
+
+    /** Only TokenDance gateway and BYOK HTTP chat profiles can run Copilot on Android. */
+    fun isByok(profile: ModelProfile): Boolean =
+        profile.transport.trim().lowercase() == TRANSPORT_BYOK
+
+    /** True when the profile is an Android-runnable HTTP chat profile (TokenDance or BYOK). */
+    fun canRunOnAndroid(profile: ModelProfile): Boolean {
+        val transport = profile.transport.trim().lowercase()
+        return profile.kind == KIND_CHAT && (transport == TRANSPORT_OPENAI || transport == TRANSPORT_BYOK)
+    }
+
+    fun isLocalCli(profile: ModelProfile): Boolean =
+        profile.transport.trim().lowercase() == TRANSPORT_LOCAL_CLI
+
+    fun isLocalCli(transport: String): Boolean =
+        transport.trim().lowercase() == TRANSPORT_LOCAL_CLI
+
+    /** Normalized cliAgent for saving: only local-cli carries an agent, everything else null. */
+    fun cliAgentForSave(transport: String, cliAgent: String?): String? =
+        if (isLocalCli(transport)) {
+            cliAgent?.trim()?.lowercase()?.ifBlank { CLI_AGENT_DEFAULT } ?: CLI_AGENT_DEFAULT
+        } else {
+            null
+        }
+
+    /**
+     * Error message when [profile] cannot run Copilot on Android, or null when it can.
+     * Local CLI profiles are Windows-only and must never be sent a Copilot request.
+     */
+    fun copilotUnavailableMessage(profile: ModelProfile?): String? = when {
+        profile == null ->
+            "尚未配置启用的问答模型。请到「模型与设置」添加 TokenDance 或 BYOK chat 配置并选择用于 Copilot。"
+        canRunOnAndroid(profile) -> null
+        isLocalCli(profile) -> WINDOWS_ONLY_CLI_MESSAGE
+        else -> "当前问答配置「${profile.label}」不支持在 Android 上运行；Android 请选择 TokenDance 或 BYOK 聊天配置。"
+    }
+
+    /** Success notice shown after models.profiles.save, keyed by the saved profile's transport. */
+    fun savedNotice(saved: ModelProfile): String = when {
+        saved.kind != KIND_CHAT -> "已保存模型配置「${saved.label}」"
+        isByok(saved) -> "已保存 BYOK 配置「${saved.label}」；请在下方填写 API Key 并测试连接。"
+        isLocalCli(saved) -> "已保存本地 CLI 配置「${saved.label}」（仅 Windows 本机运行）。"
+        else -> "已保存聊天配置「${saved.label}」，请在下方「第二步 · 连接 TokenDance 账户」点「连接 TokenDance 账户」。"
+    }
+
+    /** One-line result of an explicit connection test (elapsed, model, tokens and reply excerpt). */
+    fun connectionTestNotice(elapsedMs: Long, model: String, totalTokens: Int, content: String): String =
+        "连接成功 · $elapsedMs ms · 模型 $model · tokens $totalTokens；回复：${content.take(80)}"
+
+    /** Client-side endpoint check for OpenAI-compatible/BYOK profiles and local-cli/ONNX drafts. */
     fun validateDraft(
         label: String,
         kind: String,
@@ -433,27 +512,69 @@ object ModelProfileRules {
         baseUrl: String,
         model: String,
         dimensions: String,
+        cliAgent: String = "",
     ): String? {
         if (label.trim().isEmpty()) return "名称不能为空"
         if (label.trim().length > 80) return "名称不能超过 80 个字符"
         if (kind !in kinds) return "类型必须是 chat、embedding、rerank 或 layout"
-        if (transport !in transports) return "传输必须是 openai 或 local-onnx"
-        if (kind == KIND_CHAT && transport != TRANSPORT_OPENAI) return "问答模型必须使用 OpenAI 兼容传输"
+        if (transport !in transports) return "传输必须是 openai、byok、local-cli 或 local-onnx"
         if (kind == KIND_LAYOUT && transport != TRANSPORT_LOCAL) return "版式模型必须使用本地 ONNX 传输"
-        if (transport == TRANSPORT_OPENAI) {
-            EndpointPolicy.validateBaseUrl(baseUrl)?.let { return it }
-        } else if (baseUrl.isNotBlank()) {
-            EndpointPolicy.validateBaseUrl(baseUrl)?.let { return it }
+        if (kind == KIND_CHAT && transport !in chatTransports) {
+            return "问答模型必须使用 TokenDance、BYOK 或本地 CLI 传输"
+        }
+        if ((kind == KIND_EMBEDDING || kind == KIND_RERANK) && transport == TRANSPORT_LOCAL_CLI) {
+            return "本地 CLI 只能用于问答模型"
         }
         val trimmedModel = model.trim()
+        val trimmedDimensions = dimensions.trim()
+        if (transport == TRANSPORT_OPENAI || transport == TRANSPORT_BYOK) {
+            EndpointPolicy.validateBaseUrl(baseUrl)?.let { return it }
+            if (cliAgent.isNotEmpty()) return "cliAgent 仅用于本地 CLI 配置"
+            if (trimmedModel.isEmpty()) return "模型名不能为空"
+            if (trimmedModel.length > 160) return "模型名不能超过 160 个字符"
+            if (trimmedDimensions.isNotEmpty()) {
+                val dim = trimmedDimensions.toIntOrNull() ?: return "维度必须是整数"
+                if (dim !in 1..4096) return "维度必须在 1 到 4096 之间"
+            }
+            return null
+        }
+        if (transport == TRANSPORT_LOCAL_CLI) {
+            if (baseUrl.isNotBlank()) return "本地 CLI 配置不使用服务地址"
+            val agent = cliAgent.trim().lowercase()
+            if (agent !in cliAgents) return "本地 CLI 需要选择 Claude Code 或 Codex"
+            if (trimmedModel.length > 160) return "模型名不能超过 160 个字符"
+            if (trimmedDimensions.isNotEmpty()) return "本地 CLI 配置不使用向量维度"
+            return null
+        }
+        // local-onnx: preserve the original behavior (baseUrl blank or valid; model required).
+        if (baseUrl.isNotBlank()) {
+            EndpointPolicy.validateBaseUrl(baseUrl)?.let { return it }
+        }
+        if (cliAgent.isNotBlank()) return "cliAgent 仅用于本地 CLI 配置"
         if (trimmedModel.isEmpty()) return "模型名不能为空"
         if (trimmedModel.length > 160) return "模型名不能超过 160 个字符"
-        if (dimensions.isNotBlank()) {
-            val dim = dimensions.trim().toIntOrNull() ?: return "维度必须是整数"
+        if (trimmedDimensions.isNotEmpty()) {
+            val dim = trimmedDimensions.toIntOrNull() ?: return "维度必须是整数"
             if (dim !in 1..4096) return "维度必须在 1 到 4096 之间"
         }
         return null
     }
+}
+
+/** Provider presets for the BYOK profile editor; values are hints the user may edit freely. */
+object ByokPresets {
+    data class Preset(val id: String, val label: String, val baseUrl: String, val model: String)
+
+    const val CUSTOM_ID: String = "custom"
+
+    val presets: List<Preset> = listOf(
+        Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+        Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        Preset(CUSTOM_ID, "自定义", "", ""),
+    )
+
+    fun forId(id: String): Preset? =
+        presets.firstOrNull { it.id == id.trim().lowercase() } ?: presets.firstOrNull { it.id == CUSTOM_ID }
 }
 
 /** Provider presets used by both new profile forms and the legacy AI settings picker. */

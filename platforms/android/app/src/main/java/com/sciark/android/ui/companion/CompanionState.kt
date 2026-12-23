@@ -14,6 +14,7 @@ import com.sciark.android.data.EditorSuggestion
 import com.sciark.android.data.EvidenceCardDto
 import com.sciark.android.data.IndexModelStat
 import com.sciark.android.data.ModelProfile
+import com.sciark.android.data.ModelProfileRules
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.ReviewResultDto
 import com.sciark.android.data.SearchHit
@@ -155,6 +156,8 @@ data class ProfileEditorState(
     val model: String = "",
     val enabled: Boolean = true,
     val dimensions: String = "",
+    /** Only used by `local-cli` profiles: `claude` or `codex`. */
+    val cliAgent: String = "claude",
     val saving: Boolean = false,
     val error: String? = null,
 )
@@ -225,6 +228,10 @@ data class CompanionUiState(
     val tokenDanceCodeDraft: String = "",
     val tokenDanceVerifier: String? = null,
     val tokenDanceBusy: Boolean = false,
+    /** Optional explicit "测试连接" state for TokenDance/BYOK chat profiles. */
+    val profileTestingId: String? = null,
+    val profileTestError: String? = null,
+    val profileTestNotice: String? = null,
     // Token 用量与每日预算
     val usageSummary: AiUsageSummary? = null,
     val usageSummaryLoading: Boolean = false,
@@ -249,8 +256,41 @@ data class CompanionUiState(
     // 0.28 复核审计：报告导出与历史、统计重算、完整性报告、图表溯源与配色检查、PDF 预检
     val audit: ReviewAuditUiState = ReviewAuditUiState(),
 ) {
+    /** Selected chat profile for display; may be a Windows-only local-cli profile. */
     fun activeChatProfile(): ModelProfile? =
         profiles.firstOrNull { it.id == chatProfileId && it.kind == "chat" && it.enabled }
+
+    /** Selected chat profile only when it can actually run Copilot on Android (openai/byok). */
+    fun activeRunnableChatProfile(): ModelProfile? =
+        activeChatProfile()?.takeIf { ModelProfileRules.canRunOnAndroid(it) }
+}
+
+/** Selection helpers for the profile list shared by loadProfiles/deleteProfile and tests. */
+object ProfileSelectionRules {
+    /** Prefer previous active chat profile when runnable; else first enabled runnable; else first enabled; else first chat. */
+    fun activeChatProfile(profiles: List<ModelProfile>, previousId: String?, runnable: (ModelProfile) -> Boolean): ModelProfile? =
+        profiles.firstOrNull { it.id == previousId && it.kind == "chat" && it.enabled && runnable(it) }
+            ?: profiles.firstOrNull { it.kind == "chat" && it.enabled && runnable(it) }
+            ?: profiles.firstOrNull { it.kind == "chat" && it.enabled }
+            ?: profiles.firstOrNull { it.kind == "chat" }
+
+    /**
+     * Key profile id aligned with the "第二步" card: prefer the runnable chat profile when one
+     * is available, else keep the previous key profile id if it still exists.
+     */
+    fun keyProfileId(profiles: List<ModelProfile>, previousKeyId: String?, activeId: String?): String? =
+        keyChatProfile(profiles, activeId)?.id
+            ?: previousKeyId?.takeIf { id -> profiles.any { it.id == id } }
+
+    /**
+     * The chat profile whose key/connection card is shown in "第二步".
+     * Order: active chat profile, enabled runnable chat, any runnable chat, any chat.
+     */
+    fun keyChatProfile(profiles: List<ModelProfile>, activeChatId: String?): ModelProfile? =
+        profiles.firstOrNull { it.id == activeChatId && it.kind == "chat" }
+            ?: profiles.firstOrNull { it.kind == "chat" && it.enabled && ModelProfileRules.canRunOnAndroid(it) }
+            ?: profiles.firstOrNull { it.kind == "chat" && ModelProfileRules.canRunOnAndroid(it) }
+            ?: profiles.firstOrNull { it.kind == "chat" }
 }
 
 fun CompanionUiState.selectedSection(): com.sciark.android.data.DraftSection? =

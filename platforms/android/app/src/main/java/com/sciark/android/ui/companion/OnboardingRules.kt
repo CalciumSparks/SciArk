@@ -42,7 +42,7 @@ object OnboardingRules {
         OnboardingStep(
             id = "models",
             title = "连接模型",
-            detail = "连接模型：TokenDance 或 OpenAI 兼容；密钥只存本机。本地 ONNX 嵌入与版式模型的推理在 Windows 完成，Android 只承担轻量 Copilot 请求。",
+            detail = "连接模型：可选 TokenDance 账户、BYOK（自填 API Key，费用由服务商收取）或本地 CLI（Claude Code / Codex，仅 Windows，按 Agent 订阅/API 计费）——三者都无需强制 TokenDance 账号；密钥只存本机；本地 ONNX 嵌入与版式模型的推理在 Windows 完成，Android 只承担轻量 Copilot 请求。",
             targetLabel = "模型与隐私",
         ),
         OnboardingStep(

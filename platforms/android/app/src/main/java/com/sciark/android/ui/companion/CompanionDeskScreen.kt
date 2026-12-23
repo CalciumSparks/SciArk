@@ -373,8 +373,8 @@ fun DeskScreen(
         )
         QuickEntryCard(
             icon = SciArkIcons.Sliders,
-            title = "模型与隐私 · TokenDance 与预算",
-            description = "授权问答账户、管理模型配置与每日 Token 预算；Android 只承担轻量 Copilot 请求。",
+            title = "模型与隐私 · TokenDance / BYOK / 本地 CLI 与预算",
+            description = "选择 TokenDance 授权、BYOK 自填 API Key 或本地 CLI（仅 Windows）配置并管理每日 Token 预算；Android 只承担轻量 Copilot 请求。",
             onClick = { onOpenSpace(CompanionSpace.MODELS) },
             accent = Iris,
         )

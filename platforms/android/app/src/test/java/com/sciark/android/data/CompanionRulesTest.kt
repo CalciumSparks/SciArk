@@ -179,4 +179,127 @@ class CompanionRulesTest {
         assertEquals("openai", ModelProfileRules.transportFor("chat", "local-onnx"))
         assertEquals("local-onnx", ModelProfileRules.transportFor("layout", "openai"))
     }
+
+    @Test
+    fun `byok and local cli validation mirrors the core contract`() {
+        assertEquals(listOf("openai", "byok", "local-cli", "local-onnx"), ModelProfileRules.transports)
+        assertEquals(listOf("openai", "byok", "local-cli"), ModelProfileRules.chatTransports)
+        assertEquals(listOf("openai", "byok", "local-onnx"), ModelProfileRules.embeddingTransports)
+
+        // BYOK: custom https accepted; remote http rejected; loopback http accepted.
+        assertNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "https://api.openai.com/v1", "gpt-4o-mini", ""))
+        assertNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "http://127.0.0.1:11434/v1", "local-m", ""))
+        assertNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "http://localhost:8080/v1", "local-m", ""))
+        assertNotNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "http://api.example.com/v1", "gpt-4o-mini", ""))
+        assertNotNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "", "gpt-4o-mini", ""))
+        assertNotNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "https://api.example.com/v1", "", ""))
+        assertNotNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "https://api.example.com/v1", "m".repeat(161), ""))
+        assertNull(ModelProfileRules.validateDraft("嵌入", "embedding", "byok", "https://api.example.com/v1", "text-embedding-3-small", "1536"))
+        assertNotNull(ModelProfileRules.validateDraft("嵌入", "embedding", "byok", "https://api.example.com/v1", "e", "9999"))
+        assertNotNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "https://api.example.com/v1", "m", "", cliAgent = "claude"))
+        assertNotNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "https://api.example.com/v1", "m", "", cliAgent = "  "))
+        assertNull(ModelProfileRules.validateDraft("BYOK", "chat", "byok", "https://api.example.com/v1", "m", "", cliAgent = ""))
+
+        // Local CLI: chat only, requires claude|codex, no baseUrl/dimensions, optional model override.
+        assertNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "", "", cliAgent = "claude"))
+        assertNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "sonnet", "", cliAgent = "codex"))
+        assertNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "m".repeat(160), "", cliAgent = " Claude "))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "", "", cliAgent = ""))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "", "", cliAgent = "gemini"))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "https://api.example.com/v1", "", "", cliAgent = "claude"))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "m".repeat(161), "", cliAgent = "claude"))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "chat", "local-cli", "", "", "768", cliAgent = "claude"))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "embedding", "local-cli", "", "", "", cliAgent = "claude"))
+        assertNotNull(ModelProfileRules.validateDraft("CLI", "rerank", "local-cli", "", "", "", cliAgent = "codex"))
+
+        // Layout only accepts local-onnx; embedding/rerank reject local-cli; chat rejects local-onnx.
+        assertNotNull(ModelProfileRules.validateDraft("版式", "layout", "byok", "https://api.example.com/v1", "m", ""))
+        assertNotNull(ModelProfileRules.validateDraft("版式", "layout", "openai", "https://api.example.com/v1", "m", ""))
+        assertEquals(
+            "模型名不能为空",
+            ModelProfileRules.validateDraft("版式", "layout", "local-onnx", "", "", ""),
+        )
+        assertNull(ModelProfileRules.validateDraft("版式", "layout", "local-onnx", "", "layout-model", ""))
+        assertNotNull(ModelProfileRules.validateDraft("问答", "chat", "openai", "https://api.example.com/v1", "m", "", cliAgent = "claude"))
+        assertNotNull(ModelProfileRules.validateDraft("嵌入", "embedding", "local-onnx", "", "bge", "768", cliAgent = "codex"))
+
+        // transportFor preserves compatible transports and falls back safely.
+        assertEquals("byok", ModelProfileRules.transportFor("chat", "byok"))
+        assertEquals("local-cli", ModelProfileRules.transportFor("chat", "local-cli"))
+        assertEquals("openai", ModelProfileRules.transportFor("chat", "local-onnx"))
+        assertEquals("openai", ModelProfileRules.transportFor("chat", "unknown"))
+        assertEquals("byok", ModelProfileRules.transportFor("embedding", "byok"))
+        assertEquals("local-onnx", ModelProfileRules.transportFor("embedding", "local-onnx"))
+        assertEquals("openai", ModelProfileRules.transportFor("embedding", "local-cli"))
+        assertEquals("local-onnx", ModelProfileRules.transportFor("layout", "byok"))
+        assertEquals("local-onnx", ModelProfileRules.transportFor("layout", "local-cli"))
+
+        // Labels.
+        assertEquals("TokenDance 网关", ModelProfileRules.transportLabel("openai"))
+        assertEquals("BYOK（自填 API Key）", ModelProfileRules.transportLabel("byok"))
+        assertEquals("本地 CLI（仅 Windows）", ModelProfileRules.transportLabel("local-cli"))
+        assertEquals("本地 ONNX", ModelProfileRules.transportLabel("local-onnx"))
+        assertEquals("BYOK", ModelProfileRules.transportChipLabel("byok"))
+        assertEquals("Claude Code", ModelProfileRules.cliAgentLabel("claude"))
+        assertEquals("Codex CLI", ModelProfileRules.cliAgentLabel("codex"))
+        assertEquals("Agent 默认", ModelProfileRules.cliAgentLabel(null))
+    }
+
+    @Test
+    fun `byok presets expose openai deepseek and custom hints`() {
+        assertEquals(listOf("openai", "deepseek", "custom"), ByokPresets.presets.map { it.id })
+        assertEquals("https://api.openai.com/v1", ByokPresets.forId("openai")?.baseUrl)
+        assertEquals("gpt-4o-mini", ByokPresets.forId("openai")?.model)
+        assertEquals("https://api.deepseek.com/v1", ByokPresets.forId("deepseek")?.baseUrl)
+        assertEquals("deepseek-chat", ByokPresets.forId("deepseek")?.model)
+        assertEquals("", ByokPresets.forId("custom")?.baseUrl)
+        assertEquals("", ByokPresets.forId("custom")?.model)
+        assertEquals("custom", ByokPresets.forId("unknown")?.id)
+    }
+
+    @Test
+    fun `profile runnability helpers separate android chat from windows cli and onnx`() {
+        val openai = ModelProfile(id = "o", kind = "chat", transport = "openai", baseUrl = "https://tokendance.space/gateway/v1", model = "m")
+        val byok = ModelProfile(id = "b", kind = "chat", transport = "byok", baseUrl = "https://api.openai.com/v1", model = "gpt-4o-mini")
+        val cli = ModelProfile(id = "c", kind = "chat", transport = "local-cli", model = "", cliAgent = "claude")
+        val onnx = ModelProfile(id = "n", kind = "embedding", transport = "local-onnx", model = "bge")
+        assertTrue(ModelProfileRules.canRunOnAndroid(openai))
+        assertTrue(ModelProfileRules.canRunOnAndroid(byok))
+        assertFalse(ModelProfileRules.canRunOnAndroid(cli))
+        assertFalse(ModelProfileRules.canRunOnAndroid(onnx))
+        assertTrue(ModelProfileRules.isByok(byok))
+        assertFalse(ModelProfileRules.isByok(openai))
+        assertTrue(ModelProfileRules.isLocalCli(cli))
+        assertTrue(ModelProfileRules.isLocalCli("local-cli"))
+        assertFalse(ModelProfileRules.isLocalCli(byok))
+        assertEquals("claude", ModelProfileRules.cliAgentForSave("local-cli", "  "))
+        assertEquals("codex", ModelProfileRules.cliAgentForSave("local-cli", " CODEX "))
+        assertNull(ModelProfileRules.cliAgentForSave("byok", "claude"))
+        assertNull(ModelProfileRules.cliAgentForSave("openai", "codex"))
+        assertNull(ModelProfileRules.cliAgentForSave("local-onnx", "claude"))
+
+        assertNull(ModelProfileRules.copilotUnavailableMessage(openai))
+        assertNull(ModelProfileRules.copilotUnavailableMessage(byok))
+        assertEquals(ModelProfileRules.WINDOWS_ONLY_CLI_MESSAGE, ModelProfileRules.copilotUnavailableMessage(cli))
+        assertNotNull(ModelProfileRules.copilotUnavailableMessage(null))
+        assertNotNull(ModelProfileRules.copilotUnavailableMessage(onnx))
+    }
+
+    @Test
+    fun `saved notices and connection test notice follow the transport`() {
+        val chat = ModelProfile(label = "T", kind = "chat", transport = "openai")
+        val byok = ModelProfile(label = "B", kind = "chat", transport = "byok")
+        val cli = ModelProfile(label = "C", kind = "chat", transport = "local-cli")
+        val emb = ModelProfile(label = "E", kind = "embedding", transport = "local-onnx")
+        assertTrue(ModelProfileRules.savedNotice(chat).contains("连接 TokenDance 账户"))
+        assertTrue(ModelProfileRules.savedNotice(byok).contains("已保存 BYOK 配置「B」"))
+        assertTrue(ModelProfileRules.savedNotice(byok).contains("API Key"))
+        assertTrue(ModelProfileRules.savedNotice(cli).contains("仅 Windows 本机运行"))
+        assertEquals("已保存模型配置「E」", ModelProfileRules.savedNotice(emb))
+        assertEquals(
+            "连接成功 · 123 ms · 模型 gpt · tokens 9；回复：连接成功。",
+            ModelProfileRules.connectionTestNotice(123, "gpt", 9, "连接成功。"),
+        )
+        assertEquals(80, ModelProfileRules.connectionTestNotice(1, "m", 0, "x".repeat(200)).substringAfter("回复：").length)
+    }
 }

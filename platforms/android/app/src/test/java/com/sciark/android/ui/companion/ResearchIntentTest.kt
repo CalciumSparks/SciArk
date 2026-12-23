@@ -67,6 +67,19 @@ class ResearchIntentTest {
     }
 
     @Test
+    fun byok_and_local_cli_keywords_route_to_models() {
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("配置 BYOK"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("byok"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("使用本地 CLI 运行"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("本地 cli"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("Claude Code 连接"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("codex 模型"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("自带密钥"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("填写 API Key"))
+        assertEquals(CompanionSpace.MODELS, ResearchIntent.route("api key"))
+    }
+
+    @Test
     fun every_suggestion_chip_routes_to_its_advertised_space() {
         assertTrue(ResearchIntent.suggestions.isNotEmpty())
         ResearchIntent.suggestions.forEach { (label, expected) ->

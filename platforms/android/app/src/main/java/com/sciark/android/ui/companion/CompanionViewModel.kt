@@ -18,6 +18,7 @@ import com.sciark.android.data.ArchiveLabels
 import com.sciark.android.data.AuditLabels
 import com.sciark.android.data.AuditParams
 import com.sciark.android.data.AuditParsing
+import com.sciark.android.data.ByokPresets
 import com.sciark.android.data.ClaimLinkDto
 import com.sciark.android.data.FigureSaveParams
 import com.sciark.android.data.CompanionDocumentRules
@@ -5219,11 +5220,13 @@ class CompanionViewModel(
             outcome.onSuccess { result ->
                 val profiles = result.profiles
                 val previous = _state.value
-                val active = profiles.firstOrNull { it.id == previous.chatProfileId && it.kind == "chat" && it.enabled }
-                    ?: profiles.firstOrNull { it.kind == "chat" && it.enabled }
-                    ?: profiles.firstOrNull { it.kind == "chat" }
+                val active = ProfileSelectionRules.activeChatProfile(
+                    profiles = profiles,
+                    previousId = previous.chatProfileId,
+                    runnable = ModelProfileRules::canRunOnAndroid,
+                )
                 val activeId = active?.id
-                val keyId = previous.keyProfileId?.takeIf { id -> profiles.any { it.id == id } } ?: activeId
+                val keyId = ProfileSelectionRules.keyProfileId(profiles, previous.keyProfileId, activeId)
                 updateState {
                     it.copy(
                         profiles = profiles,
@@ -5232,6 +5235,9 @@ class CompanionViewModel(
                         chatProfileId = activeId,
                         keyProfileId = keyId,
                         keyBound = computeKeyBound(profiles, keyId),
+                        profileTestNotice = null,
+                        profileTestError = null,
+                        profileTestingId = null,
                     )
                 }
             }.onFailure { failure ->
@@ -5366,6 +5372,44 @@ class CompanionViewModel(
                     baseUrl = preset?.baseUrl.orEmpty(),
                     model = preset?.model.orEmpty(),
                 ),
+                profileTestNotice = null,
+                profileTestError = null,
+            )
+        }
+    }
+
+    fun startNewByokProfile() {
+        updateState {
+            it.copy(
+                profileEditor = ProfileEditorState(
+                    label = "BYOK",
+                    kind = ModelProfileRules.KIND_CHAT,
+                    transport = ModelProfileRules.TRANSPORT_BYOK,
+                    baseUrl = "",
+                    model = "",
+                    enabled = true,
+                    cliAgent = ModelProfileRules.CLI_AGENT_DEFAULT,
+                ),
+                profileTestNotice = null,
+                profileTestError = null,
+            )
+        }
+    }
+
+    fun startNewLocalCliProfile() {
+        updateState {
+            it.copy(
+                profileEditor = ProfileEditorState(
+                    label = "本地 CLI",
+                    kind = ModelProfileRules.KIND_CHAT,
+                    transport = ModelProfileRules.TRANSPORT_LOCAL_CLI,
+                    baseUrl = "",
+                    model = "",
+                    enabled = true,
+                    cliAgent = ModelProfileRules.CLI_AGENT_DEFAULT,
+                ),
+                profileTestNotice = null,
+                profileTestError = null,
             )
         }
     }
@@ -5382,8 +5426,12 @@ class CompanionViewModel(
                     model = profile.model,
                     enabled = profile.enabled,
                     dimensions = profile.dimensions?.toString().orEmpty(),
+                    cliAgent = profile.cliAgent?.trim()?.lowercase()?.ifBlank { ModelProfileRules.CLI_AGENT_DEFAULT }
+                        ?: ModelProfileRules.CLI_AGENT_DEFAULT,
                 ),
                 profilesNotice = null,
+                profileTestNotice = null,
+                profileTestError = null,
             )
         }
     }
@@ -5401,10 +5449,21 @@ class CompanionViewModel(
         val editor = _state.value.profileEditor ?: return
         val transport = ModelProfileRules.transportFor(kind, editor.transport)
         var next = editor.copy(kind = kind, transport = transport, error = null)
-        if (kind == ModelProfileRules.KIND_LAYOUT) next = next.copy(baseUrl = "")
-        if (kind == ModelProfileRules.KIND_CHAT && next.baseUrl.isBlank()) {
+        if (kind == ModelProfileRules.KIND_LAYOUT) next = next.copy(baseUrl = "", dimensions = "")
+        if (transport == ModelProfileRules.TRANSPORT_OPENAI && kind != ModelProfileRules.KIND_LAYOUT && next.baseUrl.isBlank()) {
             val preset = ProviderDefaults.forProvider("tokendance")
-            if (preset != null) next = next.copy(baseUrl = preset.baseUrl, model = next.model.ifBlank { preset.model })
+            if (preset != null) {
+                next = next.copy(
+                    baseUrl = preset.baseUrl,
+                    model = if (kind == ModelProfileRules.KIND_CHAT) next.model.ifBlank { preset.model } else next.model,
+                )
+            }
+        }
+        if (transport == ModelProfileRules.TRANSPORT_LOCAL_CLI || transport == ModelProfileRules.TRANSPORT_LOCAL) {
+            next = next.copy(baseUrl = "")
+        }
+        if (!ModelProfileRules.isLocalCli(transport)) {
+            next = next.copy(cliAgent = ModelProfileRules.CLI_AGENT_DEFAULT)
         }
         updateState { it.copy(profileEditor = next) }
     }
@@ -5424,6 +5483,21 @@ class CompanionViewModel(
         }
     }
 
+    /** Selecting a BYOK preset replaces endpoint/model hints; custom clears both. */
+    fun applyByokPreset(presetId: String) {
+        val editor = _state.value.profileEditor ?: return
+        val preset = ByokPresets.forId(presetId) ?: return
+        updateState {
+            it.copy(
+                profileEditor = editor.copy(
+                    baseUrl = preset.baseUrl,
+                    model = preset.model,
+                    error = null,
+                ),
+            )
+        }
+    }
+
     fun saveProfileEditor() {
         val editor = _state.value.profileEditor ?: return
         if (editor.saving) return
@@ -5434,6 +5508,7 @@ class CompanionViewModel(
             baseUrl = editor.baseUrl,
             model = editor.model,
             dimensions = editor.dimensions,
+            cliAgent = if (ModelProfileRules.isLocalCli(editor.transport)) editor.cliAgent else "",
         )
         if (problem != null) {
             updateState { it.copy(profileEditor = editor.copy(error = problem)) }
@@ -5452,6 +5527,7 @@ class CompanionViewModel(
                 model = editor.model.trim(),
                 enabled = editor.enabled,
                 dimensions = editor.dimensions.trim().ifEmpty { null }?.toIntOrNull(),
+                cliAgent = ModelProfileRules.cliAgentForSave(editor.transport, editor.cliAgent),
             )
             val outcome = runCatching {
                 withContext(Dispatchers.IO) { repository.modelsProfileSave(params) }
@@ -5471,13 +5547,11 @@ class CompanionViewModel(
                         profiles = profiles,
                         profileEditor = null,
                         profilesError = null,
-                        profilesNotice = if (saved.kind == ModelProfileRules.KIND_CHAT) {
-                            "已保存聊天配置「${saved.label}」，请在下方「第二步 · 连接 TokenDance 账户」点「连接 TokenDance 账户」。"
-                        } else {
-                            "已保存模型配置「${saved.label}」"
-                        },
+                        profilesNotice = ModelProfileRules.savedNotice(saved),
                         chatProfileId = if (shouldActivate) saved.id else it.chatProfileId,
                         keyProfileId = if (saved.kind == ModelProfileRules.KIND_CHAT && it.keyProfileId == saved.id) saved.id else it.keyProfileId,
+                        profileTestNotice = null,
+                        profileTestError = null,
                     )
                 }
                 loadProfiles(showLoading = false)
@@ -5508,10 +5582,17 @@ class CompanionViewModel(
             outcome.onSuccess {
                 profilesToken += 1
                 val remaining = _state.value.profiles.filterNot { p -> p.id == id }
-                val active = remaining.firstOrNull { p -> p.id == _state.value.chatProfileId && p.kind == "chat" && p.enabled }
-                    ?: remaining.firstOrNull { p -> p.kind == "chat" && p.enabled }
-                    ?: remaining.firstOrNull { p -> p.kind == "chat" }
-                val keyId = _state.value.keyProfileId?.takeIf { key -> remaining.any { it.id == key } } ?: active?.id
+                val previousActive = _state.value.chatProfileId?.takeIf { it != id }
+                val active = ProfileSelectionRules.activeChatProfile(
+                    profiles = remaining,
+                    previousId = previousActive,
+                    runnable = ModelProfileRules::canRunOnAndroid,
+                )
+                val keyId = ProfileSelectionRules.keyProfileId(
+                    remaining,
+                    _state.value.keyProfileId?.takeIf { it != id },
+                    active?.id,
+                )
                 updateState {
                     it.copy(
                         profiles = remaining,
@@ -5521,6 +5602,9 @@ class CompanionViewModel(
                         keyProfileId = keyId,
                         keyBound = computeKeyBound(remaining, keyId),
                         profileEditor = it.profileEditor?.takeIf { ed -> ed.id != id },
+                        profileTestNotice = null,
+                        profileTestError = null,
+                        profileTestingId = null,
                     )
                 }
             }.onFailure { failure ->
@@ -5532,9 +5616,21 @@ class CompanionViewModel(
     }
 
     fun selectChatProfile(id: String) {
-        val profile = _state.value.profiles.firstOrNull { it.id == id } ?: return
+        val profiles = _state.value.profiles
+        val profile = profiles.firstOrNull { it.id == id } ?: return
         if (profile.kind != "chat" || !profile.enabled) return
-        updateState { it.copy(chatProfileId = id) }
+        updateState {
+            it.copy(
+                chatProfileId = id,
+                keyProfileId = id,
+                keyBound = computeKeyBound(profiles, id),
+                keyDraft = "",
+                keyError = null,
+                keyNotice = null,
+                profileTestNotice = null,
+                profileTestError = null,
+            )
+        }
     }
 
     fun selectKeyProfile(id: String) {
@@ -5547,6 +5643,8 @@ class CompanionViewModel(
                 keyDraft = "",
                 keyError = null,
                 keyNotice = null,
+                profileTestNotice = null,
+                profileTestError = null,
             )
         }
     }
@@ -5557,8 +5655,11 @@ class CompanionViewModel(
 
     fun beginTokenDanceOAuth(): String? {
         val profile = _state.value.keyProfile()
-        if (profile == null || profile.transport != ModelProfileRules.TRANSPORT_OPENAI) {
-            updateState { it.copy(keyError = "先选择一个聊天模型配置，再连接 TokenDance。") }
+        if (profile == null ||
+            profile.transport != ModelProfileRules.TRANSPORT_OPENAI ||
+            !TokenDanceOAuth.isGateway(profile.baseUrl)
+        ) {
+            updateState { it.copy(keyError = "TokenDance OAuth 只会绑定到 TokenDance 网关配置，请先选择该配置。") }
             return null
         }
         EndpointPolicy.validateBaseUrl(profile.baseUrl)?.let { problem ->
@@ -5593,9 +5694,7 @@ class CompanionViewModel(
             updateState { it.copy(keyError = "授权流程已失效，请重新连接 TokenDance。") }
             return
         }
-        if (profile.transport != ModelProfileRules.TRANSPORT_OPENAI ||
-            !TokenDanceOAuth.BASE_URL.equals(profile.baseUrl.trim().trimEnd('/'), ignoreCase = true)
-        ) {
+        if (profile.transport != ModelProfileRules.TRANSPORT_OPENAI || !TokenDanceOAuth.isGateway(profile.baseUrl)) {
             updateState { it.copy(keyError = "TokenDance OAuth 只会绑定到 TokenDance 网关配置，请先选择该配置。") }
             return
         }
@@ -5651,8 +5750,9 @@ class CompanionViewModel(
             updateState { it.copy(keyError = KEY_UNAVAILABLE) }
             return
         }
-        if (profile.transport != ModelProfileRules.TRANSPORT_OPENAI) {
-            updateState { it.copy(keyError = "只有 OpenAI 兼容传输的模型配置需要 API Key。") }
+        val transport = profile.transport.trim().lowercase()
+        if (transport != ModelProfileRules.TRANSPORT_OPENAI && transport != ModelProfileRules.TRANSPORT_BYOK) {
+            updateState { it.copy(keyError = "只有 TokenDance 或 BYOK 传输的模型配置需要 API Key。") }
             return
         }
         EndpointPolicy.validateBaseUrl(profile.baseUrl)?.let { problem ->
@@ -5668,7 +5768,8 @@ class CompanionViewModel(
         val projectId = boundProjectId
         val profileId = profile.id
         val baseUrl = profile.baseUrl
-        updateState { it.copy(keyBusy = true, keyError = null, keyNotice = null) }
+        val isByok = transport == ModelProfileRules.TRANSPORT_BYOK
+        updateState { it.copy(keyBusy = true, keyError = null, keyNotice = null, profileTestNotice = null, profileTestError = null) }
         viewModelScope.launch {
             val outcome = runCatching {
                 withContext(Dispatchers.IO) { store.saveBinding(profileId, baseUrl, key) }
@@ -5684,7 +5785,8 @@ class CompanionViewModel(
                         keyDraft = if (sameOrigin) "" else it.keyDraft,
                         keyBound = computeKeyBound(it.profiles, it.keyProfileId),
                         keyNotice = "API Key 已使用 Android Keystore 加密保存，仅绑定 " +
-                            AiKeyBinding.describe(profileId, baseUrl) + "。",
+                            AiKeyBinding.describe(profileId, baseUrl) +
+                            if (isByok) "；费用由服务商收取，不消耗 TokenDance 额度。" else "。",
                     )
                 }
             }.onFailure { failure ->
@@ -5722,11 +5824,120 @@ class CompanionViewModel(
                         keyDraft = "",
                         keyBound = computeKeyBound(it.profiles, it.keyProfileId),
                         keyNotice = "已清除 ${AiKeyBinding.describe(profile.id, profile.baseUrl)} 的密钥。",
+                        profileTestNotice = null,
+                        profileTestError = null,
                     )
                 }
             }.onFailure { failure ->
                 updateState {
                     it.copy(keyBusy = false, keyError = "清除 API Key 失败：${describeFailure(failure)}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Explicit user-initiated connection test for a TokenDance gateway or BYOK chat profile.
+     * Sends one minimal OpenAI-compatible chat request with the bound key; never touches
+     * local-cli (Windows only) or local-onnx profiles. Results are local state only.
+     */
+    fun testProfileConnection(profileId: String) {
+        val state = _state.value
+        if (state.profileTestingId != null) return
+        val profile = state.profiles.firstOrNull { it.id == profileId } ?: return
+        val transport = profile.transport.trim().lowercase()
+        val allowed = profile.kind == ModelProfileRules.KIND_CHAT &&
+            (transport == ModelProfileRules.TRANSPORT_OPENAI || transport == ModelProfileRules.TRANSPORT_BYOK)
+        if (!allowed) {
+            updateState {
+                it.copy(
+                    profileTestNotice = null,
+                    profileTestError = "测试连接仅适用于 TokenDance 或 BYOK 聊天配置。",
+                )
+            }
+            return
+        }
+        if (profile.baseUrl.isBlank()) {
+            updateState {
+                it.copy(profileTestNotice = null, profileTestError = "请先保存配置文件地址，再测试连接。")
+            }
+            return
+        }
+        EndpointPolicy.validateBaseUrl(profile.baseUrl)?.let { problem ->
+            updateState {
+                it.copy(profileTestNotice = null, profileTestError = "无法测试连接：$problem")
+            }
+            return
+        }
+        val store = aiKeyStore
+        if (store == null) {
+            updateState { it.copy(profileTestNotice = null, profileTestError = KEY_UNAVAILABLE) }
+            return
+        }
+        val projectId = boundProjectId
+        val gen = generation
+        updateState { it.copy(profileTestingId = profile.id, profileTestError = null, profileTestNotice = null) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                val key = withContext(Dispatchers.IO) { store.loadBinding(profile.id, profile.baseUrl) }
+                    ?: throw AiClientException("请先保存 API Key，再测试连接。")
+                withContext(Dispatchers.IO) {
+                    aiClient.chat(
+                        settings = AiSettings(
+                            provider = "custom",
+                            baseUrl = profile.baseUrl,
+                            model = profile.model,
+                            temperature = 0.2,
+                            maxTokens = 32,
+                            enabled = true,
+                        ),
+                        apiKey = key,
+                        messages = listOf(
+                            AiChatMessage("system", "你是连接测试助手，只回复一句话。"),
+                            AiChatMessage("user", "请回复：连接成功。"),
+                        ),
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        profileTestingId = null,
+                        profileTestError = null,
+                        profileTestNotice = ModelProfileRules.connectionTestNotice(
+                            elapsedMs = result.elapsedMs,
+                            model = result.model,
+                            totalTokens = result.usage.totalTokens,
+                            content = result.content,
+                        ),
+                    )
+                }
+                // Best-effort accounting; the core sanitizes every field and ignores failures here.
+                if (projectId.isNotBlank()) {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            repository.aiUsageRecord(
+                                projectId = projectId,
+                                taskId = "connection.test",
+                                version = "",
+                                modelId = AiUsageRules.normalizeModelId(profile.id, profile.model.ifBlank { profile.label }),
+                                promptTokens = result.usage.promptTokens.toLong(),
+                                completionTokens = result.usage.completionTokens.toLong(),
+                                totalTokens = result.usage.totalTokens.toLong(),
+                                elapsedMs = result.elapsedMs,
+                                outcome = "ok",
+                            )
+                        }
+                    }
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        profileTestingId = null,
+                        profileTestNotice = null,
+                        profileTestError = "连接测试失败：${describeFailure(failure)}",
+                    )
                 }
             }
         }
@@ -5899,6 +6110,10 @@ class CompanionViewModel(
             }
             return
         }
+        ModelProfileRules.copilotUnavailableMessage(current.activeChatProfile())?.let { message ->
+            updateState { it.copy(copilot = it.copilot.copy(error = message)) }
+            return
+        }
         val token = ++copilotToken
         val gen = generation
         cancelCopilotJob()
@@ -6004,14 +6219,15 @@ class CompanionViewModel(
                 return@launch
             }
             val profile = _state.value.activeChatProfile()
-            if (profile == null) {
+            val unavailable = ModelProfileRules.copilotUnavailableMessage(profile)
+            if (profile == null || unavailable != null) {
                 updateState {
                     it.copy(
                         copilot = it.copilot.copy(
                             searching = false,
                             hits = result.hits,
                             totalPassages = result.totalPassages,
-                            error = "尚未配置启用的 OpenAI 兼容问答模型。请到「模型与设置」添加 chat 配置并选择用于 Copilot。",
+                            error = unavailable ?: ModelProfileRules.copilotUnavailableMessage(null)!!,
                         ),
                     )
                 }
@@ -6128,6 +6344,10 @@ class CompanionViewModel(
             updateState { it.copy(copilot = it.copilot.copy(error = validation)) }
             return
         }
+        ModelProfileRules.copilotUnavailableMessage(current.activeChatProfile())?.let { message ->
+            updateState { it.copy(copilot = it.copilot.copy(error = message)) }
+            return
+        }
         val token = ++copilotToken
         val gen = generation
         cancelCopilotJob()
@@ -6196,11 +6416,12 @@ class CompanionViewModel(
                 return@launch
             }
             val profile = _state.value.activeChatProfile()
-            if (profile == null) {
+            val unavailable = ModelProfileRules.copilotUnavailableMessage(profile)
+            if (profile == null || unavailable != null) {
                 updateState {
                     it.copy(
                         copilot = it.copilot.copy(
-                            error = "尚未配置启用的 OpenAI 兼容问答模型。请到「模型与设置」添加 chat 配置并选择用于 Copilot。",
+                            error = unavailable ?: ModelProfileRules.copilotUnavailableMessage(null)!!,
                         ),
                     )
                 }
@@ -6332,6 +6553,7 @@ class CompanionViewModel(
         val gen = generation
         val liveProfile = current.profiles.firstOrNull { it.id == preview.profileId && it.kind == "chat" && it.enabled }
         if (liveProfile == null ||
+            !ModelProfileRules.canRunOnAndroid(liveProfile) ||
             EndpointPolicy.normalizeBaseUrl(liveProfile.baseUrl) != preview.baseUrl ||
             EndpointPolicy.originOf(liveProfile.baseUrl) != preview.origin ||
             EndpointPolicy.validateBaseUrl(preview.baseUrl) != null

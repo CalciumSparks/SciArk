@@ -23,7 +23,10 @@ object ResearchIntent {
             "诊断", "蓝图", "长文", "双语", "译文", "术语表",
         ),
         CompanionSpace.DISCOVER to listOf("发现", "检索", "搜索", "文献", "找论文", "查文献", "收入"),
-        CompanionSpace.MODELS to listOf("模型", "密钥", "预算", "token", "设置", "账户", "TokenDance"),
+        CompanionSpace.MODELS to listOf(
+            "模型", "密钥", "预算", "token", "设置", "账户", "TokenDance",
+            "BYOK", "本地 CLI", "Claude Code", "Codex", "自带密钥", "API Key",
+        ),
     )
 
     /** Suggested entry chips shown under the desk task box. */
