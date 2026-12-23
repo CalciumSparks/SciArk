@@ -7781,10 +7781,14 @@ if (OperatingSystem.IsWindows() && FindOnPath("node.exe") is { } nodePath)
     var previousClaude = Environment.GetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH");
     var previousCodex = Environment.GetEnvironmentVariable("SCIARK_CODEX_CLI_PATH");
     var previousTimeout = Environment.GetEnvironmentVariable(LocalCliRunner.TimeoutEnvironmentVariable);
+    var previousWorkRoot = Environment.GetEnvironmentVariable(LocalCliRunner.WorkRootEnvironmentVariable);
     var previousFakeLoggedIn = Environment.GetEnvironmentVariable("FAKE_CODEX_LOGGED_IN");
     var previousFakeArgsFile = Environment.GetEnvironmentVariable("FAKE_ARGS_FILE");
     var fakeRoot = Path.Combine(tempDir, "fake-cli");
     Directory.CreateDirectory(fakeRoot);
+    var cliWorkRoot = Path.Combine(tempDir, "cli-work");
+    Directory.CreateDirectory(cliWorkRoot);
+    Environment.SetEnvironmentVariable(LocalCliRunner.WorkRootEnvironmentVariable, cliWorkRoot);
     try
     {
         var argsFile = Path.Combine(fakeRoot, "args.txt");
@@ -8013,6 +8017,7 @@ if (OperatingSystem.IsWindows() && FindOnPath("node.exe") is { } nodePath)
         Environment.SetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH", previousClaude);
         Environment.SetEnvironmentVariable("SCIARK_CODEX_CLI_PATH", previousCodex);
         Environment.SetEnvironmentVariable("SCIARK_CLI_TIMEOUT_MS", previousTimeout);
+        Environment.SetEnvironmentVariable(LocalCliRunner.WorkRootEnvironmentVariable, previousWorkRoot);
         Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", previousFakeLoggedIn);
         Environment.SetEnvironmentVariable("FAKE_ARGS_FILE", previousFakeArgsFile);
         Environment.SetEnvironmentVariable("FAKE_CLAUDE_ARGS_FILE", null);

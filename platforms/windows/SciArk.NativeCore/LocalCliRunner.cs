@@ -360,6 +360,15 @@ public static class LocalCliRunner
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public const string TimeoutEnvironmentVariable = "SCIARK_CLI_TIMEOUT_MS";
+    public const string WorkRootEnvironmentVariable = "SCIARK_CLI_WORK_ROOT";
+
+    /// <summary>Writable parent for per-run temp working directories: env override else Path.GetTempPath().</summary>
+    public static string ResolveWorkRoot()
+    {
+        var overrideRoot = Environment.GetEnvironmentVariable(WorkRootEnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(overrideRoot)) return Path.GetFullPath(overrideRoot.Trim());
+        return Path.GetTempPath();
+    }
 
     /// <summary>Effective timeout in milliseconds: env override clamped to 5s..600s, else 180s.</summary>
     public static int ResolveTimeoutMilliseconds(int? overrideMilliseconds = null)
@@ -773,7 +782,7 @@ public static class LocalCliRunner
         }
 
         var timeoutMs = ResolveTimeoutMilliseconds(timeoutMilliseconds);
-        var tempDirectory = Path.Combine(Path.GetTempPath(), "sciark-cli-" + Guid.NewGuid().ToString("N"));
+        var tempDirectory = Path.Combine(ResolveWorkRoot(), "sciark-cli-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(tempDirectory);
