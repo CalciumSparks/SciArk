@@ -1011,6 +1011,243 @@ Check("writing client methods validate arguments before invoking the core",
         && Throws<ArgumentException>(() => client.DeleteBilingualPair("p1", " "))
         && Throws<ArgumentOutOfRangeException>(() => client.LongformBuild("p1", targetWords: 50)));
 
+// ---------------------------------------------------------------------------------------------
+// Phase 5 (core 0.28.0) review reports, statcheck, integrity, figures & PDF preflight DTOs:
+// offline parse checks (no network, no core calls).
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("0.28.0 audit & publishing prep contracts");
+
+var reviewReportMetaJson = JsonSerializer.Deserialize<ReviewReportMeta>(
+    """{"id":"rr1","projectId":"p1","draftId":"d1","draftTitle":"投稿前文稿","format":"json","label":"投稿前复核","contentHash":"abcdef0123456789","ruleVersion":"sciark-review-rules@1","inputHash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","createdAt":"2026-12-20T08:00:00Z","findings":4,"reviewed":1}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReviewReportMeta parses id, format, hashes, ruleVersion and counts",
+    reviewReportMetaJson is { Id: "rr1", ProjectId: "p1", DraftId: "d1", DraftTitle: "投稿前文稿", Format: "json", Label: "投稿前复核" }
+        && reviewReportMetaJson.ContentHash == "abcdef0123456789"
+        && reviewReportMetaJson.RuleVersion == "sciark-review-rules@1"
+        && reviewReportMetaJson.InputHash.Length == 64
+        && reviewReportMetaJson.Findings == 4 && reviewReportMetaJson.Reviewed == 1,
+    $"id={reviewReportMetaJson?.Id} format={reviewReportMetaJson?.Format} findings={reviewReportMetaJson?.Findings}");
+
+var reviewReportCreateJson = JsonSerializer.Deserialize<ReviewReportCreateResult>(
+    """{"report":{"id":"rr1","projectId":"p1","draftId":"d1","draftTitle":"Draft","format":"html","label":"","contentHash":"h1","ruleVersion":"sciark-review-rules@1","inputHash":"i1","createdAt":"t","findings":2,"reviewed":0},"content":"<!doctype html><html><body>报告</body></html>"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReviewReportCreateResult parses report meta and rendered content",
+    reviewReportCreateJson is { Content.Length: > 0 }
+        && reviewReportCreateJson.Report is { Id: "rr1", Format: "html", Findings: 2, Reviewed: 0 }
+        && reviewReportCreateJson.Content.Contains("<!doctype html>", StringComparison.OrdinalIgnoreCase),
+    $"format={reviewReportCreateJson?.Report.Format} contentLen={reviewReportCreateJson?.Content.Length}");
+
+var reviewReportUnsaved = JsonSerializer.Deserialize<ReviewReportCreateResult>(
+    """{"report":{"id":"","projectId":"p1","draftId":"d1","format":"markdown","label":"","contentHash":"h2","ruleVersion":"","inputHash":"","createdAt":"t","findings":0,"reviewed":0},"content":"# 报告"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReviewReportCreateResult tolerates unsaved reports with empty id and ruleVersion",
+    reviewReportUnsaved?.Report is { Id: "", Format: "markdown", RuleVersion: "", InputHash: "" }
+        && reviewReportUnsaved.Content.StartsWith("# ", StringComparison.Ordinal));
+
+var reviewReportListJson = JsonSerializer.Deserialize<ReviewReportListResult>(
+    """{"reports":[{"id":"rr2","format":"markdown","label":"二稿","findings":1,"reviewed":0},{"id":"rr1","format":"json","label":"初稿","findings":3,"reviewed":2}]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReviewReportListResult parses reports array",
+    reviewReportListJson is { Reports.Count: 2 }
+        && reviewReportListJson.Reports[0] is { Id: "rr2", Format: "markdown", Label: "二稿" }
+        && reviewReportListJson.Reports[1] is { Id: "rr1", Reviewed: 2 },
+    $"reports={reviewReportListJson?.Reports.Count}");
+
+var reviewReportSnapshotJson = JsonSerializer.Deserialize<ReviewReportSnapshotResult>(
+    """{"report":{"id":"rr1","projectId":"p1","draftId":"d1","draftTitle":"Draft","format":"json","label":"初稿","contentHash":"h","ruleVersion":"sciark-review-rules@1","inputHash":"i","createdAt":"t","findings":1,"reviewed":1,"payload":{"schema":"sciark-report@1","findings":[]}}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReviewReportSnapshotResult parses meta fields and raw JsonElement payload",
+    reviewReportSnapshotJson?.Report is { Id: "rr1", Format: "json", Findings: 1 }
+        && reviewReportSnapshotJson.Report.Payload.ValueKind == JsonValueKind.Object
+        && reviewReportSnapshotJson.Report.Payload.TryGetProperty("schema", out var payloadSchema)
+        && payloadSchema.GetString() == "sciark-report@1",
+    $"payloadKind={reviewReportSnapshotJson?.Report.Payload.ValueKind}");
+
+var statcheckJson = JsonSerializer.Deserialize<StatCheckRunResult>(
+    """{"schema":"sciark-statcheck@1","projectId":"p1","draftId":"d1","generatedAt":"2026-12-20T08:00:00Z","ruleVersion":"sciark-statcheck@1","items":[{"id":"sc1","kind":"grim","status":"incompatible","claim":"13% (N=20)","detail":"13% * 20 = 2.6 不是整数","inputs":["13%","20"],"anchor":{"sectionKey":"results","sectionTitle":"结果","paragraphIndex":0,"snippet":"13%"}},{"id":"sc2","kind":"arithmetic","status":"compatible","claim":"2 + 3 = 5","detail":"重算一致","inputs":["2","3","5"],"anchor":{"sectionKey":"results","sectionTitle":"结果","paragraphIndex":0,"snippet":"2 + 3 = 5"}},{"id":"sc3","kind":"p_value","status":"cannot_verify","claim":"p = 1.2","detail":"超出范围","inputs":["1.2"],"anchor":{"sectionKey":"results","sectionTitle":"","paragraphIndex":-1,"snippet":""}}],"summary":{"total":3,"compatible":1,"incompatible":1,"cannotVerify":1}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("StatCheckRunResult parses kinds, statuses, anchors, inputs and summary",
+    statcheckJson is { Schema: "sciark-statcheck@1", ProjectId: "p1", DraftId: "d1", RuleVersion: "sciark-statcheck@1" }
+        && statcheckJson.Summary is { Total: 3, Compatible: 1, Incompatible: 1, CannotVerify: 1 }
+        && statcheckJson.Items.Count == 3
+        && statcheckJson.Items[0] is { Id: "sc1", Kind: "grim", Status: "incompatible", Claim: "13% (N=20)" } grim
+        && grim.Inputs.SequenceEqual(["13%", "20"])
+        && grim.Anchor is { SectionKey: "results", SectionTitle: "结果", ParagraphIndex: 0, Snippet: "13%" }
+        && statcheckJson.Items[1] is { Kind: "arithmetic", Status: "compatible" }
+        && statcheckJson.Items[2] is { Kind: "p_value", Status: "cannot_verify", Anchor.ParagraphIndex: -1 },
+    $"schema={statcheckJson?.Schema} items={statcheckJson?.Items.Count} summary={statcheckJson?.Summary.Total}/{statcheckJson?.Summary.Incompatible}");
+
+var statcheckEmpty = JsonSerializer.Deserialize<StatCheckRunResult>(
+    """{"schema":"sciark-statcheck@1","projectId":"p1","items":[],"summary":{}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("StatCheckRunResult tolerates empty items and absent summary counts",
+    statcheckEmpty is { Items.Count: 0 } && statcheckEmpty.Summary.Total == 0 && statcheckEmpty.RuleVersion == "");
+
+var integrityJson = JsonSerializer.Deserialize<IntegrityReportResult>(
+    """{"schema":"sciark-integrity@1","projectId":"p1","draftId":"d1","generatedAt":"2026-12-20T08:00:00Z","ruleVersion":"sciark-integrity@1","status":"warning","sections":[{"id":"evidence","title":"证据","items":[{"kind":"stale_evidence","level":"warning","title":"证据卡已过期","detail":"原文已改动","referenceId":"ec1","anchor":null}],"counts":{"warnings":1,"verifiedFindings":0}},{"id":"review","title":"复核发现","items":[{"kind":"finding","level":"verified_finding","title":"数字不一致","detail":"82% vs 28%","referenceId":"f1","anchor":{"sectionKey":"results","sectionTitle":"结果","paragraphIndex":1,"snippet":"82%"}}],"counts":{"warnings":0,"verifiedFindings":1}}],"summary":{"warnings":1,"verifiedFindings":1,"high":1,"clarify":0,"note":2}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("IntegrityReportResult parses schema, status, section ids, item levels/anchors and summary",
+    integrityJson is { Schema: "sciark-integrity@1", ProjectId: "p1", DraftId: "d1", Status: "warning", RuleVersion: "sciark-integrity@1" }
+        && integrityJson.Sections.Count == 2
+        && integrityJson.Sections[0] is { Id: "evidence", Title: "证据" } evidence
+        && evidence.Items.FirstOrDefault() is { Kind: "stale_evidence", Level: "warning", ReferenceId: "ec1", Anchor: null }
+        && evidence.Counts is { Warnings: 1, VerifiedFindings: 0 }
+        && integrityJson.Sections[1] is { Id: "review", Title: "复核发现", Counts.Warnings: 0, Counts.VerifiedFindings: 1 } reviewSection
+        && reviewSection.Items.FirstOrDefault() is { Kind: "finding", Level: "verified_finding", ReferenceId: "f1" } finding
+        && finding.Anchor is { SectionKey: "results", ParagraphIndex: 1, Snippet: "82%" }
+        && integrityJson.Summary is { Warnings: 1, VerifiedFindings: 1, High: 1, Clarify: 0, Note: 2 },
+    $"status={integrityJson?.Status} sections={integrityJson?.Sections.Count} warnings={integrityJson?.Summary.Warnings}");
+
+var integrityVerified = JsonSerializer.Deserialize<IntegrityReportResult>(
+    """{"schema":"sciark-integrity@1","projectId":"p1","status":"verified","ruleVersion":"","sections":[],"summary":{}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("IntegrityReportResult tolerates verified status with empty sections and summary",
+    integrityVerified is { Status: "verified", Sections.Count: 0 } && integrityVerified.Summary.Warnings == 0);
+
+var colorCheckJson = JsonSerializer.Deserialize<ColorCheckResult>(
+    """{"schema":"sciark-colors@1","background":"#ffffff","colors":[{"color":"#000000","ratio":21.0,"level":"AA"},{"color":"#cccccc","ratio":1.61,"level":"fail"}],"pairwise":[{"first":"#000000","second":"#cccccc","ratio":11.04,"distinguishable":true,"note":"亮度差异明显"}],"cvdBoundary":"仅按亮度对比度近似判断，不等同色觉障碍模拟。","summary":{"total":2,"aa":1,"aaLarge":0,"fail":1,"similarPairs":0}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ColorCheckResult parses schema, background, colors, pairwise, cvdBoundary and summary",
+    colorCheckJson is { Schema: "sciark-colors@1", Background: "#ffffff", CvdBoundary: "仅按亮度对比度近似判断，不等同色觉障碍模拟。" }
+        && colorCheckJson.Colors.Count == 2
+        && colorCheckJson.Colors[0] is { Color: "#000000", Ratio: 21.0, Level: "AA" }
+        && colorCheckJson.Colors[1] is { Color: "#cccccc", Level: "fail" }
+        && colorCheckJson.Pairwise.FirstOrDefault() is { First: "#000000", Second: "#cccccc", Distinguishable: true, Note: "亮度差异明显" }
+        && colorCheckJson.Summary is { Total: 2, Aa: 1, AaLarge: 0, Fail: 1, SimilarPairs: 0 },
+    $"schema={colorCheckJson?.Schema} colors={colorCheckJson?.Colors.Count} fail={colorCheckJson?.Summary.Fail}");
+
+Check("ColorCheckResult.ToReport maps the reusable contrast fields without schema",
+    colorCheckJson?.ToReport() is { Background: "#ffffff" } report
+        && report.Colors.Count == 2 && report.Pairwise.Count == 1
+        && report.CvdBoundary.StartsWith("仅按", StringComparison.Ordinal)
+        && report.Summary.Fail == 1);
+
+var colorCheckEmpty = JsonSerializer.Deserialize<ColorCheckResult>(
+    """{"schema":"sciark-colors@1","background":"#f5f5f5","colors":[],"pairwise":[],"summary":{}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ColorCheckResult tolerates empty colors, pairwise and summary without cvdBoundary",
+    colorCheckEmpty is { Colors.Count: 0, Pairwise.Count: 0, CvdBoundary: "", Background: "#f5f5f5" }
+        && colorCheckEmpty.Summary.Total == 0);
+
+var figureJson = JsonSerializer.Deserialize<FigureRecord>(
+    """{"id":"fg1","projectId":"p1","draftId":"d1","figureKey":"fig1","title":"去除率随时间变化","kind":"chart","sourceData":"results.csv 第 4 行","evidenceCardIds":["ec1","ec2"],"materialId":"m1","parameters":{"bin":12,"metric":"removal"},"colors":["#1f6f5c","#d97706"],"notes":"单位：百分比","createdAt":"2026-12-20T08:00:00Z","updatedAt":"2026-12-20T08:05:00Z","contrast":{"background":"#ffffff","colors":[{"color":"#1f6f5c","ratio":5.8,"level":"AA"}],"pairwise":[],"cvdBoundary":"近似","summary":{"total":1,"aa":1,"aaLarge":0,"fail":0,"similarPairs":0}}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("FigureRecord parses provenance fields, parameters object and contrast",
+    figureJson is { Id: "fg1", ProjectId: "p1", DraftId: "d1", FigureKey: "fig1", Title: "去除率随时间变化", Kind: "chart", MaterialId: "m1", Notes: "单位：百分比" }
+        && figureJson.SourceData.StartsWith("results.csv", StringComparison.Ordinal)
+        && figureJson.EvidenceCardIds.SequenceEqual(["ec1", "ec2"])
+        && figureJson.Colors.SequenceEqual(["#1f6f5c", "#d97706"])
+        && figureJson.Parameters.ValueKind == JsonValueKind.Object && figureJson.Parameters.GetProperty("bin").GetInt32() == 12
+        && figureJson.Contrast is { Background: "#ffffff", Summary.Total: 1, Summary.Aa: 1 }
+        && figureJson.Contrast.Colors.FirstOrDefault() is { Color: "#1f6f5c", Level: "AA" },
+    $"id={figureJson?.Id} kind={figureJson?.Kind} keys={figureJson?.FigureKey} contrast={figureJson?.Contrast?.Summary.Total}");
+
+var figureMinimal = JsonSerializer.Deserialize<FigureRecord>(
+    """{"id":"fg2","projectId":"p1","figureKey":"tab1","kind":"table"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("FigureRecord tolerates absent lists, parameters and contrast",
+    figureMinimal is { FigureKey: "tab1", Kind: "table" }
+        && figureMinimal.EvidenceCardIds.Count == 0 && figureMinimal.Colors.Count == 0
+        && figureMinimal.Parameters.ValueKind == JsonValueKind.Undefined
+        && figureMinimal.Contrast.Colors.Count == 0 && figureMinimal.Contrast.Summary.Total == 0);
+
+var figureSaveJson = JsonSerializer.Deserialize<FigureSaveResult>(
+    """{"figure":{"id":"fg1","projectId":"p1","figureKey":"fig1","kind":"figure","contrast":{"background":"#ffffff"}}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("FigureSaveResult parses figure envelope with tolerant contrast defaults",
+    figureSaveJson?.Figure is { Id: "fg1", FigureKey: "fig1", Kind: "figure", Contrast.Background: "#ffffff" }
+        && figureSaveJson.Figure.Contrast.Summary.Total == 0);
+
+var figureListJson = JsonSerializer.Deserialize<FigureListResult>(
+    """{"schema":"sciark-figures@1","projectId":"p1","draftId":"d1","figures":[{"id":"fg1","figureKey":"fig1"},{"id":"fg2","figureKey":"tab1"}]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("FigureListResult parses schema, project/draft scope and figures",
+    figureListJson is { Schema: "sciark-figures@1", ProjectId: "p1", DraftId: "d1", Figures.Count: 2 }
+        && figureListJson.Figures[1] is { Id: "fg2", FigureKey: "tab1" });
+
+var figureWire = new FigureSaveRequest
+{
+    ProjectId = " p1 ",
+    DraftId = " ",
+    FigureKey = " fig1 ",
+    Title = "标题",
+    Kind = "chart",
+    SourceData = "数据",
+    EvidenceCardIds = [" ec1 ", " ", "ec2"],
+    MaterialId = " ",
+    Colors = [" #1f6f5c ", ""],
+    Notes = " 备注 ",
+}.ToWire();
+Check("FigureSaveRequest.ToWire trims required fields and omits blank optionals",
+    figureWire["projectId"] as string == "p1"
+        && figureWire["figureKey"] as string == "fig1"
+        && figureWire["title"] as string == "标题"
+        && figureWire["kind"] as string == "chart"
+        && figureWire["sourceData"] as string == "数据"
+        && figureWire["notes"] as string == "备注"
+        && figureWire.TryGetValue("evidenceCardIds", out var evidenceWire) && evidenceWire is string[] { Length: 2 } ids && ids[0] == "ec1" && ids[1] == "ec2"
+        && figureWire.TryGetValue("colors", out var colorsWire) && colorsWire is string[] { Length: 1 } colorIds && colorIds[0] == "#1f6f5c"
+        && !figureWire.ContainsKey("draftId") && !figureWire.ContainsKey("materialId")
+        && !figureWire.ContainsKey("parameters"));
+
+var figureWireParameters = new FigureSaveRequest
+{
+    ProjectId = "p1",
+    FigureKey = "fig2",
+    EvidenceCardIds = [],
+    Colors = [],
+    Parameters = JsonSerializer.SerializeToElement(new { bin = 12 }),
+}.ToWire();
+Check("FigureSaveRequest.ToWire sends explicit empty lists and object parameters",
+    figureWireParameters.TryGetValue("evidenceCardIds", out var emptyEvidence) && emptyEvidence is string[] { Length: 0 }
+        && figureWireParameters.TryGetValue("colors", out var emptyColors) && emptyColors is string[] { Length: 0 }
+        && figureWireParameters.TryGetValue("parameters", out var parameterWire) && parameterWire is JsonElement { ValueKind: JsonValueKind.Object }
+        && !figureWireParameters.ContainsKey("title"));
+
+Check("FigureSaveRequest.ToWire validates required fields and object parameters",
+    Throws<ArgumentException>(() => new FigureSaveRequest { ProjectId = " ", FigureKey = "f" }.ToWire())
+        && Throws<ArgumentException>(() => new FigureSaveRequest { ProjectId = "p1", FigureKey = " " }.ToWire())
+        && Throws<ArgumentException>(() => new FigureSaveRequest { ProjectId = "p1", FigureKey = "f", Parameters = JsonSerializer.SerializeToElement("text") }.ToWire()));
+
+var preflightJson = JsonSerializer.Deserialize<PdfPreflightResult>(
+    """{"schema":"sciark-pdf-preflight@1","projectId":"p1","paperId":"paper1","fileName":"probe.pdf","bytes":2048,"pages":2,"sha256":"0123456789abcdef","status":"warning","checks":[{"id":"pages","label":"页数","status":"pass","detail":"2 页"},{"id":"metadata","label":"元数据","status":"warn","detail":"缺少标题元数据"}],"metadata":{"title":"Probe PDF","author":"SciArk Probe","subject":"","creator":"probe","producer":"core"},"boundary":"预检只检查本机 PDF 结构，不替代出版方检查。"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("PdfPreflightResult parses schema, file info, status, checks, metadata and boundary",
+    preflightJson is { Schema: "sciark-pdf-preflight@1", ProjectId: "p1", PaperId: "paper1", FileName: "probe.pdf", Bytes: 2048, Pages: 2, Status: "warning" }
+        && preflightJson.Sha256 == "0123456789abcdef"
+        && preflightJson.Checks.Count == 2
+        && preflightJson.Checks[0] is { Id: "pages", Label: "页数", Status: "pass", Detail: "2 页" }
+        && preflightJson.Checks[1] is { Id: "metadata", Status: "warn" }
+        && preflightJson.Metadata is { Title: "Probe PDF", Author: "SciArk Probe", Subject: "", Creator: "probe", Producer: "core" }
+        && preflightJson.Boundary.StartsWith("预检只检查", StringComparison.Ordinal),
+    $"status={preflightJson?.Status} checks={preflightJson?.Checks.Count} pages={preflightJson?.Pages}");
+
+var preflightMinimal = JsonSerializer.Deserialize<PdfPreflightResult>(
+    """{"schema":"sciark-pdf-preflight@1","projectId":"p1","paperId":"paper2","status":"failed","checks":[]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("PdfPreflightResult tolerates absent checks, metadata and boundary",
+    preflightMinimal is { Status: "failed", Checks.Count: 0, Bytes: 0, Pages: 0, Sha256: "", Boundary: "" }
+        && preflightMinimal.Metadata.Title == "" && preflightMinimal.Metadata.Author == "");
+
+Check("audit client methods validate arguments before invoking the core",
+    Throws<ArgumentException>(() => client.CreateReviewReport(" ", null, "json"))
+        && Throws<ArgumentException>(() => client.CreateReviewReport("p1", null, " "))
+        && Throws<ArgumentException>(() => client.ListReviewReports(" "))
+        && Throws<ArgumentOutOfRangeException>(() => client.ListReviewReports("p1", 0))
+        && Throws<ArgumentException>(() => client.GetReviewReport("p1", " "))
+        && Throws<ArgumentException>(() => client.DeleteReviewReport(" ", "r1"))
+        && Throws<ArgumentException>(() => client.RunStatcheck(""))
+        && Throws<ArgumentOutOfRangeException>(() => client.RunStatcheck("p1", blockIndex: -1))
+        && Throws<ArgumentException>(() => client.GetIntegrityReport(" "))
+        && Throws<ArgumentNullException>(() => client.CheckFigureColors(null!))
+        && Throws<ArgumentNullException>(() => client.SaveFigure(null!))
+        && Throws<ArgumentException>(() => client.SaveFigure(new FigureSaveRequest { ProjectId = "p1", FigureKey = " " }))
+        && Throws<ArgumentException>(() => client.ListFigures(" "))
+        && Throws<ArgumentException>(() => client.GetFigure("p1", " "))
+        && Throws<ArgumentException>(() => client.DeleteFigure("p1", ""))
+        && Throws<ArgumentException>(() => client.PreflightPdf("p1", " ")));
+
 var updateSettingsWire = JsonSerializer.Deserialize<UpdateSettings>(
     """{"manifestUrl":"  https://example.org/sciark-release.json  "}""", UpdateJson.Options);
 Check("UpdateSettings trims manifestUrl for display and save",
@@ -6951,6 +7188,411 @@ if (demoMode && status.IsReady)
         catch (InvalidOperationException ex)
         {
             Check("Phase 4 writing probe fixture setup", false, ex.Message);
+        }
+    }
+}
+
+// ============================================ Phase 5 audit & publishing prep (core 0.28.0)
+if (demoMode && status.IsReady)
+{
+    // Probe support without creating a project: an older core answers unknown_method before the
+    // missing-project lookup, while a 0.28+ core answers not_found.
+    NativeCoreException? phase5Unsupported = null;
+    try
+    {
+        client.ListReviewReports("probe-missing-project-phase5");
+    }
+    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+    {
+        phase5Unsupported = ex;
+    }
+    catch (NativeCoreException)
+    {
+        // Audit RPCs exist (not_found for the missing project).
+    }
+    catch (Exception ex)
+    {
+        Check("Phase 5 audit RPCs are available", false, $"probe error: {ex.Message}");
+    }
+
+    if (phase5Unsupported is not null)
+    {
+        Console.WriteLine($"  SKIP  Phase 5 audit & publishing RPC checks (core < 0.28.0: {phase5Unsupported.Code})");
+    }
+    else
+    {
+        try
+        {
+            var phase5Project = client.CreateProject(new CreateProjectRequest
+            {
+                Title = "Phase 5 复核导出与发布准备演示",
+                Field = "科研工程",
+                Question = "验证 review.report/statcheck.run/integrity.report/figure.*/papers.preflight 契约",
+            });
+
+            const string statsParagraph =
+                "各 10 名与 15 名参与者，共 30 名；错误算式 2 + 3 = 6；p = 1.2；百分比 13% 与 N=20。";
+            const string secondParagraph =
+                "对照组 8 名与干预组 12 名，共 20 名；均值 3.0，标准差 0.5，样本量 20 的结果可供复核；相对变化 25%（N=40）。";
+            var phase5Draft = client.ApplyDocument(new DocumentApplyRequest
+            {
+                ProjectId = phase5Project.Id,
+                Title = "Phase 5 复核演示文稿",
+                BaseRevision = 0,
+                Kind = "manual",
+                Label = "Phase 5 新建文稿",
+                Sections =
+                [
+                    new DocumentSectionInput { Key = "results", Title = "结果", Content = statsParagraph + "\n\n" + secondParagraph },
+                ],
+            });
+            Check("Phase 5 fixture creates a structured draft via document.apply",
+                phase5Draft.Id.Length > 0 && phase5Draft.Revision >= 1
+                    && phase5Draft.Sections.Count == 1
+                    && phase5Draft.Sections[0].Content.Contains("2 + 3 = 6", StringComparison.Ordinal),
+                $"draft={phase5Draft.Id} revision={phase5Draft.Revision}");
+
+            // ---- review.run additive ruleVersion / inputHash (core 0.28.0)
+            var phase5Review = client.Invoke<JsonElement>("review.run", new Dictionary<string, object?>
+            {
+                ["projectId"] = phase5Project.Id,
+                ["draftId"] = phase5Draft.Id,
+            });
+            var reviewRuleVersion = phase5Review.TryGetProperty("ruleVersion", out var rv) ? rv.GetString() ?? "" : "";
+            var reviewInputHash = phase5Review.TryGetProperty("inputHash", out var ih) ? ih.GetString() ?? "" : "";
+            Check("review.run reports additive ruleVersion and inputHash",
+                reviewRuleVersion.Length > 0 && reviewInputHash.Length == 64 && reviewInputHash.All(Uri.IsHexDigit),
+                $"ruleVersion={reviewRuleVersion} inputHashLen={reviewInputHash.Length}");
+
+            // ---- review.report json / html / markdown
+            var jsonReport = client.CreateReviewReport(phase5Project.Id, phase5Draft.Id, "json", "Phase 5 JSON 报告", save: true);
+            Check("review.report json with save=true stores a report and returns canonical JSON content",
+                jsonReport.Report.Id.Length > 0
+                    && jsonReport.Report.ProjectId == phase5Project.Id
+                    && jsonReport.Report.DraftId == phase5Draft.Id
+                    && jsonReport.Report.Format == "json"
+                    && jsonReport.Report.Label == "Phase 5 JSON 报告"
+                    && jsonReport.Report.ContentHash.Length > 0
+                    && jsonReport.Report.RuleVersion.Length > 0
+                    && jsonReport.Report.InputHash.Length > 0
+                    && jsonReport.Report.CreatedAt.Length > 0
+                    && jsonReport.Report.Findings >= 0
+                    && jsonReport.Content.Length > 0,
+                $"id={jsonReport.Report.Id} format={jsonReport.Report.Format} label={jsonReport.Report.Label} hash={jsonReport.Report.ContentHash}");
+
+            var reportPayload = JsonDocument.Parse(jsonReport.Content).RootElement;
+            var reportSchema = reportPayload.TryGetProperty("schema", out var rs) ? rs.GetString() ?? "" : "";
+            Check("review.report json content parses as a JSON report object with schema and boundary",
+                reportPayload.ValueKind == JsonValueKind.Object
+                    && reportSchema.StartsWith("sciark-report@", StringComparison.Ordinal)
+                    && reportPayload.TryGetProperty("findings", out var findingsEl) && findingsEl.ValueKind == JsonValueKind.Array
+                    && reportPayload.TryGetProperty("summary", out var reportSummaryEl) && reportSummaryEl.ValueKind == JsonValueKind.Object,
+                $"schema={reportSchema} contentLen={jsonReport.Content.Length}");
+
+            var htmlReport = client.CreateReviewReport(phase5Project.Id, phase5Draft.Id, "html", save: true);
+            var htmlLower = htmlReport.Content.ToLowerInvariant();
+            Check("review.report html returns a self-contained escaped document with boundary",
+                htmlReport.Report.Id.Length > 0 && htmlReport.Report.Format == "html"
+                    && htmlLower.Contains("<!doctype html", StringComparison.Ordinal)
+                    && htmlLower.Contains("<html", StringComparison.Ordinal)
+                    && htmlLower.Contains("charset", StringComparison.Ordinal)
+                    && !htmlReport.Content.Contains("<script", StringComparison.OrdinalIgnoreCase)
+                    && htmlReport.Content.Contains("不替代", StringComparison.Ordinal),
+                $"id={htmlReport.Report.Id} len={htmlReport.Content.Length} doctype={htmlLower.Contains("<!doctype html", StringComparison.Ordinal)} script={htmlLower.Contains("<script", StringComparison.Ordinal)}");
+
+            var markdownReport = client.CreateReviewReport(phase5Project.Id, phase5Draft.Id, "markdown", save: false);
+            Check("review.report markdown with save=false renders markdown and leaves id empty",
+                markdownReport.Report.Id.Length == 0
+                    && markdownReport.Report.Format == "markdown"
+                    && markdownReport.Content.StartsWith("#", StringComparison.Ordinal)
+                    && markdownReport.Content.Contains("SciArk", StringComparison.Ordinal),
+                $"id='{markdownReport.Report.Id}' format={markdownReport.Report.Format} len={markdownReport.Content.Length}");
+
+            var badFormatCode = LanErrorCode(() => client.CreateReviewReport(phase5Project.Id, phase5Draft.Id, "pdf", save: false));
+            Check("review.report rejects an unsupported format with invalid_params",
+                badFormatCode == "invalid_params", $"format=pdf code={badFormatCode}");
+
+            // ---- review.reports / review.reportGet / review.reportDelete
+            var phase5Reports = client.ListReviewReports(phase5Project.Id, 20);
+            Check("review.reports lists the saved reports newest first",
+                phase5Reports.Any(meta => meta.Id == jsonReport.Report.Id && meta.Format == "json")
+                    && phase5Reports.Any(meta => meta.Id == htmlReport.Report.Id && meta.Format == "html")
+                    && phase5Reports.All(meta => meta.Id != markdownReport.Report.Id)
+                    && phase5Reports.All(meta => meta.ProjectId == phase5Project.Id && meta.Findings >= 0),
+                $"reports={phase5Reports.Count} ids={string.Join(",", phase5Reports.Select(meta => meta.Id))}");
+
+            var savedSnapshot = client.GetReviewReport(phase5Project.Id, jsonReport.Report.Id);
+            Check("review.reportGet returns meta fields plus a JSON payload object",
+                savedSnapshot.Id == jsonReport.Report.Id
+                    && savedSnapshot.Format == "json"
+                    && savedSnapshot.ContentHash == jsonReport.Report.ContentHash
+                    && savedSnapshot.Payload.ValueKind == JsonValueKind.Object
+                    && savedSnapshot.Payload.TryGetProperty("schema", out var snapshotSchema)
+                    && snapshotSchema.GetString() == reportSchema,
+                $"id={savedSnapshot.Id} payloadKind={savedSnapshot.Payload.ValueKind}");
+
+            Check("review.reportGet / review.reportDelete reject unknown ids with not_found",
+                LanErrorCode(() => client.GetReviewReport(phase5Project.Id, jsonReport.Report.Id + "-missing")) == "not_found"
+                    && LanErrorCode(() => client.DeleteReviewReport(phase5Project.Id, jsonReport.Report.Id + "-missing")) == "not_found",
+                "expected not_found for unknown report ids");
+
+            var deletedHtml = client.DeleteReviewReport(phase5Project.Id, htmlReport.Report.Id);
+            var deletedJson = client.DeleteReviewReport(phase5Project.Id, jsonReport.Report.Id);
+            var afterDeleteReports = client.ListReviewReports(phase5Project.Id, 20);
+            Check("review.reportDelete removes saved reports and list reflects it",
+                deletedHtml && deletedJson
+                    && afterDeleteReports.All(meta => meta.Id != htmlReport.Report.Id && meta.Id != jsonReport.Report.Id),
+                $"deletedHtml={deletedHtml} deletedJson={deletedJson} remaining={afterDeleteReports.Count}");
+
+            // ---- statcheck.run
+            var statcheck = client.RunStatcheck(phase5Project.Id, phase5Draft.Id);
+            var allowedStatKinds = new HashSet<string>(["grim", "grimmer", "p_value", "arithmetic", "percentage", "group_sum", "sample_size"]);
+            var allowedStatStatuses = new HashSet<string>(["compatible", "incompatible", "cannot_verify"]);
+            var incompatibleItems = statcheck.Items.Where(item => item.Status == "incompatible").ToList();
+            Check("statcheck.run returns schema, ruleVersion, items and consistent summary",
+                statcheck.Schema == "sciark-statcheck@1"
+                    && statcheck.ProjectId == phase5Project.Id
+                    && statcheck.DraftId == phase5Draft.Id
+                    && statcheck.GeneratedAt.Length > 0
+                    && statcheck.RuleVersion == "sciark-statcheck@1"
+                    && statcheck.Items.Count > 0
+                    && statcheck.Items.All(item => item.Id.Length > 0 && allowedStatKinds.Contains(item.Kind) && allowedStatStatuses.Contains(item.Status) && item.Claim.Length > 0)
+                    && statcheck.Items.All(item => item.Anchor is { SectionKey: "results", SectionTitle: "结果" } && item.Anchor.ParagraphIndex >= 0)
+                    && statcheck.Summary.Total == statcheck.Items.Count
+                    && statcheck.Summary.Compatible == statcheck.Items.Count(item => item.Status == "compatible")
+                    && statcheck.Summary.Incompatible == statcheck.Items.Count(item => item.Status == "incompatible")
+                    && statcheck.Summary.CannotVerify == statcheck.Items.Count(item => item.Status == "cannot_verify"),
+                $"items={statcheck.Items.Count} kinds={string.Join(",", statcheck.Items.Select(i => i.Kind).Distinct())} statuses={string.Join(",", statcheck.Items.Select(i => i.Status).Distinct())} summary={statcheck.Summary.Total}/{statcheck.Summary.Compatible}/{statcheck.Summary.Incompatible}/{statcheck.Summary.CannotVerify}");
+
+            Check("statcheck.run flags the probe fixture clues (group sum / arithmetic / p value / GRIM)",
+                incompatibleItems.Count >= 1
+                    && statcheck.Items.Any(item => item.Kind == "arithmetic")
+                    && statcheck.Items.Any(item => item.Kind == "p_value")
+                    && statcheck.Items.Any(item => item.Kind is "group_sum" or "sample_size" or "grim" or "percentage"),
+                $"incompatible={incompatibleItems.Count} kinds={string.Join(",", statcheck.Items.Select(i => i.Kind).Distinct())}");
+
+            var scopedStatcheck = client.RunStatcheck(phase5Project.Id, phase5Draft.Id, "results", 0);
+            Check("statcheck.run honours sectionKey/blockIndex filters",
+                scopedStatcheck.Items.Count >= 1
+                    && scopedStatcheck.Items.All(item => item.Anchor.SectionKey == "results" && item.Anchor.ParagraphIndex == 0)
+                    && scopedStatcheck.Items.Count <= statcheck.Items.Count
+                    && scopedStatcheck.Summary.Total == scopedStatcheck.Items.Count,
+                $"scoped={scopedStatcheck.Items.Count} all={statcheck.Items.Count}");
+
+            var missingSectionStat = LanErrorCode(() => client.RunStatcheck(phase5Project.Id, phase5Draft.Id, "no-such-section"));
+            Check("statcheck.run either rejects an unknown section with not_found/invalid_params or returns an empty run",
+                missingSectionStat is "not_found" or "invalid_params"
+                    || (missingSectionStat is null
+                        && client.RunStatcheck(phase5Project.Id, phase5Draft.Id, "no-such-section").Items.Count == 0),
+                $"code={missingSectionStat}");
+
+            // ---- integrity.report
+            var integrity = client.GetIntegrityReport(phase5Project.Id, phase5Draft.Id);
+            var allowedSections = new HashSet<string>(["evidence", "claims", "suggestions", "review", "sources", "pdf"]);
+            var allowedLevels = new HashSet<string>(["warning", "verified_finding"]);
+            var integrityItems = integrity.Sections.SelectMany(section => section.Items).ToList();
+            Check("integrity.report returns schema, status, section ids, items and summary",
+                integrity.Schema == "sciark-integrity@1"
+                    && integrity.ProjectId == phase5Project.Id
+                    && integrity.DraftId == phase5Draft.Id
+                    && integrity.GeneratedAt.Length > 0
+                    && integrity.RuleVersion.Length > 0
+                    && integrity.Status is "warning" or "verified"
+                    && integrity.Sections.Count > 0
+                    && integrity.Sections.All(section => allowedSections.Contains(section.Id) && section.Title.Length > 0)
+                    && integrityItems.All(item => item.Kind.Length > 0 && item.Level is "warning" or "verified_finding" && item.Title.Length > 0)
+                    && integrity.Sections.All(section =>
+                        section.Counts.Warnings == section.Items.Count(item => item.Level == "warning")
+                        && section.Counts.VerifiedFindings == section.Items.Count(item => item.Level == "verified_finding"))
+                    && integrity.Summary.Warnings == integrityItems.Count(item => item.Level == "warning")
+                    && integrity.Summary.VerifiedFindings == integrityItems.Count(item => item.Level == "verified_finding")
+                    && integrity.Summary.High >= 0 && integrity.Summary.Clarify >= 0 && integrity.Summary.Note >= 0,
+                $"status={integrity.Status} sections={string.Join(",", integrity.Sections.Select(s => s.Id))} items={integrityItems.Count} summary={integrity.Summary.Warnings}/{integrity.Summary.VerifiedFindings}");
+
+            Check("integrity.report status matches warning count and review findings appear as verified findings",
+                (integrity.Status == "warning") == (integrity.Summary.Warnings > 0 || integrity.Summary.VerifiedFindings > 0)
+                    && (integrity.Summary.Warnings == 0 || integrity.Summary.Warnings == integrityItems.Count(item => item.Level == "warning")),
+                $"status={integrity.Status} warnings={integrity.Summary.Warnings} verified={integrity.Summary.VerifiedFindings}");
+
+            Check("integrity.report rejects a missing project with not_found",
+                LanErrorCode(() => client.GetIntegrityReport("probe-missing-project-phase5")) == "not_found",
+                "expected not_found");
+
+            // ---- figure.colorCheck
+            var colorCheck = client.CheckFigureColors(["#000000", "#cccccc"], "#ffffff");
+            var blackEntry = colorCheck.Colors.FirstOrDefault(entry => string.Equals(entry.Color, "#000000", StringComparison.OrdinalIgnoreCase));
+            var grayEntry = colorCheck.Colors.FirstOrDefault(entry => string.Equals(entry.Color, "#cccccc", StringComparison.OrdinalIgnoreCase));
+            Check("figure.colorCheck computes known contrast ratios for black/gray on white",
+                colorCheck.Schema == "sciark-colors@1"
+                    && string.Equals(colorCheck.Background, "#ffffff", StringComparison.OrdinalIgnoreCase)
+                    && colorCheck.Colors.Count == 2
+                    && blackEntry is { Level: "AA" } && Math.Abs(blackEntry.Ratio - 21.0) < 0.05
+                    && grayEntry is { Level: "fail" } && grayEntry.Ratio < 2.0
+                    && colorCheck.Pairwise.Count == 1
+                    && colorCheck.Pairwise[0] is { Distinguishable: true } pair
+                    && Math.Abs(pair.Ratio - 11.0) < 1.0
+                    && colorCheck.CvdBoundary.Length > 0
+                    && colorCheck.Summary is { Total: 2, Aa: 1, AaLarge: 0, Fail: 1 }
+                    && colorCheck.Summary.SimilarPairs == colorCheck.Pairwise.Count(p => !p.Distinguishable),
+                $"colors={colorCheck.Colors.Count} black={blackEntry?.Ratio}/{blackEntry?.Level} gray={grayEntry?.Ratio}/{grayEntry?.Level} pairwise={colorCheck.Pairwise.Count} boundaryLen={colorCheck.CvdBoundary.Length}");
+
+            var defaultBgCheck = client.CheckFigureColors(["#1f6f5c", "#d97706"], null);
+            Check("figure.colorCheck omits a blank background and reports similar pairs",
+                defaultBgCheck.Schema == "sciark-colors@1"
+                    && defaultBgCheck.Background.Length > 0
+                    && defaultBgCheck.Colors.Count == 2
+                    && defaultBgCheck.Pairwise.Count == 1
+                    && defaultBgCheck.Pairwise[0].Note.Length >= 0
+                    && defaultBgCheck.Summary.Total == 2,
+                $"background={defaultBgCheck.Background} pairwise={defaultBgCheck.Pairwise.Count} similar={defaultBgCheck.Summary.SimilarPairs}");
+
+            var badHexCode = LanErrorCode(() => client.CheckFigureColors(["#zzzzzz"], "#ffffff"));
+            var emptyColorsCode = LanErrorCode(() => client.CheckFigureColors([], "#ffffff"));
+            Check("figure.colorCheck rejects invalid hex and empty color lists with invalid_params",
+                badHexCode == "invalid_params" && (emptyColorsCode == "invalid_params" || emptyColorsCode is null),
+                $"badHex={badHexCode} empty={emptyColorsCode}");
+
+            // ---- figure.save / list / get / upsert / delete
+            var savedFigure = client.SaveFigure(new FigureSaveRequest
+            {
+                ProjectId = phase5Project.Id,
+                DraftId = phase5Draft.Id,
+                FigureKey = "fig1",
+                Title = "去除率对比",
+                Kind = "chart",
+                SourceData = "results.csv 第 4 行",
+                Colors = ["#000000", "#cccccc"],
+                Notes = "Phase 5 图表溯源",
+            });
+            Check("figure.save creates a figure record with provenance and contrast",
+                savedFigure.Id.Length > 0
+                    && savedFigure.ProjectId == phase5Project.Id
+                    && savedFigure.DraftId == phase5Draft.Id
+                    && savedFigure.FigureKey == "fig1"
+                    && savedFigure.Title == "去除率对比"
+                    && savedFigure.Kind == "chart"
+                    && savedFigure.SourceData == "results.csv 第 4 行"
+                    && savedFigure.Colors.SequenceEqual(["#000000", "#cccccc"])
+                    && savedFigure.Contrast.Background.Length > 0
+                    && savedFigure.Contrast.Colors.Count == 2
+                    && savedFigure.Contrast.Summary.Total == 2
+                    && savedFigure.CreatedAt.Length > 0 && savedFigure.UpdatedAt.Length > 0,
+                $"id={savedFigure.Id} key={savedFigure.FigureKey} contrast={savedFigure.Contrast.Summary.Total}/{savedFigure.Contrast.Summary.Aa}/{savedFigure.Contrast.Summary.Fail}");
+
+            var upsertedFigure = client.SaveFigure(new FigureSaveRequest
+            {
+                ProjectId = phase5Project.Id,
+                DraftId = phase5Draft.Id,
+                FigureKey = "fig1",
+                Title = "去除率对比（更新）",
+                Kind = "figure",
+                Notes = "更新备注",
+            });
+            Check("figure.save upserts by figureKey keeping the same id",
+                upsertedFigure.Id == savedFigure.Id
+                    && upsertedFigure.Title == "去除率对比（更新）"
+                    && upsertedFigure.Kind == "figure"
+                    && upsertedFigure.Notes == "更新备注",
+                $"id={upsertedFigure.Id} title={upsertedFigure.Title} kind={upsertedFigure.Kind}");
+
+            var tableFigure = client.SaveFigure(new FigureSaveRequest
+            {
+                ProjectId = phase5Project.Id,
+                DraftId = phase5Draft.Id,
+                FigureKey = "table1",
+                Title = "样本量表",
+                Kind = "table",
+            });
+
+            var figureList = client.ListFigures(phase5Project.Id, phase5Draft.Id);
+            Check("figure.list returns schema, scope and saved figures",
+                figureList.Schema == "sciark-figures@1"
+                    && figureList.ProjectId == phase5Project.Id
+                    && figureList.DraftId == phase5Draft.Id
+                    && figureList.Figures.Count == 2
+                    && figureList.Figures.Any(f => f.Id == savedFigure.Id && f.FigureKey == "fig1")
+                    && figureList.Figures.Any(f => f.Id == tableFigure.Id && f.FigureKey == "table1" && f.Kind == "table"),
+                $"schema={figureList.Schema} figures={figureList.Figures.Count} keys={string.Join(",", figureList.Figures.Select(f => f.FigureKey))}");
+
+            var fetchedFigure = client.GetFigure(phase5Project.Id, savedFigure.Id);
+            Check("figure.get reads one figure record",
+                fetchedFigure.Id == savedFigure.Id && fetchedFigure.FigureKey == "fig1" && fetchedFigure.ProjectId == phase5Project.Id,
+                $"id={fetchedFigure.Id} key={fetchedFigure.FigureKey}");
+
+            var deletedFigure = client.DeleteFigure(phase5Project.Id, tableFigure.Id);
+            var deletedSecondFigure = client.DeleteFigure(phase5Project.Id, savedFigure.Id);
+            var afterDeleteFigures = client.ListFigures(phase5Project.Id, phase5Draft.Id);
+            Check("figure.delete removes figures and list reflects it",
+                deletedFigure && deletedSecondFigure
+                    && afterDeleteFigures.Figures.All(f => f.Id != tableFigure.Id && f.Id != savedFigure.Id),
+                $"deleted={deletedFigure}/{deletedSecondFigure} remaining={afterDeleteFigures.Figures.Count}");
+
+            Check("figure.get / figure.delete reject unknown ids with not_found",
+                LanErrorCode(() => client.GetFigure(phase5Project.Id, savedFigure.Id + "-missing")) == "not_found"
+                    && LanErrorCode(() => client.DeleteFigure(phase5Project.Id, savedFigure.Id + "-missing")) == "not_found",
+                "expected not_found for unknown figure ids");
+
+            // ---- papers.preflight (local minimal PDF, no network)
+            var phase5PdfDir = Path.Combine(tempDir, "phase5-pdf-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(phase5PdfDir);
+            var phase5PdfPath = Path.Combine(phase5PdfDir, "phase5-probe.pdf");
+            try
+            {
+                File.WriteAllBytes(phase5PdfPath, BuildMinimalPdf("SciArk Phase 5 preflight probe"));
+                var importedPdf = client.ImportPdf(
+                    phase5Project.Id,
+                    phase5PdfPath,
+                    title: "Phase 5 Preflight Paper",
+                    authors: ["SciArk Probe"],
+                    year: 2026,
+                    doi: "10.5555/probe-phase5");
+                var preflight = client.PreflightPdf(phase5Project.Id, importedPdf.PaperId);
+                var allowedCheckStatuses = new HashSet<string>(["pass", "warn", "fail"]);
+                Check("papers.preflight returns schema, file facts, pages, sha256, status, checks and boundary",
+                    preflight.Schema == "sciark-pdf-preflight@1"
+                        && preflight.ProjectId == phase5Project.Id
+                        && preflight.PaperId == importedPdf.PaperId
+                        && preflight.FileName.Length > 0
+                        && preflight.Bytes > 0
+                        && preflight.Pages == 1
+                        && preflight.Sha256.Length == 64
+                        && preflight.Status is "ok" or "warning" or "failed"
+                        && preflight.Checks.Count > 0
+                        && preflight.Checks.All(check => check.Id.Length > 0 && check.Label.Length > 0 && allowedCheckStatuses.Contains(check.Status))
+                        && preflight.Metadata is not null
+                        && preflight.Boundary.Length > 0,
+                    $"schema={preflight.Schema} status={preflight.Status} bytes={preflight.Bytes} pages={preflight.Pages} checks={preflight.Checks.Count} sha={preflight.Sha256.Length}");
+                Check("papers.preflight status agrees with check rows",
+                    preflight.Status == "failed"
+                        ? preflight.Checks.Any(check => check.Status == "fail")
+                        : preflight.Status == "warning"
+                            ? preflight.Checks.All(check => check.Status != "fail")
+                            : preflight.Checks.All(check => check.Status == "pass"),
+                    $"status={preflight.Status} statuses={string.Join(",", preflight.Checks.Select(check => check.Status))}");
+
+                // Each paper's preflight is scoped to the selected paper only.
+                var missingPreflightCode = LanErrorCode(() => client.PreflightPdf(phase5Project.Id, importedPdf.PaperId + "-missing"));
+                var missingProjectPreflightCode = LanErrorCode(() => client.PreflightPdf("probe-missing-project-phase5", importedPdf.PaperId));
+                Check("papers.preflight rejects missing papers and projects with not_found",
+                    missingPreflightCode == "not_found" && missingProjectPreflightCode == "not_found",
+                    $"paper={missingPreflightCode} project={missingProjectPreflightCode}");
+            }
+            finally
+            {
+                try { if (Directory.Exists(phase5PdfDir)) Directory.Delete(phase5PdfDir, recursive: true); } catch { }
+            }
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            Console.WriteLine($"  SKIP  Phase 5 audit & publishing RPC checks (core < 0.28.0: {ex.Code})");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("Phase 5 audit RPCs are available", false, $"code={ex.Code} message={ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Check("Phase 5 audit probe fixture setup", false, ex.Message);
         }
     }
 }

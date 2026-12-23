@@ -4830,6 +4830,7 @@ public sealed partial class ResearchDeskPage : Page
             _reviewBusy = false;
         }
         RenderReview();
+        await LoadReviewSupplementAsync(refreshStatcheck: true);
     }
 
     private async void OnReviewRunClick(object sender, RoutedEventArgs e)

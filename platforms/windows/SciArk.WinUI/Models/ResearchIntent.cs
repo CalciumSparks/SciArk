@@ -26,11 +26,18 @@ public static class ResearchIntent
         // Phase 4 (core 0.27.0): writing workbench shortcuts.
         new("写作诊断", "write"),
         new("双语对照", "write"),
+        // Phase 5 (core 0.28.0): review reports, statcheck, integrity, figure & PDF preflight.
+        new("统计一致性核查", "review"),
+        new("PDF 预检", "review"),
     ];
 
     private static readonly (string Target, string[] Keywords)[] Rules =
     [
-        ("review", ["复核", "核查", "审稿", "校对", "检查", "投稿前", "提交前"]),
+        ("review", [
+            "复核", "核查", "审稿", "校对", "检查", "投稿前", "提交前",
+            // Phase 5 (core 0.28.0): predictions, statcheck, integrity report and PDF preflight.
+            "预检", "GRIM", "GRIMMER", "统计核查", "完整性", "statcheck", "integrity",
+        ]),
         ("synthesize", [
             "综合", "断言", "论证", "证据矩阵", "矩阵", "裁决", "确认连接",
             // Phase 3 (core 0.26.0): deterministic recompute and research-map workbench.

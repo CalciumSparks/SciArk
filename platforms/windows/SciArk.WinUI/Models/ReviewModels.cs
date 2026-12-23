@@ -76,6 +76,9 @@ public sealed class ReviewResult
     [JsonPropertyName("checkedAt")] public string CheckedAt { get; set; } = string.Empty;
     [JsonPropertyName("summary")] public ReviewSummary Summary { get; set; } = new();
     [JsonPropertyName("findings")] public List<ReviewFinding> Findings { get; set; } = [];
+    // Core 0.28.0 additive fields; older cores omit them and the defaults apply.
+    [JsonPropertyName("ruleVersion")] public string RuleVersion { get; set; } = string.Empty;
+    [JsonPropertyName("inputHash")] public string InputHash { get; set; } = string.Empty;
 }
 
 public sealed class ReviewDecisionResult

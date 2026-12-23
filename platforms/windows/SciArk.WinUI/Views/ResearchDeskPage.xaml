@@ -1011,6 +1011,157 @@
                                     <StackPanel x:Name="ReviewFindingsPanel" Spacing="10" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- Phase 5 (core 0.28.0): saved review reports (JSON / HTML / Markdown) -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="复核报告导出与历史" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="把当前文稿的确定性复核结果导出为 JSON、HTML 审计报告或 Markdown。保存后可在本机历史中再次查看或删除；报告只汇总本机规则，不替代同行评审或出版方检查。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="ReviewReportLabelBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             MaxLength="200" PlaceholderText="报告标签（可选），例如：投稿前复核 v1" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="ReviewExportJsonButton" Content="导出 JSON 报告（保存）"
+                                                Click="OnReviewExportJsonClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="ReviewExportHtmlButton" Content="导出 HTML 审计报告（保存）"
+                                                Click="OnReviewExportHtmlClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button x:Name="ReviewExportMarkdownButton" Content="导出 Markdown 报告"
+                                                Click="OnReviewExportMarkdownClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button x:Name="ReviewReportRefreshButton" Content="刷新历史报告"
+                                                Click="OnReviewReportRefreshClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReviewReportNoticeText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource MossBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="ReviewReportErrorText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource EmberBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock Text="已保存的报告" Style="{StaticResource FormLabelTextStyle}" />
+                                    <StackPanel x:Name="ReviewReportsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 5 (core 0.28.0): deterministic local statcheck -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="统计一致性重算（本地）" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="本地规则检查分组样本量、百分比、算式、GRIM/GRIMMER 与 p 值边界；结果只分「相容 / 不相容 / 无法核验」，仅是线索不替代统计复核。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="ReviewStatcheckSectionBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="180" MaxLength="120" PlaceholderText="章节键（可选），如 results" />
+                                        <TextBox x:Name="ReviewStatcheckBlockBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="140" MaxLength="8" PlaceholderText="段落序号（可选）" />
+                                        <Button x:Name="ReviewStatcheckButton" Content="运行统计重算"
+                                                Click="OnReviewStatcheckClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="ReviewStatcheckCopyButton" Content="复制重算摘要"
+                                                Click="OnReviewStatcheckCopyClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReviewStatcheckSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ReviewStatcheckStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReviewStatcheckPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 5 (core 0.28.0): integrity report -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="完整性报告 Integrity Report" Style="{StaticResource SectionTitleTextStyle}" />
+                                            <TextBlock Text="汇总证据、断言、建议、复核发现、文献来源与 PDF 的本机规则状态。完整性报告是本机规则汇总，不替代同行评审或出版方检查。"
+                                                       Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" x:Name="ReviewIntegrityRefreshButton" Content="刷新完整性报告"
+                                                Click="OnReviewIntegrityRefreshClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Grid.Column="2" x:Name="ReviewIntegrityCopyButton" Content="复制 Integrity 摘要"
+                                                Click="OnReviewIntegrityCopyClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </Grid>
+                                    <TextBlock x:Name="ReviewIntegrityStatusText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ReviewIntegritySummaryText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ReviewIntegrityNoticeText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource MossBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <StackPanel x:Name="ReviewIntegrityPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 5 (core 0.28.0): figure provenance, color accessibility and PDF preflight -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="图表溯源与配色可访问性" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="记录每张图/表/图的来源数据、证据卡、材料与配色，并检查配色对比度；只记录在本机，不生成图片或修改正文。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock Text="配色检查（近似提示）" Style="{StaticResource FormLabelTextStyle}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="ReviewColorCheckBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="320" MaxLength="500" PlaceholderText="#1f6f5c, #d97706, #f5f5f5" />
+                                        <TextBox x:Name="ReviewColorBackgroundBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="140" MaxLength="20" PlaceholderText="背景色（可选）" />
+                                        <Button x:Name="ReviewColorCheckButton" Content="检查配色（近似提示）"
+                                                Click="OnReviewColorCheckClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReviewColorCheckStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReviewColorCheckPanel" Spacing="8" />
+                                    <TextBlock Text="保存图表溯源" Style="{StaticResource FormLabelTextStyle}" />
+                                    <Grid ColumnSpacing="8" RowSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="160" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="130" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBox Grid.Row="0" Grid.Column="0" x:Name="ReviewFigureKeyBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 MaxLength="120" PlaceholderText="图表键（必填），如 fig1" />
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="ReviewFigureTitleBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 MaxLength="300" PlaceholderText="图表标题（可选）" />
+                                        <ComboBox Grid.Row="0" Grid.Column="2" x:Name="ReviewFigureKindBox" Style="{StaticResource FieldComboBoxStyle}"
+                                                  SelectedIndex="0">
+                                            <ComboBoxItem Content="图 figure" Tag="figure" />
+                                            <ComboBoxItem Content="表 table" Tag="table" />
+                                            <ComboBoxItem Content="图表 chart" Tag="chart" />
+                                        </ComboBox>
+                                        <TextBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" x:Name="ReviewFigureSourceBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 MaxLength="1000" PlaceholderText="来源数据 / 文件 / 生成说明（可选）" />
+                                        <TextBox Grid.Row="2" Grid.Column="0" x:Name="ReviewFigureEvidenceBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 MaxLength="500" PlaceholderText="证据卡 ID，逗号分隔（可选）" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="ReviewFigureMaterialBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 MaxLength="120" PlaceholderText="材料 ID（可选）" />
+                                        <TextBox Grid.Row="2" Grid.Column="2" x:Name="ReviewFigureColorsBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 MaxLength="300" PlaceholderText="#1f6f5c, #d97706" />
+                                    </Grid>
+                                    <TextBox x:Name="ReviewFigureNotesBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             MaxLength="1000" PlaceholderText="备注（可选）：统计口径、单位、版本等" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="ReviewFigureSaveButton" Content="保存图表溯源"
+                                                Click="OnReviewFigureSaveClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReviewFigureStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReviewFiguresPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="PDF 预检" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="对课题中带本地 PDF 副本的文献做结构性预检（文件大小、页数、元数据与可解析性）。只在点击后本机检查，不联网。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ComboBox x:Name="ReviewPreflightPaperBox" Style="{StaticResource FieldComboBoxStyle}"
+                                                  Width="380" DisplayMemberPath="Label" PlaceholderText="选择带本地 PDF 的文献" />
+                                        <Button x:Name="ReviewPreflightButton" Content="运行 PDF 预检"
+                                                Click="OnReviewPreflightClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReviewPreflightStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReviewPreflightPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                     </StackPanel>
