@@ -19,12 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.AiTaskContracts
+import com.sciark.android.data.ArchiveLabels
 import com.sciark.android.data.AiUsageRules
 import com.sciark.android.data.CopilotRules
 import com.sciark.android.data.CopilotVerificationRules
 import com.sciark.android.data.RedactionRules
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.PrimaryActionButton
+import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
@@ -56,6 +58,8 @@ fun CopilotDialog(
     onContextChange: (String) -> Unit,
     onBackgroundChange: (String) -> Unit,
     onExplain: () -> Unit,
+    onExplainKindChange: (String) -> Unit = {},
+    onExplainReferenceNoteChange: (String) -> Unit = {},
     onConfirm: () -> Unit,
     onCancelConfirm: () -> Unit,
     onStop: () -> Unit,
@@ -105,11 +109,33 @@ fun CopilotDialog(
                         color = InkSoft,
                     )
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        "讲解类型",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Muted,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AiTaskContracts.EXPLAIN_KINDS.forEach { kind ->
+                            SelectChip(
+                                selected = state.explainKind == kind,
+                                label = ArchiveLabels.explainKindLabel(kind),
+                                onClick = { if (!busy) onExplainKindChange(kind) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = state.sentence,
                         onValueChange = onSentenceChange,
                         label = {
-                            Text("论文原句（${AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS}–${AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS} 字）")
+                            Text(
+                                if (state.explainKind == AiTaskContracts.EXPLAIN_KIND_SENTENCE) {
+                                    "论文原句（${AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS}–${AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS} 字）"
+                                } else {
+                                    "原文中的${ArchiveLabels.explainKindLabel(state.explainKind)}（${AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS}–${AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS} 字）"
+                                },
+                            )
                         },
                         placeholder = { Text("粘贴或输入卡住的那一句…") },
                         enabled = !busy,
@@ -134,6 +160,22 @@ fun CopilotDialog(
                         placeholder = { Text("例如：软件工程大一，会数组和循环，没学过线性代数") },
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = state.explainReferenceNote,
+                        onValueChange = onExplainReferenceNoteChange,
+                        label = { Text("参考笔记（可选，≤${AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS} 字，将随原句一起外发）") },
+                        placeholder = { Text("例如：先把术语按自己的理解写一句，让讲解贴近你的语境") },
+                        enabled = !busy,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "参考笔记会作为出站内容发送到外部模型（出站字数由内核核算）；留空则只发送原句、前后文与背景。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkFaint,
                     )
                 } else {
                     Text(
@@ -250,6 +292,8 @@ fun CopilotDialog(
                     Spacer(Modifier.height(6.dp))
                     if (state.stopped) {
                         TintedNote("已停止生成，未完成输出校验。以上为已接收的部分内容。", RustSoft, Rust)
+                    } else if (isExplain && state.explainRecordNote != null) {
+                        TintedNote(state.explainRecordNote, GoldSoft, InkSoft)
                     } else if (state.verifying) {
                         TintedNote("内容已生成，正在校验…", GoldSoft, InkSoft)
                     } else if (state.verification != null) {
@@ -339,7 +383,8 @@ private fun EgressConfirmDialog(
                 Text("出站文本范围（内核 ai.tasks.prepare 核算）", style = MaterialTheme.typography.labelMedium, color = Muted)
                 Text(
                     if (isExplain) {
-                        "出站总计 ${preview.egress.totalChars} 字符：原句 ${preview.question.length} 字 + 前后文与读者背景（由内核编入提示；不上传整篇论文）"
+                        "出站总计 ${preview.egress.totalChars} 字符：${ArchiveLabels.explainKindLabel(preview.egress.kind.ifBlank { "sentence" })} ${preview.question.length} 字 + 前后文与读者背景（由内核编入提示；不上传整篇论文）" +
+                            (if (preview.egress.referenceNoteChars > 0) " + 参考笔记 ${preview.egress.referenceNoteChars} 字" else "")
                     } else {
                         "出站总计 ${preview.egress.totalChars} 字符：问题 ${preview.question.length} 字 + 证据 ${preview.egress.evidenceCount} 条（证据正文合计 ${preview.egress.evidenceChars} 字符；含全文=${if (preview.egress.hasFulltext) "是" else "否"}；passage IDs ${preview.egress.passageIds.size} 个）"
                     },

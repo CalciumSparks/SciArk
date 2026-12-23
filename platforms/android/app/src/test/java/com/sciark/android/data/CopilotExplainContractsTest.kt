@@ -26,6 +26,70 @@ class CopilotExplainContractsTest {
     }
 
     @Test
+    fun explain_prepare_params_include_kind_and_reference_note_when_supplied() {
+        val params = CoreContract.copilotExplainPrepareParams(
+            sentence = " 设 d_k = 64，注意力权重按 sqrt(d_k) 缩放。 ",
+            context = "",
+            background = "",
+            researchQuestion = "缩放因子有何作用？",
+            kind = "formula",
+            referenceNote = "  我没看懂为什么是开根号  ",
+        )
+        val inputs = params["inputs"]!!.jsonObject
+        assertEquals("formula", inputs["kind"]!!.jsonPrimitive.content)
+        assertEquals("我没看懂为什么是开根号", inputs["referenceNote"]!!.jsonPrimitive.content)
+        assertEquals("设 d_k = 64，注意力权重按 sqrt(d_k) 缩放。", inputs["sentence"]!!.jsonPrimitive.content)
+
+        val defaulted = CoreContract.copilotExplainPrepareParams(
+            sentence = "一句原句内容",
+            context = "",
+            background = "",
+            researchQuestion = "",
+            kind = "unknown-kind",
+            referenceNote = "   ",
+        )
+        val defaultInputs = defaulted["inputs"]!!.jsonObject
+        assertEquals("sentence", defaultInputs["kind"]!!.jsonPrimitive.content)
+        assertFalse(defaultInputs.containsKey("referenceNote"))
+    }
+
+    @Test
+    fun explain_reference_note_truncates_to_contract_limit() {
+        val longNote = "笔".repeat(AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS + 50)
+        val params = CoreContract.copilotExplainPrepareParams(
+            sentence = "一句原句内容",
+            context = "",
+            background = "",
+            researchQuestion = "",
+            kind = "term",
+            referenceNote = longNote,
+        )
+        val note = params["inputs"]!!.jsonObject["referenceNote"]!!.jsonPrimitive.content
+        assertEquals(AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS, note.length)
+        assertEquals(300, AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS)
+    }
+
+    @Test
+    fun explain_prepared_egress_parses_kind_and_reference_note_chars_and_defaults_empty() {
+        val parsed = CoreContract.json.decodeFromString(
+            AiPreparedTask.serializer(),
+            """{"schema":"sciark-ai-tasks@1","taskId":"copilot.explain","version":"1","temperature":0.2,
+                "maxTokens":1600,"output":"text","messages":[{"role":"user","content":"p"}],
+                "egress":{"totalChars":200,"evidenceCount":0,"evidenceChars":0,"hasFulltext":false,
+                    "passageIds":[],"kind":"formula","referenceNoteChars":12,"future":1}}""",
+        )
+        assertEquals("formula", parsed.egress.kind)
+        assertEquals(12, parsed.egress.referenceNoteChars)
+
+        val old = CoreContract.json.decodeFromString(
+            AiPreparedTask.serializer(),
+            """{"taskId":"copilot.explain","egress":{"totalChars":10}}""",
+        )
+        assertEquals("", old.egress.kind)
+        assertEquals(0, old.egress.referenceNoteChars)
+    }
+
+    @Test
     fun explain_task_constants_match_protocol_bounds() {
         assertEquals("copilot.explain", AiTaskContracts.TASK_COPILOT_EXPLAIN)
         assertEquals(4, AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS)

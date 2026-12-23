@@ -163,6 +163,78 @@ fun CompanionRoute(appViewModel: AppViewModel) {
         }
     }
 
+    val readingArchiveCallbacks = remember(companion) {
+        ReadingArchiveCallbacks(
+            onImportMaterialPicked = companion::importMaterialFromPicked,
+            onImportMaterialError = companion::reportMaterialImportError,
+            onImportMaterialText = companion::importMaterialText,
+            onReloadMaterials = { companion.loadMaterials(force = true) },
+            onPreviewMaterial = companion::previewMaterial,
+            onCloseMaterialPreview = companion::closeMaterialPreview,
+            onSnapshotMaterial = companion::snapshotMaterial,
+            onOpenMaterialDiff = companion::openMaterialDiff,
+            onSelectMaterialDiffSnapshot = companion::selectMaterialDiffSnapshot,
+            onCloseMaterialDiff = companion::closeMaterialDiff,
+            onDeleteMaterial = companion::deleteMaterial,
+            onReloadNotes = { companion.loadNotes(force = true) },
+            onNoteFilterKind = companion::setNoteFilterKind,
+            onNoteFilterFolder = companion::setNoteFilterFolder,
+            onNoteQueryChange = companion::setNoteQuery,
+            onSearchNotes = companion::searchNotes,
+            onStartNoteCreate = { kind -> companion.startNoteCreate(kind) },
+            onStartNoteEdit = companion::startNoteEdit,
+            onUpdateNoteEditor = companion::updateNoteEditor,
+            onSaveNoteEditor = companion::saveNoteEditor,
+            onCancelNoteEditor = companion::cancelNoteEditor,
+            onStartNoteLink = { note ->
+                val current = companion.state.value
+                companion.startNoteLink(
+                    note = note,
+                    candidatesByType = mapOf(
+                        "evidence" to current.evidence.map { card ->
+                            NoteLinkCandidate(
+                                id = card.id,
+                                label = "${card.id.take(8)} · ${card.quote.take(24)}",
+                            )
+                        },
+                        "material" to current.archive.materials.map { material ->
+                            NoteLinkCandidate(
+                                id = material.id,
+                                label = material.fileName.ifBlank { material.id.take(8) },
+                            )
+                        },
+                        "paper" to appViewModel.state.value.library.papers.map { paper ->
+                            NoteLinkCandidate(
+                                id = paper.id,
+                                label = paper.title.take(40) + (paper.year?.let { y -> " ($y)" } ?: ""),
+                            )
+                        },
+                    ),
+                )
+            },
+            onUpdateNoteLinkEditor = companion::updateNoteLinkEditor,
+            onSaveNoteLink = companion::saveNoteLink,
+            onCancelNoteLink = companion::cancelNoteLink,
+            onUnlinkNote = companion::unlinkNote,
+            onDeleteNote = companion::deleteNote,
+            onReloadGlossary = companion::loadGlossary,
+            onGlossaryQueryChange = companion::setGlossaryQuery,
+            onSearchGlossary = companion::searchGlossary,
+            onStartGlossaryAdd = companion::startGlossaryAdd,
+            onUpdateGlossaryEditor = companion::updateGlossaryEditor,
+            onSaveGlossaryEditor = companion::saveGlossaryEditor,
+            onCancelGlossaryEditor = companion::cancelGlossaryEditor,
+            onDeleteGlossaryTerm = companion::deleteGlossaryTerm,
+            onReloadExplainHistory = companion::loadExplainHistory,
+            onViewExplainEntry = companion::viewExplainEntry,
+            onCloseExplainDetail = companion::closeExplainDetail,
+            onJumpToExplainSentence = companion::jumpToExplainSentence,
+            onRevalidateAllEvidence = companion::revalidateAllEvidence,
+            onShowEvidenceDiff = companion::showEvidenceDiff,
+            onCloseEvidenceDiff = companion::closeEvidenceDiff,
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize().background(Surface)) {
         SciArkTopBar(
             eyebrow = "SCIARK · ${state.space.code} ${state.space.label}",
@@ -202,13 +274,34 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onReloadIndex = companion::loadIndexStatus,
                     onReloadEvidence = companion::loadEvidence,
                     onOpenComposer = companion::openEvidenceComposer,
-                    onExplainSentence = companion::openExplain,
+                    onExplainSentence = { hit ->
+                        companion.openExplain(
+                            sentence = hit.text,
+                            kind = "sentence",
+                            paperId = hit.paperId,
+                            passageId = hit.passageId,
+                            sourceType = hit.sourceType,
+                            sourceId = hit.sourceId,
+                        )
+                    },
+                    onExplainFromCard = { card ->
+                        companion.openExplain(
+                            sentence = card.quote.take(1200),
+                            kind = "sentence",
+                            paperId = card.paperId,
+                            passageId = card.passageId,
+                            sourceType = card.sourceType,
+                            sourceId = card.sourceId,
+                        )
+                    },
                     onEditEvidence = companion::startEditEvidence,
                     onComposerChange = companion::updateEvidenceComposer,
                     onSaveComposer = companion::saveEvidenceComposer,
                     onCloseComposer = companion::closeEvidenceComposer,
                     onDeleteEvidence = companion::deleteEvidence,
                     onRevalidateEvidence = companion::revalidateEvidence,
+                    archiveCallbacks = readingArchiveCallbacks,
+                    papers = appState.library.papers,
                 )
 
                 CompanionSpace.SYNTHESIS -> SynthesisScreen(
@@ -319,6 +412,8 @@ fun CompanionRoute(appViewModel: AppViewModel) {
             onContextChange = companion::updateCopilotContext,
             onBackgroundChange = companion::updateCopilotBackground,
             onExplain = companion::askExplain,
+            onExplainKindChange = companion::updateExplainKind,
+            onExplainReferenceNoteChange = companion::updateExplainReferenceNote,
             onConfirm = companion::confirmCopilotSend,
             onCancelConfirm = companion::cancelCopilotConfirm,
             onStop = companion::stopCopilot,

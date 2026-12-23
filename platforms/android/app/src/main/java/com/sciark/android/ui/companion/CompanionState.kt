@@ -135,6 +135,15 @@ data class CopilotState(
     val verificationError: String? = null,
     val usageSummary: AiUsageSummary? = null,
     val accountingNote: String? = null,
+    // 0.25：精讲类型与参考笔记，以及原句来源（用于精讲历史跳回原段）。
+    val explainKind: String = "sentence",
+    val explainReferenceNote: String = "",
+    val explainPaperId: String? = null,
+    val explainPassageId: String? = null,
+    val explainSourceType: String? = null,
+    val explainSourceId: String? = null,
+    /** 精讲记录入历史后的提示；未记录/失败时如实说明。 */
+    val explainRecordNote: String? = null,
 )
 
 data class ProfileEditorState(
@@ -166,6 +175,9 @@ data class CompanionUiState(
     val readingTotalPassages: Int = 0,
     val readingSearchError: String? = null,
     val readingSearched: Boolean = false,
+    /** 0.25：精讲历史“回到原句”命中的段落 id 与定位提示。 */
+    val highlightPassageId: String? = null,
+    val readingStatusNote: String? = null,
     val index: IndexUiState = IndexUiState(),
     val evidence: List<EvidenceCardDto> = emptyList(),
     val evidenceLoading: Boolean = false,
@@ -175,6 +187,8 @@ data class CompanionUiState(
     val evidenceComposer: EvidenceComposerState? = null,
     val evidenceSaving: Boolean = false,
     val evidenceFormError: String? = null,
+    // 0.25 资料库：材料/快照/笔记/术语表/精讲历史/证据汇总与差异
+    val archive: ReadingArchiveState = ReadingArchiveState(),
     // 成稿
     val document: CompanionDocumentState = CompanionDocumentState(),
     val documentLoaded: Boolean = false,

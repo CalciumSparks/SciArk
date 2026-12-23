@@ -381,16 +381,29 @@ class ProjectRepository(
         serializer = AiPreparedTask.serializer(),
     )
 
-    /** Prepare copilot.explain: selected sentence + optional context/background, no whole paper. */
+    /**
+     * Prepare copilot.explain: selected sentence + optional context/background, no whole paper.
+     * 0.25: optional `kind` (sentence|term|formula|figure|table) and `referenceNote` (≤300 chars).
+     */
     fun aiTasksPrepareExplain(
         sentence: String,
         context: String,
         background: String,
         researchQuestion: String,
         evidence: List<AiEvidenceInput> = emptyList(),
+        kind: String = AiTaskContracts.EXPLAIN_KIND_SENTENCE,
+        referenceNote: String = "",
     ): AiPreparedTask = call(
         method = "ai.tasks.prepare",
-        params = CoreContract.copilotExplainPrepareParams(sentence, context, background, researchQuestion, evidence),
+        params = CoreContract.copilotExplainPrepareParams(
+            sentence,
+            context,
+            background,
+            researchQuestion,
+            evidence,
+            kind,
+            referenceNote,
+        ),
         serializer = AiPreparedTask.serializer(),
     )
 
@@ -1070,6 +1083,338 @@ class ProjectRepository(
         method = "discover.reports.list",
         params = DiscoveryParams.listParams(projectId, limit),
         serializer = DiscoveryReportListResult.serializer(),
+    )
+
+    // ── 0.25 资料库（Phase 2）：证据汇总/重验/差异、材料与快照、笔记、术语表、精讲历史 ──
+
+    /** 0.25：本课题证据卡汇总（按状态、来源类型、文献聚合）；旧内核返回 unknown_method。 */
+    fun evidenceSummary(projectId: String): EvidenceSummaryDto = call(
+        method = "evidence.summary",
+        params = ArchiveParams.evidenceSummaryParams(projectId),
+        serializer = EvidenceSummaryDto.serializer(),
+    )
+
+    /** 0.25：重新验证本课题全部证据卡，返回逐条前后状态与原因。 */
+    fun evidenceRevalidateAll(projectId: String): EvidenceRevalidateAllResult = call(
+        method = "evidence.revalidateAll",
+        params = ArchiveParams.evidenceRevalidateAllParams(projectId),
+        serializer = EvidenceRevalidateAllResult.serializer(),
+    )
+
+    /** 0.25：单张证据卡与当前原文段落的差异说明。 */
+    fun evidenceDiff(projectId: String, id: String): EvidenceDiffResult = call(
+        method = "evidence.diff",
+        params = ArchiveParams.evidenceDiffParams(projectId, id),
+        serializer = EvidenceDiffResult.serializer(),
+    )
+
+    /** 0.25：学习材料解析能力、格式与限制（不含 OCR 能力声明）。 */
+    fun materialsCapabilities(): MaterialCapabilities = call(
+        method = "materials.capabilities",
+        serializer = MaterialCapabilities.serializer(),
+    )
+
+    /** 0.25：导入学习材料（PDF/DOCX/Markdown/TXT/BibTeX/RIS）；文件路径或原文二选一由调用方决定。 */
+    fun importMaterial(
+        projectId: String,
+        format: String,
+        fileName: String? = null,
+        sourcePath: String? = null,
+        text: String? = null,
+        title: String? = null,
+        authors: List<String>? = null,
+        year: Int? = null,
+        doi: String? = null,
+        source: String? = null,
+        ocr: Boolean? = null,
+    ): MaterialImportResult = call(
+        method = "materials.import",
+        params = ArchiveParams.materialImportParams(
+            projectId = projectId,
+            format = format,
+            fileName = fileName,
+            sourcePath = sourcePath,
+            text = text,
+            title = title,
+            authors = authors,
+            year = year,
+            doi = doi,
+            source = source,
+            ocr = ocr,
+        ),
+        serializer = MaterialImportResult.serializer(),
+    )
+
+    /** 0.25：本课题材料列表；kind / paperId 为空表示不过滤。 */
+    fun listMaterials(
+        projectId: String,
+        kind: String? = null,
+        paperId: String? = null,
+        limit: Int? = null,
+    ): MaterialListResult = call(
+        method = "materials.list",
+        params = ArchiveParams.materialsListParams(projectId, kind, paperId, limit),
+        serializer = MaterialListResult.serializer(),
+    )
+
+    /** 0.25：读取单份材料元数据。 */
+    fun getMaterial(projectId: String, id: String): MaterialResult = call(
+        method = "materials.get",
+        params = ArchiveParams.materialIdParams(projectId, id),
+        serializer = MaterialResult.serializer(),
+    )
+
+    /** 0.25：读取材料元数据与解析后的文本。 */
+    fun readMaterial(projectId: String, id: String): MaterialReadResult = call(
+        method = "materials.read",
+        params = ArchiveParams.materialIdParams(projectId, id),
+        serializer = MaterialReadResult.serializer(),
+    )
+
+    /** 0.25：删除材料（含其快照与段落索引由内核负责）。 */
+    fun deleteMaterial(projectId: String, id: String): DeletedResult = call(
+        method = "materials.delete",
+        params = ArchiveParams.materialIdParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.25：材料快照列表（newest first）；materialId 为空表示本课题全部材料。 */
+    fun listMaterialSnapshots(
+        projectId: String,
+        materialId: String? = null,
+        limit: Int? = null,
+    ): MaterialSnapshotsResult = call(
+        method = "materials.snapshots",
+        params = ArchiveParams.materialSnapshotsParams(projectId, materialId, limit),
+        serializer = MaterialSnapshotsResult.serializer(),
+    )
+
+    /** 0.25：为当前材料内容创建一份新快照。 */
+    fun snapshotMaterial(projectId: String, materialId: String): MaterialSnapshotResult = call(
+        method = "materials.snapshot",
+        params = ArchiveParams.materialSnapshotParams(projectId, materialId),
+        serializer = MaterialSnapshotResult.serializer(),
+    )
+
+    /** 0.25：比较两份快照（缺省为最新与上一份）的段落差异。 */
+    fun diffMaterial(
+        projectId: String,
+        materialId: String,
+        fromSnapshotId: String? = null,
+        toSnapshotId: String? = null,
+    ): MaterialDiffResult = call(
+        method = "materials.diff",
+        params = ArchiveParams.materialDiffParams(projectId, materialId, fromSnapshotId, toSnapshotId),
+        serializer = MaterialDiffResult.serializer(),
+    )
+
+    /** 0.25：新建笔记/截图/归档；附件需先经 SAF 复制到缓存再传 sourcePath 与 fileName。 */
+    fun createNote(
+        projectId: String,
+        title: String,
+        kind: String? = null,
+        body: String? = null,
+        folder: String? = null,
+        paperId: String? = null,
+        evidenceCardId: String? = null,
+        tags: List<String>? = null,
+        sourcePath: String? = null,
+        fileName: String? = null,
+        mime: String? = null,
+    ): NoteResult = call(
+        method = "notes.create",
+        params = ArchiveParams.noteCreateParams(
+            projectId = projectId,
+            kind = kind,
+            title = title,
+            body = body,
+            folder = folder,
+            paperId = paperId,
+            evidenceCardId = evidenceCardId,
+            tags = tags,
+            sourcePath = sourcePath,
+            fileName = fileName,
+            mime = mime,
+        ),
+        serializer = NoteResult.serializer(),
+    )
+
+    /** 0.25：更新笔记标题/正文/文件夹/标签；null 字段不发送，空串表示清空。 */
+    fun updateNote(
+        projectId: String,
+        id: String,
+        title: String? = null,
+        body: String? = null,
+        folder: String? = null,
+        tags: List<String>? = null,
+    ): NoteResult = call(
+        method = "notes.update",
+        params = ArchiveParams.noteUpdateParams(projectId, id, title, body, folder, tags),
+        serializer = NoteResult.serializer(),
+    )
+
+    /** 0.25：删除笔记（附件副本由内核清理）。 */
+    fun deleteNote(projectId: String, id: String): DeletedResult = call(
+        method = "notes.delete",
+        params = ArchiveParams.noteIdParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.25：读取单条笔记。 */
+    fun getNote(projectId: String, id: String): NoteResult = call(
+        method = "notes.get",
+        params = ArchiveParams.noteIdParams(projectId, id),
+        serializer = NoteResult.serializer(),
+    )
+
+    /** 0.25：笔记检索列表；kind / folder / paperId / targetType / query 为空表示不过滤。 */
+    fun listNotes(
+        projectId: String,
+        kind: String? = null,
+        folder: String? = null,
+        paperId: String? = null,
+        evidenceCardId: String? = null,
+        targetType: String? = null,
+        targetId: String? = null,
+        query: String? = null,
+        limit: Int? = null,
+    ): NoteListResult = call(
+        method = "notes.list",
+        params = ArchiveParams.notesListParams(
+            projectId = projectId,
+            kind = kind,
+            folder = folder,
+            paperId = paperId,
+            evidenceCardId = evidenceCardId,
+            targetType = targetType,
+            targetId = targetId,
+            query = query,
+            limit = limit,
+        ),
+        serializer = NoteListResult.serializer(),
+    )
+
+    /** 0.25：笔记文件夹与类型计数汇总。 */
+    fun listNoteFolders(projectId: String): NoteFoldersResult = call(
+        method = "notes.folders",
+        params = ArchiveParams.projectOnlyParams(projectId),
+        serializer = NoteFoldersResult.serializer(),
+    )
+
+    /** 0.25：把笔记关联到证据卡/材料/文献。 */
+    fun linkNote(
+        projectId: String,
+        noteId: String,
+        targetType: String,
+        targetId: String,
+    ): NoteResult = call(
+        method = "notes.link",
+        params = ArchiveParams.noteLinkParams(projectId, noteId, targetType, targetId),
+        serializer = NoteResult.serializer(),
+    )
+
+    /** 0.25：取消笔记的目标关联。 */
+    fun unlinkNote(
+        projectId: String,
+        noteId: String,
+        targetType: String,
+        targetId: String,
+    ): NoteResult = call(
+        method = "notes.unlink",
+        params = ArchiveParams.noteLinkParams(projectId, noteId, targetType, targetId),
+        serializer = NoteResult.serializer(),
+    )
+
+    /** 0.25：添加术语表条目。 */
+    fun addGlossaryTerm(
+        projectId: String,
+        term: String,
+        definition: String,
+        aliases: List<String>? = null,
+        sourcePaperId: String? = null,
+        sourcePassageId: String? = null,
+    ): GlossaryTermResult = call(
+        method = "glossary.add",
+        params = ArchiveParams.glossaryAddParams(
+            projectId = projectId,
+            term = term,
+            definition = definition,
+            aliases = aliases,
+            sourcePaperId = sourcePaperId,
+            sourcePassageId = sourcePassageId,
+        ),
+        serializer = GlossaryTermResult.serializer(),
+    )
+
+    /** 0.25：术语表检索。 */
+    fun listGlossaryTerms(
+        projectId: String,
+        query: String? = null,
+        limit: Int? = null,
+    ): GlossaryListResult = call(
+        method = "glossary.list",
+        params = ArchiveParams.glossaryListParams(projectId, query, limit),
+        serializer = GlossaryListResult.serializer(),
+    )
+
+    /** 0.25：删除术语表条目。 */
+    fun deleteGlossaryTerm(projectId: String, id: String): DeletedResult = call(
+        method = "glossary.delete",
+        params = ArchiveParams.noteIdParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.25：记录一次精讲（含校验是否通过）。 */
+    fun recordExplain(
+        projectId: String,
+        sentence: String,
+        answer: String,
+        paperId: String? = null,
+        passageId: String? = null,
+        sourceType: String? = null,
+        sourceId: String? = null,
+        kind: String? = null,
+        context: String? = null,
+        background: String? = null,
+        modelId: String? = null,
+        verified: Boolean? = null,
+    ): ExplainEntryResult = call(
+        method = "explain.record",
+        params = ArchiveParams.explainRecordParams(
+            projectId = projectId,
+            sentence = sentence,
+            answer = answer,
+            paperId = paperId,
+            passageId = passageId,
+            sourceType = sourceType,
+            sourceId = sourceId,
+            kind = kind,
+            context = context,
+            background = background,
+            modelId = modelId,
+            verified = verified,
+        ),
+        serializer = ExplainEntryResult.serializer(),
+    )
+
+    /** 0.25：精讲历史（newest first），可按 passageId / paperId / kind 过滤。 */
+    fun listExplainHistory(
+        projectId: String,
+        passageId: String? = null,
+        paperId: String? = null,
+        kind: String? = null,
+        limit: Int? = null,
+    ): ExplainHistoryResult = call(
+        method = "explain.history",
+        params = ArchiveParams.explainHistoryParams(projectId, passageId, paperId, kind, limit),
+        serializer = ExplainHistoryResult.serializer(),
+    )
+
+    /** 0.25：读取单条精讲记录。 */
+    fun getExplain(projectId: String, id: String): ExplainEntryResult = call(
+        method = "explain.get",
+        params = ArchiveParams.noteIdParams(projectId, id),
+        serializer = ExplainEntryResult.serializer(),
     )
 
     private fun <T> call(

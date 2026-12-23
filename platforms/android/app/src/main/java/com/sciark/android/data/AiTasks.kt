@@ -50,6 +50,10 @@ data class CopilotExplainInputs(
     val background: String = "",
     val researchQuestion: String = "",
     val evidence: List<AiEvidenceInput> = emptyList(),
+    /** 0.25：讲解类型 sentence（默认）| term | formula | figure | table。 */
+    val kind: String = AiTaskContracts.EXPLAIN_KIND_SENTENCE,
+    /** 0.25：可选的用户参考笔记（前置笔记），≤300 字；空串不发送。 */
+    val referenceNote: String = "",
 )
 
 @Serializable
@@ -65,6 +69,10 @@ data class AiTaskEgress(
     val evidenceChars: Int = 0,
     val hasFulltext: Boolean = false,
     val passageIds: List<String> = emptyList(),
+    /** 0.25 copilot.explain：本次讲解类型（旧内核为空串，按原句处理）。 */
+    val kind: String = "",
+    /** 0.25 copilot.explain：本次出站参考笔记字数（未使用参考笔记时为 0）。 */
+    val referenceNoteChars: Int = 0,
 )
 
 /** Result of ai.tasks.prepare: versioned prompt messages, generation limits and egress accounting. */
@@ -121,6 +129,23 @@ object AiTaskContracts {
     const val MAX_EXPLAIN_SENTENCE_CHARS: Int = 1200
     const val MAX_EXPLAIN_CONTEXT_CHARS: Int = 1600
     const val MAX_EXPLAIN_BACKGROUND_CHARS: Int = 300
+    const val MAX_EXPLAIN_REFERENCE_NOTE_CHARS: Int = 300
+
+    /** 0.25：copilot.explain 的讲解类型；首项为默认值。 */
+    const val EXPLAIN_KIND_SENTENCE: String = "sentence"
+    const val EXPLAIN_KIND_TERM: String = "term"
+    const val EXPLAIN_KIND_FORMULA: String = "formula"
+    const val EXPLAIN_KIND_FIGURE: String = "figure"
+    const val EXPLAIN_KIND_TABLE: String = "table"
+    val EXPLAIN_KINDS: List<String> = listOf(
+        EXPLAIN_KIND_SENTENCE,
+        EXPLAIN_KIND_TERM,
+        EXPLAIN_KIND_FORMULA,
+        EXPLAIN_KIND_FIGURE,
+        EXPLAIN_KIND_TABLE,
+    )
+
+    fun isExplainKind(kind: String): Boolean = kind.trim().lowercase() in EXPLAIN_KINDS
 
     /** Map search hits to the evidence inputs expected by core; order defines [P1], [P2], ... */
     fun evidenceFromHits(hits: List<SearchHit>): List<AiEvidenceInput> = hits.map { hit ->

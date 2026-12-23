@@ -1244,23 +1244,37 @@ object CoreContract {
         copilotAnswerInputs(question, researchQuestion, evidence),
     )
 
-    /** 0.23 shared AI task: sentence-level three-tier explanation (copilot.explain). */
+    /**
+     * 0.23 shared AI task: sentence-level three-tier explanation (copilot.explain).
+     *
+     * 0.25：`kind` 缺省为 sentence（term/formula/figure/table 走同一任务）；`referenceNote`
+     * 非空时发送（≤300 字，超出按上限截断），空串时由 explicitNulls/encodeDefaults 策略省略。
+     */
     fun copilotExplainInputs(
         sentence: String,
         context: String,
         background: String,
         researchQuestion: String,
         evidence: List<AiEvidenceInput>,
-    ): JsonObject = json.encodeToJsonElement(
-        CopilotExplainInputs.serializer(),
-        CopilotExplainInputs(
-            sentence = sentence.trim(),
-            context = context.trim(),
-            background = background.trim(),
-            researchQuestion = researchQuestion.trim(),
-            evidence = evidence,
-        ),
-    ).jsonObject
+        kind: String = AiTaskContracts.EXPLAIN_KIND_SENTENCE,
+        referenceNote: String = "",
+    ): JsonObject {
+        val normalizedKind = kind.trim().lowercase()
+            .takeIf { AiTaskContracts.isExplainKind(it) } ?: AiTaskContracts.EXPLAIN_KIND_SENTENCE
+        val note = referenceNote.trim().take(AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS)
+        return buildJsonObject {
+            put("sentence", sentence.trim())
+            put("context", context.trim())
+            put("background", background.trim())
+            put("researchQuestion", researchQuestion.trim())
+            put("evidence", json.encodeToJsonElement(
+                kotlinx.serialization.builtins.ListSerializer(AiEvidenceInput.serializer()),
+                evidence,
+            ))
+            put("kind", normalizedKind)
+            if (note.isNotEmpty()) put("referenceNote", note)
+        }
+    }
 
     /** Convenience wrapper for the shared copilot.explain task. */
     fun copilotExplainPrepareParams(
@@ -1269,9 +1283,11 @@ object CoreContract {
         background: String,
         researchQuestion: String,
         evidence: List<AiEvidenceInput> = emptyList(),
+        kind: String = AiTaskContracts.EXPLAIN_KIND_SENTENCE,
+        referenceNote: String = "",
     ): JsonObject = aiTaskPrepareParams(
         AiTaskContracts.TASK_COPILOT_EXPLAIN,
-        copilotExplainInputs(sentence, context, background, researchQuestion, evidence),
+        copilotExplainInputs(sentence, context, background, researchQuestion, evidence, kind, referenceNote),
     )
 
     /** 0.22 ai.verify wrapper: { taskId, payload }. */

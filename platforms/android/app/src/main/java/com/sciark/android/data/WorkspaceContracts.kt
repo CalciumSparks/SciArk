@@ -253,6 +253,13 @@ data class EvidenceCardDto(
     val locator: JsonElement? = null,
     val createdAt: String = "",
     val updatedAt: String = "",
+    // 0.25 资料库（Phase 2）：证据卡附加题录、页码与已关联笔记；旧内核缺省为空。
+    val paperTitle: String = "",
+    val paperAuthors: List<String> = emptyList(),
+    val paperYear: Int? = null,
+    val citationKey: String = "",
+    val page: Int? = null,
+    val linkedNoteIds: List<String> = emptyList(),
 )
 
 @Serializable

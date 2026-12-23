@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -20,15 +22,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.font.FontWeight
 import com.sciark.android.data.EvidenceCardDto
 import com.sciark.android.data.SearchHit
+import com.sciark.android.data.StoredPaper
 import com.sciark.android.ui.components.ErrorNotice
+import com.sciark.android.ui.components.Pill
 import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.GoldSoft
+import com.sciark.android.ui.theme.Line
+import com.sciark.android.ui.theme.LineSoft
+import com.sciark.android.ui.theme.Primary
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
 import com.sciark.android.ui.theme.InkSoft
@@ -37,6 +49,7 @@ import com.sciark.android.ui.theme.Pine
 import com.sciark.android.ui.theme.PineDeep
 import com.sciark.android.ui.theme.PineSoft
 import com.sciark.android.ui.theme.Rust
+import com.sciark.android.ui.theme.RustSoft
 import com.sciark.android.ui.theme.RustSoft
 
 @Composable
@@ -48,14 +61,18 @@ fun ReadingScreen(
     onReloadIndex: () -> Unit,
     onReloadEvidence: () -> Unit,
     onOpenComposer: (SearchHit) -> Unit,
-    onExplainSentence: (String) -> Unit,
+    onExplainSentence: (SearchHit) -> Unit,
+    onExplainFromCard: (EvidenceCardDto) -> Unit,
     onEditEvidence: (EvidenceCardDto) -> Unit,
     onComposerChange: (EvidenceComposerState) -> Unit,
     onSaveComposer: () -> Unit,
     onCloseComposer: () -> Unit,
     onDeleteEvidence: (String) -> Unit,
     onRevalidateEvidence: (String) -> Unit,
+    archiveCallbacks: ReadingArchiveCallbacks,
+    papers: List<StoredPaper> = emptyList(),
 ) {
+    val archive = state.archive
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -66,8 +83,8 @@ fun ReadingScreen(
     ) {
         SectionHeader(
             index = "03 · 研读",
-            title = "段落检索与证据卡",
-            description = "在本项目已索引的摘要与全文中检索段落；命中后可保存为证据卡，再重新验证摘录是否仍与原文匹配。",
+            title = "段落检索、证据卡与资料库",
+            description = "在本项目已索引的摘要、全文与导入材料中检索段落；命中后可保存为证据卡并精讲。资料库保存学习材料、快照、笔记、术语表与精讲历史。",
         )
 
         SectionCard {
@@ -79,6 +96,10 @@ fun ReadingScreen(
                 color = InkFaint,
             )
         }
+
+        MaterialImportSection(archive = archive, callbacks = archiveCallbacks)
+
+        MaterialLibrarySection(archive = archive, callbacks = archiveCallbacks)
 
         SectionCard {
             Text("索引状态", style = MaterialTheme.typography.titleSmall, color = Ink)
@@ -116,6 +137,9 @@ fun ReadingScreen(
         }
 
         SectionHeader(index = "检索", title = "在项目原文中找段落")
+        if (state.readingStatusNote != null) {
+            TintedNote(state.readingStatusNote, PineSoft, PineDeep)
+        }
         SectionCard {
             OutlinedTextField(
                 value = state.readingQuery,
@@ -159,12 +183,25 @@ fun ReadingScreen(
         if (state.readingHits.isNotEmpty()) {
             SectionHeader(index = "命中", title = "原文段落")
             state.readingHits.forEachIndexed { index, hit ->
-                SectionCard {
-                    Text(
-                        text = "${index + 1}. ${hitSourceLine(hit)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Muted,
-                    )
+                val highlighted = state.highlightPassageId == hit.passageId && hit.passageId.isNotBlank()
+                SectionCard(
+                    modifier = if (highlighted) {
+                        Modifier.border(2.dp, HighlightBorder, MaterialTheme.shapes.large)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${index + 1}. ${hitSourceLine(hit)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (highlighted) {
+                            Pill("★ 精讲原句所在段落", PineSoft, PineDeep)
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(hit.text, style = MaterialTheme.typography.bodyMedium, color = InkSoft)
                     if (hit.matchedBy.isNotEmpty()) {
@@ -178,7 +215,7 @@ fun ReadingScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onOpenComposer(hit) }) { Text("存为证据卡") }
-                        OutlinedButton(onClick = { onExplainSentence(hit.text) }) { Text("逐句精讲") }
+                        OutlinedButton(onClick = { onExplainSentence(hit) }) { Text("逐句精讲") }
                     }
                 }
             }
@@ -189,6 +226,14 @@ fun ReadingScreen(
             OutlinedButton(onClick = onReloadEvidence, enabled = !state.evidenceLoading) {
                 Text(if (state.evidenceLoading) "读取中…" else "刷新证据卡")
             }
+        }
+        if (archive.evidenceSummary != null) {
+            Spacer(Modifier.height(8.dp))
+            EvidenceSummaryBlock(
+                archive = archive,
+                onRevalidateAll = archiveCallbacks.onRevalidateAllEvidence,
+                revalidating = archive.evidenceRevalidatingAll,
+            )
         }
         if (state.evidenceError != null) ErrorNotice(message = state.evidenceError, title = "证据卡操作失败", onRetry = onReloadEvidence)
         if (state.evidenceNotice != null) TintedNote(state.evidenceNotice, PineSoft, PineDeep)
@@ -201,13 +246,25 @@ fun ReadingScreen(
         }
         state.evidence.forEach { card ->
             SectionCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "证据卡 · ${card.paperId.ifBlank { card.sourceId ?: "项目段落" }}",
+                        text = "证据卡 · ${cardPaperHeading(card)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = Muted,
                         modifier = Modifier.weight(1f),
                     )
+                    if (card.citationKey.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Pill("[${card.citationKey}]", PineSoft, PineDeep)
+                    }
+                }
+                val bibliographic = bibliographicLine(card)
+                if (bibliographic.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(bibliographic, style = MaterialTheme.typography.labelSmall, color = InkFaint)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = when (card.status) {
                             "active" -> "active · 与原文匹配"
@@ -217,6 +274,10 @@ fun ReadingScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = if (card.status == "active") Pine else Rust,
                     )
+                    if (card.page != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("第 ${card.page} 页", style = MaterialTheme.typography.labelSmall, color = Muted)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(card.quote, style = MaterialTheme.typography.bodyMedium, color = Ink)
@@ -228,16 +289,35 @@ fun ReadingScreen(
                     Spacer(Modifier.height(4.dp))
                     Text("标签：${card.tags.joinToString(" · ")}", style = MaterialTheme.typography.labelSmall, color = InkFaint)
                 }
+                if (card.linkedNoteIds.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "已关联笔记 ${card.linkedNoteIds.size} 条：${card.linkedNoteIds.joinToString("、") { "#" + it.take(8) }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PineDeep,
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedButton(
                         onClick = { onRevalidateEvidence(card.id) },
                         enabled = state.evidenceBusyId == null,
                     ) { Text(if (state.evidenceBusyId == card.id) "验证中…" else "重新验证") }
                     OutlinedButton(
+                        onClick = { archiveCallbacks.onShowEvidenceDiff(card.id) },
+                        enabled = card.id.isNotBlank(),
+                    ) { Text("差异说明") }
+                    OutlinedButton(
                         onClick = { onEditEvidence(card) },
                         enabled = state.evidenceBusyId == null,
                     ) { Text("编辑备注") }
+                    OutlinedButton(
+                        onClick = { onExplainFromCard(card) },
+                        enabled = card.quote.isNotBlank(),
+                    ) { Text("精讲此摘录") }
                     OutlinedButton(
                         onClick = { onDeleteEvidence(card.id) },
                         enabled = state.evidenceBusyId == null,
@@ -245,6 +325,17 @@ fun ReadingScreen(
                 }
             }
         }
+
+        NotesSection(
+            archive = archive,
+            evidence = state.evidence,
+            papers = papers,
+            callbacks = archiveCallbacks,
+        )
+
+        GlossarySection(archive = archive, callbacks = archiveCallbacks)
+
+        ExplainHistorySection(archive = archive, callbacks = archiveCallbacks)
     }
 
     state.evidenceComposer?.let { composer ->
@@ -257,7 +348,34 @@ fun ReadingScreen(
             onDismiss = onCloseComposer,
         )
     }
+
+    archive.materialPreview?.let { preview ->
+        MaterialPreviewDialog(preview = preview, onClose = archiveCallbacks.onCloseMaterialPreview)
+    }
+    archive.materialDiffState?.let { diff ->
+        MaterialDiffDialog(state = diff, callbacks = archiveCallbacks)
+    }
+    archive.evidenceDiff?.let { diff ->
+        EvidenceDiffDialog(diff = diff, onClose = archiveCallbacks.onCloseEvidenceDiff)
+    }
 }
+
+private fun cardPaperHeading(card: EvidenceCardDto): String {
+    val title = card.paperTitle.trim()
+    return when {
+        title.isNotEmpty() -> title
+        card.paperId.isNotBlank() -> card.paperId
+        !card.sourceId.isNullOrBlank() -> card.sourceId
+        else -> "项目段落"
+    }
+}
+
+private fun bibliographicLine(card: EvidenceCardDto): String = listOfNotNull(
+    card.paperAuthors.take(4).takeIf { it.isNotEmpty() }?.joinToString(", ") +
+        (if (card.paperAuthors.size > 4) " 等" else "").takeIf { card.paperAuthors.size > 4 } ?: "",
+    card.paperYear?.let { "$it" },
+    card.paperId.takeIf { it.isNotBlank() && card.paperTitle.isNotBlank() }?.let { "paper $it" },
+).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
 
 private fun hitSourceLine(hit: SearchHit): String = listOfNotNull(
     hit.sourceType.takeIf { it.isNotBlank() },

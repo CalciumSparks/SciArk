@@ -13,6 +13,8 @@ import com.sciark.android.data.AiTaskContracts
 import com.sciark.android.data.AiUsage
 import com.sciark.android.data.AiUsageRules
 import com.sciark.android.data.AiUsageSummary
+import com.sciark.android.data.ArchiveKindRules
+import com.sciark.android.data.ArchiveLabels
 import com.sciark.android.data.ClaimLinkDto
 import com.sciark.android.data.CompanionDocumentRules
 import com.sciark.android.data.CompanionDocumentState
@@ -27,6 +29,13 @@ import com.sciark.android.data.DocumentRestoreParams
 import com.sciark.android.data.DocumentSaveAction
 import com.sciark.android.data.EndpointPolicy
 import com.sciark.android.data.EvidenceCardDto
+import com.sciark.android.data.EvidenceDiffExplanation
+import com.sciark.android.data.EvidencePaperSummary
+import com.sciark.android.data.EvidenceSourceTypeCount
+import com.sciark.android.data.EvidenceStatusCount
+import com.sciark.android.data.EvidenceSummaryDto
+import com.sciark.android.data.ExplainEntryDto
+import com.sciark.android.data.GlossaryTermDto
 import com.sciark.android.data.ListClaimsParams
 import com.sciark.android.data.ListEvidenceParams
 import com.sciark.android.data.ModelProfile
@@ -39,6 +48,9 @@ import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.ProjectWorkspaceRules
 import com.sciark.android.data.SaveProfileParams
 import com.sciark.android.data.UpdateEvidenceParams
+import com.sciark.android.data.MaterialDto
+import com.sciark.android.data.NoteDto
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,6 +90,16 @@ class CompanionViewModel(
     private var reviewToken: Int = 0
     private var profilesToken: Int = 0
     private var usageToken: Int = 0
+    // 0.25 reading archive tokens
+    private var materialsToken: Int = 0
+    private var materialPreviewToken: Int = 0
+    private var materialDiffToken: Int = 0
+    private var notesToken: Int = 0
+    private var glossaryToken: Int = 0
+    private var explainHistoryToken: Int = 0
+    private var evidenceSummaryToken: Int = 0
+    private var evidenceDiffToken: Int = 0
+    private var pendingHighlightEntry: ExplainEntryDto? = null
     private var autosaveJob: Job? = null
     private var savingLoopActive: Boolean = false
     @Volatile
@@ -133,6 +155,15 @@ class CompanionViewModel(
         reviewToken += 1
         copilotToken += 1
         usageToken += 1
+        materialsToken += 1
+        materialPreviewToken += 1
+        materialDiffToken += 1
+        notesToken += 1
+        glossaryToken += 1
+        explainHistoryToken += 1
+        evidenceSummaryToken += 1
+        evidenceDiffToken += 1
+        pendingHighlightEntry = null
         cancelCopilotJob()
         pendingExit = null
         pendingExitGeneration = -1
@@ -168,6 +199,13 @@ class CompanionViewModel(
                 if (_state.value.claims.isEmpty() && !_state.value.claimsLoading) {
                     loadClaims()
                 }
+            }
+            CompanionSpace.READING -> {
+                val archive = _state.value.archive
+                if (!archive.materialsLoaded && !archive.materialsLoading) loadMaterials()
+                if (!archive.notesLoaded && !archive.notesLoading) loadNotes()
+                if (!archive.glossaryLoaded && !archive.glossaryLoading) loadGlossary()
+                if (!archive.explainHistoryLoaded && !archive.explainHistoryLoading) loadExplainHistory()
             }
             else -> Unit
         }
@@ -249,6 +287,11 @@ class CompanionViewModel(
         updateState { it.copy(readingQuery = query, readingSearchError = null) }
     }
 
+    fun clearReadingHighlight() {
+        pendingHighlightEntry = null
+        updateState { it.copy(highlightPassageId = null, readingStatusNote = null) }
+    }
+
     fun searchPassages() {
         val current = _state.value
         if (current.readingSearching) return
@@ -263,12 +306,15 @@ class CompanionViewModel(
             return
         }
         val gen = generation
+        val highlightEntry = pendingHighlightEntry
         updateState {
             it.copy(
                 readingSearching = true,
                 readingSearchError = null,
                 readingSearched = false,
                 readingHits = emptyList(),
+                highlightPassageId = if (highlightEntry != null) it.highlightPassageId else null,
+                readingStatusNote = if (highlightEntry != null) it.readingStatusNote else null,
             )
         }
         viewModelScope.launch {
@@ -277,6 +323,8 @@ class CompanionViewModel(
             }
             if (!isCurrent(gen, projectId) || _state.value.readingQuery.trim() != query) return@launch
             outcome.onSuccess { result ->
+                val highlight = highlightEntry?.let { ReadingArchiveRules.highlightForEntry(it, result.hits) }
+                if (highlightEntry != null) pendingHighlightEntry = null
                 updateState {
                     it.copy(
                         readingSearching = false,
@@ -284,17 +332,35 @@ class CompanionViewModel(
                         readingHits = result.hits,
                         readingTotalPassages = result.totalPassages,
                         readingSearchError = null,
+                        highlightPassageId = highlight?.first ?: it.highlightPassageId.takeIf { highlightEntry == null },
+                        readingStatusNote = highlight?.second ?: it.readingStatusNote.takeIf { highlightEntry == null },
                         index = it.index.copy(passages = result.totalPassages, loaded = true),
                     )
                 }
             }.onFailure { failure ->
-                updateState {
-                    it.copy(
-                        readingSearching = false,
-                        readingSearched = true,
-                        readingHits = emptyList(),
-                        readingSearchError = "段落检索失败：${describeFailure(failure)}",
-                    )
+                val message = "段落检索失败：${describeFailure(failure)}"
+                val wasHighlight = highlightEntry != null
+                if (highlightEntry != null) {
+                    pendingHighlightEntry = null
+                    updateState {
+                        it.copy(
+                            readingSearching = false,
+                            readingSearched = true,
+                            readingHits = emptyList(),
+                            readingSearchError = message,
+                            highlightPassageId = null,
+                            readingStatusNote = if (wasHighlight) "原句未能定位：$message" else it.readingStatusNote,
+                        )
+                    }
+                } else {
+                    updateState {
+                        it.copy(
+                            readingSearching = false,
+                            readingSearched = true,
+                            readingHits = emptyList(),
+                            readingSearchError = message,
+                        )
+                    }
                 }
             }
         }
@@ -368,12 +434,178 @@ class CompanionViewModel(
                 updateState {
                     it.copy(evidence = result.cards, evidenceLoading = false, evidenceError = null)
                 }
+                loadEvidenceSummary(result.cards)
             }.onFailure { failure ->
                 updateState {
                     it.copy(evidenceLoading = false, evidenceError = "读取证据卡失败：${describeFailure(failure)}")
                 }
             }
         }
+    }
+
+    /** Fallback summary derived from the list when evidence.summary is unavailable (older core). */
+    private fun fallbackEvidenceSummary(cards: List<EvidenceCardDto>): EvidenceSummaryDto {
+        val active = cards.count { it.status == "active" }
+        val stale = cards.count { it.status == "stale" }
+        val byStatus = cards.groupingBy { it.status }.eachCount().map { (status, count) ->
+            EvidenceStatusCount(status = status, count = count)
+        }.sortedBy { it.status }
+        val bySource = cards.groupingBy { it.sourceType ?: "" }.eachCount().map { (sourceType, count) ->
+            EvidenceSourceTypeCount(sourceType = sourceType, count = count)
+        }.sortedBy { it.sourceType }
+        val byPaper = cards.groupBy { it.paperId }.map { (paperId, list) ->
+            val first = list.first()
+            EvidencePaperSummary(
+                paperId = paperId,
+                paperTitle = first.paperTitle,
+                total = list.size,
+                active = list.count { it.status == "active" },
+                stale = list.count { it.status == "stale" },
+            )
+        }.sortedByDescending { it.total }
+        return EvidenceSummaryDto(
+            total = cards.size,
+            active = active,
+            stale = stale,
+            byStatus = byStatus,
+            bySourceType = bySource,
+            byPaper = byPaper,
+        )
+    }
+
+    /**
+     * 0.25: load evidence.summary best-effort. When the core does not implement the RPC
+     * (older kernel) the summary falls back to counts derived from the loaded cards and an
+     * honest error note is stored.
+     */
+    fun loadEvidenceSummary(cards: List<EvidenceCardDto> = _state.value.evidence) {
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++evidenceSummaryToken
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.evidenceSummary(projectId) }
+            }
+            if (!isCurrent(gen, projectId) || token != evidenceSummaryToken) return@launch
+            outcome.onSuccess { summary ->
+                updateState {
+                    it.copy(archive = it.archive.copy(evidenceSummary = summary, evidenceSummaryError = null))
+                }
+            }.onFailure { failure ->
+                val fallback = fallbackEvidenceSummary(cards)
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            evidenceSummary = fallback,
+                            evidenceSummaryError = unsupported ?: "证据汇总不可用：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 0.25: revalidate every evidence card, then reload the list and summary. */
+    fun revalidateAllEvidence() {
+        val state = _state.value
+        if (state.archive.evidenceRevalidatingAll || state.evidenceBusyId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState {
+            it.copy(
+                evidenceError = null,
+                evidenceNotice = null,
+                archive = it.archive.copy(evidenceRevalidatingAll = true),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.evidenceRevalidateAll(projectId) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(evidenceRevalidatingAll = false, evidenceSummaryError = null),
+                        evidenceNotice = "已重新验证 ${result.revalidated} 条 · 有效 ${result.active} · 待复核 ${result.stale}",
+                    )
+                }
+                loadEvidence()
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(evidenceRevalidatingAll = false),
+                        evidenceError = unsupported ?: "全部重新验证失败：${describeFailure(failure)}",
+                    )
+                }
+            }
+        }
+    }
+
+    /** 0.25: open the diff dialog for one evidence card (evidence.diff). */
+    fun showEvidenceDiff(cardId: String) {
+        val state = _state.value
+        if (cardId.isBlank()) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++evidenceDiffToken
+        val quote = state.evidence.firstOrNull { it.id == cardId }?.quote.orEmpty()
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    evidenceDiff = EvidenceDiffUiState(cardId = cardId, loading = true, cardQuote = quote),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.evidenceDiff(projectId, cardId) }
+            }
+            if (!isCurrent(gen, projectId) || token != evidenceDiffToken) return@launch
+            outcome.onSuccess { result ->
+                updateState { stateNow ->
+                    val existing = stateNow.archive.evidenceDiff
+                    if (existing == null || existing.cardId != cardId) {
+                        stateNow
+                    } else {
+                        stateNow.copy(
+                            archive = stateNow.archive.copy(
+                                evidenceDiff = existing.copy(
+                                    loading = false,
+                                    error = null,
+                                    cardQuote = result.card.quote.ifBlank { existing.cardQuote },
+                                    explanation = result.explanation,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState { stateNow ->
+                    val existing = stateNow.archive.evidenceDiff ?: return@updateState stateNow
+                    if (existing.cardId != cardId) {
+                        stateNow
+                    } else {
+                        stateNow.copy(
+                            archive = stateNow.archive.copy(
+                                evidenceDiff = existing.copy(
+                                    loading = false,
+                                    error = unsupported ?: "读取差异说明失败：${describeFailure(failure)}",
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeEvidenceDiff() {
+        evidenceDiffToken += 1
+        updateState { it.copy(archive = it.archive.copy(evidenceDiff = null)) }
     }
 
     fun openEvidenceComposer(hit: com.sciark.android.data.SearchHit) {
@@ -542,6 +774,1090 @@ class CompanionViewModel(
                 }
             }
         }
+    }
+
+    // ── 0.25 资料库：学习材料与快照 ─────────────────────────────────────────────────────
+
+    fun loadMaterials(force: Boolean = false) {
+        val state = _state.value
+        if (state.archive.materialsLoaded && !force && !state.archive.materialsLoading) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++materialsToken
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    materialsLoading = true,
+                    materialsError = null,
+                    materialImportError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.listMaterials(projectId) }
+            }
+            if (!isCurrent(gen, projectId) || token != materialsToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            materials = result.materials,
+                            materialsLoading = false,
+                            materialsLoaded = true,
+                            materialsError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            materialsLoading = false,
+                            materialsError = unsupported ?: "读取学习材料失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+            // Capabilities are best-effort metadata; failure never blocks the list.
+            runCatching {
+                withContext(Dispatchers.IO) { repository.materialsCapabilities() }
+            }.onSuccess { caps ->
+                if (!isCurrent(gen, projectId)) return@onSuccess
+                updateState { it.copy(archive = it.archive.copy(materialsCapabilities = caps)) }
+            }
+        }
+    }
+
+    /** 0.25: surface a picker/SAF error from the screen in the materials section. */
+    fun reportMaterialImportError(message: String?) {
+        updateState { it.copy(archive = it.archive.copy(materialImportError = message)) }
+    }
+
+    /** 0.25: import from a cached file (SAF copy done on IO by the screen/VM). */
+    fun importMaterialFromPicked(format: String, cacheFile: File, displayName: String) {
+        val state = _state.value
+        if (state.archive.importingMaterial) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    importingMaterial = true,
+                    materialImportError = null,
+                    materialsNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    try {
+                        repository.importMaterial(
+                            projectId = projectId,
+                            format = format,
+                            fileName = displayName.takeIf { it.isNotBlank() },
+                            sourcePath = cacheFile.absolutePath,
+                            source = "android-import",
+                        )
+                    } finally {
+                        // Cache copy is only a bridge for the core to copy into attachments.
+                        runCatching { cacheFile.delete() }
+                    }
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            applyMaterialImportOutcome(projectId, outcome, displayName.ifBlank { "学习材料" })
+        }
+    }
+
+    /** 0.25: import pasted plain text / Markdown without touching the filesystem. */
+    fun importMaterialText(format: String, title: String, text: String) {
+        val state = _state.value
+        if (state.archive.importingMaterial) return
+        val projectId = boundProjectId.ifBlank { return }
+        if (text.trim().isEmpty()) {
+            updateState { it.copy(archive = it.archive.copy(materialImportError = "粘贴的正文不能为空")) }
+            return
+        }
+        if (format !in listOf(ArchiveLabels.FORMAT_MD, ArchiveLabels.FORMAT_TXT)) {
+            updateState { it.copy(archive = it.archive.copy(materialImportError = "粘贴导入只支持 Markdown 或纯文本")) }
+            return
+        }
+        val gen = generation
+        val displayName = title.trim().ifBlank { "粘贴文本" }
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    importingMaterial = true,
+                    materialImportError = null,
+                    materialsNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.importMaterial(
+                        projectId = projectId,
+                        format = format,
+                        text = text,
+                        title = title.trim().takeIf { it.isNotBlank() },
+                        source = "android-paste",
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            applyMaterialImportOutcome(projectId, outcome, displayName)
+        }
+    }
+
+    private fun applyMaterialImportOutcome(
+        projectId: String,
+        outcome: Result<com.sciark.android.data.MaterialImportResult>,
+        label: String,
+    ) {
+        outcome.onSuccess { imported ->
+            val material = imported.material
+            updateState { state ->
+                val existing = state.archive.materials.filterNot { it.id == material.id }
+                state.copy(
+                    archive = state.archive.copy(
+                        materials = if (material.id.isNotBlank()) listOf(material) + existing else existing,
+                        materialsLoaded = true,
+                        importingMaterial = false,
+                        materialImportError = null,
+                        materialsNotice = buildString {
+                            append("已导入「${material.fileName.ifBlank { label }}」")
+                            if (material.status == "parsed") {
+                                append(" · ${material.pageCount} 页 · ${material.charCount} 字 · 段落 ${imported.passageCount}")
+                            } else if (material.status == "needs_manual") {
+                                append(" · 需人工整理")
+                            } else if (material.status == "failed") {
+                                append(" · 解析失败")
+                            }
+                            imported.createdPaper?.takeIf { it }?.let { append(" · 已建档文献") }
+                        },
+                    ),
+                )
+            }
+            // Refresh snapshot/passage-derived views after a new material changes the index.
+            loadIndexStatus()
+        }.onFailure { failure ->
+            val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+            updateState { state ->
+                state.copy(
+                    archive = state.archive.copy(
+                        importingMaterial = false,
+                        materialImportError = unsupported ?: "导入学习材料失败：${describeFailure(failure)}",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun previewMaterial(id: String) {
+        val state = _state.value
+        if (id.isBlank()) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++materialPreviewToken
+        val material = state.archive.materials.firstOrNull { it.id == id }
+        val title = material?.let { ArchiveLabels.formatLabel(it.kind) + " · " + it.fileName } ?: id
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    materialPreview = MaterialPreviewState(materialId = id, title = title, loading = true),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.readMaterial(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId) || token != materialPreviewToken) return@launch
+            outcome.onSuccess { result ->
+                updateState { stateNow ->
+                    val preview = stateNow.archive.materialPreview ?: return@updateState stateNow
+                    if (preview.materialId != id) {
+                        stateNow
+                    } else {
+                        stateNow.copy(
+                            archive = stateNow.archive.copy(
+                                materialPreview = preview.copy(
+                                    loading = false,
+                                    error = null,
+                                    title = ArchiveLabels.formatLabel(result.material.kind) + " · " +
+                                        result.material.fileName.ifBlank { preview.title },
+                                    text = result.text,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState { stateNow ->
+                    val preview = stateNow.archive.materialPreview ?: return@updateState stateNow
+                    if (preview.materialId != id) {
+                        stateNow
+                    } else {
+                        stateNow.copy(
+                            archive = stateNow.archive.copy(
+                                materialPreview = preview.copy(
+                                    loading = false,
+                                    error = unsupported ?: "读取材料文本失败：${describeFailure(failure)}",
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeMaterialPreview() {
+        materialPreviewToken += 1
+        updateState { it.copy(archive = it.archive.copy(materialPreview = null)) }
+    }
+
+    fun snapshotMaterial(id: String) {
+        val state = _state.value
+        if (id.isBlank() || state.archive.materialSnapshotingId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    materialSnapshotingId = id,
+                    materialsNotice = null,
+                    materialImportError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.snapshotMaterial(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                val capturedAt = result.snapshot.capturedAt
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            materialSnapshotingId = null,
+                            materialsNotice = "已为材料创建快照" + (if (capturedAt.isNotBlank()) " · $capturedAt" else ""),
+                        ),
+                    )
+                }
+                val diffState = _state.value.archive.materialDiffState
+                if (diffState != null && diffState.materialId == id) reloadMaterialSnapshots(diffState)
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            materialSnapshotingId = null,
+                            materialImportError = unsupported ?: "创建材料快照失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun reloadMaterialSnapshots(current: MaterialDiffUiState, newToId: String? = null) {
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++materialDiffToken
+        updateState { state ->
+            state.copy(
+                archive = state.archive.copy(
+                    materialDiffState = current.copy(loading = true, error = null),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val snapshotsOutcome = runCatching {
+                withContext(Dispatchers.IO) { repository.listMaterialSnapshots(projectId, current.materialId) }
+            }
+            if (!isCurrent(gen, projectId) || token != materialDiffToken) return@launch
+            val snapshots = snapshotsOutcome.getOrNull()?.snapshots.orEmpty()
+            if (snapshotsOutcome.isFailure) {
+                val failure = snapshotsOutcome.exceptionOrNull()!!
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState { state ->
+                    val diff = state.archive.materialDiffState ?: return@updateState state
+                    if (diff.materialId != current.materialId) state else state.copy(
+                        archive = state.archive.copy(
+                            materialDiffState = diff.copy(
+                                loading = false,
+                                error = unsupported ?: "读取材料快照失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val defaultPair = ReadingArchiveRules.defaultSnapshotPair(snapshots)
+            val toId = newToId ?: current.toId?.takeIf { id -> snapshots.any { it.id == id } } ?: defaultPair.second
+            val fromId = current.fromId?.takeIf { id -> snapshots.any { it.id == id } } ?: defaultPair.first
+            val diffOutcome = if (toId == null) {
+                Result.success(null)
+            } else {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.diffMaterial(projectId, current.materialId, fromId, toId)
+                    }
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != materialDiffToken) return@launch
+            val diff = diffOutcome.getOrNull()
+            val diffFailure = diffOutcome.exceptionOrNull()
+            val unsupported = diffFailure?.let { ReadingArchiveRules.unsupportedMessage(it) }
+            updateState { state ->
+                val existing = state.archive.materialDiffState ?: return@updateState state
+                if (existing.materialId != current.materialId) {
+                    state
+                } else {
+                    state.copy(
+                        archive = state.archive.copy(
+                            materialDiffState = existing.copy(
+                                snapshots = snapshots,
+                                fromId = fromId,
+                                toId = toId,
+                                diff = diff,
+                                loading = false,
+                                error = when {
+                                    diffFailure == null -> null
+                                    unsupported != null -> unsupported
+                                    else -> "计算材料差异失败：${describeFailure(diffFailure)}"
+                                },
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openMaterialDiff(id: String) {
+        val state = _state.value
+        if (id.isBlank()) return
+        val material = state.archive.materials.firstOrNull { it.id == id }
+        val title = material?.let { "${ArchiveLabels.formatLabel(it.kind)} · ${it.fileName}" } ?: id
+        val initial = MaterialDiffUiState(materialId = id, materialTitle = title, loading = true)
+        updateState { it.copy(archive = it.archive.copy(materialDiffState = initial)) }
+        reloadMaterialSnapshots(initial)
+    }
+
+    fun selectMaterialDiffSnapshot(fromId: String?, toId: String?) {
+        val current = _state.value.archive.materialDiffState ?: return
+        if (current.loading) return
+        if (fromId != null && toId != null && fromId == toId) return
+        reloadMaterialSnapshots(current.copy(fromId = fromId, toId = toId))
+    }
+
+    fun closeMaterialDiff() {
+        materialDiffToken += 1
+        updateState { it.copy(archive = it.archive.copy(materialDiffState = null)) }
+    }
+
+    fun deleteMaterial(id: String) {
+        val state = _state.value
+        if (id.isBlank() || state.archive.deletingMaterialId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val material = state.archive.materials.firstOrNull { it.id == id }
+        val label = material?.fileName?.ifBlank { null } ?: "材料"
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    deletingMaterialId = id,
+                    materialImportError = null,
+                    materialsNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteMaterial(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                materialsToken += 1
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    stateNow.copy(
+                        archive = archive.copy(
+                            materials = archive.materials.filterNot { it.id == id },
+                            deletingMaterialId = null,
+                            materialsNotice = "已删除「$label」",
+                            materialPreview = archive.materialPreview?.takeIf { it.materialId != id },
+                            materialDiffState = archive.materialDiffState?.takeIf { it.materialId != id },
+                        ),
+                    )
+                }
+                loadIndexStatus()
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            deletingMaterialId = null,
+                            materialImportError = unsupported ?: "删除材料失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 0.25 资料库：笔记 / 截图 / 归档 ─────────────────────────────────────────────────
+
+    fun setNoteFilterKind(kind: String) {
+        val normalized = kind.takeIf { it in ArchiveKindRules.noteKinds } ?: ""
+        if (_state.value.archive.noteFilterKind == normalized) return
+        updateState { it.copy(archive = it.archive.copy(noteFilterKind = normalized)) }
+        loadNotes(force = true)
+    }
+
+    /**
+     * Folder filter: null = all folders, "" = uncategorized (notes without a folder),
+     * non-blank = that folder name.
+     */
+    fun setNoteFilterFolder(folder: String?) {
+        val normalized = folder?.trim()
+        if (_state.value.archive.noteFilterFolder == normalized) return
+        updateState { it.copy(archive = it.archive.copy(noteFilterFolder = normalized)) }
+        loadNotes(force = true)
+    }
+
+    fun setNoteQuery(query: String) {
+        updateState {
+            it.copy(archive = it.archive.copy(noteQuery = query.take(ReadingArchiveRules.MAX_NOTE_QUERY_CHARS), notesError = null))
+        }
+    }
+
+    fun searchNotes() {
+        val state = _state.value
+        if (state.archive.noteQuery.length > ReadingArchiveRules.MAX_NOTE_QUERY_CHARS) {
+            updateState {
+                it.copy(archive = it.archive.copy(notesError = "检索词不能超过 ${ReadingArchiveRules.MAX_NOTE_QUERY_CHARS} 个字符"))
+            }
+            return
+        }
+        loadNotes(force = true)
+    }
+
+    fun loadNotes(force: Boolean = true) {
+        val state = _state.value
+        if (!force && state.archive.notesLoaded) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++notesToken
+        val archive = state.archive
+        updateState { it.copy(archive = it.archive.copy(notesLoading = true, notesError = null)) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.listNotes(
+                        projectId = projectId,
+                        kind = archive.noteFilterKind.takeIf { it.isNotBlank() },
+                        folder = archive.noteFilterFolder,
+                        query = ReadingArchiveRules.normalizeNoteQuery(archive.noteQuery),
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != notesToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            notes = result.notes,
+                            notesLoading = false,
+                            notesLoaded = true,
+                            notesError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            notesLoading = false,
+                            notesError = unsupported ?: "读取笔记失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+            loadNoteFolders(gen, projectId)
+        }
+    }
+
+    private fun loadNoteFolders(gen: Long, projectId: String) {
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.listNoteFolders(projectId) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            noteFolders = result.folders,
+                            noteFoldersTotal = result.total,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun startNoteCreate(kind: String = ArchiveKindRules.NOTE, evidenceCardId: String? = null, paperId: String? = null) {
+        val normalized = kind.takeIf { it in ArchiveKindRules.noteKinds } ?: ArchiveKindRules.NOTE
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    noteEditor = NoteEditorState(
+                        kind = normalized,
+                        evidenceCardId = evidenceCardId?.trim()?.ifEmpty { null },
+                        paperId = paperId?.trim()?.ifEmpty { null },
+                    ),
+                    notesNotice = null,
+                ),
+            )
+        }
+    }
+
+    fun startNoteEdit(note: NoteDto) {
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    noteEditor = NoteEditorState(
+                        id = note.id,
+                        kind = note.kind.ifBlank { ArchiveKindRules.NOTE },
+                        title = note.title,
+                        body = note.body,
+                        folder = note.folder,
+                        tagsDraft = note.tags.joinToString(", "),
+                    ),
+                    notesNotice = null,
+                ),
+            )
+        }
+    }
+
+    fun updateNoteEditor(editor: NoteEditorState) {
+        updateState {
+            it.copy(archive = it.archive.copy(noteEditor = editor.copy(error = null)))
+        }
+    }
+
+    fun cancelNoteEditor() {
+        if (_state.value.archive.noteEditor?.saving == true) return
+        updateState { it.copy(archive = it.archive.copy(noteEditor = null)) }
+    }
+
+    fun saveNoteEditor() {
+        val state = _state.value
+        val editor = state.archive.noteEditor ?: return
+        if (editor.saving) return
+        val problem = ReadingArchiveRules.validateNoteDraft(editor)
+        if (problem != null) {
+            updateState { it.copy(archive = it.archive.copy(noteEditor = editor.copy(error = problem))) }
+            return
+        }
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val tags = ArchiveLabels.parseTags(editor.tagsDraft)
+        updateState { it.copy(archive = it.archive.copy(noteEditor = editor.copy(saving = true, error = null))) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    if (editor.editing) {
+                        repository.updateNote(
+                            projectId = projectId,
+                            id = editor.id!!,
+                            title = editor.title.trim(),
+                            body = editor.body.trim(),
+                            folder = editor.folder.trim(),
+                            tags = tags,
+                        )
+                    } else {
+                        repository.createNote(
+                            projectId = projectId,
+                            title = editor.title.trim(),
+                            kind = editor.kind,
+                            body = editor.body.trim().takeIf { it.isNotEmpty() },
+                            folder = editor.folder.trim().takeIf { it.isNotEmpty() },
+                            paperId = editor.paperId,
+                            evidenceCardId = editor.evidenceCardId,
+                            tags = tags.takeIf { it.isNotEmpty() },
+                            sourcePath = editor.sourcePath,
+                            fileName = editor.fileName,
+                            mime = editor.mime,
+                        )
+                    }
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { saved ->
+                // Best-effort cleanup of the cache copy created by the SAF picker (never user files).
+                if (!editor.editing && !editor.sourcePath.isNullOrBlank()) {
+                    val cached = File(editor.sourcePath)
+                    if (cached.absolutePath.replace('\\', '/').contains("/note-pick-import/")) {
+                        runCatching { cached.delete() }
+                    }
+                }
+                val note = saved.note
+                notesToken += 1
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    val existing = archive.notes.indexOfFirst { it.id == note.id }
+                    val next = if (existing >= 0) {
+                        archive.notes.map { if (it.id == note.id) note else it }
+                    } else {
+                        listOf(note) + archive.notes
+                    }
+                    stateNow.copy(
+                        archive = archive.copy(
+                            notes = next,
+                            notesLoaded = true,
+                            noteEditor = null,
+                            notesNotice = if (editor.editing) "已更新「${note.title}」" else "已创建「${note.title}」",
+                        ),
+                    )
+                }
+                // Folder counts and attachment metadata are owned by the core; refresh honestly.
+                runCatching { withContext(Dispatchers.IO) { repository.listNoteFolders(projectId) } }
+                    .onSuccess { folders ->
+                        if (!isCurrent(gen, projectId)) return@onSuccess
+                        updateState {
+                            it.copy(
+                                archive = it.archive.copy(
+                                    noteFolders = folders.folders,
+                                    noteFoldersTotal = folders.total,
+                                ),
+                            )
+                        }
+                    }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState { stateNow ->
+                    val latest = stateNow.archive.noteEditor ?: return@updateState stateNow
+                    stateNow.copy(
+                        archive = stateNow.archive.copy(
+                            noteEditor = latest.copy(
+                                saving = false,
+                                error = unsupported ?: "保存笔记失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun startNoteLink(
+        note: NoteDto,
+        candidatesByType: Map<String, List<NoteLinkCandidate>> = emptyMap(),
+    ) {
+        val firstType = ArchiveLabels.noteTargetTypes.first()
+        updateState {
+            it.copy(
+                archive = it.archive.copy(
+                    noteLinkEditor = NoteLinkEditorState(
+                        noteId = note.id,
+                        noteTitle = note.title,
+                        targetType = firstType,
+                        candidatesByType = candidatesByType,
+                        selectedTargetId = candidatesByType[firstType].orEmpty().firstOrNull()?.id.orEmpty(),
+                    ),
+                    notesNotice = null,
+                ),
+            )
+        }
+    }
+
+    fun updateNoteLinkEditor(editor: NoteLinkEditorState) {
+        updateState {
+            val previous = it.archive.noteLinkEditor
+            // When target type changes, clear any selection that belonged to the previous type.
+            val updated = if (previous != null && editor.targetType != previous.targetType) {
+                editor.copy(selectedTargetId = "", error = null)
+            } else {
+                editor.copy(error = null)
+            }
+            it.copy(archive = it.archive.copy(noteLinkEditor = updated))
+        }
+    }
+
+    fun cancelNoteLink() {
+        if (_state.value.archive.noteLinkEditor?.saving == true) return
+        updateState { it.copy(archive = it.archive.copy(noteLinkEditor = null)) }
+    }
+
+    fun saveNoteLink() {
+        val state = _state.value
+        val editor = state.archive.noteLinkEditor ?: return
+        if (editor.saving) return
+        if (editor.targetType !in ArchiveLabels.noteTargetTypes) {
+            updateState {
+                it.copy(archive = it.archive.copy(noteLinkEditor = editor.copy(error = "关联目标类型无效")))
+            }
+            return
+        }
+        val targetId = editor.selectedTargetId.trim()
+        if (targetId.isEmpty()) {
+            updateState {
+                it.copy(archive = it.archive.copy(noteLinkEditor = editor.copy(error = "请选择要关联的目标")))
+            }
+            return
+        }
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState { it.copy(archive = it.archive.copy(noteLinkEditor = editor.copy(saving = true, error = null))) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.linkNote(projectId, editor.noteId, editor.targetType, targetId)
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { saved ->
+                val note = saved.note
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    stateNow.copy(
+                        archive = archive.copy(
+                            notes = archive.notes.map { if (it.id == note.id) note else it },
+                            noteLinkEditor = null,
+                            notesNotice = "已关联到${ArchiveLabels.noteTargetTypeLabel(editor.targetType)}",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState { stateNow ->
+                    val latest = stateNow.archive.noteLinkEditor ?: return@updateState stateNow
+                    stateNow.copy(
+                        archive = stateNow.archive.copy(
+                            noteLinkEditor = latest.copy(
+                                saving = false,
+                                error = unsupported ?: "关联笔记失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun unlinkNote(noteId: String, targetType: String, targetId: String) {
+        val state = _state.value
+        if (noteId.isBlank() || targetId.isBlank() || state.archive.noteBusyId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState { it.copy(archive = it.archive.copy(noteBusyId = noteId, notesError = null, notesNotice = null)) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.unlinkNote(projectId, noteId, targetType, targetId) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { saved ->
+                val note = saved.note
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    stateNow.copy(
+                        archive = archive.copy(
+                            notes = archive.notes.map { if (it.id == note.id) note else it },
+                            noteBusyId = null,
+                            notesNotice = "已取消关联",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            noteBusyId = null,
+                            notesError = unsupported ?: "取消关联失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteNote(id: String) {
+        val state = _state.value
+        if (id.isBlank() || state.archive.noteDeletingId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState { it.copy(archive = it.archive.copy(noteDeletingId = id, notesError = null, notesNotice = null)) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteNote(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                notesToken += 1
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    stateNow.copy(
+                        archive = archive.copy(
+                            notes = archive.notes.filterNot { it.id == id },
+                            noteDeletingId = null,
+                            notesNotice = "已删除资料",
+                            noteEditor = archive.noteEditor?.takeIf { it.id != id },
+                            noteLinkEditor = archive.noteLinkEditor?.takeIf { it.noteId != id },
+                        ),
+                    )
+                }
+                loadNoteFolders(gen, projectId)
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            noteDeletingId = null,
+                            notesError = unsupported ?: "删除资料失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 0.25 资料库：术语表 ─────────────────────────────────────────────────────────────
+
+    fun loadGlossary() {
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++glossaryToken
+        val query = _state.value.archive.glossaryQuery
+        updateState { it.copy(archive = it.archive.copy(glossaryLoading = true, glossaryError = null)) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.listGlossaryTerms(projectId, query = query.trim().takeIf { it.isNotEmpty() })
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != glossaryToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            terms = result.terms,
+                            glossaryLoading = false,
+                            glossaryLoaded = true,
+                            glossaryError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            glossaryLoading = false,
+                            glossaryError = unsupported ?: "读取术语表失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun setGlossaryQuery(query: String) {
+        updateState { it.copy(archive = it.archive.copy(glossaryQuery = query.take(ReadingArchiveRules.MAX_NOTE_QUERY_CHARS), glossaryError = null)) }
+    }
+
+    fun searchGlossary() {
+        if (_state.value.archive.glossaryLoading) return
+        loadGlossary()
+    }
+
+    fun startGlossaryAdd() {
+        updateState { it.copy(archive = it.archive.copy(glossaryEditor = GlossaryEditorState(), glossaryNotice = null)) }
+    }
+
+    fun updateGlossaryEditor(editor: GlossaryEditorState) {
+        updateState { it.copy(archive = it.archive.copy(glossaryEditor = editor.copy(error = null))) }
+    }
+
+    fun cancelGlossaryEditor() {
+        if (_state.value.archive.glossaryEditor?.saving == true) return
+        updateState { it.copy(archive = it.archive.copy(glossaryEditor = null)) }
+    }
+
+    fun saveGlossaryEditor() {
+        val state = _state.value
+        val editor = state.archive.glossaryEditor ?: return
+        if (editor.saving) return
+        val problem = ReadingArchiveRules.validateGlossaryDraft(editor)
+        if (problem != null) {
+            updateState { it.copy(archive = it.archive.copy(glossaryEditor = editor.copy(error = problem))) }
+            return
+        }
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val aliases = ArchiveLabels.parseTags(editor.aliasesDraft)
+        updateState { it.copy(archive = it.archive.copy(glossaryEditor = editor.copy(saving = true, error = null))) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.addGlossaryTerm(
+                        projectId = projectId,
+                        term = editor.term.trim(),
+                        definition = editor.definition.trim(),
+                        aliases = aliases.takeIf { it.isNotEmpty() },
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { saved ->
+                val term = saved.term
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    val existing = archive.terms.indexOfFirst { it.id == term.id }
+                    val next = if (existing >= 0) {
+                        archive.terms.map { if (it.id == term.id) term else it }
+                    } else {
+                        listOf(term) + archive.terms
+                    }
+                    stateNow.copy(
+                        archive = archive.copy(
+                            terms = next,
+                            glossaryLoaded = true,
+                            glossaryEditor = null,
+                            glossaryNotice = "已添加术语「${term.term}」",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState { stateNow ->
+                    val latest = stateNow.archive.glossaryEditor ?: return@updateState stateNow
+                    stateNow.copy(
+                        archive = stateNow.archive.copy(
+                            glossaryEditor = latest.copy(
+                                saving = false,
+                                error = unsupported ?: "添加术语失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteGlossaryTerm(id: String) {
+        val state = _state.value
+        if (id.isBlank() || state.archive.glossaryDeletingId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        updateState { it.copy(archive = it.archive.copy(glossaryDeletingId = id, glossaryError = null, glossaryNotice = null)) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteGlossaryTerm(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                glossaryToken += 1
+                updateState { stateNow ->
+                    val archive = stateNow.archive
+                    stateNow.copy(
+                        archive = archive.copy(
+                            terms = archive.terms.filterNot { it.id == id },
+                            glossaryDeletingId = null,
+                            glossaryNotice = "已删除术语",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            glossaryDeletingId = null,
+                            glossaryError = unsupported ?: "删除术语失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 0.25 资料库：精讲历史 ───────────────────────────────────────────────────────────
+
+    fun loadExplainHistory() {
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++explainHistoryToken
+        updateState {
+            it.copy(archive = it.archive.copy(explainHistoryLoading = true, explainHistoryError = null))
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.listExplainHistory(projectId) }
+            }
+            if (!isCurrent(gen, projectId) || token != explainHistoryToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            explainHistory = result.entries,
+                            explainHistoryLoading = false,
+                            explainHistoryLoaded = true,
+                            explainHistoryError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+                updateState {
+                    it.copy(
+                        archive = it.archive.copy(
+                            explainHistoryLoading = false,
+                            explainHistoryError = unsupported ?: "读取精讲历史失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun viewExplainEntry(entry: ExplainEntryDto) {
+        updateState { it.copy(archive = it.archive.copy(explainDetail = entry)) }
+    }
+
+    fun closeExplainDetail() {
+        updateState { it.copy(archive = it.archive.copy(explainDetail = null)) }
+    }
+
+    /**
+     * Jump back to the passage an explain entry came from: close the detail dialog, place the
+     * original sentence into the reading query and search, then highlight the matching hit.
+     */
+    fun jumpToExplainSentence(entry: ExplainEntryDto) {
+        val sentence = entry.sentence.trim()
+        if (sentence.isEmpty()) return
+        pendingHighlightEntry = entry
+        updateState {
+            it.copy(
+                archive = it.archive.copy(explainDetail = null),
+                readingQuery = sentence.take(2000),
+                readingSearchError = null,
+                readingStatusNote = "正在定位精讲原句所在段落…",
+                highlightPassageId = null,
+            )
+        }
+        searchPassages()
     }
 
     // ── 成稿: structured document, CAS autosave, revisions, suggestions, claims ────────
@@ -1858,10 +3174,23 @@ class CompanionViewModel(
         updateState { it.copy(copilot = CopilotState(open = false)) }
     }
 
-    /** Open the dialog directly in 逐句精讲 mode with the selected passage as the sentence. */
-    fun openExplain(sentence: String) {
+    /**
+     * Open the dialog directly in 精讲 mode with the selected passage as the sentence.
+     * 0.25: optional `kind` (sentence|term|formula|figure|table) and source locators kept on
+     * the CopilotState so the recorded explain history can jump back to the original passage.
+     */
+    fun openExplain(
+        sentence: String,
+        kind: String = AiTaskContracts.EXPLAIN_KIND_SENTENCE,
+        paperId: String? = null,
+        passageId: String? = null,
+        sourceType: String? = null,
+        sourceId: String? = null,
+    ) {
         val trimmed = sentence.trim()
         if (trimmed.isEmpty()) return
+        val normalizedKind = kind.trim().lowercase()
+            .takeIf { AiTaskContracts.isExplainKind(it) } ?: AiTaskContracts.EXPLAIN_KIND_SENTENCE
         copilotToken += 1
         cancelCopilotJob()
         updateState {
@@ -1871,6 +3200,28 @@ class CompanionViewModel(
                     mode = "explain",
                     sentence = trimmed.take(AiTaskContracts.MAX_EXPLAIN_SENTENCE_CHARS),
                     usageSummary = it.usageSummary,
+                    explainKind = normalizedKind,
+                    explainPaperId = paperId?.trim()?.takeIf { v -> v.isNotEmpty() },
+                    explainPassageId = passageId?.trim()?.takeIf { v -> v.isNotEmpty() },
+                    explainSourceType = sourceType?.trim()?.takeIf { v -> v.isNotEmpty() },
+                    explainSourceId = sourceId?.trim()?.takeIf { v -> v.isNotEmpty() },
+                ),
+            )
+        }
+    }
+
+    fun updateExplainKind(kind: String) {
+        val normalized = kind.trim().lowercase()
+            .takeIf { AiTaskContracts.isExplainKind(it) } ?: AiTaskContracts.EXPLAIN_KIND_SENTENCE
+        updateState { it.copy(copilot = it.copilot.copy(explainKind = normalized, error = null)) }
+    }
+
+    fun updateExplainReferenceNote(note: String) {
+        updateState {
+            it.copy(
+                copilot = it.copilot.copy(
+                    explainReferenceNote = note.take(AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS + 80),
+                    error = null,
                 ),
             )
         }
@@ -2181,6 +3532,9 @@ class CompanionViewModel(
         val sentence = copilot.sentence.trim()
         val context = copilot.context.trim()
         val background = copilot.background.trim()
+        val kind = copilot.explainKind.trim().lowercase()
+            .takeIf { AiTaskContracts.isExplainKind(it) } ?: AiTaskContracts.EXPLAIN_KIND_SENTENCE
+        val referenceNote = copilot.explainReferenceNote.trim()
         val validation = when {
             sentence.length < AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS ->
                 "请输入需要精讲的原句（至少 ${AiTaskContracts.MIN_EXPLAIN_SENTENCE_CHARS} 个字）"
@@ -2190,6 +3544,10 @@ class CompanionViewModel(
                 "前后文不能超过 ${AiTaskContracts.MAX_EXPLAIN_CONTEXT_CHARS} 个字符"
             background.length > AiTaskContracts.MAX_EXPLAIN_BACKGROUND_CHARS ->
                 "读者背景不能超过 ${AiTaskContracts.MAX_EXPLAIN_BACKGROUND_CHARS} 个字符"
+            !AiTaskContracts.isExplainKind(kind) ->
+                "精讲类型必须是原句、术语、公式、图表或表格"
+            referenceNote.length > AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS ->
+                "参考笔记不能超过 ${AiTaskContracts.MAX_EXPLAIN_REFERENCE_NOTE_CHARS} 个字符"
             else -> null
         }
         if (validation != null) {
@@ -2219,6 +3577,7 @@ class CompanionViewModel(
                     verification = null,
                     verificationError = null,
                     accountingNote = null,
+                    explainRecordNote = null,
                 ),
             )
         }
@@ -2226,7 +3585,14 @@ class CompanionViewModel(
             val researchQuestion = _state.value.project?.question.orEmpty()
             val prepareOutcome = runCatching {
                 withContext(Dispatchers.IO) {
-                    repository.aiTasksPrepareExplain(sentence, context, background, researchQuestion)
+                    repository.aiTasksPrepareExplain(
+                        sentence = sentence,
+                        context = context,
+                        background = background,
+                        researchQuestion = researchQuestion,
+                        kind = kind,
+                        referenceNote = referenceNote,
+                    )
                 }
             }
             if (!isCurrent(gen, projectId) || token != copilotToken) return@launch
@@ -2437,6 +3803,7 @@ class CompanionViewModel(
                     verification = null,
                     verificationError = null,
                     accountingNote = null,
+                    explainRecordNote = null,
                 ),
             )
         }
@@ -2646,6 +4013,90 @@ class CompanionViewModel(
                             ),
                         )
                     }
+                }
+            }
+            // 0.25: record completed explain answers into the project's explain history. Failure or
+            // an older core without explain.record only adds an honest note; it never alters the answer.
+            if (preview.taskId == AiTaskContracts.TASK_COPILOT_EXPLAIN && answer.isNotBlank() && !_state.value.copilot.stopped) {
+                recordExplainHistory(gen, projectId, token, preview, answer)
+            }
+        }
+    }
+
+    /**
+     * Best-effort explain.record after a completed, non-stopped explain answer. Runs on IO and
+     * ignores late results after a project switch or a new copilot run. Only final completed
+     * answers are recorded; stopped partial output is never persisted as a history entry.
+     */
+    private suspend fun recordExplainHistory(
+        gen: Long,
+        projectId: String,
+        copilotTokenAtSend: Int,
+        preview: CopilotPreview,
+        answer: String,
+    ) {
+        val snapshot = _state.value
+        val copilot = snapshot.copilot
+        if (copilot.stopped || copilot.answer.isBlank()) return
+        val verified = copilot.verification?.ok == true
+        val kind = copilot.explainKind.trim().lowercase()
+            .takeIf { AiTaskContracts.isExplainKind(it) } ?: AiTaskContracts.EXPLAIN_KIND_SENTENCE
+        val outcome = runCatching {
+            withContext(NonCancellable + Dispatchers.IO) {
+                repository.recordExplain(
+                    projectId = projectId,
+                    sentence = preview.question,
+                    answer = answer,
+                    paperId = copilot.explainPaperId,
+                    passageId = copilot.explainPassageId,
+                    sourceType = copilot.explainSourceType,
+                    sourceId = copilot.explainSourceId,
+                    kind = kind,
+                    context = copilot.context,
+                    background = copilot.background,
+                    modelId = copilot.modelUsed.ifBlank { preview.model },
+                    verified = verified,
+                )
+            }
+        }
+        if (!isCurrent(gen, projectId) || copilotTokenAtSend != copilotToken) return
+        outcome.onSuccess { result ->
+            val entry = result.entry
+            val note = if (entry.id.isNotBlank()) "精讲已记入历史（#${entry.id.take(8)}）" else "精讲已记入历史"
+            updateState { state ->
+                if (state.projectId != projectId || copilotTokenAtSend != copilotToken) {
+                    state
+                } else {
+                    val history = state.archive.explainHistory
+                    val next = if (entry.id.isNotBlank() && history.none { it.id == entry.id }) {
+                        listOf(entry) + history
+                    } else {
+                        history
+                    }
+                    val existingNote = state.copilot.accountingNote.orEmpty()
+                    state.copy(
+                        archive = state.archive.copy(explainHistory = next, explainHistoryLoaded = state.archive.explainHistoryLoaded || next.isNotEmpty()),
+                        copilot = state.copilot.copy(
+                            explainRecordNote = note,
+                            accountingNote = listOf(existingNote, note).filter { it.isNotBlank() }.joinToString("；"),
+                        ),
+                    )
+                }
+            }
+        }.onFailure { failure ->
+            val unsupported = ReadingArchiveRules.unsupportedMessage(failure)
+            val note = unsupported ?: "精讲未能记入历史：${describeFailure(failure)}"
+            updateState { state ->
+                if (state.projectId != projectId || copilotTokenAtSend != copilotToken) {
+                    state
+                } else {
+                    val existingNote = state.copilot.accountingNote.orEmpty()
+                    state.copy(
+                        copilot = state.copilot.copy(
+                            explainRecordNote = note,
+                            accountingNote = listOf(existingNote, note).filter { it.isNotBlank() }.joinToString("；"),
+                        ),
+                    )
                 }
             }
         }
