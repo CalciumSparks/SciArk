@@ -230,6 +230,39 @@ fun CompanionRoute(appViewModel: AppViewModel) {
         )
     }
 
+    val auditCallbacks = remember(companion) {
+        AuditCallbacks(
+            onReloadReports = { companion.loadReviewReports(force = true) },
+            onReportLabelChange = companion::setReviewReportLabel,
+            onExportReviewReport = { format -> companion.exportReviewReport(format, save = true) },
+            onCloseReportDialog = companion::closeReportDialog,
+            onOpenSavedReport = companion::openSavedReviewReport,
+            onCloseReportViewer = companion::closeReportViewer,
+            onDeleteSavedReport = companion::deleteReviewReport,
+            onStatSectionChange = companion::setStatcheckSection,
+            onStatBlockChange = companion::setStatcheckBlock,
+            onRunStatcheck = companion::runReviewStatcheck,
+            onReloadIntegrity = companion::loadIntegrityReport,
+            onColorDraftChange = companion::setColorDraft,
+            onColorBackgroundChange = companion::setColorBackgroundDraft,
+            onRunColorCheck = companion::runColorCheck,
+            onReloadFigures = { companion.loadFigures(force = true) },
+            onFigureKeyChange = companion::setFigureKeyDraft,
+            onFigureTitleChange = companion::setFigureTitleDraft,
+            onFigureKindChange = companion::setFigureKindDraft,
+            onFigureSourceChange = companion::setFigureSourceDraft,
+            onFigureEvidenceChange = companion::setFigureEvidenceDraft,
+            onFigureMaterialChange = companion::setFigureMaterialDraft,
+            onFigureColorsChange = companion::setFigureColorsDraft,
+            onFigureNotesChange = companion::setFigureNotesDraft,
+            onSaveFigure = companion::saveFigure,
+            onDeleteFigure = companion::deleteFigure,
+            onPreflightPaperChange = companion::setPreflightPaper,
+            onRunPreflight = companion::runPdfPreflight,
+            onClearPreflight = companion::clearPdfPreflight,
+        )
+    }
+
     val readingArchiveCallbacks = remember(companion) {
         ReadingArchiveCallbacks(
             onImportMaterialPicked = companion::importMaterialFromPicked,
@@ -402,6 +435,8 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     state = state,
                     onReload = companion::loadReview,
                     onDecide = companion::decideReview,
+                    auditCallbacks = auditCallbacks,
+                    papers = appState.library.papers,
                 )
 
                 CompanionSpace.MODELS -> ModelsScreen(

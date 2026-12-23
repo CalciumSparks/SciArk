@@ -548,6 +548,10 @@ data class ReviewResultDto(
     val draftId: String = "",
     val draftTitle: String = "",
     val checkedAt: String = "",
+    /** 0.28：确定性规则版本（旧内核缺省为空串，界面回退显示 schema）。 */
+    val ruleVersion: String = "sciark-review-rules@1",
+    /** 0.28：复核输入哈希（64 hex）；旧内核缺省为空串。 */
+    val inputHash: String = "",
     val summary: ReviewSummaryDto = ReviewSummaryDto(),
     val findings: List<ReviewFindingDto> = emptyList(),
 )

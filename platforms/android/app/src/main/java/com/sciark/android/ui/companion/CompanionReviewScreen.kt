@@ -35,9 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.sciark.android.data.AuditLabels
 import com.sciark.android.data.ReviewAnchorDto
 import com.sciark.android.data.ReviewFindingDto
 import com.sciark.android.data.ReviewResultDto
+import com.sciark.android.data.StoredPaper
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.MetricTile
 import com.sciark.android.ui.components.ScreenGutter
@@ -89,6 +91,8 @@ fun ReviewScreen(
     state: CompanionUiState,
     onReload: () -> Unit,
     onDecide: (fingerprint: String, disposition: String, note: String) -> Unit,
+    auditCallbacks: AuditCallbacks,
+    papers: List<StoredPaper> = emptyList(),
 ) {
     var prompt by remember { mutableStateOf<ReviewDecisionPrompt?>(null) }
     var filter by remember { mutableStateOf("all") }
@@ -218,7 +222,23 @@ fun ReviewScreen(
                 )
             }
         }
+
+        // 0.28 复核审计：报告导出/历史、统计重算、完整性报告、图表溯源、配色检查与 PDF 预检。
+        // 这些区块始终展示（即使尚未运行复核），旧内核不支持时各自如实说明。
+        ReviewReportSection(
+            reviewDraftTitle = review?.draftTitle,
+            canExport = review != null,
+            audit = state.audit,
+            callbacks = auditCallbacks,
+        )
+        StatcheckSection(audit = state.audit, callbacks = auditCallbacks)
+        IntegritySection(audit = state.audit, callbacks = auditCallbacks)
+        FigureAuditSection(audit = state.audit, callbacks = auditCallbacks)
+        PdfPreflightSection(audit = state.audit, papers = papers, callbacks = auditCallbacks)
     }
+
+    ReportViewerDialog(viewer = state.audit.reportViewer, onClose = auditCallbacks.onCloseReportViewer)
+    ReviewReportExportDialog(dialog = state.audit.reportExportDialog, onClose = auditCallbacks.onCloseReportDialog)
 
     prompt?.let { active ->
         ReviewNoteDialog(
@@ -309,7 +329,12 @@ private fun ReviewSummaryCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "复核时间 ${review.checkedAt} · 规则版本 ${review.schema}",
+            buildString {
+                append("复核时间 ${review.checkedAt} · 规则版本 ${review.schema}")
+                val ruleVersion = review.ruleVersion.trim()
+                if (ruleVersion.isNotBlank() && ruleVersion != review.schema) append(" · $ruleVersion")
+                if (review.inputHash.isNotBlank()) append(" · 输入哈希 ${AuditLabels.shortHash(review.inputHash)}")
+            },
             style = MaterialTheme.typography.labelSmall,
             color = Muted,
         )

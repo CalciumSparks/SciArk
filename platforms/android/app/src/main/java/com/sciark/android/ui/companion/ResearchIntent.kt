@@ -9,7 +9,10 @@ package com.sciark.android.ui.companion
  */
 object ResearchIntent {
     private val rules: List<Pair<CompanionSpace, List<String>>> = listOf(
-        CompanionSpace.REVIEW to listOf("复核", "核查", "审稿", "校对", "检查", "投稿前", "提交前"),
+        CompanionSpace.REVIEW to listOf(
+            "复核", "核查", "审稿", "校对", "检查", "投稿前", "提交前",
+            "预检", "完整性", "GRIM", "GRIMMER", "统计一致性",
+        ),
         CompanionSpace.SYNTHESIS to listOf(
             "综合", "断言", "论证", "证据矩阵", "矩阵", "裁决", "确认连接",
             "重算", "研究地图", "地图", "冲突", "矛盾", "矩阵快照",
@@ -34,6 +37,8 @@ object ResearchIntent {
         "写作诊断" to CompanionSpace.DRAFT,
         "双语对照" to CompanionSpace.DRAFT,
         "提交前复核" to CompanionSpace.REVIEW,
+        "统计一致性核查" to CompanionSpace.REVIEW,
+        "PDF 预检" to CompanionSpace.REVIEW,
         "连接模型" to CompanionSpace.MODELS,
     )
 
@@ -41,14 +46,14 @@ object ResearchIntent {
         val text = input.trim()
         if (text.isEmpty()) return null
         for ((space, keywords) in rules) {
-            if (keywords.any { text.contains(it) }) return space
+            if (keywords.any { text.contains(it, ignoreCase = true) }) return space
         }
         return null
     }
 
     /** A plain-language refusal used when the phrase does not match any local action. */
     const val UNRECOGNIZED_MESSAGE: String =
-        "本地规则没有识别出对应的研究动作。可以试试：检索文献、摘录证据、裁决断言、重算数字与引用、生成研究地图、继续成稿、写作诊断、双语对照、提交前复核或连接模型。"
+        "本地规则没有识别出对应的研究动作。可以试试：检索文献、摘录证据、裁决断言、重算数字与引用、生成研究地图、继续成稿、写作诊断、双语对照、提交前复核、统计一致性核查、PDF 预检或连接模型。"
 }
 
 /** Maps the project stage recorded in 案头 onto the research route for the stepper highlight. */

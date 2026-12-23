@@ -52,6 +52,21 @@ class ResearchIntentTest {
     }
 
     @Test
+    fun audit_phase_5_keywords_and_chips_route_to_review() {
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("PDF 预检"))
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("完整性报告"))
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("做一下 GRIM 检查"))
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("grimmer 近似"))
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("统计一致性重算"))
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("统计一致性核查"))
+        assertEquals(CompanionSpace.REVIEW, ResearchIntent.route("检查配色对比度"))
+        assertTrue(ResearchIntent.suggestions.any { it.first == "统计一致性核查" && it.second == CompanionSpace.REVIEW })
+        assertTrue(ResearchIntent.suggestions.any { it.first == "PDF 预检" && it.second == CompanionSpace.REVIEW })
+        assertTrue(ResearchIntent.UNRECOGNIZED_MESSAGE.contains("统计一致性核查"))
+        assertTrue(ResearchIntent.UNRECOGNIZED_MESSAGE.contains("PDF 预检"))
+    }
+
+    @Test
     fun every_suggestion_chip_routes_to_its_advertised_space() {
         assertTrue(ResearchIntent.suggestions.isNotEmpty())
         ResearchIntent.suggestions.forEach { (label, expected) ->

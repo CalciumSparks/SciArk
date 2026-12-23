@@ -246,6 +246,8 @@ data class CompanionUiState(
     val synthesis: SynthesisUiState = SynthesisUiState(),
     // 0.27 写作扩展：诊断、差异预览/部分采纳/撤回、长文审计、双语对照、参考文献核查
     val writingExtras: WritingUiState = WritingUiState(),
+    // 0.28 复核审计：报告导出与历史、统计重算、完整性报告、图表溯源与配色检查、PDF 预检
+    val audit: ReviewAuditUiState = ReviewAuditUiState(),
 ) {
     fun activeChatProfile(): ModelProfile? =
         profiles.firstOrNull { it.id == chatProfileId && it.kind == "chat" && it.enabled }

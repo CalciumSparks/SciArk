@@ -15,7 +15,11 @@ import com.sciark.android.data.AiUsageRules
 import com.sciark.android.data.AiUsageSummary
 import com.sciark.android.data.ArchiveKindRules
 import com.sciark.android.data.ArchiveLabels
+import com.sciark.android.data.AuditLabels
+import com.sciark.android.data.AuditParams
+import com.sciark.android.data.AuditParsing
 import com.sciark.android.data.ClaimLinkDto
+import com.sciark.android.data.FigureSaveParams
 import com.sciark.android.data.CompanionDocumentRules
 import com.sciark.android.data.CompanionDocumentState
 import com.sciark.android.data.CopilotRules
@@ -56,6 +60,7 @@ import com.sciark.android.data.DraftDocument
 import com.sciark.android.data.EditorDiagnosticsResult
 import com.sciark.android.data.EditorSuggestion
 import com.sciark.android.data.WritingLabels
+import com.sciark.android.data.toMeta
 import com.sciark.android.ui.longformStatusLabel
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -120,6 +125,15 @@ class CompanionViewModel(
     private var longformToken: Int = 0
     private var bilingualToken: Int = 0
     private var writingExtrasDocId: String = ""
+    // 0.28 review audit tokens
+    private var reportExportToken: Int = 0
+    private var savedReportsToken: Int = 0
+    private var reportViewerToken: Int = 0
+    private var statcheckToken: Int = 0
+    private var integrityToken: Int = 0
+    private var colorCheckToken: Int = 0
+    private var figuresToken: Int = 0
+    private var preflightToken: Int = 0
     private var pendingHighlightEntry: ExplainEntryDto? = null
     private var autosaveJob: Job? = null
     private var savingLoopActive: Boolean = false
@@ -196,6 +210,14 @@ class CompanionViewModel(
         longformToken += 1
         bilingualToken += 1
         writingExtrasDocId = ""
+        reportExportToken += 1
+        savedReportsToken += 1
+        reportViewerToken += 1
+        statcheckToken += 1
+        integrityToken += 1
+        colorCheckToken += 1
+        figuresToken += 1
+        preflightToken += 1
         pendingHighlightEntry = null
         cancelCopilotJob()
         pendingExit = null
@@ -227,6 +249,8 @@ class CompanionViewModel(
             CompanionSpace.REVIEW -> {
                 // 复核读取当前文稿与证据账本；每次进入都重新运行，确保看到最新状态。
                 loadReview()
+                // 0.28：进入复核时并行刷新完整性报告、已保存报告与图表列表（best-effort，旧内核如实提示）。
+                loadReviewAudit()
             }
             CompanionSpace.SYNTHESIS -> {
                 val current = _state.value
@@ -4350,6 +4374,10 @@ class CompanionViewModel(
             if (!isCurrent(gen, projectId) || token != reviewToken) return@launch
             outcome.onSuccess { result ->
                 updateState { it.copy(review = result, reviewLoading = false, reviewError = null) }
+                // 0.28：复核结果更新后，若尚未加载则懒加载报告历史与完整性报告（旧内核如实提示）。
+                val audit = _state.value.audit
+                if (!audit.savedReportsLoaded && !audit.savedReportsLoading) loadReviewReports()
+                if (audit.integrity == null && !audit.integrityLoading) loadIntegrityReport()
             }.onFailure { failure ->
                 val message = if (failure is CoreException && failure.code == "not_found") {
                     "还没有可复核的结构化文稿。请先到成稿页写入并保存正文，再回来复核。"
@@ -4382,6 +4410,7 @@ class CompanionViewModel(
                     )
                 }
                 loadReview()
+                loadIntegrityReport()
             }.onFailure { failure ->
                 updateState {
                     it.copy(
@@ -4390,6 +4419,782 @@ class CompanionViewModel(
                     )
                 }
             }
+        }
+    }
+
+    // ── 0.28 复核审计：报告导出与历史、统计重算、完整性、配色与图表溯源、PDF 预检 ────────
+
+    /** 进入复核时的审计侧载入：完整性报告、已保存报告与图表列表（各自 best-effort）。 */
+    fun loadReviewAudit() {
+        if (boundProjectId.isBlank()) return
+        loadIntegrityReport()
+        loadReviewReports(force = true)
+        loadFigures(force = true)
+        // 统计重算按需点击；此处仅清空旧提示，避免进入页面就产生大量请求。
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    reportExportError = null,
+                    reportExportNotice = null,
+                    statError = null,
+                    statNotice = null,
+                    colorCheckError = null,
+                    colorNotice = null,
+                    preflightError = null,
+                    preflightNotice = null,
+                ),
+            )
+        }
+    }
+
+    private fun auditDraftId(): String? {
+        val current = _state.value
+        return ReviewAuditRules.draftIdForAudit(current.review?.draftId, current.document.id)
+    }
+
+    // ── 复核报告导出与历史 ───────────────────────────────────────────────────────
+
+    fun setReviewReportLabel(value: String) {
+        updateState {
+            it.copy(audit = it.audit.copy(reviewReportLabelDraft = value.take(120)))
+        }
+    }
+
+    /** 导出（并默认保存）一份复核报告；format 仅允许 json / html / markdown。 */
+    fun exportReviewReport(format: String, save: Boolean = true) {
+        val current = _state.value
+        val audit = current.audit
+        val normalized = format.trim().lowercase()
+        val projectId = boundProjectId.ifBlank { return }
+        if (audit.reportExporting) return
+        if (!AuditParsing.isReportFormat(normalized)) {
+            updateState {
+                it.copy(
+                    audit = it.audit.copy(
+                        reportExportError = "不支持的导出格式：只能是 JSON、HTML 或 Markdown。",
+                        reportExportNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val review = current.review
+        val draftId = auditDraftId()
+        val gen = generation
+        val token = ++reportExportToken
+        val label = audit.reviewReportLabelDraft.trim().ifEmpty { null }
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    reportExporting = true,
+                    reportExportError = null,
+                    reportExportNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.createReviewReport(
+                        projectId = projectId,
+                        draftId = draftId,
+                        format = normalized,
+                        label = label,
+                        save = save,
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != reportExportToken) return@launch
+            outcome.onSuccess { result ->
+                val meta = result.report
+                val notice = if (save && meta.id.isNotBlank()) {
+                    AuditLabels.reportSavedNotice(meta)
+                } else {
+                    "已生成 ${AuditLabels.reportFormatLabel(normalized)} 复核报告（未保存历史）"
+                }
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            reportExporting = false,
+                            reportExportError = null,
+                            reportExportNotice = notice,
+                            reportExportDialog = ReviewReportDialogState(
+                                title = AuditLabels.reportDialogTitle(normalized),
+                                meta = meta,
+                                content = result.content,
+                                format = normalized,
+                                saved = save && meta.id.isNotBlank(),
+                                copyLabel = AuditLabels.reportCopyLabel(normalized),
+                            ),
+                        ),
+                    )
+                }
+                if (save) loadReviewReports(force = true)
+            }.onFailure { failure ->
+                val message = AuditLabels.reportUnsupportedMessage(failure)
+                    ?: "导出复核报告失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            reportExporting = false,
+                            reportExportNotice = null,
+                            reportExportError = message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeReportDialog() {
+        updateState { it.copy(audit = it.audit.copy(reportExportDialog = null)) }
+    }
+
+    /** 列出已保存的复核报告（newest first）；[force] 为 false 且已加载过时跳过。 */
+    fun loadReviewReports(force: Boolean = false) {
+        val projectId = boundProjectId.ifBlank { return }
+        val current = _state.value.audit
+        if (!force && current.savedReportsLoaded && !current.savedReportsLoading) return
+        if (current.savedReportsLoading && !force) return
+        val gen = generation
+        val token = ++savedReportsToken
+        updateState {
+            it.copy(audit = it.audit.copy(savedReportsLoading = true, savedReportsError = null))
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.listReviewReports(projectId, AuditParams.DEFAULT_REPORTS_LIMIT)
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != savedReportsToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            savedReports = result.reports,
+                            savedReportsLoading = false,
+                            savedReportsError = null,
+                            savedReportsLoaded = true,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = AuditLabels.reportUnsupportedMessage(failure)
+                    ?: "读取复核报告历史失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            savedReportsLoading = false,
+                            savedReportsError = message,
+                            savedReportsLoaded = true,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 打开一份历史报告：读取快照并把 payload 美化展示。 */
+    fun openSavedReviewReport(id: String) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val targetId = id.trim()
+        if (targetId.isEmpty()) return
+        val meta = current.audit.savedReports.firstOrNull { it.id == targetId }
+        val gen = generation
+        val token = ++reportViewerToken
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    reportViewer = ReportViewerState(id = targetId, meta = meta, loading = true),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.getReviewReport(projectId, targetId)
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != reportViewerToken) return@launch
+            outcome.onSuccess { result ->
+                val snapshot = result.report
+                val pretty = AuditLabels.prettyJson(snapshot.payload)
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            reportViewer = ReportViewerState(
+                                id = snapshot.id.ifBlank { targetId },
+                                meta = snapshot.toMeta(),
+                                payloadPretty = pretty,
+                                loading = false,
+                                error = null,
+                            ),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = AuditLabels.reportUnsupportedMessage(failure)
+                    ?: "读取历史报告失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            reportViewer = ReportViewerState(
+                                id = targetId,
+                                meta = meta,
+                                loading = false,
+                                error = message,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeReportViewer() {
+        reportViewerToken += 1
+        updateState { it.copy(audit = it.audit.copy(reportViewer = null)) }
+    }
+
+    /** 删除一份已保存复核报告；确认对话框由界面负责。 */
+    fun deleteReviewReport(id: String) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val targetId = id.trim()
+        if (targetId.isEmpty() || current.audit.reportDeletingId != null) return
+        val gen = generation
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    reportDeletingId = targetId,
+                    reportExportError = null,
+                    reportExportNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteReviewReport(projectId, targetId) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                updateState { state ->
+                    state.copy(
+                        audit = state.audit.copy(
+                            reportDeletingId = null,
+                            reportExportNotice = "已删除复核报告 #$targetId",
+                            savedReports = state.audit.savedReports.filterNot { it.id == targetId },
+                            reportViewer = state.audit.reportViewer?.takeIf { it.id != targetId },
+                        ),
+                    )
+                }
+                loadReviewReports(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            reportDeletingId = null,
+                            reportExportError = "删除复核报告失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 统计一致性重算（statcheck.run） ──────────────────────────────────────────
+
+    fun setStatcheckSection(value: String) {
+        updateState {
+            it.copy(audit = it.audit.copy(statSectionDraft = value.take(120), statError = null, statNotice = null))
+        }
+    }
+
+    fun setStatcheckBlock(value: String) {
+        updateState {
+            it.copy(audit = it.audit.copy(statBlockDraft = value.take(12), statError = null, statNotice = null))
+        }
+    }
+
+    /** 运行本地统计一致性重算；选项均为空表示全稿。 */
+    fun runReviewStatcheck() {
+        val current = _state.value
+        val audit = current.audit
+        val projectId = boundProjectId.ifBlank { return }
+        if (audit.statLoading) return
+        val (blockIndex, blockError) = AuditParsing.parseBlockIndex(audit.statBlockDraft)
+        if (blockError != null) {
+            updateState {
+                it.copy(audit = it.audit.copy(statError = blockError, statNotice = null))
+            }
+            return
+        }
+        val sectionKey = audit.statSectionDraft.trim().ifEmpty { null }
+        val draftId = auditDraftId()
+        val gen = generation
+        val token = ++statcheckToken
+        updateState {
+            it.copy(audit = it.audit.copy(statLoading = true, statError = null, statNotice = null))
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.runStatcheck(projectId, draftId, sectionKey, blockIndex)
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != statcheckToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            statResult = result,
+                            statLoading = false,
+                            statError = null,
+                            statNotice = AuditLabels.statSummaryText(result),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = AuditLabels.unsupportedMessage(failure)
+                    ?: "统计重算失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            statLoading = false,
+                            statNotice = null,
+                            statError = message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 完整性报告（integrity.report） ───────────────────────────────────────────
+
+    /** 读取完整性报告；旧内核返回 unknown_method 时如实提示。 */
+    fun loadIntegrityReport() {
+        val projectId = boundProjectId.ifBlank { return }
+        val draftId = auditDraftId()
+        val gen = generation
+        val token = ++integrityToken
+        updateState {
+            it.copy(audit = it.audit.copy(integrityLoading = true, integrityError = null, integrityNotice = null))
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.integrityReport(projectId, draftId) }
+            }
+            if (!isCurrent(gen, projectId) || token != integrityToken) return@launch
+            outcome.onSuccess { report ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            integrity = report,
+                            integrityLoading = false,
+                            integrityError = null,
+                            integrityNotice = AuditLabels.integrityBannerText(report),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = AuditLabels.unsupportedMessage(failure)
+                    ?: "读取完整性报告失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            integrity = null,
+                            integrityLoading = false,
+                            integrityError = message,
+                            integrityNotice = null,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 配色无障碍检查（figure.colorCheck） ──────────────────────────────────────
+
+    fun setColorDraft(value: String) {
+        updateState {
+            it.copy(audit = it.audit.copy(colorDraft = value.take(600), colorCheckError = null, colorNotice = null))
+        }
+    }
+
+    fun setColorBackgroundDraft(value: String) {
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    colorBackgroundDraft = value.take(32),
+                    colorCheckError = null,
+                    colorNotice = null,
+                ),
+            )
+        }
+    }
+
+    /** 运行配色检查：逗号/中文逗号/分号分隔的颜色列表；背景可选。 */
+    fun runColorCheck() {
+        val current = _state.value
+        val audit = current.audit
+        val projectId = boundProjectId.ifBlank { return }
+        if (audit.colorCheckLoading) return
+        val colors = AuditParsing.parseColorTokens(audit.colorDraft)
+        if (colors.isEmpty()) {
+            updateState {
+                it.copy(
+                    audit = it.audit.copy(
+                        colorCheckError = ReviewAuditRules.COLOR_EMPTY_ERROR,
+                        colorCheck = null,
+                        colorNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val background = audit.colorBackgroundDraft.trim().ifEmpty { null }
+        val gen = generation
+        val token = ++colorCheckToken
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    colorCheckLoading = true,
+                    colorCheckError = null,
+                    colorNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.checkFigureColors(colors, background) }
+            }
+            if (!isCurrent(gen, projectId) || token != colorCheckToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            colorCheck = result,
+                            colorCheckLoading = false,
+                            colorCheckError = null,
+                            colorNotice = AuditLabels.colorSummaryText(result.summary),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = AuditLabels.unsupportedMessage(failure)
+                    ?: "配色检查失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            colorCheckLoading = false,
+                            colorCheck = null,
+                            colorNotice = null,
+                            colorCheckError = message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 图表溯源（figure.list / save / delete） ──────────────────────────────────
+
+    fun loadFigures(force: Boolean = false) {
+        val projectId = boundProjectId.ifBlank { return }
+        val current = _state.value.audit
+        if (!force && current.figuresLoaded && !current.figuresLoading) return
+        if (current.figuresLoading && !force) return
+        val draftId = auditDraftId()
+        val gen = generation
+        val token = ++figuresToken
+        updateState {
+            it.copy(audit = it.audit.copy(figuresLoading = true, figuresError = null))
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.listFigures(projectId, draftId) }
+            }
+            if (!isCurrent(gen, projectId) || token != figuresToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            figures = result.figures,
+                            figuresLoading = false,
+                            figuresError = null,
+                            figuresLoaded = true,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = AuditLabels.unsupportedMessage(failure)
+                    ?: "读取图表溯源失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            figuresLoading = false,
+                            figuresError = message,
+                            figuresLoaded = true,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun setFigureKeyDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureKeyDraft = value.take(80), figureSaveError = null)) }
+    }
+
+    fun setFigureTitleDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureTitleDraft = value.take(200), figureSaveError = null)) }
+    }
+
+    fun setFigureKindDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureKindDraft = value.take(20), figureSaveError = null)) }
+    }
+
+    fun setFigureSourceDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureSourceDraft = value.take(2000), figureSaveError = null)) }
+    }
+
+    fun setFigureEvidenceDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureEvidenceDraft = value.take(600), figureSaveError = null)) }
+    }
+
+    fun setFigureMaterialDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureMaterialDraft = value.take(120), figureSaveError = null)) }
+    }
+
+    fun setFigureColorsDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureColorsDraft = value.take(600), figureSaveError = null)) }
+    }
+
+    fun setFigureNotesDraft(value: String) {
+        updateState { it.copy(audit = it.audit.copy(figureNotesDraft = value.take(1000), figureSaveError = null)) }
+    }
+
+    /** 保存/更新图表溯源；图表键必填，证据与颜色按逗号切分（空则省略）。 */
+    fun saveFigure() {
+        val current = _state.value
+        val audit = current.audit
+        val projectId = boundProjectId.ifBlank { return }
+        if (audit.figureSaving) return
+        val key = audit.figureKeyDraft.trim()
+        ReviewAuditRules.validateFigureKey(key)?.let { problem ->
+            updateState {
+                it.copy(
+                    audit = it.audit.copy(
+                        figureSaveError = problem,
+                        figuresNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val evidence = AuditParsing.parseEvidenceIds(audit.figureEvidenceDraft).ifEmpty { null }
+        val colors = AuditParsing.parseColorTokens(audit.figureColorsDraft).ifEmpty { null }
+        val draftId = auditDraftId()
+        val gen = generation
+        val token = ++figuresToken
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    figureSaving = true,
+                    figureSaveError = null,
+                    figuresNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.saveFigure(
+                        FigureSaveParams(
+                            projectId = projectId,
+                            draftId = draftId,
+                            figureKey = key,
+                            title = audit.figureTitleDraft.trim().ifEmpty { null },
+                            kind = ReviewAuditRules.normalizeFigureKind(audit.figureKindDraft),
+                            sourceData = audit.figureSourceDraft.trim().ifEmpty { null },
+                            evidenceCardIds = evidence,
+                            materialId = audit.figureMaterialDraft.trim().ifEmpty { null },
+                            colors = colors,
+                            notes = audit.figureNotesDraft.trim().ifEmpty { null },
+                        ),
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != figuresToken) return@launch
+            outcome.onSuccess { figure ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            figureSaving = false,
+                            figureSaveError = null,
+                            figuresNotice = "已保存图表溯源「${figure.figureKey.ifBlank { key }}」",
+                            figuresLoaded = false,
+                        ),
+                    )
+                }
+                loadFigures(force = true)
+            }.onFailure { failure ->
+                val message = AuditLabels.unsupportedMessage(failure)
+                    ?: "保存图表溯源失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            figureSaving = false,
+                            figuresNotice = null,
+                            figureSaveError = message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 删除一条图表溯源；确认对话框由界面负责。 */
+    fun deleteFigure(id: String) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val targetId = id.trim()
+        if (targetId.isEmpty() || current.audit.figureDeletingId != null) return
+        val figureKey = current.audit.figures.firstOrNull { it.id == targetId }?.figureKey.orEmpty()
+        val gen = generation
+        val token = ++figuresToken
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    figureDeletingId = targetId,
+                    figureSaveError = null,
+                    figuresNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteFigure(projectId, targetId) }
+            }
+            if (!isCurrent(gen, projectId) || token != figuresToken) return@launch
+            outcome.onSuccess {
+                updateState { state ->
+                    state.copy(
+                        audit = state.audit.copy(
+                            figureDeletingId = null,
+                            figures = state.audit.figures.filterNot { record -> record.id == targetId },
+                            figuresNotice = "已删除图表溯源「${figureKey.ifBlank { targetId }}」",
+                            figuresLoaded = false,
+                        ),
+                    )
+                }
+                loadFigures(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            figureDeletingId = null,
+                            figureSaveError = "删除图表溯源失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── PDF 本地预检（papers.preflight） ─────────────────────────────────────────
+
+    fun setPreflightPaper(paperId: String?) {
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    preflightPaperId = paperId?.trim()?.ifEmpty { null },
+                    preflightError = null,
+                    preflightNotice = null,
+                ),
+            )
+        }
+    }
+
+    /** 对本机已保存的文献 PDF 运行本地预检；没有附件时如实提示。 */
+    fun runPdfPreflight(paperId: String) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        if (current.audit.preflightLoading) return
+        val targetId = paperId.trim()
+        if (targetId.isEmpty()) {
+            updateState {
+                it.copy(
+                    audit = it.audit.copy(
+                        preflightError = "请先选择一篇带本地 PDF 附件的文献。",
+                        preflightNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val gen = generation
+        val token = ++preflightToken
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    preflightPaperId = targetId,
+                    preflightLoading = true,
+                    preflightError = null,
+                    preflightNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.preflightPdf(projectId, targetId) }
+            }
+            if (!isCurrent(gen, projectId) || token != preflightToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            preflightResult = result,
+                            preflightLoading = false,
+                            preflightError = null,
+                            preflightNotice = AuditLabels.preflightSummaryText(result),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = when {
+                    failure is CoreException && failure.code == "not_found" -> ReviewAuditRules.PREFLIGHT_NO_PDF_ERROR
+                    else -> AuditLabels.unsupportedMessage(failure)
+                        ?: "PDF 预检失败：${describeFailure(failure)}"
+                }
+                updateState {
+                    it.copy(
+                        audit = it.audit.copy(
+                            preflightResult = null,
+                            preflightLoading = false,
+                            preflightNotice = null,
+                            preflightError = message,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPdfPreflight() {
+        preflightToken += 1
+        updateState {
+            it.copy(
+                audit = it.audit.copy(
+                    preflightLoading = false,
+                    preflightError = null,
+                    preflightResult = null,
+                    preflightNotice = null,
+                ),
+            )
         }
     }
 

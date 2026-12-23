@@ -1646,6 +1646,106 @@ class ProjectRepository(
         serializer = ReferenceCheckResult.serializer(),
     )
 
+    // ── 0.28 复核、出版准备与审计（Phase 5）：报告导出/历史、统计重算、完整性、图表溯源、PDF 预检 ──
+
+    /** 0.28：生成并（可选）保存复核报告（review.report）；format 为 json / html / markdown。 */
+    fun createReviewReport(
+        projectId: String,
+        draftId: String? = null,
+        format: String,
+        label: String? = null,
+        save: Boolean = true,
+    ): ReviewReportCreateResult = call(
+        method = "review.report",
+        params = AuditParams.reviewReportParams(projectId, draftId, format, label, save),
+        serializer = ReviewReportCreateResult.serializer(),
+    )
+
+    /** 0.28：列出已保存的复核报告（review.reports，newest first）。 */
+    fun listReviewReports(
+        projectId: String,
+        limit: Int? = AuditParams.DEFAULT_REPORTS_LIMIT,
+    ): ReviewReportListResult = call(
+        method = "review.reports",
+        params = AuditParams.reviewReportsParams(projectId, limit),
+        serializer = ReviewReportListResult.serializer(),
+    )
+
+    /** 0.28：读取一份已保存复核报告的快照与 payload（review.reportGet）。 */
+    fun getReviewReport(projectId: String, id: String): ReviewReportGetResult = call(
+        method = "review.reportGet",
+        params = AuditParams.reviewReportIdParams(projectId, id),
+        serializer = ReviewReportGetResult.serializer(),
+    )
+
+    /** 0.28：删除一份已保存复核报告（review.reportDelete）。 */
+    fun deleteReviewReport(projectId: String, id: String): DeletedResult = call(
+        method = "review.reportDelete",
+        params = AuditParams.reviewReportIdParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.28：运行统计一致性重算（statcheck.run）：GRIM/GRIMMER/p 值/算术/百分比/分组样本量。 */
+    fun runStatcheck(
+        projectId: String,
+        draftId: String? = null,
+        sectionKey: String? = null,
+        blockIndex: Int? = null,
+    ): StatcheckRunResult = call(
+        method = "statcheck.run",
+        params = AuditParams.statcheckRunParams(projectId, draftId, sectionKey, blockIndex),
+        serializer = StatcheckRunResult.serializer(),
+    )
+
+    /** 0.28：生成完整性报告（integrity.report）：过期证据、未确认断言、来源缺口与 PDF 预检汇总。 */
+    fun integrityReport(projectId: String, draftId: String? = null): IntegrityReportDto = call(
+        method = "integrity.report",
+        params = AuditParams.integrityReportParams(projectId, draftId),
+        serializer = IntegrityReportDto.serializer(),
+    )
+
+    /** 0.28：配色对比度与色觉近似检查（figure.colorCheck）。 */
+    fun checkFigureColors(colors: List<String>, background: String? = null): ColorCheckResult = call(
+        method = "figure.colorCheck",
+        params = AuditParams.colorCheckParams(colors, background),
+        serializer = ColorCheckResult.serializer(),
+    )
+
+    /** 0.28：保存/更新一条图表溯源记录（figure.save）；相同 figureKey 覆盖更新并由内核重算配色。 */
+    fun saveFigure(params: FigureSaveParams): FigureRecord = call(
+        method = "figure.save",
+        params = AuditParams.figureSaveParams(params),
+        serializer = FigureSaveResult.serializer(),
+    ).figure
+
+    /** 0.28：列出本课题图表溯源记录（figure.list）。 */
+    fun listFigures(projectId: String, draftId: String? = null): FigureListResult = call(
+        method = "figure.list",
+        params = AuditParams.figuresListParams(projectId, draftId),
+        serializer = FigureListResult.serializer(),
+    )
+
+    /** 0.28：读取一条图表溯源记录（figure.get）。 */
+    fun getFigure(projectId: String, id: String): FigureRecord = call(
+        method = "figure.get",
+        params = AuditParams.figureIdParams(projectId, id),
+        serializer = FigureSaveResult.serializer(),
+    ).figure
+
+    /** 0.28：删除一条图表溯源记录（figure.delete）。 */
+    fun deleteFigure(projectId: String, id: String): DeletedResult = call(
+        method = "figure.delete",
+        params = AuditParams.figureIdParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.28：对本机已保存的文献 PDF 做本地预检（papers.preflight）。 */
+    fun preflightPdf(projectId: String, paperId: String): PdfPreflightResult = call(
+        method = "papers.preflight",
+        params = AuditParams.preflightParams(projectId, paperId),
+        serializer = PdfPreflightResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
