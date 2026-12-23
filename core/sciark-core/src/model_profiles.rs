@@ -1,8 +1,11 @@
 //! Non-secret model profiles shared by Windows and Android. Keys never enter this module.
 //!
 //! A profile describes what a client should run: an OpenAI-compatible chat/embedding/rerank
-//! endpoint or a local ONNX model pack. URL policy is enforced here as well as in clients:
-//! plain HTTP is accepted only for loopback hosts.
+//! endpoint (`openai` for TokenDance, `byok` for a user-supplied provider), a locally
+//! installed agent CLI (`local-cli`, Claude Code or Codex), or a local ONNX model pack.
+//! URL policy is enforced here as well as in clients: plain HTTP is accepted only for
+//! loopback hosts. BYOK API keys stay in the client's OS keychain and are never persisted
+//! here; `local-cli` profiles only record the CLI agent name.
 
 use std::fs;
 use std::path::Path;
@@ -14,7 +17,7 @@ use crate::error::CoreError;
 use crate::settings::{read_settings_object, write_settings_object, MAX_SETTINGS_BYTES};
 
 pub const PROFILE_KINDS: [&str; 4] = ["chat", "embedding", "rerank", "layout"];
-pub const PROFILE_TRANSPORTS: [&str; 2] = ["openai", "local-onnx"];
+pub const PROFILE_TRANSPORTS: [&str; 4] = ["openai", "byok", "local-cli", "local-onnx"];
 const SETTINGS_KEY: &str = "modelProfiles";
 
 /// Validate an http(s) endpoint with the project transport policy.
@@ -99,6 +102,8 @@ pub struct ModelProfile {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_agent: Option<String>,
 }
 
 fn default_enabled() -> bool {
@@ -121,6 +126,8 @@ pub struct SaveProfileParams {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub dimensions: Option<u32>,
+    #[serde(default)]
+    pub cli_agent: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -177,12 +184,7 @@ fn validate_profile(
     let transport = params.transport.trim().to_ascii_lowercase();
     if !PROFILE_TRANSPORTS.contains(&transport.as_str()) {
         return Err(CoreError::invalid_params(
-            "transport must be openai or local-onnx",
-        ));
-    }
-    if kind == "chat" && transport != "openai" {
-        return Err(CoreError::invalid_params(
-            "chat profiles use an OpenAI-compatible transport",
+            "transport must be openai, byok, local-cli or local-onnx",
         ));
     }
     if kind == "layout" && transport != "local-onnx" {
@@ -190,21 +192,68 @@ fn validate_profile(
             "layout profiles use a local-onnx transport",
         ));
     }
+    if kind == "chat" && !matches!(transport.as_str(), "openai" | "byok" | "local-cli") {
+        return Err(CoreError::invalid_params(
+            "chat profiles use an openai, byok or local-cli transport",
+        ));
+    }
+    if matches!(kind.as_str(), "embedding" | "rerank") && transport == "local-cli" {
+        return Err(CoreError::invalid_params(
+            "local-cli profiles are only valid for chat",
+        ));
+    }
+    let cli_agent = params
+        .cli_agent
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty());
+    if transport == "local-cli" {
+        if !matches!(cli_agent.as_deref(), Some("claude") | Some("codex")) {
+            return Err(CoreError::invalid_params(
+                "local-cli profiles require cliAgent claude or codex",
+            ));
+        }
+    } else if cli_agent.is_some() {
+        return Err(CoreError::invalid_params(
+            "cliAgent is only valid for local-cli profiles",
+        ));
+    }
     let base_url = params.base_url.unwrap_or_default().trim().to_string();
-    let base_url = if transport == "openai" {
-        validate_endpoint_url(&base_url, "baseUrl")?
-    } else if base_url.is_empty() {
-        String::new()
-    } else {
-        validate_endpoint_url(&base_url, "baseUrl").unwrap_or_default()
+    let base_url = match transport.as_str() {
+        "openai" | "byok" => validate_endpoint_url(&base_url, "baseUrl")?,
+        "local-cli" => {
+            if !base_url.is_empty() {
+                return Err(CoreError::invalid_params(
+                    "local-cli profiles do not use baseUrl",
+                ));
+            }
+            String::new()
+        }
+        _ => {
+            if base_url.is_empty() {
+                String::new()
+            } else {
+                validate_endpoint_url(&base_url, "baseUrl").unwrap_or_default()
+            }
+        }
     };
     let model = params.model.unwrap_or_default().trim().to_string();
-    if model.is_empty() || model.chars().count() > 160 {
+    if transport == "local-cli" {
+        if model.chars().count() > 160 {
+            return Err(CoreError::invalid_params(
+                "model must be at most 160 characters",
+            ));
+        }
+    } else if model.is_empty() || model.chars().count() > 160 {
         return Err(CoreError::invalid_params(
             "model must be 1..=160 characters",
         ));
     }
     if let Some(dim) = params.dimensions {
+        if transport == "local-cli" {
+            return Err(CoreError::invalid_params(
+                "local-cli profiles do not use dimensions",
+            ));
+        }
         if !(1..=4096).contains(&dim) {
             return Err(CoreError::invalid_params(
                 "dimensions must be between 1 and 4096",
@@ -233,6 +282,7 @@ fn validate_profile(
         model,
         enabled: params.enabled.unwrap_or(true),
         dimensions: params.dimensions,
+        cli_agent,
     })
 }
 
