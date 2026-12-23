@@ -5701,7 +5701,7 @@ if (demoMode && status.IsReady)
             revalidateAll.Revalidated == fetchedEvidence.Cards.Count
                 && revalidateAll.Active >= 1
                 && revalidateAll.Active + revalidateAll.Stale == revalidateAll.Revalidated
-                && revalidateAll.Items.Any(item => item.Id == card.Id && item.AfterStatus == "active" && item.Reason == "exact_match"),
+                && revalidateAll.Items.Any(item => item.Id == card.Id && item.AfterStatus == "active" && item.Reason == "quote_still_matches"),
             $"revalidated={revalidateAll.Revalidated} active={revalidateAll.Active} stale={revalidateAll.Stale} "
                 + $"items={revalidateAll.Items.Count}");
 
