@@ -1,6 +1,6 @@
-# SciArk Android 0.25.0（伴侣客户端 · 案头 / 发现 / 研读 / 成稿 / 模型与设置）
+# SciArk Android 0.26.0（伴侣客户端 · 案头 / 发现 / 研读 / 成稿 / 模型与设置）
 
-SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。当前版本 **0.25.0 / versionCode 13**。
+SciArk 原生迁移的 Android 客户端：Kotlin + Jetpack Compose，通过 `native-core-v1` JSON 契约访问共享 Rust 内核。当前版本 **0.26.0 / versionCode 14**。
 
 ## 0.22.0 伴侣客户端
 

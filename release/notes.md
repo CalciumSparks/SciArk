@@ -1,10 +1,9 @@
-SciArk 0.25.0 — 多格式材料研读、证据升级与本地知识归档
+SciArk 0.26.0 — 证据矩阵、确定性重算与研究地图快照
 
-- 版本统一 0.25.0（core / Windows / Android，Android versionCode 13）。
-- 多格式导入与解析：`materials.*` 支持 PDF（逐页提字，无文本→需人工/no_extractable_text，损坏→失败/pdf_parse_failed，请求 OCR→失败/ocr_unavailable，不伪造识别）、DOCX（解析 document.xml 段落/换行/实体）、Markdown、TXT、RIS 与 BibTeX；文件副本、SHA-256、页/字计数、错误原因保存在项目 materials 文件夹与本地库；RIS/BibTeX 复用文献去重并报告收入/重复数。PDF/DOCX/MD/TXT 自动关联/去重文献并生成带页码/分段定位的 `material` 段落供检索与证据摘录。
-- 快照与可解释差异：每次解析写入初始快照（全文哈希 + 段落哈希/定位/摘要），`materials.snapshot` 生成不可变快照，`materials.diff` 按段落号列出新增/修改/删除/未变与中文摘要。
-- 证据卡升级：附加 `paperTitle`/`paperAuthors`/`paperYear`/`citationKey`/`page`/`linkedNoteIds`；新增 `evidence.summary`（状态/来源/论文聚合）、`evidence.revalidateAll`（逐条重验并给出 quote_still_matches / quote_not_found / passage_missing）、`evidence.diff`（exact_match / passage_changed / passage_missing / quote_mismatch 解释）。
-- 知识W工作台：`notes.*` 笔记/截图/归档（附件复制 + 哈希、文件夹、标签、按来源/文件夹/全文检索、`notes.folders`、与证据/材料/文献双向链接 `notes.link/unlink`）；`glossary.*` 项目术语表（term/definition/aliases/来源，规范化 upsert、检索、删除）；`explain.*` 记录/历史/查看精讲结果；`copilot.explain` 扩展 `kind`（原句/术语/公式/图表/表格）与 `referenceNote`（≤300 字），保留三档三问提示与出站统计。
-- 双端研读页：材料导入（文件选择/粘贴文本）、资料库列表/预览/拍快照/快照差异/删除、证据摘要与全部重验/差异说明、笔记截图归档（新建/编辑/附件/关联/检索/文件夹/复制出处）、术语表、精讲历史（查看/回到原句高亮）；Copilot 精讲支持类型与引用备注并在完成后记入历史。迁移 `005_knowledge_archive` 只新增表与索引，旧库迁移前自动备份。
-- 验证：Rust fmt/clippy/test 全通过（含 `phase2_archive` 14 项、`sciark-mcp` 18 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 440/440；Android JUnit 535 项与 release APK 构建通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。
-- 边界：不内置 OCR，扫描版 PDF 只提示人工处理；不伪造解析或引用；AI 只给建议且精讲只发送选中片段；未配置签名时产物保持未签名。
+- 版本统一 0.26.0（core / Windows / Android，Android versionCode 14）。
+- 证据矩阵与断言图（`synthesis.*`）：`synthesis.matrix` 按草稿顺序输出断言—证据行（关系、置信度、状态、锚点是否在范围内、证据缺失/连接过期等来源状态）与关联证据（段落文本/哈希/摘录/来源/文献题录/引用键/页码/关联笔记）；`synthesis.graph` 生成确定性节点与边（断言/证据/文献/笔记/冲突）；`synthesis.conflicts` 对同一断言同时出现支持与矛盾（排除已拒绝/已过期）给出中性方向冲突、可能的合理解释、核查问题与需补材料清单；冲突锚点按草稿顺序而非随机 id 排序，重复运行一致。
+- 确定性重算（`synthesis.recompute`）：本地规则核验段落内算式、百分比、样本量、数值、`[P#]` 引用编号与 BibTeX 引用键，只给出「吻合 / 不一致 / 无法核验」三种结果，附输入值、来源证据与段落锚点；可按章节/段落过滤并复制报告；不一致仅为核查线索，不作任何定性。
+- 研究工作台地图（`researchmap.*` + 迁移 `006_research_maps`）：组合主题覆盖、方法、人群、争议、证据缺口、读数生成研究地图；`save/list/get/delete` 管理本地快照，`contentHash` 排除生成时间与标签，状态不变时哈希稳定；`diff` 报告主题/方法/缺口/争议/计数的增删与字段前后值及中文摘要。
+- 双端综合页（Windows / Android）：展示证据矩阵、冲突提示、可展开断言图摘要、确定性重算（类型/结果徽标/复制报告）、研究地图生成预览与 JSON 导出、快照保存/查看/删除/两份快照对比；`ResearchIntent` 增加「重算」「研究地图」「地图」「冲突」「矛盾」关键词与建议芯片；旧内核如实提示需要 0.26.0。
+- 验证：Rust fmt/clippy/test 全通过（含 `phase3_synthesis` 9 项、`phase2_archive` 14 项、`sciark-mcp` 18 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 468/468；Android JUnit 553 项与 release APK 构建通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。
+- 边界：重算与冲突均为本地确定性线索，不替代人工判断或同行评审；研究地图只保存在本机；未配置签名时产物保持未签名。
