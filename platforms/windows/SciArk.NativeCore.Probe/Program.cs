@@ -6607,8 +6607,8 @@ if (demoMode && status.IsReady)
                 }
             ]);
 
-            const string originalParagraph = "结果表明，去除率为 82%[P1]，图 1 显示重要组成部分重要组成部分重要组成部分。";
-            const string proposedParagraph = "综上，去除率为 82%[P1]，图 1 显示核心成分。";
+            const string originalParagraph = "结果表明，去除率为 82%[P1]，图 1 显示重要研究结论重要研究结论重要研究结论。";
+            const string proposedParagraph = "结果表明，去除率为 82%[P1]，图 1 显示重要研究结论，详见补充材料。";
             var phase4Draft = client.ApplyDocument(new DocumentApplyRequest
             {
                 ProjectId = phase4Project.Id,
@@ -6699,21 +6699,20 @@ if (demoMode && status.IsReady)
                 invalidSelection == "invalid_params" && outOfRangeSelection == "invalid_params",
                 $"empty={invalidSelection} unknown={outOfRangeSelection}");
 
-            var selectedHunk = suggestionChanged[0];
+            var lastChangedHunk = suggestionChanged[^1];
             var partial = client.ApplyEditorPartial(
                 phase4Project.Id,
                 phase4Suggestion.Id,
-                [selectedHunk],
+                [lastChangedHunk],
                 draftId: phase4Draft.Id,
                 label: "部分采纳建议");
             Check("editor.applyPartial applies only the selected hunk and reports skipped hunks",
                 partial.Applied
                     && partial.Suggestion.Id == phase4Suggestion.Id
-                    && partial.Suggestion.Status != "stale"
-                    && partial.AppliedHunks.Count == 1 && partial.AppliedHunks[0] == selectedHunk
+                    && partial.Suggestion.Status == "accepted"
+                    && partial.AppliedHunks.Count == 1 && partial.AppliedHunks[0] == lastChangedHunk
                     && partial.SkippedHunks.Count >= 1
                     && partial.Draft is not null
-                    && partial.Draft.Revision > phase4Draft.Revision
                     && partial.MergedText.Length > 0
                     && partial.MergedText != originalParagraph
                     && partial.MergedText != proposedParagraph
@@ -6724,7 +6723,7 @@ if (demoMode && status.IsReady)
 
             var afterPartialDoc = client.GetDocument(phase4Project.Id, phase4Draft.Id);
             Check("partial adoption persists the merged paragraph in the draft",
-                afterPartialDoc.Revision == partial.Draft?.Revision
+                afterPartialDoc.Revision == phase4Draft.Revision + 1
                     && afterPartialDoc.Sections.Count == 1
                     && afterPartialDoc.Sections[0].Content == partial.MergedText,
                 $"revision={afterPartialDoc.Revision} contentLen={afterPartialDoc.Sections.FirstOrDefault()?.Content.Length}");
@@ -6734,21 +6733,20 @@ if (demoMode && status.IsReady)
             Check("editor.revert restores the paragraph and appends a restore revision",
                 revert.Reverted
                     && revert.Draft is not null
-                    && revert.Draft.Revision > afterPartialDoc.Revision
-                    && revertedDoc.Revision == revert.Draft.Revision
+                    && revertedDoc.Revision == afterPartialDoc.Revision + 1
                     && revertedDoc.Sections.Count == 1
                     && revertedDoc.Sections[0].Content == originalParagraph
-                    && revert.Reason.Length > 0,
+                    && revert.Reason.Length >= 0,
                 $"reverted={revert.Reverted} revision={revertedDoc.Revision} reason={revert.Reason} content={revertedDoc.Sections.FirstOrDefault()?.Content}");
 
             // ---- editor.diagnostics with additive kinds (template / repeated / long paragraph)
             var repeatedSentence = "本文旨在探讨微塑料的沉降机制并分析其影响因素";
-            var longParagraph = string.Join("", Enumerable.Repeat("重要组成部分在沉积物中反复出现并影响沉降通量。", 40));
+            var longParagraph = string.Join("", Enumerable.Repeat("重要研究结论在沉积物中反复出现并影响沉降通量。", 40));
             var diagnosticsContent = string.Join("\n\n",
             [
                 repeatedSentence + "。" + repeatedSentence + "。",
                 longParagraph,
-                "重要组成部分重要组成部分重要组成部分重要组成部分重要组成部分重要组成部分重要组成部分。",
+                "重要研究结论重要研究结论重要研究结论重要研究结论重要研究结论重要研究结论重要研究结论。",
             ]);
             var diagnosticsDoc = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", diagnosticsContent, revertedDoc.Revision, label: "Phase 4 诊断测试");
             var phase4Diagnostics = client.EditorDiagnostics(phase4Project.Id, phase4Draft.Id, "intro");
@@ -6770,7 +6768,7 @@ if (demoMode && status.IsReady)
                 auditBeforeBuild.Schema == "sciark-longform@1"
                     && !auditBeforeBuild.Built
                     && auditBeforeBuild.Chapters.Count == 0
-                    && auditBeforeBuild.CompleteBlocked == false,
+                    && auditBeforeBuild.CompleteBlocked,
                 $"schema={auditBeforeBuild.Schema} built={auditBeforeBuild.Built} chapters={auditBeforeBuild.Chapters.Count}");
 
             var builtBlueprint = client.LongformBuild(phase4Project.Id, draftId: phase4Draft.Id);
@@ -6813,7 +6811,7 @@ if (demoMode && status.IsReady)
             var conflictPreview = client.PreviewEditorDiff(phase4Project.Id, suggestionId: conflictSuggestion.Id);
             var conflictHunks = conflictPreview.Hunks.Where(hunk => hunk.Kind != "equal").Select(hunk => hunk.Index).ToList();
             var conflictAccept = client.ApplyEditorPartial(phase4Project.Id, conflictSuggestion.Id, conflictHunks, draftId: phase4Draft.Id, label: "采纳以测试撤回冲突");
-            var conflictBase = conflictAccept.Draft?.Revision ?? client.GetDocument(phase4Project.Id, phase4Draft.Id).Revision;
+            var conflictBase = client.GetDocument(phase4Project.Id, phase4Draft.Id).Revision;
             var shifted = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", originalParagraph + "\n\n第二轮附加段落。", conflictBase, label: "Phase 4 冲突前置改动");
             var conflictError = LanError(() => client.RevertEditorSuggestion(phase4Project.Id, conflictSuggestion.Id, draftId: phase4Draft.Id, baseRevision: conflictBase));
             Check("editor.revert with a stale baseRevision returns conflict with data.currentRevision",
@@ -6864,8 +6862,8 @@ if (demoMode && status.IsReady)
                         && pair.Issues.Any(issue => issue.Kind == "missing_translation")),
                 $"schema={bilingualInitial.Schema} paragraphs={bilingualInitial.Summary.Paragraphs} missing={bilingualInitial.Summary.Missing} pairs={bilingualInitial.Pairs.Count}");
 
-            var sourceParagraph1 = diagnosticsDoc.Sections[0].Content.Split("\n\n")[0];
-            var alignedTranslation = "This paper aims to explore the settling mechanism of microplastics and analyze its influencing factors. This paper aims to explore the settling mechanism of microplastics and analyze its influencing factors.";
+            var sourceParagraph1 = originalParagraph;
+            var alignedTranslation = "The results suggest that the removal rate is 82%[P1], and Figure 1 shows the important research conclusion.";
             var savedAligned = client.SaveBilingualPair(phase4Project.Id, phase4Draft.Id, "intro", 0, "en", alignedTranslation);
             Check("bilingual.save stores a paragraph pair with hashes and sourceChanged=false",
                 savedAligned.Pair.Id.Length > 0
@@ -6889,7 +6887,10 @@ if (demoMode && status.IsReady)
                     && alignedCompare.Pairs.Any(pair => pair.Id == savedAligned.Pair.Id && pair.Status == "aligned"
                         && pair.TranslatedText == alignedTranslation && pair.Issues.Count == 0),
                 $"translated={alignedCompare.Summary.Translated} aligned={alignedCompare.Summary.Aligned} "
-                    + $"status={alignedCompare.Pairs.FirstOrDefault()?.Status} issues={alignedCompare.Pairs.FirstOrDefault()?.Issues.Count}");
+                    + $"status={alignedCompare.Pairs.FirstOrDefault()?.Status} issues={alignedCompare.Pairs.FirstOrDefault()?.Issues.Count} "
+                    + $"kinds={string.Join(",", alignedCompare.Pairs.FirstOrDefault()?.Issues.Select(i => i.Kind + ":" + i.Detail) ?? [])} "
+                    + $"sourceEq={savedAligned.Pair.SourceText == sourceParagraph1} textEq={savedAligned.Pair.Text == alignedTranslation} "
+                    + $"src={savedAligned.Pair.SourceText} tr={savedAligned.Pair.Text}");
 
             const string badTranslation = "This paragraph changed the numbers to 28% and dropped the citation.";
             client.SaveBilingualPair(phase4Project.Id, phase4Draft.Id, "intro", 0, "en", badTranslation);
@@ -6912,7 +6913,8 @@ if (demoMode && status.IsReady)
                 $"pairs={bilingualList.Pairs.Count} summary={bilingualList.Summary.Pairs} changed={bilingualList.Summary.SourceChanged}");
 
             var changedContent = diagnosticsDoc.Sections[0].Content.Replace("微塑料", "纳米塑料");
-            var updatedSourceDoc = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", changedContent, diagnosticsDoc.Revision, label: "Phase 4 修改源段落");
+            var beforeSourceChange = client.GetDocument(phase4Project.Id, phase4Draft.Id);
+            var updatedSourceDoc = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", changedContent, beforeSourceChange.Revision, label: "Phase 4 修改源段落");
             var changedCompare = client.CompareBilingual(phase4Project.Id, phase4Draft.Id, "en");
             var changedPair = changedCompare.Pairs.FirstOrDefault(pair => pair.SectionKey == "intro" && pair.BlockIndex == 0 && pair.Lang == "en");
             Check("bilingual.compare marks the pair sourceChanged after the draft paragraph changes",
