@@ -21,11 +21,13 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::drafts::{self, DraftDocument};
-use crate::error::CoreError;
+use crate::error::{CoreError, ErrorCode};
 use crate::store::now_iso8601;
+use crate::workspace;
 
 /// Schema name reported by list/suggest responses.
 pub const EDITOR_SCHEMA: &str = "sciark-editor@1";
@@ -40,12 +42,37 @@ pub const SUGGESTION_SOURCES: [&str; 3] = ["rule", "ai", "manual"];
 pub const PROVENANCES: [&str; 4] = ["ai_draft", "human_edited", "mixed", "accepted_suggestion"];
 
 /// Diagnostic kinds emitted by the rule pass.
-pub const DIAGNOSTIC_KINDS: [&str; 4] = [
+pub const DIAGNOSTIC_KINDS: [&str; 8] = [
     "long_sentence",
     "hedge_stack",
     "stock_phrase",
     "list_of_three",
+    "template_tone",
+    "repeated_sentence",
+    "repeated_phrase",
+    "long_paragraph",
 ];
+
+/// Template-like filler phrases flagged (not rewritten) by the rule pass.
+pub const TEMPLATE_PHRASES: [&str; 10] = [
+    "随着社会的发展",
+    "随着时代的发展",
+    "在当今社会",
+    "具有重要意义",
+    "不容忽视",
+    "显而易见",
+    "毋庸置疑",
+    "提供了新思路",
+    "具有重要的理论和实践意义",
+    "发挥着重要作用",
+];
+
+/// Paragraph length suggestion threshold (non-whitespace characters).
+pub const LONG_PARAGRAPH_CHARS: usize = 800;
+/// Maximum original/proposed text length accepted by `editor.previewDiff`.
+pub const MAX_PREVIEW_CHARS: usize = 20_000;
+/// Longest LCS table kept in memory; larger inputs use prefix/suffix trimming.
+pub const MAX_DIFF_CELLS: usize = 4_000_000;
 
 /// Maximum accepted original/proposed paragraph length (characters).
 pub const MAX_PARAGRAPH_CHARS: i64 = 8_000;
@@ -113,7 +140,21 @@ CREATE TABLE IF NOT EXISTS editor_events (\n\
     created_at TEXT NOT NULL\n\
 );\n\
 CREATE INDEX IF NOT EXISTS idx_editor_events_project\n\
-    ON editor_events (project_id, created_at DESC);\n";
+    ON editor_events (project_id, created_at DESC);\n\
+CREATE TABLE IF NOT EXISTS editor_applications (\n\
+    suggestion_id TEXT PRIMARY KEY,\n\
+    project_id TEXT NOT NULL,\n\
+    draft_id TEXT NOT NULL,\n\
+    section_key TEXT NOT NULL,\n\
+    block_index INTEGER NOT NULL,\n\
+    original_text TEXT NOT NULL,\n\
+    applied_text TEXT NOT NULL,\n\
+    applied_hash TEXT NOT NULL,\n\
+    hunks_json TEXT NOT NULL DEFAULT '[]',\n\
+    created_at TEXT NOT NULL\n\
+);\n\
+CREATE INDEX IF NOT EXISTS idx_editor_applications_draft\n\
+    ON editor_applications(project_id, draft_id);\n";
 
 /// One paragraph-level diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -425,6 +466,458 @@ fn non_space_chars(text: &str) -> usize {
     text.chars().filter(|ch| !ch.is_whitespace()).count()
 }
 
+fn is_cjk_char(ch: char) -> bool {
+    ('\u{4e00}'..='\u{9fff}').contains(&ch)
+}
+
+/// Normalize a sentence for duplicate detection: lowercase, keep alphanumeric + CJK.
+fn sentence_key(sentence: &str) -> String {
+    sentence
+        .to_lowercase()
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || is_cjk_char(*ch))
+        .collect()
+}
+
+/// Most frequent normalized sentence (first by max count, then earliest appearance).
+fn repeated_sentence(text: &str) -> Option<(usize, String)> {
+    let mut seen: Vec<(String, String, usize, usize)> = Vec::new();
+    for (position, sentence) in sentences(text).into_iter().enumerate() {
+        let key = sentence_key(sentence);
+        if key.chars().count() < 6 {
+            continue;
+        }
+        if let Some(entry) = seen.iter_mut().find(|entry| entry.0 == key) {
+            entry.2 += 1;
+        } else {
+            seen.push((key, sentence.to_string(), 1, position));
+        }
+    }
+    let repeated: Vec<&(String, String, usize, usize)> =
+        seen.iter().filter(|entry| entry.2 >= 2).collect();
+    repeated
+        .into_iter()
+        .max_by(|left, right| left.2.cmp(&right.2).then_with(|| right.3.cmp(&left.3)))
+        .map(|entry| (entry.2, entry.1.clone()))
+}
+
+/// Most repeated phrase in a paragraph: a 4-char CJK n-gram or an English bigram.
+fn repeated_phrase(text: &str) -> Option<(String, usize)> {
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let chars: Vec<char> = text.chars().collect();
+    for window in chars.windows(4) {
+        if window.iter().all(|ch| is_cjk_char(*ch)) {
+            let phrase: String = window.iter().collect();
+            *counts.entry(phrase).or_insert(0) += 1;
+        }
+    }
+    let mut words: Vec<String> = Vec::new();
+    for token in text.split(|ch: char| !ch.is_alphanumeric()) {
+        let word: String = token
+            .chars()
+            .filter(|ch| !is_cjk_char(*ch))
+            .collect::<String>()
+            .to_lowercase();
+        if !word.is_empty()
+            && word.chars().count() >= 2
+            && word.chars().all(|ch| ch.is_ascii_alphanumeric())
+        {
+            words.push(word);
+        } else {
+            words.push(String::new());
+        }
+    }
+    for index in 0..words.len().saturating_sub(1) {
+        if !words[index].is_empty() && !words[index + 1].is_empty() {
+            let phrase = format!("{} {}", words[index], words[index + 1]);
+            *counts.entry(phrase).or_insert(0) += 1;
+        }
+    }
+    counts.into_iter().filter(|(_, count)| *count >= 3).max_by(
+        |(left_phrase, left_count), (right_phrase, right_count)| {
+            left_count
+                .cmp(right_count)
+                .then_with(|| right_phrase.cmp(left_phrase))
+        },
+    )
+}
+
+/// Diff tokenization: CJK chars individually; ASCII alphanumeric runs as one token;
+/// whitespace runs collapsed into one token each; punctuation each token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DiffToken {
+    text: String,
+}
+
+fn tokenize_diff(text: &str) -> Vec<DiffToken> {
+    let mut tokens: Vec<DiffToken> = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        if is_cjk_char(ch) {
+            tokens.push(DiffToken {
+                text: ch.to_string(),
+            });
+            i += 1;
+        } else if ch.is_ascii_alphanumeric() {
+            let start = i;
+            while i < chars.len() && chars[i].is_ascii_alphanumeric() {
+                i += 1;
+            }
+            tokens.push(DiffToken {
+                text: chars[start..i].iter().collect(),
+            });
+        } else if ch.is_whitespace() {
+            let start = i;
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            tokens.push(DiffToken {
+                text: chars[start..i].iter().collect(),
+            });
+        } else {
+            tokens.push(DiffToken {
+                text: ch.to_string(),
+            });
+            i += 1;
+        }
+    }
+    tokens
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DiffOp {
+    Equal,
+    Insert,
+    Delete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawHunk {
+    kind: DiffOp,
+    original: String,
+    proposed: String,
+}
+
+fn push_raw(hunks: &mut Vec<RawHunk>, kind: DiffOp, original: &str, proposed: &str) {
+    if original.is_empty() && proposed.is_empty() && kind != DiffOp::Equal {
+        return;
+    }
+    if let Some(last) = hunks.last_mut() {
+        if last.kind == kind {
+            last.original.push_str(original);
+            last.proposed.push_str(proposed);
+            return;
+        }
+    }
+    hunks.push(RawHunk {
+        kind,
+        original: original.to_string(),
+        proposed: proposed.to_string(),
+    });
+}
+
+fn diff_ops_lcs(a: &[DiffToken], b: &[DiffToken]) -> Vec<DiffOp> {
+    let n = a.len();
+    let m = b.len();
+    // dp[i][j] = LCS length of a[i..], b[j..]. Stored as a flat vec.
+    let width = m + 1;
+    let mut dp = vec![0u32; (n + 1) * width];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i * width + j] = if a[i] == b[j] {
+                dp[(i + 1) * width + j + 1] + 1
+            } else {
+                dp[(i + 1) * width + j].max(dp[i * width + j + 1])
+            };
+        }
+    }
+    let mut ops = Vec::with_capacity(n + m);
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < n && j < m {
+        if a[i] == b[j] {
+            ops.push(DiffOp::Equal);
+            i += 1;
+            j += 1;
+        } else if dp[(i + 1) * width + j] >= dp[i * width + j + 1] {
+            ops.push(DiffOp::Delete);
+            i += 1;
+        } else {
+            ops.push(DiffOp::Insert);
+            j += 1;
+        }
+    }
+    while i < n {
+        ops.push(DiffOp::Delete);
+        i += 1;
+    }
+    while j < m {
+        ops.push(DiffOp::Insert);
+        j += 1;
+    }
+    ops
+}
+
+fn diff_tokens(a: &[DiffToken], b: &[DiffToken]) -> Vec<RawHunk> {
+    let mut hunks = Vec::new();
+    if (a.len() as u64) * (b.len() as u64) > MAX_DIFF_CELLS as u64 {
+        // Large-input fallback: trim the common prefix and suffix, then one delete/insert pair.
+        let mut prefix = 0usize;
+        while prefix < a.len() && prefix < b.len() && a[prefix] == b[prefix] {
+            prefix += 1;
+        }
+        let mut suffix = 0usize;
+        while suffix < a.len() - prefix
+            && suffix < b.len() - prefix
+            && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix]
+        {
+            suffix += 1;
+        }
+        if prefix > 0 {
+            let text: String = a[..prefix].iter().map(|t| t.text.as_str()).collect();
+            push_raw(&mut hunks, DiffOp::Equal, &text, &text);
+        }
+        let mid_a_end = a.len() - suffix;
+        let mid_b_end = b.len() - suffix;
+        if mid_a_end > prefix {
+            let text: String = a[prefix..mid_a_end]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect();
+            push_raw(&mut hunks, DiffOp::Delete, &text, "");
+        }
+        if mid_b_end > prefix {
+            let text: String = b[prefix..mid_b_end]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect();
+            push_raw(&mut hunks, DiffOp::Insert, "", &text);
+        }
+        if suffix > 0 {
+            let text: String = a[mid_a_end..].iter().map(|t| t.text.as_str()).collect();
+            push_raw(&mut hunks, DiffOp::Equal, &text, &text);
+        }
+        return hunks;
+    }
+    let ops = diff_ops_lcs(a, b);
+    let (mut i, mut j) = (0usize, 0usize);
+    for op in ops {
+        match op {
+            DiffOp::Equal => {
+                push_raw(&mut hunks, DiffOp::Equal, &a[i].text, &b[j].text);
+                i += 1;
+                j += 1;
+            }
+            DiffOp::Delete => {
+                push_raw(&mut hunks, DiffOp::Delete, &a[i].text, "");
+                i += 1;
+            }
+            DiffOp::Insert => {
+                push_raw(&mut hunks, DiffOp::Insert, "", &b[j].text);
+                j += 1;
+            }
+        }
+    }
+    // A delete immediately followed by an insert at the same spot reads better as one
+    // replacement pair: delete then insert are kept separate kinds per the contract.
+    hunks
+}
+
+/// One diff hunk as serialized by `editor.previewDiff`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunk {
+    pub index: i64,
+    pub kind: String,
+    pub original: String,
+    pub proposed: String,
+}
+
+/// Character statistics of a diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffStats {
+    pub original_chars: i64,
+    pub proposed_chars: i64,
+    pub equal_chars: i64,
+    pub inserted_chars: i64,
+    pub deleted_chars: i64,
+}
+
+/// Guard verdict for a diff preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardViolation {
+    pub code: String,
+    pub detail: String,
+}
+
+/// Fidelity guard summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardReport {
+    pub ok: bool,
+    pub violations: Vec<GuardViolation>,
+    pub summary: String,
+}
+
+/// Result of `editor.previewDiff`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewDiffResult {
+    pub schema: String,
+    pub same: bool,
+    pub hunks: Vec<DiffHunk>,
+    pub stats: DiffStats,
+    pub guard: GuardReport,
+}
+
+fn build_hunks(original: &str, proposed: &str) -> (Vec<DiffHunk>, bool) {
+    let a = tokenize_diff(original);
+    let b = tokenize_diff(proposed);
+    let raw = diff_tokens(&a, &b);
+    let same = raw.is_empty()
+        || (raw.len() == 1 && raw[0].kind == DiffOp::Equal && raw[0].original == raw[0].proposed);
+    let hunks = raw
+        .into_iter()
+        .enumerate()
+        .map(|(index, hunk)| DiffHunk {
+            index: index as i64,
+            kind: match hunk.kind {
+                DiffOp::Equal => "equal",
+                DiffOp::Insert => "insert",
+                DiffOp::Delete => "delete",
+            }
+            .to_string(),
+            original: hunk.original,
+            proposed: hunk.proposed,
+        })
+        .collect();
+    (hunks, same)
+}
+
+fn diff_stats(original: &str, proposed: &str, hunks: &[DiffHunk]) -> DiffStats {
+    let mut stats = DiffStats {
+        original_chars: original.chars().count() as i64,
+        proposed_chars: proposed.chars().count() as i64,
+        ..DiffStats::default()
+    };
+    for hunk in hunks {
+        match hunk.kind.as_str() {
+            "equal" => stats.equal_chars += hunk.original.chars().count() as i64,
+            "insert" => stats.inserted_chars += hunk.proposed.chars().count() as i64,
+            "delete" => stats.deleted_chars += hunk.original.chars().count() as i64,
+            _ => {}
+        }
+    }
+    stats
+}
+
+fn guard_report(original: &str, proposed: &str, same: bool) -> GuardReport {
+    if same {
+        return GuardReport {
+            ok: true,
+            violations: Vec::new(),
+            summary: "原文与建议相同。".to_string(),
+        };
+    }
+    let violations = crate::ai::fidelity_violations(original, proposed);
+    let ok = violations.is_empty();
+    let summary = if ok {
+        "保真校验通过：数字、引文、URL 与否定/限定表达保持不变。".to_string()
+    } else {
+        let mut codes: Vec<&str> = Vec::new();
+        for violation in &violations {
+            if !codes.contains(&violation.code) {
+                codes.push(violation.code);
+            }
+            if codes.len() >= 3 {
+                break;
+            }
+        }
+        format!("保真校验未通过：{}", codes.join("；"))
+    };
+    GuardReport {
+        ok,
+        violations: violations
+            .into_iter()
+            .map(|violation| GuardViolation {
+                code: violation.code.to_string(),
+                detail: violation.detail,
+            })
+            .collect(),
+        summary,
+    }
+}
+
+/// Params of `editor.previewDiff`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewDiffParams {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub suggestion_id: Option<String>,
+    #[serde(default)]
+    pub original_text: Option<String>,
+    #[serde(default)]
+    pub proposed_text: Option<String>,
+}
+
+/// `editor.previewDiff`: deterministic token diff and fidelity guard for a proposal. Read-only.
+pub fn preview_diff(
+    conn: &Connection,
+    params: PreviewDiffParams,
+) -> Result<PreviewDiffResult, CoreError> {
+    ensure_editor_schema(conn)?;
+    let project_id = check_id("projectId", &params.project_id, MAX_DRAFT_ID_CHARS)?;
+    let suggestion_id = params
+        .suggestion_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let (original, proposed) = if let Some(suggestion_id) = suggestion_id {
+        let suggestion = conn
+            .query_row(
+                &format!("{SELECT_SUGGESTION} WHERE id = ?1 AND project_id = ?2"),
+                params![suggestion_id, project_id],
+                suggestion_from_row,
+            )
+            .optional()
+            .map_err(|err| CoreError::storage(format!("cannot read suggestion: {err}")))?
+            .ok_or_else(|| CoreError::not_found("suggestion not found in this project"))?;
+        (suggestion.original_text, suggestion.proposed_text)
+    } else {
+        let original_text = params
+            .original_text
+            .as_deref()
+            .ok_or_else(|| CoreError::invalid_params("originalText is required"))?;
+        let proposed_text = params
+            .proposed_text
+            .as_deref()
+            .ok_or_else(|| CoreError::invalid_params("proposedText is required"))?;
+        if original_text.chars().count() > MAX_PREVIEW_CHARS
+            || proposed_text.chars().count() > MAX_PREVIEW_CHARS
+        {
+            return Err(CoreError::invalid_params(format!(
+                "originalText and proposedText must each be at most {MAX_PREVIEW_CHARS} characters"
+            )));
+        }
+        (original_text.to_string(), proposed_text.to_string())
+    };
+    let (hunks, same) = build_hunks(&original, &proposed);
+    let stats = diff_stats(&original, &proposed, &hunks);
+    let guard = guard_report(&original, &proposed, same);
+    Ok(PreviewDiffResult {
+        schema: EDITOR_SCHEMA.to_string(),
+        same,
+        hunks,
+        stats,
+        guard,
+    })
+}
+
 fn diagnostics_for(block_index: i64, text: &str) -> ParagraphDiagnostics {
     let mut out = Vec::new();
     let sentence_list = sentences(text);
@@ -471,6 +964,47 @@ fn diagnostics_for(block_index: i64, text: &str) -> ParagraphDiagnostics {
             severity: "info".to_string(),
             message: "段落采用「首先/其次/最后」的三段式排比。".to_string(),
             hint: "如果三项并列只是形式对称，改成按重要性排序的短句或一张表。".to_string(),
+        });
+    }
+    let matched_templates: Vec<&str> = TEMPLATE_PHRASES
+        .iter()
+        .copied()
+        .filter(|phrase| text.contains(phrase))
+        .collect();
+    if !matched_templates.is_empty() {
+        out.push(Diagnostic {
+            kind: "template_tone".to_string(),
+            severity: "info".to_string(),
+            message: format!("出现模板化表达：{}。", matched_templates.join("、")),
+            hint: "模板化表达常缺少具体对象与证据；改为直接陈述研究对象、数据或机制。".to_string(),
+        });
+    }
+    if let Some((count, sample)) = repeated_sentence(text) {
+        out.push(Diagnostic {
+            kind: "repeated_sentence".to_string(),
+            severity: "warn".to_string(),
+            message: format!(
+                "同一句在本段重复出现 {count} 次：{}。",
+                excerpt(&sample, 40)
+            ),
+            hint: "删去重复表述，或把重复句改写为不同的分析步骤。".to_string(),
+        });
+    }
+    if let Some((phrase, count)) = repeated_phrase(text) {
+        out.push(Diagnostic {
+            kind: "repeated_phrase".to_string(),
+            severity: "info".to_string(),
+            message: format!("词组「{phrase}」在本段重复出现 {count} 次。"),
+            hint: "检查是否可以用代词、同义表达或合并句子减少重复。".to_string(),
+        });
+    }
+    let length = non_space_chars(text);
+    if length > LONG_PARAGRAPH_CHARS {
+        out.push(Diagnostic {
+            kind: "long_paragraph".to_string(),
+            severity: "info".to_string(),
+            message: format!("本段约 {length} 字，超过 {LONG_PARAGRAPH_CHARS} 字的段落长度建议。"),
+            hint: "考虑按论点拆成两到三段，每段聚焦一个主张。".to_string(),
         });
     }
     ParagraphDiagnostics {
@@ -1144,6 +1678,7 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
         "accepted",
         &format!("block {} · {}", suggestion.block_index, provenance),
     )?;
+    upsert_application(&tx, &suggestion, &suggestion.proposed_text, "[]", &now)?;
     let updated = read_suggestion(&tx, &suggestion.id)?;
     let updated_draft = drafts::get_draft(&tx, &project_id, Some(&draft.id))?;
     tx.commit()
@@ -1152,6 +1687,428 @@ pub fn decide(conn: &Connection, params: DecideParams) -> Result<DecideResult, C
         suggestion: updated,
         applied: true,
         draft: updated_draft,
+    })
+}
+
+fn upsert_application(
+    conn: &Connection,
+    suggestion: &Suggestion,
+    applied_text: &str,
+    hunks_json: &str,
+    now: &str,
+) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO editor_applications (suggestion_id, project_id, draft_id, section_key, \
+         block_index, original_text, applied_text, applied_hash, hunks_json, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+         ON CONFLICT(suggestion_id) DO UPDATE SET applied_text = excluded.applied_text, \
+         applied_hash = excluded.applied_hash, hunks_json = excluded.hunks_json, \
+         created_at = excluded.created_at",
+        params![
+            suggestion.id,
+            suggestion.project_id,
+            suggestion.draft_id,
+            suggestion.section_key,
+            suggestion.block_index,
+            suggestion.original_text,
+            applied_text,
+            paragraph_hash(applied_text),
+            hunks_json,
+            now
+        ],
+    )
+    .map_err(|err| CoreError::storage(format!("cannot record suggestion application: {err}")))?;
+    Ok(())
+}
+
+/// Result of `editor.applyPartial`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyPartialResult {
+    pub suggestion: Suggestion,
+    /// False when the paragraph changed under the suggestion; the draft is then untouched.
+    pub applied: bool,
+    pub draft: Option<DraftDocument>,
+    pub applied_hunks: Vec<i64>,
+    pub skipped_hunks: Vec<i64>,
+    pub merged_text: String,
+}
+
+/// Params of `editor.applyPartial`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyPartialParams {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub draft_id: Option<String>,
+    #[serde(default)]
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub selected_hunks: Vec<i64>,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// Result of `editor.revert`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevertResult {
+    pub suggestion: Suggestion,
+    pub reverted: bool,
+    pub draft: Option<DraftDocument>,
+    pub reason: String,
+}
+
+/// Params of `editor.revert`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevertParams {
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub draft_id: Option<String>,
+    #[serde(default)]
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub base_revision: Option<i64>,
+}
+
+/// Apply selected changed hunks of a pending suggestion to its paragraph.
+pub fn apply_partial(
+    conn: &Connection,
+    params: ApplyPartialParams,
+) -> Result<ApplyPartialResult, CoreError> {
+    ensure_editor_schema(conn)?;
+    let project_id = check_id("projectId", &params.project_id, MAX_DRAFT_ID_CHARS)?;
+    let suggestion_id = check_id("suggestionId", &params.suggestion_id, MAX_DRAFT_ID_CHARS)?;
+    let requested_draft_id = params
+        .draft_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let tx = begin_write(conn)?;
+    let suggestion = tx
+        .query_row(
+            &format!("{SELECT_SUGGESTION} WHERE id = ?1 AND project_id = ?2"),
+            params![suggestion_id, project_id],
+            suggestion_from_row,
+        )
+        .optional()
+        .map_err(|err| CoreError::storage(format!("cannot read suggestion: {err}")))?
+        .ok_or_else(|| CoreError::not_found("suggestion not found in this project"))?;
+    if let Some(draft_id) = requested_draft_id {
+        if draft_id != suggestion.draft_id {
+            return Err(CoreError::invalid_params(
+                "draftId does not match the suggestion",
+            ));
+        }
+    }
+    if suggestion.status != "pending" {
+        return Err(CoreError::invalid_params("suggestion is no longer pending"));
+    }
+    let (hunks, _same) = build_hunks(&suggestion.original_text, &suggestion.proposed_text);
+    let changed: Vec<i64> = hunks
+        .iter()
+        .filter(|hunk| hunk.kind != "equal")
+        .map(|hunk| hunk.index)
+        .collect();
+    let mut selected: Vec<i64> = params.selected_hunks.clone();
+    selected.sort_unstable();
+    selected.dedup();
+    if params.selected_hunks.is_empty()
+        || selected.len() != params.selected_hunks.len()
+        || !selected.iter().all(|index| changed.contains(index))
+    {
+        return Err(CoreError::invalid_params(
+            "selectedHunks must be non-empty, unique and reference changed hunks",
+        ));
+    }
+    let mut merged = String::new();
+    for hunk in &hunks {
+        let chosen = selected.contains(&hunk.index);
+        match hunk.kind.as_str() {
+            "equal" => merged.push_str(&hunk.original),
+            "delete" => {
+                if !chosen {
+                    merged.push_str(&hunk.original);
+                }
+            }
+            "insert" if chosen => merged.push_str(&hunk.proposed),
+            _ => {}
+        }
+    }
+    if merged == suggestion.original_text {
+        return Err(CoreError::invalid_params(
+            "selected hunks do not change the paragraph",
+        ));
+    }
+    let violations = crate::ai::fidelity_violations(&suggestion.original_text, &merged);
+    if !violations.is_empty() {
+        return Err(CoreError::invalid_params(format!(
+            "partial suggestion violates the fidelity guard: {}",
+            crate::ai::describe_violations(&violations)
+        )));
+    }
+    let draft = load_draft(&tx, &project_id, &suggestion.draft_id)?;
+    let content = section_content(&draft, &suggestion.section_key)?;
+    let blocks = split_paragraphs(&content);
+    let block_index = suggestion.block_index as usize;
+    let current = blocks
+        .get(block_index)
+        .ok_or_else(|| CoreError::invalid_params("blockIndex is outside the section"))?
+        .as_str();
+    let now = now_iso8601();
+    if paragraph_hash(current) != suggestion.base_hash {
+        transition_pending(&tx, &project_id, &suggestion.id, "stale", &now)?;
+        record_event(
+            &tx,
+            &project_id,
+            &suggestion.draft_id,
+            &suggestion.id,
+            "stale",
+            "paragraph changed after the suggestion was written",
+        )?;
+        let updated = read_suggestion(&tx, &suggestion.id)?;
+        tx.commit()
+            .map_err(|err| CoreError::storage(format!("cannot commit stale decision: {err}")))?;
+        return Ok(ApplyPartialResult {
+            suggestion: updated,
+            applied: false,
+            draft: None,
+            applied_hunks: Vec::new(),
+            skipped_hunks: changed,
+            merged_text: String::new(),
+        });
+    }
+    let hunks_json = serde_json::to_string(&selected)
+        .map_err(|err| CoreError::internal(format!("cannot encode hunks: {err}")))?;
+    let mut next_blocks: Vec<String> = blocks.iter().map(|block| block.to_string()).collect();
+    next_blocks[block_index] = merged.clone();
+    let next_content = next_blocks.join("\n\n");
+    let mut sections = draft.sections.clone();
+    let section = sections
+        .iter_mut()
+        .find(|section| section.key == suggestion.section_key)
+        .ok_or_else(|| CoreError::not_found("section not found in this draft"))?;
+    section.content = next_content;
+    section.word_count = drafts::count_words(&section.content);
+    let sections_json = serde_json::to_string(&sections)
+        .map_err(|err| CoreError::internal(format!("cannot encode draft sections: {err}")))?;
+    tx.execute(
+        "UPDATE drafts SET sections = ?2, updated_at = ?3 WHERE id = ?1 AND project_id = ?4",
+        params![draft.id, sections_json, now, project_id],
+    )
+    .map_err(|err| CoreError::storage(format!("cannot apply suggestion: {err}")))?;
+    transition_pending(&tx, &project_id, &suggestion.id, "accepted", &now)?;
+    let previous = current_provenance(
+        &tx,
+        &project_id,
+        &suggestion.draft_id,
+        &suggestion.section_key,
+        suggestion.block_index,
+    )?;
+    let provenance = match previous.as_deref() {
+        Some("human_edited") | Some("mixed") => "mixed",
+        _ => "accepted_suggestion",
+    };
+    touch_provenance(
+        &tx,
+        &project_id,
+        &suggestion.draft_id,
+        &suggestion.section_key,
+        suggestion.block_index,
+        provenance,
+    )?;
+    record_event(
+        &tx,
+        &project_id,
+        &suggestion.draft_id,
+        &suggestion.id,
+        "accepted_partial",
+        &format!(
+            "block {} · {} · hunks {:?}",
+            suggestion.block_index, provenance, selected
+        ),
+    )?;
+    upsert_application(&tx, &suggestion, &merged, &hunks_json, &now)?;
+    let updated = read_suggestion(&tx, &suggestion.id)?;
+    let updated_draft = drafts::get_draft(&tx, &project_id, Some(&draft.id))?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit decision: {err}")))?;
+    let skipped: Vec<i64> = changed
+        .into_iter()
+        .filter(|index| !selected.contains(index))
+        .collect();
+    Ok(ApplyPartialResult {
+        suggestion: updated,
+        applied: true,
+        draft: updated_draft,
+        applied_hunks: selected,
+        skipped_hunks: skipped,
+        merged_text: merged,
+    })
+}
+
+fn conflict_with_revision(message: &str, revision: i64, head: Option<&str>) -> CoreError {
+    CoreError::new(ErrorCode::Conflict, message.to_string())
+        .with_data(json!({ "currentRevision": revision, "headRevisionId": head }))
+}
+
+/// Revert an applied suggestion (full or partial) back to its original paragraph.
+pub fn revert(conn: &Connection, params: RevertParams) -> Result<RevertResult, CoreError> {
+    ensure_editor_schema(conn)?;
+    let project_id = check_id("projectId", &params.project_id, MAX_DRAFT_ID_CHARS)?;
+    let suggestion_id = check_id("suggestionId", &params.suggestion_id, MAX_DRAFT_ID_CHARS)?;
+    let requested_draft_id = params
+        .draft_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let tx = begin_write(conn)?;
+    let suggestion = tx
+        .query_row(
+            &format!("{SELECT_SUGGESTION} WHERE id = ?1 AND project_id = ?2"),
+            params![suggestion_id, project_id],
+            suggestion_from_row,
+        )
+        .optional()
+        .map_err(|err| CoreError::storage(format!("cannot read suggestion: {err}")))?
+        .ok_or_else(|| CoreError::not_found("suggestion not found in this project"))?;
+    if let Some(draft_id) = requested_draft_id {
+        if draft_id != suggestion.draft_id {
+            return Err(CoreError::invalid_params(
+                "draftId does not match the suggestion",
+            ));
+        }
+    }
+    let application: Option<(String, String, String, i64, String, String, String)> = tx
+        .query_row(
+            "SELECT project_id, draft_id, section_key, block_index, original_text, \
+             applied_text, applied_hash FROM editor_applications WHERE suggestion_id = ?1",
+            [&suggestion_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|err| CoreError::storage(format!("cannot read suggestion application: {err}")))?;
+    let Some((
+        app_project,
+        app_draft,
+        app_section,
+        app_block,
+        original_text,
+        _applied_text,
+        applied_hash,
+    )) = application
+    else {
+        return Err(CoreError::invalid_params("suggestion has not been applied"));
+    };
+    if app_project != project_id {
+        return Err(CoreError::not_found("suggestion not found in this project"));
+    }
+    let draft = load_draft(&tx, &project_id, &app_draft)?;
+    let (revision, head) = workspace::read_meta(&tx, &draft.id)?;
+    if let Some(base_revision) = params.base_revision {
+        if base_revision != revision {
+            return Err(conflict_with_revision(
+                &format!(
+                    "document revision conflict: expected {base_revision}, current is {revision}"
+                ),
+                revision,
+                head.as_deref(),
+            ));
+        }
+    }
+    let content = section_content(&draft, &app_section).map_err(|_| {
+        conflict_with_revision(
+            "paragraph no longer exists at the applied position",
+            revision,
+            head.as_deref(),
+        )
+    })?;
+    let blocks = split_paragraphs(&content);
+    let block_index = app_block as usize;
+    let current = blocks
+        .get(block_index)
+        .ok_or_else(|| {
+            conflict_with_revision(
+                "paragraph no longer exists at the applied position",
+                revision,
+                head.as_deref(),
+            )
+        })?
+        .as_str();
+    if paragraph_hash(current) != applied_hash {
+        return Err(conflict_with_revision(
+            "paragraph changed since the suggestion was applied",
+            revision,
+            head.as_deref(),
+        ));
+    }
+    let now = now_iso8601();
+    let mut next_blocks: Vec<String> = blocks.iter().map(|block| block.to_string()).collect();
+    next_blocks[block_index] = original_text;
+    let next_content = next_blocks.join("\n\n");
+    let mut sections = draft.sections.clone();
+    let section = sections
+        .iter_mut()
+        .find(|section| section.key == app_section)
+        .ok_or_else(|| {
+            conflict_with_revision(
+                "paragraph no longer exists at the applied position",
+                revision,
+                head.as_deref(),
+            )
+        })?;
+    section.content = next_content;
+    section.word_count = drafts::count_words(&section.content);
+    let sections_json = serde_json::to_string(&sections)
+        .map_err(|err| CoreError::internal(format!("cannot encode draft sections: {err}")))?;
+    tx.execute(
+        "UPDATE drafts SET sections = ?2, updated_at = ?3 WHERE id = ?1 AND project_id = ?4",
+        params![draft.id, sections_json, now, project_id],
+    )
+    .map_err(|err| CoreError::storage(format!("cannot revert suggestion: {err}")))?;
+    tx.execute(
+        "DELETE FROM editor_applications WHERE suggestion_id = ?1",
+        [&suggestion_id],
+    )
+    .map_err(|err| CoreError::storage(format!("cannot remove suggestion application: {err}")))?;
+    touch_provenance(
+        &tx,
+        &project_id,
+        &app_draft,
+        &app_section,
+        app_block,
+        "human_edited",
+    )?;
+    record_event(
+        &tx,
+        &project_id,
+        &app_draft,
+        &suggestion.id,
+        "reverted",
+        &format!("block {app_block}"),
+    )?;
+    let updated = read_suggestion(&tx, &suggestion.id)?;
+    let updated_draft = drafts::get_draft(&tx, &project_id, Some(&draft.id))?;
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit revert: {err}")))?;
+    Ok(RevertResult {
+        suggestion: updated,
+        reverted: true,
+        draft: updated_draft,
+        reason: String::new(),
     })
 }
 

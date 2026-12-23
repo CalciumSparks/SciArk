@@ -998,6 +998,339 @@ pub fn progress(conn: &Connection, params: ProjectParams) -> Result<Progress, Co
     })
 }
 
+/// One warning raised by `longform.audit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditWarning {
+    pub kind: String,
+    pub message: String,
+}
+
+/// Per-chapter audit row.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterAudit {
+    pub chapter_id: String,
+    pub title: String,
+    pub order: i64,
+    pub section_key: String,
+    pub status: String,
+    pub words: i64,
+    pub actual_words: i64,
+    pub target_words: i64,
+    pub percent: i64,
+    pub contract: EvidenceBudget,
+    pub actual: EvidenceBudget,
+    pub warnings: Vec<AuditWarning>,
+}
+
+/// Totals of `longform.audit`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditSummary {
+    pub chapters: i64,
+    pub done: i64,
+    pub planned: i64,
+    pub drafting: i64,
+    pub words: i64,
+    pub target_words: i64,
+    pub percent: i64,
+}
+
+/// Result of `longform.audit`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditResult {
+    pub schema: String,
+    pub project_id: String,
+    pub built: bool,
+    pub chapters: Vec<ChapterAudit>,
+    pub warnings: Vec<String>,
+    pub complete_blocked: bool,
+    pub summary: AuditSummary,
+}
+
+fn table_exists(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [name],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|value| value != 0)
+    .unwrap_or(false)
+}
+
+fn linked_evidence_count(
+    conn: &Connection,
+    draft_id: &str,
+    section_key: &str,
+) -> Result<i64, CoreError> {
+    if !table_exists(conn, "claim_links") {
+        return Ok(0);
+    }
+    conn.query_row(
+        "SELECT COUNT(DISTINCT COALESCE(NULLIF(evidence_card_id, ''), passage_id)) \
+         FROM claim_links WHERE draft_id = ?1 AND section_key = ?2",
+        params![draft_id, section_key],
+        |row| row.get(0),
+    )
+    .map_err(|err| CoreError::storage(format!("cannot count linked evidence: {err}")))
+}
+
+/// Count citation markers: `[P<digits>]` plus `\cite{...}` occurrences.
+fn count_citation_markers(text: &str) -> i64 {
+    let mut count = 0i64;
+    let mut i = 0usize;
+    let bytes = text.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'[' && i + 1 < bytes.len() && bytes[i + 1] == b'P' {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 2 && j < bytes.len() && bytes[j] == b']' {
+                count += 1;
+                i = j + 1;
+                continue;
+            }
+        }
+        if text[i..].starts_with("\\cite{") {
+            count += 1;
+            i += "\\cite{".len();
+            continue;
+        }
+        let ch = text[i..].chars().next().unwrap_or(' ');
+        i += ch.len_utf8();
+    }
+    count
+}
+
+/// Count figure/table references without double counting overlapping indices.
+fn count_figure_markers(text: &str) -> i64 {
+    let mut indices: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    let chars: Vec<char> = text.chars().collect();
+    let is_ascii_word_boundary = |index: usize, len: usize| -> bool {
+        let before = if index == 0 {
+            true
+        } else {
+            !chars[index - 1].is_ascii_alphanumeric()
+        };
+        let after = index + len >= chars.len() || !chars[index + len].is_ascii_alphanumeric();
+        before && after
+    };
+    for i in 0..chars.len() {
+        // 图 / 表 followed by optional spaces and optional colon and digits.
+        if chars[i] == '图' || chars[i] == '表' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && (chars[j] == ':' || chars[j] == '：') {
+                j += 1;
+            }
+            if j < chars.len() && chars[j].is_ascii_digit() {
+                indices.insert(i);
+            }
+        }
+    }
+    let lower: String = text.to_lowercase();
+    let word_patterns = ["figure", "fig.", "fig", "table"];
+    for pattern in word_patterns {
+        let mut search_start = 0usize;
+        while let Some(relative) = lower[search_start..].find(pattern) {
+            let start = search_start + relative;
+            // Map byte index to char index.
+            let char_index = lower[..start].chars().count();
+            let len = pattern.chars().count();
+            // Word boundary only for ASCII-letter patterns.
+            let before_ok = start == 0 || !lower.as_bytes()[start - 1].is_ascii_alphanumeric();
+            let after_byte = start + pattern.len();
+            let after_ok =
+                after_byte >= lower.len() || !lower.as_bytes()[after_byte].is_ascii_alphanumeric();
+            if before_ok
+                && after_ok
+                && (char_index < chars.len() && chars[char_index].is_ascii_alphabetic())
+            {
+                let _ = is_ascii_word_boundary;
+                let mut j = char_index + len;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j].is_ascii_digit() {
+                    indices.insert(char_index);
+                }
+            }
+            search_start = start + pattern.len().max(1);
+        }
+    }
+    indices.len() as i64
+}
+
+/// `longform.audit`: compare the plan with the draft and linked evidence. Read-only.
+pub fn audit(conn: &Connection, params: ProjectParams) -> Result<AuditResult, CoreError> {
+    let project_id = drafts::validate_project_id(&params.project_id)?;
+    ensure_longform_schema(conn)?;
+    let Some(loaded) = load_blueprint(conn, &project_id)? else {
+        return Ok(AuditResult {
+            schema: LONGFORM_SCHEMA.to_string(),
+            project_id,
+            built: false,
+            chapters: Vec::new(),
+            warnings: vec!["尚未生成长文蓝图：不能视为完成。".to_string()],
+            complete_blocked: true,
+            summary: AuditSummary::default(),
+        });
+    };
+    let blueprint = loaded.blueprint;
+    let draft = match blueprint.draft_id.as_deref() {
+        Some(draft_id) => match drafts::get_draft(conn, &project_id, Some(draft_id))? {
+            Some(draft) => Some(draft),
+            None => drafts::get_draft(conn, &project_id, None)?,
+        },
+        None => drafts::get_draft(conn, &project_id, None)?,
+    };
+    let mut ordered: Vec<&Chapter> = blueprint.chapters.iter().collect();
+    ordered.sort_by(|left, right| {
+        left.order
+            .cmp(&right.order)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    let mut chapters = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    let mut summary = AuditSummary::default();
+    let mut complete_blocked = false;
+    for chapter in ordered {
+        let section = draft.as_ref().and_then(|draft| {
+            draft
+                .sections
+                .iter()
+                .find(|section| section.key == chapter.section_key)
+        });
+        let actual_words = match section {
+            Some(section) if !chapter.section_key.is_empty() => section.word_count,
+            _ => chapter.words,
+        };
+        let percent = if chapter.target_words > 0 {
+            ((actual_words as f64 / chapter.target_words as f64) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as i64
+        } else {
+            0
+        };
+        let (papers, citations, figures) = match (draft.as_ref(), section) {
+            (Some(draft), Some(section)) => (
+                linked_evidence_count(conn, &draft.id, &chapter.section_key)?,
+                count_citation_markers(&section.content),
+                count_figure_markers(&section.content),
+            ),
+            _ => (0, 0, 0),
+        };
+        let actual = EvidenceBudget {
+            papers,
+            citations,
+            figures,
+        };
+        let mut chapter_warnings = Vec::new();
+        if chapter.status != "done" {
+            chapter_warnings.push(AuditWarning {
+                kind: "chapter_not_done".to_string(),
+                message: format!(
+                    "章节「{}」当前状态为 {}，尚未标记为完成。",
+                    chapter.title, chapter.status
+                ),
+            });
+        }
+        if actual_words < chapter.target_words {
+            chapter_warnings.push(AuditWarning {
+                kind: "words_under".to_string(),
+                message: format!(
+                    "章节「{}」当前 {} 字，低于目标 {} 字。",
+                    chapter.title, actual_words, chapter.target_words
+                ),
+            });
+        } else if actual_words > chapter.target_words * 3 / 2 {
+            chapter_warnings.push(AuditWarning {
+                kind: "words_over".to_string(),
+                message: format!(
+                    "章节「{}」当前 {} 字，超过目标的 120%（{} 字）。",
+                    chapter.title, actual_words, chapter.target_words
+                ),
+            });
+        }
+        if chapter.contract.papers > 0 && actual.papers < chapter.contract.papers {
+            chapter_warnings.push(AuditWarning {
+                kind: "papers_under".to_string(),
+                message: format!(
+                    "章节「{}」证据预算 {} 篇，已连接 {} 篇。",
+                    chapter.title, chapter.contract.papers, actual.papers
+                ),
+            });
+        }
+        if chapter.contract.citations > 0 && actual.citations < chapter.contract.citations {
+            chapter_warnings.push(AuditWarning {
+                kind: "citations_under".to_string(),
+                message: format!(
+                    "章节「{}」引用预算 {} 处，正文识别到 {} 处。",
+                    chapter.title, chapter.contract.citations, actual.citations
+                ),
+            });
+        }
+        if chapter.contract.figures > 0 && actual.figures < chapter.contract.figures {
+            chapter_warnings.push(AuditWarning {
+                kind: "figures_under".to_string(),
+                message: format!(
+                    "章节「{}」图表预算 {} 个，正文识别到 {} 个。",
+                    chapter.title, chapter.contract.figures, actual.figures
+                ),
+            });
+        }
+        for warning in &chapter_warnings {
+            warnings.push(warning.message.clone());
+        }
+        match chapter.status.as_str() {
+            "done" => summary.done += 1,
+            "drafting" => summary.drafting += 1,
+            _ => summary.planned += 1,
+        }
+        if chapter.status != "done" {
+            complete_blocked = true;
+        }
+        summary.chapters += 1;
+        summary.words += chapter.words;
+        summary.target_words += chapter.target_words;
+        chapters.push(ChapterAudit {
+            chapter_id: chapter.id.clone(),
+            title: chapter.title.clone(),
+            order: chapter.order,
+            section_key: chapter.section_key.clone(),
+            status: chapter.status.clone(),
+            words: chapter.words,
+            actual_words,
+            target_words: chapter.target_words,
+            percent,
+            contract: chapter.contract.clone(),
+            actual,
+            warnings: chapter_warnings,
+        });
+    }
+    summary.percent = if summary.target_words > 0 {
+        ((summary.words as f64 / summary.target_words as f64) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as i64
+    } else {
+        0
+    };
+    Ok(AuditResult {
+        schema: LONGFORM_SCHEMA.to_string(),
+        project_id,
+        built: true,
+        chapters,
+        warnings,
+        complete_blocked,
+        summary,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

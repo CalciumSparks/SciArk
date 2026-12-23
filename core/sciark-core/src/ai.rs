@@ -701,7 +701,7 @@ fn push_violation(
     }
 }
 
-fn extract_citations(text: &str) -> BTreeSet<String> {
+pub(crate) fn extract_citations(text: &str) -> BTreeSet<String> {
     let bytes = text.as_bytes();
     let mut out = BTreeSet::new();
     let mut i = 0usize;
@@ -787,7 +787,7 @@ fn strip_urls(text: &str) -> String {
     out
 }
 
-fn extract_urls(text: &str) -> BTreeSet<String> {
+pub(crate) fn extract_urls(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut rest = text;
     while let Some(pos) = rest.find("http://").or_else(|| rest.find("https://")) {
@@ -821,7 +821,7 @@ fn extract_urls(text: &str) -> BTreeSet<String> {
     out
 }
 
-fn extract_numbers(text: &str) -> BTreeSet<String> {
+pub(crate) fn extract_numbers(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0usize;
@@ -949,6 +949,22 @@ fn hedge_set(text: &str) -> BTreeSet<&'static str> {
         .filter(|(_, phrases)| phrases.iter().any(|phrase| contains_phrase(&lower, phrase)))
         .map(|(class, _)| *class)
         .collect()
+}
+
+/// Epistemic classes (negation / possibility / reporting / limitation) present in `text`.
+pub(crate) fn hedge_classes_present(text: &str) -> BTreeSet<&'static str> {
+    hedge_set(text)
+}
+
+/// Chinese label for an epistemic class.
+pub(crate) fn hedge_class_label(class: &str) -> &'static str {
+    match class {
+        "negation" => "否定",
+        "possibility" => "可能性",
+        "reporting" => "报道或关联",
+        "limitation" => "限定",
+        _ => "语气",
+    }
 }
 
 /// Deterministic review guard shared by the editor ledger and `ai.verify`.

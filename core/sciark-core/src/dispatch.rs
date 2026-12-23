@@ -17,6 +17,7 @@ use crate::annotations::{
 };
 use crate::archive;
 use crate::bibtex::{self, BibtexParams, BibtexResult};
+use crate::bilingual;
 use crate::campus;
 use crate::citations::{
     self, CitationsParams, CitationsResult, DeleteCitationParams, DeleteCitationResult,
@@ -43,6 +44,7 @@ use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CON
 use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
+use crate::reference;
 use crate::references;
 use crate::researchmap;
 use crate::review;
@@ -1478,6 +1480,65 @@ impl Core {
                 let result = editor::events(&conn, input)?;
                 to_value(&result, "editor events")
             }
+            "editor.previewDiff" => {
+                let input: editor::PreviewDiffParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid editor.previewDiff params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::preview_diff(&conn, input)?;
+                to_value(&result, "diff preview")
+            }
+            "editor.applyPartial" => {
+                let input: editor::ApplyPartialParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid editor.applyPartial params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::apply_partial(&conn, input)?;
+                if result.applied {
+                    if let Some(draft) = result.draft.as_ref() {
+                        workspace::note_external_change(
+                            &conn,
+                            &project_id,
+                            &draft.id,
+                            "accept",
+                            "采纳建议",
+                        )?;
+                    }
+                }
+                to_value(&result, "partial suggestion decision")
+            }
+            "editor.revert" => {
+                let input: editor::RevertParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid editor.revert params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = editor::revert(&conn, input)?;
+                if result.reverted {
+                    if let Some(draft) = result.draft.as_ref() {
+                        workspace::note_external_change(
+                            &conn,
+                            &project_id,
+                            &draft.id,
+                            "restore",
+                            "撤回已采纳建议",
+                        )?;
+                    }
+                }
+                to_value(&result, "suggestion revert")
+            }
             "vcs.status" => {
                 let input: vcs::ProjectParams = serde_json::from_value(params).map_err(|err| {
                     CoreError::invalid_params(format!("invalid vcs.status params: {err}"))
@@ -1679,6 +1740,73 @@ impl Core {
                 require_project(self, &conn, &project_id)?;
                 let result = longform::progress(&conn, input)?;
                 to_value(&result, "longform progress")
+            }
+            "longform.audit" => {
+                let input: longform::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid longform.audit params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = longform::audit(&conn, input)?;
+                to_value(&result, "longform audit")
+            }
+            "bilingual.save" => {
+                let input: bilingual::SaveParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid bilingual.save params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                bilingual::save(&conn, input)
+            }
+            "bilingual.list" => {
+                let input: bilingual::ListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid bilingual.list params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                bilingual::list(&conn, input)
+            }
+            "bilingual.delete" => {
+                let input: bilingual::DeleteParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid bilingual.delete params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                bilingual::delete(&conn, input)
+            }
+            "bilingual.compare" => {
+                let input: bilingual::ListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid bilingual.compare params: {err}"
+                        ))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                bilingual::compare(&conn, input)
+            }
+            "reference.check" => {
+                let input: reference::ReferenceCheckParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid reference.check params: {err}"))
+                    })?;
+                let validated = reference::validate(&input)?;
+                if validated.project_id.is_empty() {
+                    reference::check(None, input)
+                } else {
+                    let conn = self.open_store_with_index()?;
+                    require_project(self, &conn, &validated.project_id)?;
+                    reference::check(Some(&conn), input)
+                }
             }
             "materials.capabilities" => Ok(ingest::capabilities()),
             "materials.import" => {

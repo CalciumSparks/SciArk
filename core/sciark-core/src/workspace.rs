@@ -266,6 +266,38 @@ CREATE INDEX IF NOT EXISTS idx_explain_history_project_created ON explain_histor
 CREATE INDEX IF NOT EXISTS idx_research_maps_project_created ON research_maps(project_id, created_at DESC, id DESC);
 ",
     ),
+    (
+        "007_writing_guard",
+        "CREATE TABLE IF NOT EXISTS editor_applications (
+    suggestion_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    draft_id TEXT NOT NULL,
+    section_key TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    original_text TEXT NOT NULL,
+    applied_text TEXT NOT NULL,
+    applied_hash TEXT NOT NULL,
+    hunks_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_editor_applications_draft ON editor_applications(project_id, draft_id);
+CREATE TABLE IF NOT EXISTS bilingual_paragraphs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    draft_id TEXT NOT NULL,
+    section_key TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    lang TEXT NOT NULL,
+    text TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    source_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(draft_id, section_key, block_index, lang)
+);
+CREATE INDEX IF NOT EXISTS idx_bilingual_paragraphs_draft ON bilingual_paragraphs(project_id, draft_id);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.
