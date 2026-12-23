@@ -213,7 +213,7 @@ public sealed partial class ResearchDeskPage
         0 => done
             ? $"已完成：已保存 {facts.ProfilesCount} 个本机模型配置；密钥只保存在本机凭据存储。"
             : facts.ProfilesKnown
-                ? "未完成：还没有模型配置；可登录 TokenDance、配置 OpenAI 兼容端点，或在模型与隐私中安装本地 ONNX 嵌入包。"
+                ? "未完成：还没有模型配置；可登录 TokenDance、配置 BYOK（自填 API Key）或本地 CLI（Claude Code / Codex），或在模型与隐私中安装本地 ONNX 嵌入包。"
                 : "尚未读取模型配置，完成状态未知。",
         1 => done
             ? $"已完成：课题文献库已有 {facts.PapersTotal} 篇文献。"

@@ -379,6 +379,7 @@ public sealed partial class NativeCoreClient
         };
         if (!string.IsNullOrWhiteSpace(profile.Id)) parameters["id"] = profile.Id.Trim();
         if (profile.Dimensions is { } dimensions) parameters["dimensions"] = dimensions;
+        if (!string.IsNullOrWhiteSpace(profile.CliAgent)) parameters["cliAgent"] = profile.CliAgent.Trim();
 
         var result = Invoke("models.profiles.save", parameters);
         if (result.ValueKind == JsonValueKind.Object
@@ -408,7 +409,8 @@ public sealed partial class NativeCoreClient
         string baseUrl,
         string model,
         bool enabled = true,
-        int? dimensions = null) =>
+        int? dimensions = null,
+        string? cliAgent = null) =>
         SaveModelProfile(new ModelProfile
         {
             Id = id ?? string.Empty,
@@ -419,6 +421,7 @@ public sealed partial class NativeCoreClient
             Model = model,
             Enabled = enabled,
             Dimensions = dimensions,
+            CliAgent = cliAgent,
         });
 
     /// <summary>Deletes one profile (<c>models.profiles.delete</c>). The caller should also clear its <see cref="ModelKeyVault"/> entries.</summary>

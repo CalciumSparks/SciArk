@@ -50,7 +50,7 @@ public static class ResearchIntent
             "诊断", "蓝图", "长文", "双语", "译文", "对照", "术语表",
         ]),
         ("discover", ["发现", "检索", "搜索", "文献", "找论文", "查文献", "收入"]),
-        ("models", ["模型", "密钥", "预算", "token", "设置", "账户", "TokenDance"]),
+        ("models", ["模型", "密钥", "预算", "token", "设置", "账户", "TokenDance", "BYOK", "本地 CLI", "Claude Code", "Codex", "自带密钥", "API Key"]),
     ];
 
     public static string? Route(string? input)

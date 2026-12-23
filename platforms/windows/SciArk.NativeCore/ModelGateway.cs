@@ -149,7 +149,11 @@ public sealed class ModelGateway : IDisposable
     // Chat
     // -----------------------------------------------------------------------------------------
 
-    /// <summary>Loads the profile's DPAPI key for its current origin and calls the chat endpoint with the supplied key.</summary>
+    /// <summary>
+    /// Loads the profile's DPAPI key for its current origin and calls the chat endpoint with the
+    /// supplied key. Profiles with transport <c>local-cli</c> are routed to the locally installed,
+    /// logged-in agent CLI instead and never read a key.
+    /// </summary>
     public Task<ModelChatResult> ChatAsync(
         ModelProfile profile,
         IReadOnlyList<ModelChatMessage> messages,
@@ -159,6 +163,11 @@ public sealed class ModelGateway : IDisposable
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(messages);
+        if (IsLocalCliProfile(profile))
+        {
+            return LocalCliRunner.ChatAsync(profile, messages, cancellationToken);
+        }
+
         if (!TryLoadProfileKey(profile, out var apiKey, out var keyError))
         {
             var stopwatch = Stopwatch.StartNew();
@@ -168,7 +177,10 @@ public sealed class ModelGateway : IDisposable
         return ChatCoreAsync(profile, apiKey, messages, temperature, maxTokens, cancellationToken);
     }
 
-    /// <summary>Calls <c>POST {baseUrl}/chat/completions</c> with an explicit key (never logged or returned).</summary>
+    /// <summary>
+    /// Calls <c>POST {baseUrl}/chat/completions</c> with an explicit key (never logged or returned).
+    /// <c>local-cli</c> profiles ignore the supplied key and run through the local agent CLI.
+    /// </summary>
     public Task<ModelChatResult> ChatAsync(
         ModelProfile profile,
         string apiKey,
@@ -179,8 +191,16 @@ public sealed class ModelGateway : IDisposable
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(messages);
+        if (IsLocalCliProfile(profile))
+        {
+            return LocalCliRunner.ChatAsync(profile, messages, cancellationToken);
+        }
+
         return ChatCoreAsync(profile, apiKey, messages, temperature, maxTokens, cancellationToken);
     }
+
+    private static bool IsLocalCliProfile(ModelProfile profile) =>
+        string.Equals(profile.Transport?.Trim(), "local-cli", StringComparison.OrdinalIgnoreCase);
 
     private async Task<ModelChatResult> ChatCoreAsync(
         ModelProfile profile,
@@ -304,6 +324,11 @@ public sealed class ModelGateway : IDisposable
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(onDelta);
+        if (IsLocalCliProfile(profile))
+        {
+            return ChatStreamLocalCliAsync(profile, messages, onDelta, cancellationToken);
+        }
+
         if (!TryLoadProfileKey(profile, out var apiKey, out var keyError))
         {
             var stopwatch = Stopwatch.StartNew();
@@ -313,7 +338,10 @@ public sealed class ModelGateway : IDisposable
         return ChatStreamCoreAsync(profile, apiKey, messages, onDelta, temperature, maxTokens, cancellationToken);
     }
 
-    /// <summary>Streams one chat completion (<c>stream:true</c>, SSE <c>data:</c> frames) with an explicit key.</summary>
+    /// <summary>
+    /// Streams one chat completion (<c>stream:true</c>, SSE <c>data:</c> frames) with an explicit key.
+    /// <c>local-cli</c> profiles ignore the supplied key and deliver the final CLI reply as one delta.
+    /// </summary>
     public Task<ModelChatResult> ChatStreamAsync(
         ModelProfile profile,
         string apiKey,
@@ -326,7 +354,31 @@ public sealed class ModelGateway : IDisposable
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(onDelta);
+        if (IsLocalCliProfile(profile))
+        {
+            return ChatStreamLocalCliAsync(profile, messages, onDelta, cancellationToken);
+        }
+
         return ChatStreamCoreAsync(profile, apiKey, messages, onDelta, temperature, maxTokens, cancellationToken);
+    }
+
+    /// <summary>
+    /// Local CLI agents emit a single final reply rather than SSE frames: run once, then forward
+    /// the complete content as one delta so callers sharing the streaming UI keep working.
+    /// </summary>
+    private static async Task<ModelChatResult> ChatStreamLocalCliAsync(
+        ModelProfile profile,
+        IReadOnlyList<ModelChatMessage> messages,
+        Func<string, Task> onDelta,
+        CancellationToken cancellationToken)
+    {
+        var result = await LocalCliRunner.ChatAsync(profile, messages, cancellationToken).ConfigureAwait(false);
+        if (result.Success && result.Content.Length > 0)
+        {
+            await onDelta(result.Content).ConfigureAwait(false);
+        }
+
+        return result;
     }
 
     private async Task<ModelChatResult> ChatStreamCoreAsync(
@@ -532,6 +584,11 @@ public sealed class ModelGateway : IDisposable
         {
             return EmbedLocalAsync(profile, inputs, dimensions, cancellationToken);
         }
+        if (IsLocalCliProfile(profile))
+        {
+            var stopwatch = Stopwatch.StartNew();
+            return Task.FromResult(EmbeddingFailure("local-cli 仅用于聊天模型。", stopwatch, null));
+        }
         if (!TryLoadProfileKey(profile, out var apiKey, out var keyError))
         {
             var stopwatch = Stopwatch.StartNew();
@@ -554,6 +611,11 @@ public sealed class ModelGateway : IDisposable
         if (string.Equals(profile.Transport?.Trim(), "local-onnx", StringComparison.OrdinalIgnoreCase))
         {
             return EmbedLocalAsync(profile, inputs, dimensions, cancellationToken);
+        }
+        if (IsLocalCliProfile(profile))
+        {
+            var stopwatch = Stopwatch.StartNew();
+            return Task.FromResult(EmbeddingFailure("local-cli 仅用于聊天模型。", stopwatch, null));
         }
         return EmbedCoreAsync(profile, apiKey, inputs, dimensions, cancellationToken);
     }
@@ -804,9 +866,11 @@ public sealed class ModelGateway : IDisposable
             return false;
         }
 
-        if (!string.Equals(profile.Transport?.Trim(), "openai", StringComparison.OrdinalIgnoreCase))
+        var transport = profile.Transport?.Trim();
+        if (!string.Equals(transport, "openai", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(transport, "byok", StringComparison.OrdinalIgnoreCase))
         {
-            error = "仅支持 openai 兼容传输的模型配置。";
+            error = "仅支持 openai/byok 兼容传输或本地模型传输的模型配置。";
             return false;
         }
 

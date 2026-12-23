@@ -362,6 +362,8 @@ public sealed partial class ResearchDeskPage : Page
         return trimmed.Length <= max ? trimmed : trimmed[..max] + "…";
     }
 
+    private const string MissingChatProfileMessage = "尚未选择聊天模型。打开「模型与隐私」，连接 TokenDance、配置 BYOK（自填 API Key），或使用本机已登录的 Claude Code / Codex（本地 CLI）。";
+
     private static string ErrorMessage(Exception ex) => ex switch
     {
         NativeCoreException nce => $"{nce.Message}（{nce.Code}）",
@@ -1560,11 +1562,11 @@ public sealed partial class ResearchDeskPage : Page
     private DeskModelProfile? ResolveDiscoverChatProfile()
     {
         var selected = SelectedChatProfile;
-        if (selected is not null && selected.Kind == "chat" && selected.Enabled && HasKeyForProfile(selected))
+        if (selected is not null && CanUseChatProfile(selected))
         {
             return selected;
         }
-        return _profiles.FirstOrDefault(profile => profile.Kind == "chat" && profile.Enabled && HasKeyForProfile(profile));
+        return _profiles.FirstOrDefault(CanUseChatProfile);
     }
 
     private async Task<string?> CheckDiscoverBudgetAsync()
@@ -3542,27 +3544,30 @@ public sealed partial class ResearchDeskPage : Page
         var chatProfiles = _profiles.Where(profile => profile.Kind == "chat" && profile.Enabled).ToList();
         var previousId = (CopilotProfileBox.SelectedItem as DeskModelProfile)?.Id;
         CopilotProfileBox.ItemsSource = chatProfiles;
-        // Prefer a profile that actually has an origin-bound key so a newly saved config is not
-        // shadowed by an older, identically named entry without a key.
-        var selectedProfile = chatProfiles.FirstOrDefault(profile => profile.Id == previousId && HasKeyForProfile(profile))
-            ?? chatProfiles.FirstOrDefault(HasKeyForProfile)
+        // Prefer a usable profile (local CLI agent or origin-bound key) so a newly saved config is
+        // not shadowed by an older, identically named entry without a key.
+        var selectedProfile = chatProfiles.FirstOrDefault(profile => profile.Id == previousId && CanUseChatProfile(profile))
+            ?? chatProfiles.FirstOrDefault(CanUseChatProfile)
             ?? chatProfiles.FirstOrDefault(profile => profile.Id == previousId)
             ?? chatProfiles.FirstOrDefault();
         if (selectedProfile is not null) CopilotProfileBox.SelectedItem = selectedProfile;
-        var selectedHasKey = selectedProfile is not null && HasKeyForProfile(selectedProfile);
-        CopilotSetupButton.Visibility = chatProfiles.Count == 0 || !selectedHasKey ? Visibility.Visible : Visibility.Collapsed;
-        CopilotSetupButton.Content = chatProfiles.Count == 0
-            ? "连接 TokenDance 账户（新建聊天配置）"
-            : "连接 TokenDance 账户";
+        var selectedReady = selectedProfile is not null && CanUseChatProfile(selectedProfile);
+        CopilotSetupButton.Visibility = chatProfiles.Count == 0 || !selectedReady ? Visibility.Visible : Visibility.Collapsed;
+        CopilotSetupButton.Content = "配置聊天模型";
+        var selectedIsLocalCli = selectedProfile is not null && IsLocalCliProfile(selectedProfile);
         CopilotProfileHintText.Text = chatProfiles.Count == 0
-            ? "还没有聊天模型配置。点击下方「连接 TokenDance 账户」，在「模型与隐私」中自动保存聊天配置并完成浏览器授权。"
-            : !selectedHasKey
-                ? "当前聊天配置尚未连接 TokenDance。点击下方「连接 TokenDance 账户」完成授权；密钥会加密保存在本机。"
-                : "TokenDance 连接仅用于当前模型配置；发送前会显示主机、模型与证据范围并单独确认。密钥由本机 DPAPI 保护。";
+            ? "还没有聊天模型配置。点击下方「配置聊天模型」，在「模型与隐私」中连接 TokenDance、配置 BYOK（自填 API Key）、或使用本机已登录的 Claude Code / Codex（本地 CLI）；密钥只保存在本机。"
+            : !selectedReady
+                ? selectedIsLocalCli
+                    ? "当前聊天配置使用本地 CLI，但先检查 Agent 是否已安装并登录。点击下方「配置聊天模型」查看状态或改选其他配置。"
+                    : "当前聊天配置尚未保存 API 密钥。点击下方「配置聊天模型」连接 TokenDance 或填写 BYOK API Key；密钥由本机 DPAPI 加密保存。"
+                : selectedIsLocalCli
+                    ? "本地 CLI 使用本机已登录的 Agent（Claude Code / Codex），按你的 Agent 订阅或 API 计费，不消耗 TokenDance 额度；发送前会显示服务商、模型与证据范围并单独确认。"
+                    : "当前配置仅用于所选聊天模型；发送前会显示主机、模型与证据范围并单独确认。TokenDance / BYOK 密钥由本机 DPAPI 保护。";
 
         if (CopilotProfileBox.SelectedItem is DeskModelProfile selected)
         {
-            CopilotScopeText.Text = $"当前：{selected.Label} · {selected.Model}";
+            CopilotScopeText.Text = $"当前：{selected.Label} · {(string.IsNullOrWhiteSpace(selected.Model) ? "Agent 默认" : selected.Model)} · {TransportLabel(selected.Transport)}";
         }
         else
         {
@@ -3670,67 +3675,402 @@ public sealed partial class ResearchDeskPage : Page
                 packProgressText.Text = "删除失败：" + ex.Message;
             }
         });
+        var baseUrlBox = new TextBox { Text = TokenDanceOAuth.BaseUrl, IsReadOnly = true, Style = St("FieldTextBoxStyle") };
+        var modelBox = new TextBox { Text = TokenDanceOAuth.DefaultChatModel, PlaceholderText = "TokenDance 模型 ID", Style = St("FieldTextBoxStyle") };
+        var dialogStatus = Caption("默认无需手动填写 API Key：点击「连接 TokenDance 账户」后由浏览器授权，并把密钥写入本机 Windows DPAPI。也可配置 BYOK 或本地 CLI，无需 TokenDance 账号。");
         var labelBox = new TextBox { Text = "TokenDance", PlaceholderText = "配置名称（默认 TokenDance）", Style = St("FieldTextBoxStyle") };
         var kindBox = new ComboBox { Style = St("FieldComboBoxStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        kindBox.Items.Add(new ComboBoxItem { Content = "聊天模型（TokenDance）", Tag = "chat" });
+        kindBox.Items.Add(new ComboBoxItem { Content = "聊天模型", Tag = "chat" });
         kindBox.Items.Add(new ComboBoxItem { Content = "嵌入模型", Tag = "embedding" });
         kindBox.Items.Add(new ComboBoxItem { Content = "重排模型", Tag = "rerank" });
         kindBox.Items.Add(new ComboBoxItem { Content = "版面 CNN（本地包）", Tag = "layout" });
         kindBox.SelectedIndex = 0;
         var transportBox = new ComboBox { Style = St("FieldComboBoxStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        transportBox.Items.Add(new ComboBoxItem { Content = "TokenDance 网关", Tag = "openai" });
-        transportBox.Items.Add(new ComboBoxItem { Content = "本地 ONNX 模型包", Tag = "local-onnx" });
-        transportBox.SelectedIndex = 0;
-        var baseUrlBox = new TextBox { Text = TokenDanceOAuth.BaseUrl, IsReadOnly = true, Style = St("FieldTextBoxStyle") };
-        var modelBox = new TextBox { Text = TokenDanceOAuth.DefaultChatModel, PlaceholderText = "TokenDance 模型 ID", Style = St("FieldTextBoxStyle") };
-        var dialogStatus = Caption("默认无需手动填写 API Key：点击「连接 TokenDance 账户」后由浏览器授权，并把密钥写入本机 Windows DPAPI。");
 
-        string ProfileLabel() => string.IsNullOrWhiteSpace(labelBox.Text) ? "TokenDance" : labelBox.Text.Trim();
+        // Transport choices depend on the profile kind: local-cli is chat-only, local-onnx covers
+        // embedding/rerank/layout, and layout is always the local ONNX CNN pack.
+        var transportOptions = new (string Tag, string Label, string Kind, string Hint)[]
+        {
+            ("openai", "TokenDance 网关", "openai", "TokenDance 官方网关，可通过浏览器授权登录；不会消耗你的服务商密钥。"),
+            ("byok", "BYOK · 自填 API Key", "byok", "使用你自己的 API Key 直连模型服务商（OpenAI 兼容接口）；费用由服务商收取，不消耗 TokenDance 额度。"),
+            ("local-cli", "本地 CLI（Claude Code / Codex）", "local-cli", "用本机已安装并登录的 Claude Code 或 Codex 运行 SciArk 的聊天功能；无需 TokenDance 账号，费用按你的 Agent 订阅或 API 计费。"),
+            ("local-onnx", "本地 ONNX 模型包", "local-onnx", "完全离线的本地模型包；支持嵌入、重排与版面模型。"),
+        };
+        string[] TransportsForKind(string kind) => kind switch
+        {
+            "chat" => ["openai", "byok", "local-cli"],
+            "embedding" => ["openai", "byok", "local-onnx"],
+            "rerank" => ["openai", "byok", "local-onnx"],
+            "layout" => ["local-onnx"],
+            _ => ["openai", "local-onnx"],
+        };
+        void RefreshTransportItems()
+        {
+            var kindTag = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+            var allowed = TransportsForKind(kindTag);
+            var previous = (transportBox.SelectedItem as ComboBoxItem)?.Tag as string;
+            transportBox.Items.Clear();
+            foreach (var tag in allowed)
+            {
+                var option = transportOptions.First(item => item.Tag == tag);
+                transportBox.Items.Add(new ComboBoxItem { Content = option.Label, Tag = option.Tag });
+            }
+
+            var targetIndex = previous is not null && Array.IndexOf(allowed, previous) >= 0 ? Array.IndexOf(allowed, previous) : 0;
+            transportBox.SelectedIndex = targetIndex;
+        }
+        var transportHintText = Caption(string.Empty);
+
+        // BYOK: dedicated controls (visible only for byok).
+        var byokEndpointBox = new TextBox
+        {
+            PlaceholderText = "https://api.openai.com/v1",
+            Style = St("FieldTextBoxStyle"),
+            Text = string.Empty,
+        };
+        var byokKeyBox = new PasswordBox
+        {
+            PlaceholderText = "sk-...（仅保存在本机 DPAPI，不发送到 TokenDance）",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var byokPresetOpenAiButton = ActionButton("OpenAI", "GhostButtonStyle", (_, _) =>
+        {
+            byokEndpointBox.Text = "https://api.openai.com/v1";
+            if (string.IsNullOrWhiteSpace(modelBox.Text) || modelBox.Text.Trim() is "deepseek-chat" or "gpt-4o-mini") modelBox.Text = "gpt-4o-mini";
+            dialogStatus.Text = "已填入 OpenAI 预设地址与模型；请填入你的 OpenAI API Key。";
+        });
+        var byokPresetDeepSeekButton = ActionButton("DeepSeek", "GhostButtonStyle", (_, _) =>
+        {
+            byokEndpointBox.Text = "https://api.deepseek.com/v1";
+            if (string.IsNullOrWhiteSpace(modelBox.Text) || modelBox.Text.Trim() is "deepseek-chat" or "gpt-4o-mini") modelBox.Text = "deepseek-chat";
+            dialogStatus.Text = "已填入 DeepSeek 预设地址与模型；请填入你的 DeepSeek API Key。";
+        });
+        var byokPresetCustomButton = ActionButton("自定义", "GhostButtonStyle", (_, _) =>
+        {
+            byokEndpointBox.Text = string.Empty;
+            modelBox.Text = string.Empty;
+            dialogStatus.Text = "已清空地址与模型；请填写任意 OpenAI 兼容 /v1 接口地址与模型 ID。";
+        });
+        var byokPresetRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { byokPresetOpenAiButton, byokPresetDeepSeekButton, byokPresetCustomButton },
+        };
+
+        // Local CLI: agent choice plus live detection status.
+        var cliAgentBox = new ComboBox { Style = St("FieldComboBoxStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        cliAgentBox.Items.Add(new ComboBoxItem { Content = "Claude Code（claude）", Tag = LocalCliAgents.Claude });
+        cliAgentBox.Items.Add(new ComboBoxItem { Content = "Codex CLI（codex）", Tag = LocalCliAgents.Codex });
+        cliAgentBox.SelectedIndex = 0;
+        var cliAgentStatusText = Caption("正在检测本机 Agent CLI（Claude Code / Codex）…");
+        // Assigned after the existing-profile panel exists; the declared handler body comes next.
+        var localCliTestButton = ActionButton("测试本地 CLI 连接", "SecondaryButtonStyle", (_, _) => { });
+        IReadOnlyList<LocalCliStatus> cliStatuses = [];
+        string SelectedCliAgent() => (cliAgentBox.SelectedItem as ComboBoxItem)?.Tag as string ?? LocalCliAgents.Claude;
+        Action? renderCliStatus = null;
+
+        async Task RefreshCliStatusAsync()
+        {
+            cliAgentStatusText.Text = "正在检测本机 Agent CLI（Claude Code / Codex）…";
+            try
+            {
+                cliStatuses = await Task.Run(() => LocalCliAgents.DetectAll());
+            }
+            catch (Exception ex)
+            {
+                cliStatuses = [];
+                cliAgentStatusText.Text = "检测本机 Agent CLI 失败：" + ex.Message;
+                renderCliStatus?.Invoke();
+                return;
+            }
+
+            renderCliStatus?.Invoke();
+        }
+        cliAgentBox.SelectionChanged += (_, _) =>
+        {
+            // Status text lists both agents; selection determines which one is saved/tested.
+            if (cliStatuses.Count > 0) renderCliStatus?.Invoke();
+        };
+
+        string DefaultLabelFor(string transport) => transport switch
+        {
+            "byok" => "BYOK",
+            "local-cli" => "本地 CLI",
+            "local-onnx" => "本地 ONNX",
+            _ => "TokenDance",
+        };
+        string ProfileLabel()
+        {
+            var trimmed = labelBox.Text.Trim();
+            return trimmed.Length == 0 ? DefaultLabelFor((transportBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai") : trimmed;
+        }
         DeskModelProfile? FindExistingProfile(string kind, string transport, string label) =>
             _profiles.FirstOrDefault(profile =>
                 profile.Kind == kind
                 && profile.Transport == transport
                 && string.Equals(profile.Label, label, StringComparison.OrdinalIgnoreCase));
 
-        var saveButton = ActionButton("保存聊天配置", "SecondaryButtonStyle", async (_, _) =>
+        // Validates the current form for a BYOK/local-cli save; returns null with dialogStatus set on error.
+        (string Kind, string Transport, string Label, string BaseUrl, string Model, string CliAgent)? ReadProfileForm(bool forSaveAndTest)
+        {
+            var kind = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+            var transport = (transportBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai";
+            var label = ProfileLabel();
+            var baseUrl = transport switch
+            {
+                "openai" => TokenDanceOAuth.BaseUrl,
+                "byok" => byokEndpointBox.Text.Trim(),
+                _ => string.Empty,
+            };
+            var model = transport == "local-onnx" && kind == "embedding" && string.IsNullOrWhiteSpace(modelBox.Text)
+                ? LocalModelPacks.EmbeddingPackId
+                : transport == "openai" && kind == "chat" && string.IsNullOrWhiteSpace(modelBox.Text)
+                    ? TokenDanceOAuth.DefaultChatModel
+                    : modelBox.Text.Trim();
+            var cliAgent = transport == "local-cli" ? SelectedCliAgent() : string.Empty;
+            if (transport == "local-onnx" && kind == "chat")
+            {
+                dialogStatus.Text = "聊天模型需使用 TokenDance 网关、BYOK 或本地 CLI；本地 ONNX 只支持嵌入/重排/版面模型。";
+                return null;
+            }
+            if (transport == "local-cli" && kind != "chat")
+            {
+                dialogStatus.Text = "本地 CLI 仅支持聊天模型。";
+                return null;
+            }
+            if (transport == "byok")
+            {
+                if (baseUrl.Length == 0)
+                {
+                    dialogStatus.Text = "请填写 BYOK 接口地址（如 https://api.openai.com/v1）。";
+                    return null;
+                }
+                if (model.Length == 0)
+                {
+                    dialogStatus.Text = "请填写 BYOK 模型 ID（如 gpt-4o-mini / deepseek-chat）。";
+                    return null;
+                }
+                if (forSaveAndTest && kind != "chat")
+                {
+                    dialogStatus.Text = "「保存并测试连接」仅用于聊天模型；嵌入/重排模型请先点「保存配置」。";
+                    return null;
+                }
+            }
+            return (kind, transport, label, baseUrl, model, cliAgent);
+        }
+
+        async Task<string?> SaveProfileAsync(bool showSavedStatus)
+        {
+            var form = ReadProfileForm(forSaveAndTest: false);
+            if (form is null) return null;
+            var value = form.Value;
+            var parameters = new Dictionary<string, object?>
+            {
+                ["label"] = value.Label,
+                ["kind"] = value.Kind,
+                ["transport"] = value.Transport,
+                ["model"] = value.Model
+            };
+            if (value.Transport is "openai" or "byok") parameters["baseUrl"] = value.BaseUrl;
+            if (value.Transport == "local-cli") parameters["cliAgent"] = value.CliAgent;
+            var existing = FindExistingProfile(value.Kind, value.Transport, value.Label);
+            if (existing is not null) parameters["id"] = existing.Id;
+            var savedResult = await CoreAsync(() => App.Core.Invoke<DeskProfileSaveResult>("models.profiles.save", parameters));
+            var profile = savedResult.Profile;
+            await LoadProfilesAsync();
+            if (showSavedStatus)
+            {
+                dialogStatus.Text = value.Transport switch
+                {
+                    "openai" when value.Kind == "chat" => $"已保存聊天配置「{profile.Label}」。下一步：点击「连接 TokenDance 账户」完成浏览器授权。",
+                    "byok" => $"已保存 BYOK 配置「{profile.Label}」。可填写 API Key 后点「保存并测试连接」。",
+                    "local-cli" => $"已保存本地 CLI 配置「{profile.Label}」（仅 Windows 运行）；回到课题后在「证据 Copilot」选择它即可使用。",
+                    _ => $"已保存本地模型配置「{profile.Label}」。",
+                };
+            }
+            return profile.Id;
+        }
+
+        var saveButton = ActionButton("保存配置", "SecondaryButtonStyle", async (_, _) =>
         {
             try
             {
-                var kind = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
-                var transport = (transportBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai";
-                if (transport == "local-onnx" && kind == "chat")
-                {
-                    dialogStatus.Text = "聊天模型需使用 TokenDance 网关；本地 ONNX 只支持嵌入模型。";
-                    return;
-                }
-                var label = ProfileLabel();
-                var model = transport == "local-onnx" && kind == "embedding" && string.IsNullOrWhiteSpace(modelBox.Text)
-                    ? LocalModelPacks.EmbeddingPackId
-                    : transport == "openai" && kind == "chat" && string.IsNullOrWhiteSpace(modelBox.Text)
-                        ? TokenDanceOAuth.DefaultChatModel
-                        : modelBox.Text.Trim();
-                var parameters = new Dictionary<string, object?>
-                {
-                    ["label"] = label,
-                    ["kind"] = kind,
-                    ["transport"] = transport,
-                    ["model"] = model
-                };
-                if (transport == "openai") parameters["baseUrl"] = TokenDanceOAuth.BaseUrl;
-                var existing = FindExistingProfile(kind, transport, label);
-                if (existing is not null) parameters["id"] = existing.Id;
-                var savedResult = await CoreAsync(() => App.Core.Invoke<DeskProfileSaveResult>("models.profiles.save", parameters));
-                var profile = savedResult.Profile;
-                dialogStatus.Text = transport == "openai" && kind == "chat"
-                    ? $"已保存聊天配置「{profile.Label}」。下一步：点击「连接 TokenDance 账户」完成浏览器授权。"
-                    : $"已保存本地模型配置「{profile.Label}」。";
-                await LoadProfilesAsync();
+                await SaveProfileAsync(showSavedStatus: true);
             }
             catch (Exception ex)
             {
                 dialogStatus.Text = "保存失败：" + ErrorMessage(ex);
             }
         });
+        var saveByokKeyButton = ActionButton("仅保存 API Key（不测试）", "GhostButtonStyle", async (_, _) =>
+        {
+            try
+            {
+                var form = ReadProfileForm(forSaveAndTest: false);
+                if (form is null) return;
+                if (form.Value.Transport != "byok")
+                {
+                    dialogStatus.Text = "当前不是 BYOK 传输。";
+                    return;
+                }
+                var apiKey = byokKeyBox.Password?.Trim() ?? string.Empty;
+                if (apiKey.Length == 0)
+                {
+                    dialogStatus.Text = "请填写 API Key。";
+                    return;
+                }
+                var id = await SaveProfileAsync(showSavedStatus: false);
+                if (id is null) return;
+                var nativeProfile = new ModelProfile
+                {
+                    Id = id,
+                    Label = form.Value.Label,
+                    Kind = form.Value.Kind,
+                    Transport = "byok",
+                    BaseUrl = form.Value.BaseUrl,
+                    Model = form.Value.Model,
+                    Enabled = true,
+                };
+                if (!SaveByokKey(nativeProfile, apiKey, out var keyError))
+                {
+                    dialogStatus.Text = "API Key 保存失败：" + keyError;
+                    return;
+                }
+                byokKeyBox.Password = string.Empty;
+                dialogStatus.Text = $"已保存 BYOK 配置「{form.Value.Label}」并用 Windows DPAPI 保存密钥（绑定到 {form.Value.BaseUrl} 的来源）。可点「保存并测试连接」验证。";
+            }
+            catch (Exception ex)
+            {
+                dialogStatus.Text = "保存失败：" + ErrorMessage(ex);
+            }
+        });
+        var byokTestButton = ActionButton("保存并测试连接", "PrimaryButtonStyle", (_, _) => { });
+        byokTestButton.Click += async (_, _) =>
+        {
+            byokTestButton.IsEnabled = false;
+            try
+            {
+                var form = ReadProfileForm(forSaveAndTest: true);
+                if (form is null) return;
+                if (form.Value.Transport != "byok")
+                {
+                    dialogStatus.Text = "「保存并测试连接」适用于 BYOK 传输；不是 BYOK 时请点「保存配置」。";
+                    return;
+                }
+                var apiKey = byokKeyBox.Password?.Trim() ?? string.Empty;
+                dialogStatus.Text = "正在保存并测试 BYOK 连接…";
+                var id = await SaveProfileAsync(showSavedStatus: false);
+                if (id is null) return;
+                var nativeProfile = new ModelProfile
+                {
+                    Id = id,
+                    Label = form.Value.Label,
+                    Kind = form.Value.Kind,
+                    Transport = "byok",
+                    BaseUrl = form.Value.BaseUrl,
+                    Model = form.Value.Model,
+                    Enabled = true,
+                };
+                if (apiKey.Length > 0)
+                {
+                    if (!SaveByokKey(nativeProfile, apiKey, out var keyError))
+                    {
+                        dialogStatus.Text = "API Key 保存失败：" + keyError;
+                        return;
+                    }
+                    byokKeyBox.Password = string.Empty;
+                }
+                else if (!ModelKeyVault.HasKey(nativeProfile.Id, nativeProfile.BaseUrl))
+                {
+                    dialogStatus.Text = "请填写 API Key（该配置尚未在本机保存密钥）。";
+                    return;
+                }
+
+                using var gateway = new ModelGateway();
+                var reply = await gateway.ChatAsync(
+                    nativeProfile,
+                    [
+                        ModelChatMessage.System("你是连接测试助手，只回复一句话。"),
+                        ModelChatMessage.User("请回复：连接成功。"),
+                    ],
+                    temperature: 0.2,
+                    maxTokens: 32);
+                if (reply.Success)
+                {
+                    var usageText = reply.Usage is { TotalTokens: > 0 } u ? $" · tokens {u.TotalTokens}" : string.Empty;
+                    dialogStatus.Text = $"BYOK 连接成功：{nativeProfile.Label} · 模型 {reply.Model} · {reply.ElapsedMilliseconds} ms{usageText}";
+                }
+                else
+                {
+                    dialogStatus.Text = "BYOK 连接测试失败：" + (reply.Error ?? "未知错误");
+                }
+                await LoadProfilesAsync();
+            }
+            catch (Exception ex)
+            {
+                dialogStatus.Text = "BYOK 连接测试失败：" + ErrorMessage(ex);
+            }
+            finally
+            {
+                byokTestButton.IsEnabled = true;
+            }
+        };
+        localCliTestButton.Click += async (_, _) =>
+        {
+            localCliTestButton.IsEnabled = false;
+            try
+            {
+                var form = ReadProfileForm(forSaveAndTest: false);
+                if (form is null) return;
+                if (form.Value.Transport != "local-cli")
+                {
+                    dialogStatus.Text = "「测试本地 CLI 连接」需要选择传输「本地 CLI」。";
+                    return;
+                }
+                var cliModel = form.Value.Model;
+                if (cliModel.Length > 0 && !(cliModel.Length <= LocalCliRunner.MaxModelLength && cliModel.All(ch => !char.IsControl(ch) && !char.IsWhiteSpace(ch)) && cliModel[0] != '-'))
+                {
+                    dialogStatus.Text = "CLI 模型覆盖无效：最多 160 个字符，不含空白/控制字符，且不能以 - 开头。";
+                    return;
+                }
+                dialogStatus.Text = $"正在调用本机 {LocalCliAgents.DisplayNameFor(form.Value.CliAgent)}（会按你的 Agent 订阅或 API 计费）…";
+                var probeProfile = new ModelProfile
+                {
+                    Id = "local-cli-test",
+                    Label = form.Value.Label,
+                    Kind = "chat",
+                    Transport = "local-cli",
+                    BaseUrl = string.Empty,
+                    Model = cliModel,
+                    Enabled = true,
+                    CliAgent = form.Value.CliAgent,
+                };
+                var reply = await LocalCliRunner.ChatAsync(
+                    probeProfile,
+                    [
+                        ModelChatMessage.System("你是连接测试助手，只回复一句话。"),
+                        ModelChatMessage.User("请回复：连接成功。"),
+                    ]);
+                if (reply.Success)
+                {
+                    var usageText = reply.Usage is { TotalTokens: > 0 } u ? $" · tokens {u.TotalTokens}" : string.Empty;
+                    dialogStatus.Text = $"本地 CLI 连接成功：{LocalCliAgents.DisplayNameFor(form.Value.CliAgent)} · 模型 {reply.Model} · {reply.ElapsedMilliseconds} ms{usageText}";
+                }
+                else
+                {
+                    dialogStatus.Text = "本地 CLI 连接测试失败：" + (reply.Error ?? "未知错误");
+                }
+            }
+            catch (Exception ex)
+            {
+                dialogStatus.Text = "本地 CLI 连接测试失败：" + ErrorMessage(ex);
+            }
+            finally
+            {
+                localCliTestButton.IsEnabled = true;
+            }
+        };
         var connectTokenDanceButton = ActionButton("连接 TokenDance 账户", "PrimaryButtonStyle", async (_, _) =>
         {
             if (kindBox.SelectedItem is not ComboBoxItem { Tag: "chat" } ||
@@ -3769,45 +4109,144 @@ public sealed partial class ResearchDeskPage : Page
             }
         });
 
+        // BYOK sheet + Local CLI sheet are separate panels that UpdateProfileEditor toggles.
+        var byokSheet = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                captionBlock("服务商预设"),
+                byokPresetRow,
+                captionBlock("接口地址（OpenAI 兼容 baseUrl）"), byokEndpointBox,
+                captionBlock("API Key"), byokKeyBox,
+                saveByokKeyButton,
+                Caption("API Key 仅用 Windows DPAPI（CurrentUser）按配置 ID + 接口来源加密保存在本机，不发送到 TokenDance，也不写入课题数据库；保存密钥后文本框会清空。"),
+                byokTestButton,
+            }
+        };
+        var localCliSheet = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                captionBlock("Agent 选择"), cliAgentBox,
+                cliAgentStatusText,
+                localCliTestButton,
+                Caption("运行方式：SciArk 在全新临时目录中以非交互方式调用 Agent，提示词仅经 stdin 发送；不读取也不上传你的 Agent 令牌，不传 API Key 或 TokenDance 令牌。Claude Code 使用 --safe-mode 并禁用全部工具；Codex 使用只读沙箱与 --ephemeral。费用按你的 Agent 订阅或 API 计费。"),
+            }
+        };
+
         void UpdateProfileEditor()
         {
             var kindTag = (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
             var transportTag = (transportBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai";
             var tokenDanceEndpoint = transportTag == "openai";
+            var byokEndpoint = transportTag == "byok";
+            var localCliEndpoint = transportTag == "local-cli";
+            var localOnnxEndpoint = transportTag == "local-onnx";
+            var option = transportOptions.FirstOrDefault(item => item.Tag == transportTag);
+            transportHintText.Text = option.Label is null ? string.Empty : option.Label + "：" + option.Hint;
             saveButton.Content = kindTag switch
             {
                 "chat" => "保存聊天配置",
                 "embedding" => "保存嵌入配置",
+                "rerank" => "保存重排配置",
+                "layout" => "保存版面模型配置",
                 _ => "保存模型配置"
             };
             baseUrlBox.Visibility = tokenDanceEndpoint ? Visibility.Visible : Visibility.Collapsed;
-            baseUrlBox.Text = tokenDanceEndpoint ? TokenDanceOAuth.BaseUrl : string.Empty;
-            modelBox.PlaceholderText = kindTag == "embedding" && !tokenDanceEndpoint
-                ? LocalModelPacks.EmbeddingPackId
-                : "TokenDance 模型 ID（默认 deepseek-flash-latest）";
+            if (tokenDanceEndpoint)
+            {
+                baseUrlBox.Text = TokenDanceOAuth.BaseUrl;
+            }
+            var nextDefaultLabel = DefaultLabelFor(transportTag);
+            var currentLabel = labelBox.Text.Trim();
+            if (currentLabel.Length == 0 || currentLabel == "TokenDance" || currentLabel == "BYOK" || currentLabel == "本地 CLI" || currentLabel == "本地 ONNX")
+            {
+                labelBox.Text = nextDefaultLabel;
+            }
+            labelBox.PlaceholderText = $"配置名称（默认 {nextDefaultLabel}）";
+            baseUrlBox.IsReadOnly = !byokEndpoint;
+            byokSheet.Visibility = byokEndpoint ? Visibility.Visible : Visibility.Collapsed;
+            localCliSheet.Visibility = localCliEndpoint ? Visibility.Visible : Visibility.Collapsed;
+            modelBox.PlaceholderText = transportTag switch
+            {
+                "openai" => "TokenDance 模型 ID（默认 deepseek-flash-latest）",
+                "byok" => "模型 ID，如 gpt-4o-mini / deepseek-chat",
+                "local-cli" => "可选：CLI 模型覆盖（留空使用 Agent 默认）",
+                "local-onnx" => kindTag == "embedding" ? LocalModelPacks.EmbeddingPackId : "本地 ONNX 模型 ID",
+                _ => "模型 ID",
+            };
+            modelBox.IsReadOnly = transportTag == "local-onnx";
+            connectTokenDanceButton.Visibility = kindTag == "chat" && tokenDanceEndpoint ? Visibility.Visible : Visibility.Collapsed;
             connectTokenDanceButton.IsEnabled = kindTag == "chat" && tokenDanceEndpoint;
+            byokTestButton.Visibility = byokEndpoint && kindTag == "chat" ? Visibility.Visible : Visibility.Collapsed;
+            saveButton.Visibility = byokEndpoint || localCliEndpoint ? Visibility.Collapsed : Visibility.Visible;
+            if (localCliEndpoint) localCliTestButton.Visibility = Visibility.Visible;
+            else localCliTestButton.Visibility = Visibility.Collapsed;
         }
-        kindBox.SelectionChanged += (_, _) => UpdateProfileEditor();
+        kindBox.SelectionChanged += (_, _) =>
+        {
+            RefreshTransportItems();
+            UpdateProfileEditor();
+        };
         transportBox.SelectionChanged += (_, _) => UpdateProfileEditor();
+        RefreshTransportItems();
         UpdateProfileEditor();
 
         var existingPanel = new StackPanel { Spacing = 4 };
+        renderCliStatus = () =>
+        {
+            if (cliStatuses.Count == 0) return;
+            var lines = new List<string>();
+            foreach (var status in cliStatuses)
+            {
+                lines.Add($"{status.DisplayName}：{(status.Installed ? $"已安装 {status.Version} · {(status.LoggedIn ? "已登录" : "未登录")}" : "未安装")} · {status.Detail}");
+            }
+
+            cliAgentStatusText.Text = string.Join("\n", lines);
+            existingPanel.Children.Clear();
+            foreach (var profile in _profiles)
+            {
+                var summary = new StringBuilder($"• {profile.Label} · {profile.Kind} · {TransportLabel(profile.Transport)} · {(string.IsNullOrWhiteSpace(profile.Model) ? "Agent 默认" : profile.Model)}");
+                if (string.Equals(profile.Transport, "local-cli", StringComparison.OrdinalIgnoreCase))
+                {
+                    var agentName = string.Equals(profile.CliAgent?.Trim(), LocalCliAgents.Codex, StringComparison.OrdinalIgnoreCase) ? "Codex CLI" : "Claude Code";
+                    var status = cliStatuses.FirstOrDefault(item => string.Equals(item.Agent, profile.CliAgent?.Trim(), StringComparison.OrdinalIgnoreCase));
+                    var statusText = status is null ? "状态待检测" : status.Ready ? "已安装且已登录" : status.Installed ? "已安装 · 未登录" : "未安装";
+                    summary.Append($" · {agentName}（{profile.CliAgent}）· {statusText}");
+                }
+                else if (NeedsApiKey(profile))
+                {
+                    summary.Append($" · {profile.BaseUrl} · {(HasKeyForProfile(profile) ? "已保存密钥" : "无密钥")}");
+                }
+
+                existingPanel.Children.Add(Caption(summary.ToString()));
+            }
+            if (_profiles.Count == 0) existingPanel.Children.Add(Caption("尚无配置。可连接 TokenDance 账户，或配置 BYOK / 本地 CLI；三者都不需要时也可只保存配置稍后再连。"));
+        };
         foreach (var profile in _profiles)
         {
-            existingPanel.Children.Add(Caption($"• {profile.Label} · {profile.Kind} · {profile.Transport} · {profile.Model}" +
-                (profile.Transport == "openai" ? $" · {profile.BaseUrl} · {(HasKeyForProfile(profile) ? "已保存密钥" : "无密钥")}" : string.Empty)));
+            var summary = new StringBuilder($"• {profile.Label} · {profile.Kind} · {TransportLabel(profile.Transport)} · {(string.IsNullOrWhiteSpace(profile.Model) ? "Agent 默认" : profile.Model)}");
+            if (NeedsApiKey(profile))
+            {
+                summary.Append($" · {profile.BaseUrl} · {(HasKeyForProfile(profile) ? "已保存密钥" : "无密钥")}");
+            }
+
+            existingPanel.Children.Add(Caption(summary.ToString()));
         }
-        if (_profiles.Count == 0) existingPanel.Children.Add(Caption("尚无配置。直接点击上面的「连接 TokenDance 账户」即可自动创建并保存一套聊天配置。"));
+        if (_profiles.Count == 0) existingPanel.Children.Add(Caption("尚无配置。可连接 TokenDance 账户，或配置 BYOK / 本地 CLI；三者都不需要时也可只保存配置稍后再连。"));
 
         var quickGuide = new StackPanel
         {
             Spacing = 4,
             Children =
             {
-                captionBlock("第一次连接 TokenDance？三步完成"),
-                Caption("① 保持「用途：聊天模型（TokenDance）」与「传输：TokenDance 网关」，配置名称默认 TokenDance 即可。"),
-                Caption("② 点击「连接 TokenDance 账户」——会自动保存聊天配置并打开浏览器授权；也可以先点「保存聊天配置」。"),
-                Caption("③ 在浏览器确认授权后回到 SciArk；下方「已有配置」会显示「已保存密钥」，到课题右侧「证据 Copilot」选择它即可提问。"),
+                captionBlock("三种聊天模型连接方式（任选其一，均无需强制 TokenDance 账号）"),
+                Caption("① TokenDance 网关：保持「用途：聊天模型」与「传输：TokenDance 网关」，点击「连接 TokenDance 账户」自动保存配置并完成浏览器授权。"),
+                Caption("② BYOK：传输选「BYOK · 自填 API Key」，填接口地址、模型 ID 和你的 API Key，点「保存并测试连接」验证；无需 TokenDance 账号，费用由模型服务商收取，不消耗 TokenDance 额度。"),
+                Caption("③ 本地 CLI：传输选「本地 CLI（Claude Code / Codex）」，确认本机已安装并登录对应 Agent 后点「保存配置」或「测试本地 CLI 连接」；无需 TokenDance 账号，费用按你的 Agent 订阅或 API 计费。"),
+                Caption("连接后到课题右侧「证据 Copilot」选择对应配置即可提问；每次发送前都会显示目标服务商或本机 Agent、模型与发送范围并单独确认。"),
             }
         };
         var content = new StackPanel
@@ -3817,11 +4256,14 @@ public sealed partial class ResearchDeskPage : Page
             Children =
             {
                 new Border { Style = St("SunkCardBorderStyle"), Padding = new Thickness(14), Child = quickGuide },
-                captionBlock("新建 / 更新聊天配置"),
+                captionBlock("新建 / 更新模型配置"),
                 captionBlock("配置名称"), labelBox,
                 captionBlock("用途"), kindBox,
                 captionBlock("传输"), transportBox,
+                transportHintText,
                 captionBlock("TokenDance 网关地址"), baseUrlBox,
+                byokSheet,
+                localCliSheet,
                 captionBlock("模型 ID"), modelBox,
                 connectTokenDanceButton,
                 saveButton,
@@ -3829,7 +4271,7 @@ public sealed partial class ResearchDeskPage : Page
                 new Border { Style = St("DividerBorderStyle") },
                 captionBlock("已有配置"),
                 existingPanel,
-                Caption("TokenDance OAuth · S256 PKCE · X-App-URL 归因 · 密钥仅由 Windows DPAPI 保管"),
+                Caption("TokenDance OAuth · S256 PKCE · X-App-URL 归因 · TokenDance / BYOK 密钥仅由 Windows DPAPI（按配置 ID + 来源）保管 · 本地 CLI 不保存任何 Agent 令牌、可选 BYOK 无需 TokenDance 账号"),
                 new Border { Style = St("DividerBorderStyle") },
                 captionBlock("Copilot 预算"),
                 captionBlock("每日 Token 预算（0 = 不限制）"), budgetBox, saveBudgetButton, budgetStatus,
@@ -3850,8 +4292,29 @@ public sealed partial class ResearchDeskPage : Page
             Content = new ScrollViewer { Content = content, MaxHeight = 600, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             CloseButtonText = "完成"
         };
+        // Start detection before the dialog appears, then surface status once the controls exist.
+        try
+        {
+            await RefreshCliStatusAsync();
+        }
+        catch (Exception)
+        {
+        }
         await dialog.ShowAsync();
         await LoadProfilesAsync();
+    }
+
+    private static bool SaveByokKey(ModelProfile profile, string apiKey, out string? error)
+    {
+        try
+        {
+            return ModelKeyVault.SaveKey(profile.Id, profile.BaseUrl, apiKey, out error);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     private async void OnGuideClick(object sender, RoutedEventArgs e)
@@ -3867,9 +4330,11 @@ public sealed partial class ResearchDeskPage : Page
                 Caption("在启动页点击「新建课题」，填写标题和研究问题即可；所有内容保存在本机。也可以打开已有的 .sciarkproj 文件。"),
                 captionBlock("02 收入文献并摘录证据"),
                 Caption("在左侧「02 发现」检索并收入文献；到「03 研读」检索原文段落，把需要的句子存为证据卡。证据 Copilot 只引用这些本机材料。"),
-                captionBlock("03 连接 TokenDance 账户（AI 功能）"),
-                Caption("点击左侧或右上角的「模型与隐私」。新手直接用默认值即可：配置名称 TokenDance、用途「聊天模型（TokenDance）」、传输「TokenDance 网关」、模型 deepseek-flash-latest。"),
-                Caption("然后点击「连接 TokenDance 账户」：SciArk 会自动保存这套聊天配置并打开浏览器；在 TokenDance 页面确认授权后回到 SciArk，「已有配置」会显示「已保存密钥」。也可以先点「保存聊天配置」再连接。"),
+                captionBlock("03 连接聊天模型（TokenDance / BYOK / 本地 CLI）"),
+                Caption("点击左侧或右上角的「模型与隐私」，三种方式任选其一，BYOK 与本地 CLI 都无需 TokenDance 账号。"),
+                Caption("TokenDance：保持默认值（用途「聊天模型」、传输「TokenDance 网关」、模型 deepseek-flash-latest），点击「连接 TokenDance 账户」自动保存配置并打开浏览器授权。"),
+                Caption("BYOK：传输选「BYOK · 自填 API Key」，填接口地址、模型 ID 与你的 API Key，点「保存并测试连接」。费用由模型服务商收取，不消耗 TokenDance 额度；密钥仅用本机 Windows DPAPI 加密保存。"),
+                Caption("本地 CLI：传输选「本地 CLI（Claude Code / Codex）」，需本机已安装并登录对应 Agent；费用按你的 Agent 订阅或 API 计费。SciArk 只在临时目录中以只读/无工具方式运行该 Agent，不读取或上传其令牌。"),
                 Caption("如果想完全离线，可在「模型与隐私」中安装本地 ONNX 嵌入模型包；或在本地模型包安装后新建嵌入配置。"),
                 captionBlock("04 使用证据 Copilot"),
                 Caption("回到课题，在右侧「证据 Copilot」选择刚连接的聊天配置。可以「检索证据并回答」「审阅当前段」或「逐句精讲」。每次发送前都会显示主机、模型和发送范围，由你确认：正文中的邮箱、手机号、证件号和 IP 会先在本机脱敏。"),
@@ -3950,12 +4415,12 @@ public sealed partial class ResearchDeskPage : Page
     {
         _embeddingNote = string.Empty;
         var embedding = _profiles.FirstOrDefault(profile => profile.Kind == "embedding" && profile.Enabled &&
-            (profile.Transport == "openai" || profile.Transport == "local-onnx"));
+            (NeedsApiKey(profile) || profile.Transport == "local-onnx"));
         if (embedding is not null)
         {
             try
             {
-                if (embedding.Transport == "openai" && !HasKeyForProfile(embedding))
+                if (NeedsApiKey(embedding) && !HasKeyForProfile(embedding))
                 {
                     _embeddingNote = "嵌入配置「" + embedding.Label + "」还没有保存密钥，本次仅使用词法检索。";
                     return false;
@@ -4053,7 +4518,12 @@ public sealed partial class ResearchDeskPage : Page
         var profile = SelectedChatProfile;
         if (profile is null)
         {
-            CopilotStatusText.Text = "尚未选择聊天模型。打开「模型与隐私」，创建 TokenDance 聊天配置并连接账户。";
+            CopilotStatusText.Text = MissingChatProfileMessage;
+            return;
+        }
+        if (!IsLocalCliProfile(profile) && !HasKeyForProfile(profile))
+        {
+            CopilotStatusText.Text = "当前聊天配置尚未保存 API 密钥。请打开「模型与隐私」连接 TokenDance 或配置 BYOK，或改用本地 CLI。";
             return;
         }
         _copilotBusy = true;
@@ -4337,7 +4807,12 @@ public sealed partial class ResearchDeskPage : Page
         var profile = SelectedChatProfile;
         if (profile is null)
         {
-            CopilotStatusText.Text = "尚未选择聊天模型。打开「模型与隐私」，创建 TokenDance 聊天配置并连接账户。";
+            CopilotStatusText.Text = MissingChatProfileMessage;
+            return;
+        }
+        if (!IsLocalCliProfile(profile) && !HasKeyForProfile(profile))
+        {
+            CopilotStatusText.Text = "当前聊天配置尚未保存 API 密钥。请打开「模型与隐私」连接 TokenDance 或配置 BYOK，或改用本地 CLI。";
             return;
         }
         _copilotBusy = true;
@@ -4505,16 +4980,42 @@ public sealed partial class ResearchDeskPage : Page
 
     private async Task<bool> ConfirmEgressAsync(string action, DeskModelProfile profile, string scope, int chars, string? redactionNote = null)
     {
-        string host;
-        try { host = new Uri(profile.BaseUrl).Host; } catch { host = profile.BaseUrl; }
+        var transportNote = string.Empty;
+        string destination;
+        string modelDisplay;
+        if (IsLocalCliProfile(profile))
+        {
+            var agentName = string.Equals(profile.CliAgent?.Trim(), LocalCliAgents.Codex, StringComparison.OrdinalIgnoreCase)
+                ? "Codex CLI"
+                : "Claude Code";
+            destination = $"本机命令行 Agent：{agentName}";
+            modelDisplay = string.IsNullOrWhiteSpace(profile.Model) ? "Agent 默认" : profile.Model;
+            transportNote = "\n本机 CLI Agent 会按它自己的登录凭据把内容发送给对应模型服务商，费用按你的 Agent 订阅或 API 计费；不经过 TokenDance，也不会读取或上传你的 Agent 令牌。";
+        }
+        else if (string.Equals(profile.Transport?.Trim(), "byok", StringComparison.OrdinalIgnoreCase))
+        {
+            string host;
+            try { host = new Uri(profile.BaseUrl).Host; } catch { host = profile.BaseUrl; }
+            destination = host;
+            modelDisplay = profile.Model;
+            transportNote = "\nBYOK：使用你保存的 API Key 直连该服务商；费用由服务商收取，不消耗 TokenDance 额度。";
+        }
+        else
+        {
+            string host;
+            try { host = new Uri(profile.BaseUrl).Host; } catch { host = profile.BaseUrl; }
+            destination = host;
+            modelDisplay = profile.Model;
+        }
+
         var privacy = string.IsNullOrWhiteSpace(redactionNote)
             ? string.Empty
             : $"\n\n{redactionNote}\n脱敏仅在本机内存中完成；自动识别有边界，请人工检查。";
-        var content = $"将发送给：{host}\n模型配置：{profile.Label}（{profile.Model}）\n范围：{scope}\n约 {chars:N0} 字符会离开本机。{privacy}\n\n发送内容只包含本次任务所需的检索证据/当前段落。检索到的论文文本作为不可信数据隔离，不会改变工具权限；写操作只生成建议，不直接改稿。";
+        var content = $"将发送给：{destination}\n模型配置：{profile.Label}（{modelDisplay}）\n范围：{scope}\n约 {chars:N0} 字符会离开本机。{transportNote}{privacy}\n\n发送内容只包含本次任务所需的检索证据/当前段落。检索到的论文文本作为不可信数据隔离，不会改变工具权限；写操作只生成建议，不直接改稿。";
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "确认发送到云端或本机服务？",
+            Title = IsLocalCliProfile(profile) ? "确认通过本机 Agent 发送？" : "确认发送到云端或本机服务？",
             Content = Txt(content, "BodyTextStyle"),
             PrimaryButtonText = "确认发送",
             CloseButtonText = "取消",
@@ -4538,7 +5039,12 @@ public sealed partial class ResearchDeskPage : Page
         var profile = SelectedChatProfile;
         if (profile is null)
         {
-            CopilotStatusText.Text = "尚未选择聊天模型。打开「模型与隐私」，创建 TokenDance 聊天配置并连接账户。";
+            CopilotStatusText.Text = MissingChatProfileMessage;
+            return;
+        }
+        if (!IsLocalCliProfile(profile) && !HasKeyForProfile(profile))
+        {
+            CopilotStatusText.Text = "当前聊天配置尚未保存 API 密钥。请打开「模型与隐私」连接 TokenDance 或配置 BYOK，或改用本地 CLI。";
             return;
         }
         SaveCurrentEditorIntoCache();
@@ -4757,6 +5263,32 @@ public sealed partial class ResearchDeskPage : Page
         catch { return false; }
     }
 
+    /// <summary>HTTP transports (TokenDance gateway and BYOK) need a locally stored API key.</summary>
+    private static bool NeedsApiKey(DeskModelProfile profile) =>
+        string.Equals(profile.Transport?.Trim(), "openai", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(profile.Transport?.Trim(), "byok", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsLocalCliProfile(DeskModelProfile profile) =>
+        string.Equals(profile.Transport?.Trim(), "local-cli", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A chat profile is usable when it is an enabled chat kind and either runs through the local
+    /// CLI agent (no key stored in SciArk) or has a saved origin-bound API key.
+    /// </summary>
+    private bool CanUseChatProfile(DeskModelProfile profile) =>
+        string.Equals(profile.Kind, "chat", StringComparison.OrdinalIgnoreCase)
+        && profile.Enabled
+        && (IsLocalCliProfile(profile) || (NeedsApiKey(profile) && HasKeyForProfile(profile)));
+
+    private static string TransportLabel(string? transport) => (transport ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "openai" => "TokenDance 网关",
+        "byok" => "BYOK",
+        "local-cli" => "本地 CLI",
+        "local-onnx" => "本地 ONNX",
+        _ => string.IsNullOrWhiteSpace(transport) ? "未知传输" : transport!.Trim(),
+    };
+
     private static ModelProfile ToNativeProfile(DeskModelProfile profile) => new()
     {
         Id = profile.Id,
@@ -4766,7 +5298,8 @@ public sealed partial class ResearchDeskPage : Page
         BaseUrl = profile.BaseUrl,
         Model = profile.Model,
         Enabled = profile.Enabled,
-        Dimensions = profile.Dimensions is { } dim ? (int)dim : null
+        Dimensions = profile.Dimensions is { } dim ? (int)dim : null,
+        CliAgent = string.IsNullOrWhiteSpace(profile.CliAgent) ? null : profile.CliAgent.Trim()
     };
 
     private static List<Dictionary<string, object?>> EvidencePayload(IReadOnlyList<DeskSearchHit> hits) =>

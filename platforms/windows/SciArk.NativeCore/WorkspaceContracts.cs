@@ -403,12 +403,14 @@ public sealed class ModelProfile
     [JsonPropertyName("label")] public string Label { get; set; } = string.Empty;
     /// <summary>chat | embedding | rerank | layout</summary>
     [JsonPropertyName("kind")] public string Kind { get; set; } = string.Empty;
-    /// <summary>openai | local-onnx</summary>
+    /// <summary>openai | byok | local-cli | local-onnx</summary>
     [JsonPropertyName("transport")] public string Transport { get; set; } = string.Empty;
     [JsonPropertyName("baseUrl")] public string BaseUrl { get; set; } = string.Empty;
     [JsonPropertyName("model")] public string Model { get; set; } = string.Empty;
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
     [JsonPropertyName("dimensions")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? Dimensions { get; set; }
+    /// <summary>claude | codex; only set for transport local-cli.</summary>
+    [JsonPropertyName("cliAgent")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CliAgent { get; set; }
 }
 
 public sealed class ProfileList

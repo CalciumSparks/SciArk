@@ -150,6 +150,7 @@ public sealed class DeskModelProfile
     [JsonPropertyName("model")] public string Model { get; set; } = string.Empty;
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
     [JsonPropertyName("dimensions")] public uint? Dimensions { get; set; }
+    [JsonPropertyName("cliAgent")] public string? CliAgent { get; set; }
 }
 
 public sealed class DeskProfilesResult

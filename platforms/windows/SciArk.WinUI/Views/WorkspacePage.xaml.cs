@@ -750,7 +750,7 @@ public sealed partial class WorkspacePage : Page
 
     private void RefreshAiKeyState()
     {
-        AiKeyStateText.Text = "TokenDance 账户连接由「连接 TokenDance 账户」完成。";
+        AiKeyStateText.Text = "旧版校园细化仅支持 TokenDance；日常 Copilot 可在研究工作台使用 TokenDance、BYOK 或本地 CLI。";
         AiKeyStateText.Foreground = ResourceBrush("MutedBrush");
     }
 

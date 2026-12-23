@@ -1244,7 +1244,7 @@
                         <ComboBox x:Name="CopilotProfileBox" Style="{StaticResource FieldComboBoxStyle}"
                                   DisplayMemberPath="Label" PlaceholderText="选择聊天模型配置" />
                         <TextBlock x:Name="CopilotProfileHintText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
-                        <Button x:Name="CopilotSetupButton" Content="配置 TokenDance 聊天模型"
+                        <Button x:Name="CopilotSetupButton" Content="配置聊天模型"
                                 Click="OnModelsClick" Style="{StaticResource SecondaryButtonStyle}"
                                 HorizontalAlignment="Stretch" Visibility="Collapsed" />
                     </StackPanel>

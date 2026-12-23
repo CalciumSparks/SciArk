@@ -82,6 +82,43 @@ static NativeCoreException? LanError(Action action)
     }
 }
 
+// Returns the core error code of a failing call, or null when it succeeded.
+static string? TryCoreError(Action action)
+{
+    try
+    {
+        action();
+        return null;
+    }
+    catch (NativeCoreException ex)
+    {
+        return ex.Code;
+    }
+    catch (Exception)
+    {
+        return "exception";
+    }
+}
+
+// Finds an executable on PATH (used for the fake CLI scripts' node.exe interpreter).
+static string? FindOnPath(string fileName)
+{
+    var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+    foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+    {
+        try
+        {
+            var candidate = Path.Combine(directory.Trim().Trim('"'), fileName);
+            if (File.Exists(candidate)) return candidate;
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    return null;
+}
+
 // Returns the core error message of a failing lan.* call, or null when the call succeeded.
 static string? LanErrorMessage(Action action)
 {
@@ -1712,11 +1749,15 @@ Check("OnboardingSteps has 6 steps with unique ids and targets in route order",
 Check("Onboarding privacy line states local-only keys and no manuscript upload",
     OnboardingRules.PrivacyLine.Contains("本机凭据存储", StringComparison.Ordinal)
         && OnboardingRules.PrivacyLine.Contains("不会上传文稿", StringComparison.Ordinal));
-Check("Onboarding model step copy mentions TokenDance, OpenAI-compatible and local ONNX",
+Check("Onboarding model step copy mentions TokenDance, BYOK, local CLI and local ONNX",
     onboardingSteps[0].Description.Contains("TokenDance", StringComparison.Ordinal)
-        && onboardingSteps[0].Description.Contains("OpenAI", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("BYOK", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("本地 CLI", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("Claude Code", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("Codex", StringComparison.Ordinal)
         && onboardingSteps[0].Description.Contains("ONNX", StringComparison.Ordinal)
-        && onboardingSteps[0].Description.Contains("本机", StringComparison.Ordinal));
+        && onboardingSteps[0].Description.Contains("本机", StringComparison.Ordinal),
+    onboardingSteps[0].Description);
 
 var onboardingEmpty = OnboardingRules.ComputeProgress(new OnboardingFacts());
 Check("Onboarding empty facts: 0/6 complete, next target is models, nothing guessed",
@@ -7480,6 +7521,609 @@ if (demoMode && status.IsReady)
         {
             Check("Phase 4 writing probe fixture setup", false, ex.Message);
         }
+    }
+}
+
+// ============================================ BYOK & Local CLI (core 0.30.0; client-side)
+Console.WriteLine();
+Console.WriteLine("BYOK & Local CLI model connections");
+
+// DTO shape: cliAgent is optional and omitted when null.
+var byokProfileJson = """{"id":"p-byok","label":"BYOK","kind":"chat","transport":"byok","baseUrl":"https://api.example.com/v1","model":"gpt-4o-mini","enabled":true}""";
+var parsedByok = JsonSerializer.Deserialize<ModelProfile>(byokProfileJson)!;
+Check("ModelProfile DTO parses/omits nullable cliAgent and keeps byok fields",
+    parsedByok.Transport == "byok"
+        && parsedByok.BaseUrl == "https://api.example.com/v1"
+        && parsedByok.CliAgent is null
+        && !JsonSerializer.Serialize(parsedByok).Contains("cliAgent", StringComparison.Ordinal),
+    JsonSerializer.Serialize(parsedByok));
+var localCliProfile = new ModelProfile
+{
+    Id = "p-cli",
+    Label = "Claude CLI",
+    Kind = "chat",
+    Transport = "local-cli",
+    BaseUrl = string.Empty,
+    Model = string.Empty,
+    Enabled = true,
+    CliAgent = " claude ",
+};
+var localCliJson = JsonSerializer.Serialize(localCliProfile);
+var reparsedCli = JsonSerializer.Deserialize<ModelProfile>(localCliJson)!;
+Check("ModelProfile DTO round-trips cliAgent",
+    localCliJson.Contains("\"cliAgent\":\" claude \"", StringComparison.Ordinal)
+        && reparsedCli.CliAgent == " claude ",
+    localCliJson);
+
+// Prompt flattening is deterministic.
+var cliPrompt = LocalCliRunner.BuildPrompt(
+[
+    ModelChatMessage.System("S1"),
+    ModelChatMessage.User("U1"),
+    ModelChatMessage.Assistant("A1"),
+]);
+Check("LocalCliRunner.BuildPrompt flattens roles deterministically",
+    cliPrompt == "[system]\nS1\n\n[user]\nU1\n\n[assistant]\nA1",
+    cliPrompt.Replace("\n", "\\n"));
+
+// Argument safety: fixed flags, no bypass, prompt over stdin.
+var claudeArgs = LocalCliRunner.BuildArgumentsClaude(new ModelProfile { Model = "" });
+var claudeArgsWithModel = LocalCliRunner.BuildArgumentsClaude(new ModelProfile { Model = "claude-sonnet-4-5" });
+Check("BuildArgumentsClaude uses safe flags, empty tools list and optional model override",
+    claudeArgs.SequenceEqual(["-p", "--output-format", "json", "--safe-mode", "--no-session-persistence", "--tools", ""])
+        && claudeArgsWithModel.SequenceEqual(["-p", "--output-format", "json", "--safe-mode", "--no-session-persistence", "--model", "claude-sonnet-4-5", "--tools", ""])
+        && !claudeArgsWithModel.Concat(claudeArgs).Any(arg =>
+            arg.Contains("dangerously", StringComparison.OrdinalIgnoreCase)
+            || arg.Contains("bypassPermissions", StringComparison.OrdinalIgnoreCase)
+            || arg.Contains("--permission-mode", StringComparison.OrdinalIgnoreCase)),
+    string.Join(" | ", claudeArgsWithModel));
+var codexArgs = LocalCliRunner.BuildArgumentsCodex(new ModelProfile { Model = "gpt-5-codex" }, @"C:\Temp\out.txt");
+Check("BuildArgumentsCodex uses read-only sandbox, ephemeral, JSON and last-message file",
+    codexArgs.SequenceEqual(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--ephemeral", "--json", "-o", @"C:\Temp\out.txt", "-m", "gpt-5-codex", "-"])
+        && !codexArgs.Any(arg => arg.Contains("danger-full-access", StringComparison.OrdinalIgnoreCase) || arg.Contains("workspace-write", StringComparison.OrdinalIgnoreCase)),
+    string.Join(" | ", codexArgs));
+var codexArgsNoModel = LocalCliRunner.BuildArgumentsCodex(new ModelProfile { Model = "" }, @"C:\Temp\out.txt");
+Check("BuildArgumentsCodex omits model flags when no override is set",
+    codexArgsNoModel[^1] == "-" && !codexArgsNoModel.Contains("-m"),
+    string.Join(" | ", codexArgsNoModel));
+
+// Unsafe model override is rejected before any process is launched.
+var unsafeModelFailure = LocalCliRunner.ChatAsync(
+    new ModelProfile
+    {
+        Id = "danger",
+        Label = "danger",
+        Kind = "chat",
+        Transport = "local-cli",
+        BaseUrl = string.Empty,
+        Model = "ok; calc.exe",
+        CliAgent = "claude",
+    },
+    [ModelChatMessage.User("hi")]).GetAwaiter().GetResult();
+Check("LocalCliRunner rejects unsafe model overrides before spawning",
+    !unsafeModelFailure.Success && unsafeModelFailure.Error?.Contains("模型名称无效", StringComparison.Ordinal) == true,
+    unsafeModelFailure.Error);
+
+// Pure Claude output parser.
+var claudeSample = """{"is_error":false,"subtype":"success","stop_reason":"end_turn","result":"  连接成功。\n第二行  ","usage":{"input_tokens":1300,"output_tokens":16,"cache_read_input_tokens":0},"modelUsage":{"claude-test-model":{"inputTokens":1300,"outputTokens":16}}}""";
+var claudeSuccess = LocalCliRunner.ParseClaudeOutput(claudeSample, null, 1234, 0);
+Check("ParseClaudeOutput success reports result, usage and model from modelUsage",
+    claudeSuccess.Success
+        && claudeSuccess.Content == "连接成功。\n第二行"
+        && claudeSuccess.Model == "claude-test-model"
+        && claudeSuccess.Usage is { PromptTokens: 1300, CompletionTokens: 16, TotalTokens: 1316 }
+        && claudeSuccess.FinishReason == "end_turn"
+        && claudeSuccess.StatusCode == 0
+        && claudeSuccess.ElapsedMilliseconds == 1234,
+    $"success={claudeSuccess.Success} model={claudeSuccess.Model} tokens={claudeSuccess.Usage?.TotalTokens} error={claudeSuccess.Error}");
+var claudeModelOverride = LocalCliRunner.ParseClaudeOutput(claudeSample, "claude-opus-4-5", 10, 0);
+Check("ParseClaudeOutput prefers the configured model override",
+    claudeModelOverride.Success && claudeModelOverride.Model == "claude-opus-4-5",
+    claudeModelOverride.Model);
+var claudeErrorJson = """{"is_error":true,"subtype":"error_during_execution","result":"模型不可用 sk-ant-secret1234567890","usage":{"input_tokens":5,"output_tokens":0}}""";
+var claudeErrorResult = LocalCliRunner.ParseClaudeOutput(claudeErrorJson, "", null, 20, 1);
+Check("ParseClaudeOutput maps is_error/non-zero exit to Chinese failure without secrets",
+    !claudeErrorResult.Success
+        && claudeErrorResult.Error?.Contains("本地 Claude Code 调用失败（退出码 1）", StringComparison.Ordinal) == true
+        && !claudeErrorResult.Error!.Contains("sk-ant-secret1234567890", StringComparison.Ordinal)
+        && claudeErrorResult.ElapsedMilliseconds == 20,
+    claudeErrorResult.Error);
+var claudeEmptyResult = LocalCliRunner.ParseClaudeOutput("""{"is_error":false,"subtype":"success","result":"","usage":{"input_tokens":1,"output_tokens":0}}""", "warning: \u0007 noisy stderr", null, 30, 0);
+Check("ParseClaudeOutput rejects an empty success result",
+    !claudeEmptyResult.Success && claudeEmptyResult.Error?.Contains("未返回有效结果", StringComparison.Ordinal) == true,
+    claudeEmptyResult.Error);
+var claudeNonJson = LocalCliRunner.ParseClaudeOutput("not json at all", "Error: process crashed \u001b[31m", "claude-x", 40, 2);
+Check("ParseClaudeOutput handles non-JSON stdout with sanitized stderr",
+    !claudeNonJson.Success
+        && claudeNonJson.Model == "claude-x"
+        && claudeNonJson.Error?.Contains("退出码 2", StringComparison.Ordinal) == true
+        && claudeNonJson.Error!.Contains("Error: process crashed", StringComparison.Ordinal)
+        && !claudeNonJson.Error.Contains('\u001b')
+        && claudeNonJson.Error.Length <= 380,
+    claudeNonJson.Error);
+var claudeLogPrefix = LocalCliRunner.ParseClaudeOutput("some log line\n" + claudeSample, null, 50, 0);
+Check("ParseClaudeOutput tolerates leading log lines before the JSON object",
+    claudeLogPrefix.Success && claudeLogPrefix.Content == "连接成功。\n第二行",
+    claudeLogPrefix.Error);
+
+// Pure Codex output parser.
+var codexFile = LocalCliRunner.ParseCodexOutput("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":120,\"output_tokens\":8}}", "  CODEX_OK\n", null, 77, 0);
+Check("ParseCodexOutput prefers last-message file content and maps usage",
+    codexFile.Success
+        && codexFile.Content == "CODEX_OK"
+        && codexFile.Model == "codex"
+        && codexFile.Usage is { PromptTokens: 120, CompletionTokens: 8, TotalTokens: 128 }
+        && codexFile.ElapsedMilliseconds == 77,
+    $"success={codexFile.Success} content={codexFile.Content} tokens={codexFile.Usage?.TotalTokens}");
+var codexJsonl = string.Join("\n",
+    """{"type":"thread.started","thread_id":"t1"}""",
+    """{"type":"turn.started"}""",
+    """{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"第一段"}}""",
+    """{"type":"item.completed","item":{"id":"i2","type":"reasoning","text":"thinking..."}}""",
+    """{"type":"item.completed","item":{"id":"i3","type":"agent_message","text":"  最终回答\n第二行 "}}""",
+    """{"type":"turn.completed","usage":{"input_tokens":50,"output_tokens":9}}""");
+var codexFallback = LocalCliRunner.ParseCodexOutput(codexJsonl, null, "gpt-5-codex", 90, 0);
+Check("ParseCodexOutput falls back to the last JSONL agent_message and usage",
+    codexFallback.Success
+        && codexFallback.Content == "最终回答\n第二行"
+        && codexFallback.Model == "gpt-5-codex"
+        && codexFallback.Usage is { PromptTokens: 50, CompletionTokens: 9, TotalTokens: 59 },
+    $"success={codexFallback.Success} content={codexFallback.Content} error={codexFallback.Error}");
+var codexAltShape = LocalCliRunner.ParseCodexOutput("""{"type":"agent_message","text":"ALT"}""" + "\n" + """{"result":"RES"}""", null, null, 1, 0);
+Check("ParseCodexOutput accepts alternate agent_message/result shapes",
+    codexAltShape.Success && codexAltShape.Content == "ALT",
+    codexAltShape.Content);
+var codexFailed = LocalCliRunner.ParseCodexOutput(
+    """{"type":"turn.failed","error":{"message":"sandbox denied sk-proj-secret1234567890"}}""",
+    "ignored",
+    null,
+    10,
+    1);
+Check("ParseCodexOutput maps a failed turn to Chinese failure without secrets",
+    !codexFailed.Success
+        && codexFailed.Error?.Contains("本地 Codex CLI 调用失败（退出码 1", StringComparison.Ordinal) == true
+        && !codexFailed.Error!.Contains("sk-proj-secret1234567890", StringComparison.Ordinal),
+    codexFailed.Error);
+var codexPlainTextIgnored = LocalCliRunner.ParseCodexOutput("just some warning log CODEX_OK", null, "codex", 10, 0);
+Check("ParseCodexOutput ignores non-JSON stdout noise",
+    !codexPlainTextIgnored.Success && codexPlainTextIgnored.Content.Length == 0,
+    codexPlainTextIgnored.Error);
+
+// Gateway routing: BYOK HTTP, TokenDance attribution, local-cli without HTTP/key.
+var byokHttpProfile = new ModelProfile
+{
+    Id = "probe-byok",
+    Label = "Probe BYOK",
+    Kind = "chat",
+    Transport = "byok",
+    BaseUrl = "https://api.example.com/v1",
+    Model = "gpt-4o-mini",
+    Enabled = true,
+};
+string? byokAuthorization = null;
+string? byokAppUrl = null;
+string? byokUrl = null;
+var byokHttpCalled = 0;
+using (var byokGateway = new ModelGateway(new ProbeHttpHandler(request =>
+{
+    byokHttpCalled++;
+    byokUrl = request.RequestUri?.ToString();
+    byokAuthorization = request.Headers.TryGetValues("Authorization", out var authValues) ? authValues.FirstOrDefault() : null;
+    byokAppUrl = request.Headers.TryGetValues("X-App-URL", out var appValues) ? appValues.FirstOrDefault() : null;
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(tokenDanceReply, Encoding.UTF8, "application/json"),
+    });
+})))
+{
+    var byokResult = byokGateway.ChatAsync(byokHttpProfile, "sk-byok-not-real", [ModelChatMessage.User("ping")]).GetAwaiter().GetResult();
+    Check("ModelGateway accepts transport byok and sends Bearer without X-App-URL on non-TokenDance hosts",
+        byokResult.Success
+            && byokHttpCalled == 1
+            && byokUrl == "https://api.example.com/v1/chat/completions"
+            && byokAuthorization == "Bearer sk-byok-not-real"
+            && byokAppUrl is null,
+        $"success={byokResult.Success} url={byokUrl} auth={(byokAuthorization is null ? "(missing)" : "Bearer ***")} appUrl={byokAppUrl ?? "(none)"}");
+}
+string? tokenDanceByokAppUrl = null;
+using (var tokenDanceByokGateway = new ModelGateway(new ProbeHttpHandler(request =>
+{
+    tokenDanceByokAppUrl = request.Headers.TryGetValues("X-App-URL", out var appValues) ? appValues.FirstOrDefault() : null;
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(tokenDanceReply, Encoding.UTF8, "application/json"),
+    });
+})))
+{
+    var tdByokProfile = new ModelProfile
+    {
+        Id = "probe-byok-td",
+        Label = "BYOK TokenDance",
+        Kind = "chat",
+        Transport = "byok",
+        BaseUrl = TokenDanceOAuth.BaseUrl,
+        Model = TokenDanceOAuth.DefaultChatModel,
+        Enabled = true,
+    };
+    var tdByokResult = tokenDanceByokGateway.ChatAsync(tdByokProfile, "sk-byok-not-real", [ModelChatMessage.User("ping")]).GetAwaiter().GetResult();
+    Check("ModelGateway keeps X-App-URL attribution for TokenDance hosts on byok transport",
+        tdByokResult.Success && tokenDanceByokAppUrl == TokenDanceOAuth.AppUrl,
+        $"success={tdByokResult.Success} X-App-URL={tokenDanceByokAppUrl}");
+}
+var byokMissingKeyResult = new ModelGateway().ChatAsync(
+    new ModelProfile
+    {
+        Id = "probe-byok-nokey-" + Guid.NewGuid().ToString("N"),
+        Label = "BYOK no key",
+        Kind = "chat",
+        Transport = "byok",
+        BaseUrl = "https://api.example.com/v1",
+        Model = "gpt-4o-mini",
+        Enabled = true,
+    },
+    [ModelChatMessage.User("ping")]).GetAwaiter().GetResult();
+Check("ModelGateway gives a generic key error for byok (not TokenDance-specific)",
+    !byokMissingKeyResult.Success
+        && byokMissingKeyResult.Error?.Contains("尚未保存", StringComparison.Ordinal) == true
+        && !byokMissingKeyResult.Error.Contains("TokenDance", StringComparison.Ordinal),
+    byokMissingKeyResult.Error);
+var byokEmbedLocalCli = new ModelGateway(new ProbeHttpHandler(_ => throw new InvalidOperationException("HTTP must not be called for local-cli")))
+    .EmbedAsync(
+        new ModelProfile { Id = "x", Label = "x", Kind = "embedding", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+        ["a"]).GetAwaiter().GetResult();
+Check("ModelGateway EmbedAsync rejects local-cli with a clear message",
+    !byokEmbedLocalCli.Success && byokEmbedLocalCli.Error?.Contains("local-cli 仅用于聊天模型", StringComparison.Ordinal) == true,
+    byokEmbedLocalCli.Error);
+
+// Process-based offline tests with fake CLI scripts (Node inside .cmd wrappers).
+if (OperatingSystem.IsWindows() && FindOnPath("node.exe") is { } nodePath)
+{
+    var previousClaude = Environment.GetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH");
+    var previousCodex = Environment.GetEnvironmentVariable("SCIARK_CODEX_CLI_PATH");
+    var previousTimeout = Environment.GetEnvironmentVariable(LocalCliRunner.TimeoutEnvironmentVariable);
+    var previousFakeLoggedIn = Environment.GetEnvironmentVariable("FAKE_CODEX_LOGGED_IN");
+    var previousFakeArgsFile = Environment.GetEnvironmentVariable("FAKE_ARGS_FILE");
+    var fakeRoot = Path.Combine(tempDir, "fake-cli");
+    Directory.CreateDirectory(fakeRoot);
+    try
+    {
+        var argsFile = Path.Combine(fakeRoot, "args.txt");
+        var stdinFile = Path.Combine(fakeRoot, "stdin.txt");
+        Environment.SetEnvironmentVariable("FAKE_ARGS_FILE", argsFile);
+        var fakeClaudeArgsPath = Path.Combine(fakeRoot, "claude-argv.txt");
+        var fakeClaudeStdinPath = Path.Combine(fakeRoot, "claude-stdin.txt");
+        var fakeCodexArgsPath = Path.Combine(fakeRoot, "codex-argv.txt");
+        var fakeCodexStdinPath = Path.Combine(fakeRoot, "codex-stdin.txt");
+
+        var fakeClaude = Path.Combine(fakeRoot, "fake-claude.cmd");
+        File.WriteAllText(fakeClaude,
+            "@echo off\r\n" + $"\"{nodePath}\" \"%~dp0fake-claude.js\" %*\r\n",
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText(Path.Combine(fakeRoot, "fake-claude.js"),
+            """
+            const fs = require('fs');
+            const argv = process.argv.slice(2);
+            fs.writeFileSync(process.env.FAKE_CLAUDE_ARGS_FILE, JSON.stringify(argv));
+            if (argv.includes('--version')) { console.log('2.1.357 (Claude Code)'); process.exit(0); }
+            if (argv.includes('auth')) {
+              if (process.env.FAKE_CLAUDE_MODE === 'loggedout') { console.log(JSON.stringify({loggedIn:false})); process.exit(0); }
+              console.log(JSON.stringify({loggedIn:true, authMethod:'oauth_token'})); process.exit(0);
+            }
+            let input = '';
+            process.stdin.setEncoding('utf8');
+            process.stdin.on('data', chunk => input += chunk);
+            process.stdin.on('end', () => {
+              fs.writeFileSync(process.env.FAKE_CLAUDE_STDIN_FILE, input);
+              if (process.env.FAKE_CLAUDE_MODE === 'error') {
+                console.log(JSON.stringify({is_error:true, subtype:'error_during_execution', result:'stub error', usage:{input_tokens:1, output_tokens:0}}));
+                process.exit(1);
+              }
+              if (process.env.FAKE_CLAUDE_MODE === 'sleep') { setTimeout(() => { console.log('{}'); }, 15000); return; }
+              console.log(JSON.stringify({is_error:false, subtype:'success', stop_reason:'end_turn', result:'OK',
+                usage:{input_tokens:42, output_tokens:5, cache_read_input_tokens:0},
+                modelUsage:{'fake-claude-model':{inputTokens:42, outputTokens:5}}}));
+            });
+            """,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        var fakeCodex = Path.Combine(fakeRoot, "fake-codex.cmd");
+        File.WriteAllText(fakeCodex,
+            "@echo off\r\n" + $"\"{nodePath}\" \"%~dp0fake-codex.js\" %*\r\n",
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText(Path.Combine(fakeRoot, "fake-codex.js"),
+            """
+            const fs = require('fs');
+            const argv = process.argv.slice(2);
+            fs.writeFileSync(process.env.FAKE_CODEX_ARGS_FILE, JSON.stringify(argv));
+            if (argv.includes('--version')) { console.log('codex-cli 9.9.9'); process.exit(0); }
+            if (argv[0] === 'login') {
+              if (process.env.FAKE_CODEX_LOGGED_IN === '0') { console.log('Not logged in'); process.exit(1); }
+              console.log('Logged in'); process.exit(0);
+            }
+            if (argv[0] === 'exec') {
+              const outIndex = argv.indexOf('-o');
+              const outFile = outIndex >= 0 ? argv[outIndex + 1] : null;
+              if (process.env.FAKE_CODEX_LOGGED_IN === '0') { process.stderr.write('Not logged in\n'); process.exit(1); }
+              let input = '';
+              process.stdin.setEncoding('utf8');
+              process.stdin.on('data', chunk => input += chunk);
+              process.stdin.on('end', () => {
+                fs.writeFileSync(process.env.FAKE_CODEX_STDIN_FILE, input);
+                if (outFile) fs.writeFileSync(outFile, 'CODEX_OK');
+                console.log(JSON.stringify({type:'thread.started', thread_id:'t'}));
+                console.log(JSON.stringify({type:'item.completed', item:{id:'i1', type:'agent_message', text:'CODEX_OK from jsonl'}}));
+                console.log(JSON.stringify({type:'turn.completed', usage:{input_tokens:30, output_tokens:4}}));
+                process.exit(0);
+              });
+              return;
+            }
+            console.log('unknown args'); process.exit(2);
+            """,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_ARGS_FILE", fakeClaudeArgsPath);
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_STDIN_FILE", fakeClaudeStdinPath);
+        Environment.SetEnvironmentVariable("FAKE_CODEX_ARGS_FILE", fakeCodexArgsPath);
+        Environment.SetEnvironmentVariable("FAKE_CODEX_STDIN_FILE", fakeCodexStdinPath);
+
+        Environment.SetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH", fakeClaude);
+        Environment.SetEnvironmentVariable("SCIARK_CODEX_CLI_PATH", fakeCodex);
+        Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", "1");
+
+        var detectedAll = LocalCliAgents.DetectAll();
+        Check("LocalCliAgents.DetectAll probes fake claude and codex (installed, logged in, version, no account details)",
+            detectedAll.Count == 2
+                && detectedAll[0] is { Agent: "claude", Installed: true, LoggedIn: true, Ready: true, Version: "2.1.357 (Claude Code)" }
+                && detectedAll[1] is { Agent: "codex", Installed: true, LoggedIn: true, Ready: true, Version: "codex-cli 9.9.9" }
+                && detectedAll.All(status => !status.Detail.Contains("oauth_token", StringComparison.Ordinal) && status.ExecutablePath.Length > 0),
+            string.Join(" | ", detectedAll.Select(status => $"{status.Agent}:{status.Installed}/{status.LoggedIn}/{status.Version}/{status.Detail}")));
+
+        Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", "0");
+        var loggedOutCodex = LocalCliAgents.Detect("codex");
+        Check("LocalCliAgents detects installed-but-logged-out codex honestly",
+            loggedOutCodex is { Installed: true, LoggedIn: false, Ready: false }
+                && loggedOutCodex.Detail.Contains("codex login", StringComparison.Ordinal),
+            $"{loggedOutCodex.Installed}/{loggedOutCodex.LoggedIn} {loggedOutCodex.Detail}");
+        Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", "1");
+
+        var missingClaudePath = Path.Combine(fakeRoot, "does-not-exist-claude.cmd");
+        Environment.SetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH", missingClaudePath);
+        var missingClaude = LocalCliAgents.Detect("claude");
+        Check("LocalCliAgents reports a missing CLI with honest guidance",
+            missingClaude is { Installed: false, LoggedIn: false, Ready: false }
+                && missingClaude.Detail.Contains("未找到命令 claude", StringComparison.Ordinal),
+            missingClaude.Detail);
+
+        // Missing CLI inside ChatAsync returns a not-found failure without running anything.
+        var missingRun = LocalCliRunner.ChatAsync(
+            new ModelProfile { Id = "m", Label = "m", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+            [ModelChatMessage.User("hi")]).GetAwaiter().GetResult();
+        Check("LocalCliRunner.ChatAsync reports a missing CLI clearly",
+            !missingRun.Success && missingRun.Error?.Contains("未找到本机 Agent CLI", StringComparison.Ordinal) == true,
+            missingRun.Error);
+
+        Environment.SetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH", fakeClaude);
+        var claudeResult = LocalCliRunner.ChatAsync(
+            new ModelProfile { Id = "fake-claude", Label = "Fake Claude", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+            [ModelChatMessage.System("SYS"), ModelChatMessage.User("USER-PROMPT")]).GetAwaiter().GetResult();
+        var capturedClaudeArgs = File.Exists(fakeClaudeArgsPath) ? File.ReadAllText(fakeClaudeArgsPath) : string.Empty;
+        var capturedClaudeStdin = File.Exists(fakeClaudeStdinPath) ? File.ReadAllText(fakeClaudeStdinPath) : string.Empty;
+        Check("LocalCliRunner runs fake claude via cmd wrapper, sends prompt over stdin and parses result",
+            claudeResult.Success
+                && claudeResult.Content == "OK"
+                && claudeResult.Model == "fake-claude-model"
+                && claudeResult.Usage is { PromptTokens: 42, CompletionTokens: 5, TotalTokens: 47 }
+                && capturedClaudeStdin == "[system]\nSYS\n\n[user]\nUSER-PROMPT"
+                && capturedClaudeArgs.Contains("\"--tools\"", StringComparison.Ordinal)
+                && capturedClaudeArgs.Contains("\"\"", StringComparison.Ordinal)
+                && capturedClaudeArgs.Contains("\"--safe-mode\"", StringComparison.Ordinal)
+                && !capturedClaudeArgs.Contains("USER-PROMPT", StringComparison.Ordinal),
+            $"success={claudeResult.Success} content={claudeResult.Content} model={claudeResult.Model} tokens={claudeResult.Usage?.TotalTokens} args={capturedClaudeArgs} stdin={capturedClaudeStdin.Replace("\n", "\\n")} error={claudeResult.Error}");
+
+        // The error mode is controlled via an env var read by the fake script; set it around the call.
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_MODE", "error");
+        var claudeFailRun = LocalCliRunner.ChatAsync(
+            new ModelProfile { Id = "fake-claude", Label = "Fake Claude", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "claude-sonnet-4-5", CliAgent = "claude" },
+            [ModelChatMessage.User("hi")]).GetAwaiter().GetResult();
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_MODE", null);
+        Check("LocalCliRunner surfaces claude is_error/exit code as a Chinese failure",
+            !claudeFailRun.Success
+                && claudeFailRun.Model == "claude-sonnet-4-5"
+                && claudeFailRun.Error?.Contains("本地 Claude Code", StringComparison.Ordinal) == true
+                && !string.IsNullOrEmpty(claudeFailRun.Error),
+            claudeFailRun.Error);
+
+        var codexResult = LocalCliRunner.ChatAsync(
+            new ModelProfile { Id = "fake-codex", Label = "Fake Codex", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "codex" },
+            [ModelChatMessage.User("CODEX-PROMPT")]).GetAwaiter().GetResult();
+        var capturedCodexArgs = File.Exists(fakeCodexArgsPath) ? File.ReadAllText(fakeCodexArgsPath) : string.Empty;
+        var capturedCodexStdin = File.Exists(fakeCodexStdinPath) ? File.ReadAllText(fakeCodexStdinPath) : string.Empty;
+        Check("LocalCliRunner runs fake codex, reads last-message file, JSONL usage and safe args",
+            codexResult.Success
+                && codexResult.Content == "CODEX_OK"
+                && codexResult.Model == "codex"
+                && codexResult.Usage is { PromptTokens: 30, CompletionTokens: 4, TotalTokens: 34 }
+                && capturedCodexStdin == "[user]\nCODEX-PROMPT"
+                && capturedCodexArgs.Contains("\"exec\"", StringComparison.Ordinal)
+                && capturedCodexArgs.Contains("\"--sandbox\"", StringComparison.Ordinal)
+                && capturedCodexArgs.Contains("\"read-only\"", StringComparison.Ordinal)
+                && capturedCodexArgs.Contains("\"--ephemeral\"", StringComparison.Ordinal)
+                && capturedCodexArgs.Contains("\"-o\"", StringComparison.Ordinal)
+                && capturedCodexArgs.Contains("\"-\"", StringComparison.Ordinal)
+                && !capturedCodexArgs.Contains("CODEX-PROMPT", StringComparison.Ordinal),
+            $"success={codexResult.Success} content={codexResult.Content} model={codexResult.Model} tokens={codexResult.Usage?.TotalTokens} args={capturedCodexArgs} stdin={capturedCodexStdin.Replace("\n", "\\n")} error={codexResult.Error}");
+
+        Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", "0");
+        var codexLoggedOutRun = LocalCliRunner.ChatAsync(
+            new ModelProfile { Id = "fake-codex", Label = "Fake Codex", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "codex" },
+            [ModelChatMessage.User("hi")]).GetAwaiter().GetResult();
+        Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", "1");
+        Check("LocalCliRunner maps a logged-out codex failure to login guidance",
+            !codexLoggedOutRun.Success && codexLoggedOutRun.Error?.Contains("codex login", StringComparison.Ordinal) == true,
+            codexLoggedOutRun.Error);
+
+        // Timeout path: fake claude sleeps; override timeout is clamped to the 5s minimum.
+        Environment.SetEnvironmentVariable("SCIARK_CLI_TIMEOUT_MS", "100");
+        var clampedTimeout = LocalCliRunner.ResolveTimeoutMilliseconds();
+        Check("LocalCliRunner.ResolveTimeoutMilliseconds clamps env override to 5s..600s",
+            clampedTimeout == LocalCliRunner.MinTimeoutMilliseconds
+                && LocalCliRunner.ResolveTimeoutMilliseconds(999_999) == LocalCliRunner.MaxTimeoutMilliseconds,
+            $"clamped={clampedTimeout}");
+        Environment.SetEnvironmentVariable("SCIARK_CLI_TIMEOUT_MS", null);
+
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_MODE", "sleep");
+        var timedOut = LocalCliRunner.ChatAsync(
+            new ModelProfile { Id = "fake-claude", Label = "Fake Claude", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+            [ModelChatMessage.User("hi")],
+            timeoutMilliseconds: 5_000).GetAwaiter().GetResult();
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_MODE", null);
+        Check("LocalCliRunner times out and reports Chinese guidance",
+            !timedOut.Success && timedOut.Error?.Contains("本地 CLI 超时", StringComparison.Ordinal) == true,
+            timedOut.Error);
+
+        // Gateway routing: local-cli never touches the HTTP handler and needs no stored key.
+        var gatewayHttpCalls = 0;
+        using var localCliGateway = new ModelGateway(new ProbeHttpHandler(_ =>
+        {
+            gatewayHttpCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }));
+        var routed = localCliGateway.ChatAsync(
+            new ModelProfile { Id = "nosuchkey-" + Guid.NewGuid().ToString("N"), Label = "Fake Claude", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+            [ModelChatMessage.User("via gateway")]).GetAwaiter().GetResult();
+        Check("ModelGateway routes local-cli profiles to LocalCliRunner without HTTP or key lookup",
+            routed.Success && routed.Content == "OK" && gatewayHttpCalls == 0,
+            $"success={routed.Success} httpCalls={gatewayHttpCalls} error={routed.Error}");
+        var streamedDeltas = new List<string>();
+        var streamed = localCliGateway.ChatStreamAsync(
+            new ModelProfile { Id = "nosuchkey-" + Guid.NewGuid().ToString("N"), Label = "Fake Claude", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+            [ModelChatMessage.User("via stream")],
+            delta => { streamedDeltas.Add(delta); return Task.CompletedTask; }).GetAwaiter().GetResult();
+        Check("ModelGateway ChatStreamAsync delivers the local-cli reply as one delta",
+            streamed.Success && streamedDeltas.Count == 1 && streamedDeltas[0] == "OK" && gatewayHttpCalls == 0,
+            $"success={streamed.Success} deltas={streamedDeltas.Count} httpCalls={gatewayHttpCalls}");
+        var localCliExplicitKey = localCliGateway.ChatAsync(
+            new ModelProfile { Id = "nosuchkey2", Label = "Fake Claude", Kind = "chat", Transport = "local-cli", BaseUrl = "", Model = "", CliAgent = "claude" },
+            "ignored-key",
+            [ModelChatMessage.User("explicit key overload")]).GetAwaiter().GetResult();
+        Check("ModelGateway local-cli ignores an explicit apiKey overload",
+            localCliExplicitKey.Success && gatewayHttpCalls == 0,
+            localCliExplicitKey.Error);
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("SCIARK_CLAUDE_CLI_PATH", previousClaude);
+        Environment.SetEnvironmentVariable("SCIARK_CODEX_CLI_PATH", previousCodex);
+        Environment.SetEnvironmentVariable("SCIARK_CLI_TIMEOUT_MS", previousTimeout);
+        Environment.SetEnvironmentVariable("FAKE_CODEX_LOGGED_IN", previousFakeLoggedIn);
+        Environment.SetEnvironmentVariable("FAKE_ARGS_FILE", previousFakeArgsFile);
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_ARGS_FILE", null);
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_STDIN_FILE", null);
+        Environment.SetEnvironmentVariable("FAKE_CODEX_ARGS_FILE", null);
+        Environment.SetEnvironmentVariable("FAKE_CODEX_STDIN_FILE", null);
+        Environment.SetEnvironmentVariable("FAKE_CLAUDE_MODE", null);
+        try { if (Directory.Exists(fakeRoot)) Directory.Delete(fakeRoot, recursive: true); } catch (Exception) { }
+    }
+}
+else
+{
+    Console.WriteLine("  NOTE  fake CLI process checks skipped (Windows + node.exe required).");
+}
+
+// Live core profile checks: byok/local-cli save and cliAgent round-trip. Older cores (<=0.29)
+// reject the new transports with invalid_params; that is reported as SKIP, not failure.
+if (demoMode && status.IsReady)
+{
+    var liveByokLabel = "Probe BYOK " + Guid.NewGuid().ToString("N")[..8];
+    var liveLocalCliLabel = "Probe Local CLI " + Guid.NewGuid().ToString("N")[..8];
+    try
+    {
+        var savedByok = client.SaveModelProfile(new ModelProfile
+        {
+            Label = liveByokLabel,
+            Kind = "chat",
+            Transport = "byok",
+            BaseUrl = "https://api.example.com/v1",
+            Model = "gpt-4o-mini",
+            Enabled = true,
+        });
+        Check("models.profiles.save persists a byok chat profile (core 0.30+)",
+            savedByok.Id.Length > 0
+                && savedByok.Transport == "byok"
+                && savedByok.BaseUrl == "https://api.example.com/v1"
+                && savedByok.Model == "gpt-4o-mini"
+                && savedByok.CliAgent is null,
+            $"id={savedByok.Id} transport={savedByok.Transport} baseUrl={savedByok.BaseUrl} model={savedByok.Model} cliAgent={savedByok.CliAgent}");
+
+        var savedCli = client.SaveModelProfile(new ModelProfile
+        {
+            Label = liveLocalCliLabel,
+            Kind = "chat",
+            Transport = "local-cli",
+            BaseUrl = string.Empty,
+            Model = string.Empty,
+            Enabled = true,
+            CliAgent = "claude",
+        });
+        Check("models.profiles.save persists a local-cli chat profile with cliAgent and empty model/baseUrl (core 0.30+)",
+            savedCli.Id.Length > 0
+                && savedCli.Transport == "local-cli"
+                && savedCli.CliAgent == "claude"
+                && savedCli.BaseUrl.Length == 0
+                && savedCli.Model.Length == 0,
+            $"id={savedCli.Id} transport={savedCli.Transport} cliAgent={savedCli.CliAgent} baseUrl='{savedCli.BaseUrl}' model='{savedCli.Model}'");
+
+        var listed = client.GetModelProfiles().Profiles;
+        Check("models.profiles.get returns saved byok and local-cli profiles with cliAgent",
+            listed.Any(item => item.Id == savedByok.Id && item.Transport == "byok")
+                && listed.Any(item => item.Id == savedCli.Id && item.Transport == "local-cli" && item.CliAgent == "claude"),
+            $"profiles={listed.Count}");
+
+        var convenience = client.SaveModelProfile(null, liveLocalCliLabel + " codex", "chat", "local-cli", string.Empty, string.Empty, cliAgent: "codex");
+        Check("SaveModelProfile convenience overload passes cliAgent",
+            convenience.CliAgent == "codex" && convenience.Transport == "local-cli",
+            $"id={convenience.Id} cliAgent={convenience.CliAgent}");
+
+        // Invalid combinations are rejected by the core.
+        var badLayout = TryCoreError(() => client.SaveModelProfile(new ModelProfile
+        {
+            Label = liveByokLabel + " bad",
+            Kind = "layout",
+            Transport = "byok",
+            BaseUrl = "https://api.example.com/v1",
+            Model = "gpt-4o-mini",
+        }));
+        var badCliAgent = TryCoreError(() => client.SaveModelProfile(new ModelProfile
+        {
+            Label = liveByokLabel + " bad2",
+            Kind = "chat",
+            Transport = "byok",
+            BaseUrl = "https://api.example.com/v1",
+            Model = "gpt-4o-mini",
+            CliAgent = "claude",
+        }));
+        Check("models.profiles.save rejects layout+byok and cliAgent on non-local-cli",
+            badLayout == "invalid_params" && badCliAgent == "invalid_params",
+            $"layout={badLayout} cliAgent={badCliAgent}");
+
+        foreach (var id in new[] { savedByok.Id, savedCli.Id, convenience.Id })
+        {
+            client.DeleteModelProfile(id);
+        }
+        var afterDelete = client.GetModelProfiles().Profiles;
+        Check("byok and local-cli probe profiles delete cleanly",
+            afterDelete.All(item => item.Id != savedByok.Id && item.Id != savedCli.Id && item.Id != convenience.Id),
+            $"remaining={afterDelete.Count}");
+    }
+    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+    {
+        Console.WriteLine($"  SKIP  BYOK/local-cli profile save checks (older core: {ex.Code}: {ex.Message})");
+    }
+    catch (NativeCoreException ex) when (ex.Code == "invalid_params" && ex.Message.Contains("transport must be", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.WriteLine($"  SKIP  BYOK/local-cli profile save checks (core still accepts openai/local-onnx only: {ex.Message})");
+    }
+    catch (NativeCoreException ex)
+    {
+        Check("BYOK/local-cli profile save checks are available", false, $"code={ex.Code} message={ex.Message}");
     }
 }
 

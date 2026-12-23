@@ -71,7 +71,7 @@ public static class OnboardingRules
             Id = "connect-model",
             Number = "01",
             Title = "连接模型",
-            Description = "登录 TokenDance 账户，或配置 OpenAI 兼容端点 / 本地 ONNX 嵌入包；密钥只保存在本机。",
+            Description = "登录 TokenDance 账户，或配置 BYOK（自填 API Key）或本地 CLI（Claude Code / Codex，仅 Windows 本机、按 Agent 订阅或 API 计费），也可安装本地 ONNX 嵌入包；密钥只保存在本机。",
             ActionLabel = "去连接模型",
             Target = "models",
         },
