@@ -6,7 +6,19 @@ on:
       - '**'
     tags:
       - 'v*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+      - 'deliverables/**'
+      - '参考资料/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+      - 'deliverables/**'
+      - '参考资料/**'
   workflow_dispatch:
 
 permissions:
@@ -18,6 +30,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # 保留期统一在这里调整：非 tag 的中间产物只留 7 天，tag 发布产物留 30 天。
+  ARTIFACT_RETENTION_DAYS: 7
+  RELEASE_ARTIFACT_RETENTION_DAYS: 30
 
 jobs:
   core:
@@ -110,10 +125,12 @@ jobs:
         with:
           name: sciark-core-windows
           path: core/target/x86_64-pc-windows-gnu/release/sciark_core.dll
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
 
   native-android:
     name: Android native libraries
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +149,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-android-native-
 
-      - name: Locate Android SDK and install NDK
+      - name: Locate Android SDK and NDK
         id: ndk
         shell: bash
         run: |
@@ -149,24 +166,54 @@ jobs:
             exit 1
           fi
 
-          NDK="$SDK/ndk/27.0.12077973"
-          if [ ! -d "$NDK" ]; then
+          # 优先使用 runner 预装/已安装的 NDK：先看 ANDROID_NDK_HOME，再按版本号排序取
+          # SDK 里已有的 NDK（不写死补丁号）；只有完全没有时才用 sdkmanager 安装 r27，
+          # 最后才回退到官方压缩包，避免镜像更换版本号时每次重复下载 ~1GB。
+          NDK=""
+          for candidate in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${NDK_HOME:-}"; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ] && [ -x "$candidate/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+              NDK="$candidate"
+              break
+            fi
+          done
+          if [ -z "$NDK" ] && [ -d "$SDK/ndk" ]; then
+            for candidate in $(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -rV); do
+              if [ -x "$candidate/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+                NDK="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$NDK" ]; then
             SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
             if [ ! -x "$SDKMANAGER" ]; then
               SDKMANAGER="$(find "$SDK" -path '*/bin/sdkmanager' -type f -print -quit 2>/dev/null || true)"
             fi
             if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
               yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
-              "$SDKMANAGER" --sdk_root="$SDK" "ndk;27.0.12077973" || true
+              "$SDKMANAGER" --sdk_root="$SDK" "ndk;27.0.12077973" >/dev/null || true
             fi
+            for candidate in $(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -rV); do
+              if [ -x "$candidate/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+                NDK="$candidate"
+                break
+              fi
+            done
           fi
-          if [ ! -d "$NDK" ]; then
-            echo "sdkmanager did not install NDK 27.0.12077973; downloading the official archive."
-            curl -L --fail --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/android-ndk-r27-linux.zip"               "https://dl.google.com/android/repository/android-ndk-r27-linux.zip"
+          if [ -z "$NDK" ]; then
+            echo "No usable NDK found after sdkmanager; downloading the official NDK r27 archive."
+            curl -L --fail --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/android-ndk-r27-linux.zip" "https://dl.google.com/android/repository/android-ndk-r27-linux.zip"
             unzip -q "$RUNNER_TEMP/android-ndk-r27-linux.zip" -d "$RUNNER_TEMP/ndk"
             mkdir -p "$SDK/ndk"
-            mv "$RUNNER_TEMP/ndk/android-ndk-r27" "$NDK"
+            NDK="$RUNNER_TEMP/ndk/android-ndk-r27"
+            mv "$NDK" "$SDK/ndk/r27-fallback" || true
+            NDK="$SDK/ndk/r27-fallback"
+            if [ ! -x "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+              echo "Downloaded NDK archive did not contain the expected toolchain." >&2
+              exit 1
+            fi
           fi
+          echo "Using NDK: $NDK ($("$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | head -1))"
           echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
 
@@ -196,10 +243,12 @@ jobs:
         with:
           name: sciark-android-jni
           path: android-jni
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
 
   windows:
     name: Windows build and probe
+    if: github.event_name != 'pull_request'
     needs: core
     runs-on: windows-latest
     steps:
@@ -271,10 +320,12 @@ jobs:
         with:
           name: sciark-windows-package
           path: release/SciArk-*-win-x64.zip
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
 
   android:
     name: Android tests and release APK
+    if: github.event_name != 'pull_request'
     needs: native-android
     runs-on: ubuntu-latest
     steps:
@@ -383,6 +434,7 @@ jobs:
         with:
           name: sciark-android-package
           path: release/SciArk-*-android.apk
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
 
   release:
@@ -426,6 +478,7 @@ jobs:
           path: |
             release/manifest.json
             release/CHECKSUMS.txt
+          retention-days: ${{ env.RELEASE_ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
 
       - name: Publish release assets
