@@ -1,4 +1,4 @@
-# sciark-core 0.30.0
+# sciark-core 0.30.1
 
 共享 Rust 内核：JSON 分发、SQLite 唯一写入者、C ABI / JNI。Supported clients: Windows WinUI 3 and Android Compose. The Linux/GTK client was removed in 0.22.0.
 

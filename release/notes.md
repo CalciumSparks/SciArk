@@ -1,13 +1,13 @@
-SciArk 0.30.0 — 可选模型连接：Local CLI 与 BYOK
+SciArk 0.30.1 — 模型 ID 支持拉取模型列表
 
-- 版本统一 0.30.0（core / Windows / Android，Android versionCode 18）。native-core contract 保持 1，无数据库迁移。
-- 三种模型连接方式并存，均无需强制 TokenDance 账号：
-  · TokenDance 账户（原有）：浏览器授权，从 TokenDance 余额扣费。
-  · BYOK（bring your own key）：填入 API Key、接口地址和模型，测试连接后直连模型服务商；费用由模型服务商收取，不消耗 TokenDance 额度。API Key 仅保存在本机凭据存储（Windows DPAPI / Android Keystore，按 profileId + origin 绑定），核心不接触密钥。
-  · Local CLI（仅 Windows 本机）：使用电脑上已安装并登录的 Agent（Claude Code `claude`、Codex `codex`）非交互运行 SciArk 的 AI 功能；无需 TokenDance 账号；Agent 订阅或 API 费用照常计费。不读取、不上传 Agent 登录令牌；工具禁用 / 只读沙箱、安全模式、不持久化会话，提示词只经标准输入传入，带超时、取消与输出上限。
-- 核心 `models.profiles.*`：传输新增 `byok` 与 `local-cli`（chat：openai/byok/local-cli；embedding/rerank：openai/byok/local-onnx；layout：local-onnx），新增可选 `cliAgent`（仅 `local-cli`，限定 claude|codex），local-cli 禁止 baseUrl/维度、model 可留空使用 Agent 默认；仍拒绝 apiKey 字段。
-- Windows：模型与隐私对话框新增传输选择、BYOK 接口地址/预设（OpenAI、DeepSeek、自定义）/模型/API Key 输入与「保存并测试连接」；本地 CLI 选择 Claude Code / Codex、显示本机安装与登录状态、可选模型覆盖与「测试本地 CLI 连接」；配置列表与 Copilot 按传输判定就绪；发送前确认框按传输显示目标主机或本机 Agent 与计费说明；`LocalCliRunner` 本地执行与解析 JSON/JSONL、末条消息文件。
-- Android：模型页新增 BYOK 配置（接口地址/模型/预设/API Key 保存与测试连接）与本地 CLI 配置同步（标注「仅 Windows 运行」，Android 不调用）；TokenDance OAuth 仅限 TokenDance 网关；Copilot 仅允许 TokenDance/BYOK 聊天配置。
-- 引导与文档：新手引导/使用指南/模型页说明三种连接方式与各自计费；`protocol/native-core-v1.md`、`docs/PRIVACY.md`、`docs/ARCHITECTURE.md`、README 同步。
-- 验证：Rust fmt/clippy/test 全通过（626 项，含 `local_cli_byok` 7 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 639/639（含假 CLI 进程、安全参数、解析器与 BYOK 路由离线测试）；Android JUnit 622 项与 release APK 构建通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。
-- 边界：本地 CLI 需要本机已安装并登录对应 Agent，未安装/未登录会如实报错；模型可用性由 Agent 决定；未配置签名时产物保持未签名。
+- 版本统一 0.30.1（core / Windows / Android，Android versionCode 19）。native-core contract 保持 1，无迁移。
+- TokenDance 网关与 BYOK 的模型 ID 输入框旁新增「拉取模型列表」：
+  · 客户端向 OpenAI 兼容 `GET {baseUrl}/models` 发送一次请求（沿用同一 HTTPS/回环地址策略、拒绝重定向、1 MiB 响应上限、20 秒超时、不发送提示词/正文/证据；仅 TokenDance 主机附带 X-App-URL 归因头，BYOK 不附带）。
+  · 解析 `data[].id`，同时容忍 `models[]`（对象或字符串）与顶层数组；去重、跳过空白/控制字符、单条 ≤200 字符、最多 500 个。
+  · 结果显示为可筛选的模型列表，由用户点选填入模型 ID，不静默覆盖手填值；空列表、未保存密钥、401/403、超时、非 JSON 等均如实显示原因。
+  · TokenDance 使用已保存的 TokenDance 网关密钥；BYOK 优先使用编辑器中新填写的 API Key（保存配置时可同时用本机凭据存储加密保存），否则使用该配置已保存的同源密钥。
+  · 本地 CLI（模型覆盖由 Agent 决定）与本地 ONNX（固定本地包）不显示该按钮。
+- Windows：`ModelGateway.ListModelsAsync` / `TryParseModelListJson` / `TryBuildModelListEndpoint`；模型与隐私对话框内嵌可筛选的模型选择面板，「使用所选模型」确认后才写入。
+- Android：`AiClient.listModels` 与 `ModelListRules`；编辑器新增「拉取模型列表」按钮、筛选框与可点选模型列表，BYOK 编辑器新增只写不显示的 API Key 草稿框（保存时同步写入 Android Keystore）。
+- 文档：README、`docs/ARCHITECTURE.md`、`docs/PRIVACY.md` 补充模型列表拉取的网络边界说明。
+- 验证：Rust fmt/clippy/test 全通过（626 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 665/665；Android JUnit 650 项通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。未配置签名时产物保持未签名。
