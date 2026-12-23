@@ -148,6 +148,109 @@ CREATE INDEX IF NOT EXISTS idx_review_decisions_project ON review_decisions(proj
 CREATE INDEX IF NOT EXISTS idx_discovery_reports_project_created ON discovery_reports(project_id, created_at);
 ",
     ),
+    (
+        "005_knowledge_archive",
+        "CREATE TABLE IF NOT EXISTS materials (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    paper_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    stored_path TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL DEFAULT '',
+    bytes INTEGER NOT NULL DEFAULT 0,
+    parser_version TEXT NOT NULL DEFAULT 'sciark-ingest@1',
+    status TEXT NOT NULL DEFAULT 'parsed',
+    error_code TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    page_count INTEGER NOT NULL DEFAULT 0,
+    char_count INTEGER NOT NULL DEFAULT 0,
+    ingested_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_materials_project_ingested ON materials(project_id, ingested_at DESC);
+CREATE INDEX IF NOT EXISTS idx_materials_project_paper ON materials(project_id, paper_id);
+CREATE TABLE IF NOT EXISTS material_texts (
+    material_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS material_snapshots (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    material_id TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL DEFAULT '',
+    parser_version TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    passage_count INTEGER NOT NULL,
+    passages_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_material_snapshots_project_material ON material_snapshots(project_id, material_id, captured_at DESC);
+CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'note',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    folder TEXT NOT NULL DEFAULT '',
+    paper_id TEXT NOT NULL DEFAULT '',
+    evidence_card_id TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL DEFAULT '',
+    stored_path TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL DEFAULT '',
+    bytes INTEGER NOT NULL DEFAULT 0,
+    mime TEXT NOT NULL DEFAULT '',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_project_updated ON notes(project_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS note_links (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(note_id, target_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_note_links_project_target ON note_links(project_id, target_type, target_id);
+CREATE TABLE IF NOT EXISTS glossary_terms (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    term TEXT NOT NULL,
+    normalized_term TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    aliases_json TEXT NOT NULL DEFAULT '[]',
+    source_paper_id TEXT NOT NULL DEFAULT '',
+    source_passage_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(project_id, normalized_term)
+);
+CREATE TABLE IF NOT EXISTS explain_history (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    paper_id TEXT NOT NULL DEFAULT '',
+    passage_id TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL DEFAULT '',
+    sentence TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'sentence',
+    context TEXT NOT NULL DEFAULT '',
+    background TEXT NOT NULL DEFAULT '',
+    answer TEXT NOT NULL,
+    model_id TEXT NOT NULL DEFAULT '',
+    verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_explain_history_project_created ON explain_history(project_id, created_at DESC);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

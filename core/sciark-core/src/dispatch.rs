@@ -15,6 +15,7 @@ use crate::annotations::{
     self, AnnotationsParams, AnnotationsResult, DeleteAnnotationParams, DeleteAnnotationResult,
     SaveAnnotationParams,
 };
+use crate::archive;
 use crate::bibtex::{self, BibtexParams, BibtexResult};
 use crate::campus;
 use crate::citations::{
@@ -28,6 +29,7 @@ use crate::error::{CoreError, ErrorCode};
 use crate::evidence;
 use crate::fulltext;
 use crate::index::{merge_with_database, projects_from_index};
+use crate::ingest;
 use crate::jobs::{
     self, ClearJobsParams, ClearJobsResult, CreateJobParams, GetJobParams, JobEnvelope,
     ListJobsParams, ListJobsResult, ReconcileInterruptedParams, ReconcileInterruptedResult,
@@ -1573,6 +1575,242 @@ impl Core {
                 let result = longform::progress(&conn, input)?;
                 to_value(&result, "longform progress")
             }
+            "materials.capabilities" => Ok(ingest::capabilities()),
+            "materials.import" => {
+                let input: ingest::ImportMaterialParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid materials.import params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let project_dir = self.project_directory_for(&conn, &input.project_id)?;
+                let result =
+                    ingest::import_material(&conn, &self.paths.data_dir, &project_dir, input)?;
+                Ok(result)
+            }
+            "materials.list" => {
+                let input: ingest::ListMaterialsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid materials.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                ingest::list_materials(&conn, input)
+            }
+            "materials.get" => {
+                let input: ingest::MaterialIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid materials.get params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                ingest::get_material(&conn, input)
+            }
+            "materials.read" => {
+                let input: ingest::MaterialIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid materials.read params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                ingest::read_material(&conn, input)
+            }
+            "materials.delete" => {
+                let input: ingest::MaterialIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid materials.delete params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let project_dir = self.project_directory_for(&conn, &input.project_id)?;
+                ingest::delete_material(&conn, &self.paths.data_dir, &project_dir, input)
+            }
+            "materials.snapshots" => {
+                let input: ingest::SnapshotsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid materials.snapshots params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                ingest::list_snapshots(&conn, input)
+            }
+            "materials.snapshot" => {
+                let input: ingest::SnapshotParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid materials.snapshot params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                ingest::capture_snapshot(&conn, input)
+            }
+            "materials.diff" => {
+                let input: ingest::DiffParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid materials.diff params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                ingest::diff_snapshots(&conn, input)
+            }
+            "evidence.summary" => {
+                let input: evidence::SummaryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid evidence.summary params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::summary(&conn, input)
+            }
+            "evidence.revalidateAll" => {
+                let input: evidence::SummaryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid evidence.revalidateAll params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::revalidate_all(&conn, input)
+            }
+            "evidence.diff" => {
+                let input: evidence::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid evidence.diff params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                evidence::diff(&conn, input)
+            }
+            "notes.create" => {
+                let input: archive::CreateNoteParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.create params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let project_dir = self.project_directory_for(&conn, &input.project_id)?;
+                archive::create_note(&conn, &project_dir, input)
+            }
+            "notes.update" => {
+                let input: archive::UpdateNoteParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.update params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::update_note(&conn, input)
+            }
+            "notes.delete" => {
+                let input: archive::NoteIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.delete params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let project_dir = self.project_directory_for(&conn, &input.project_id)?;
+                archive::delete_note(&conn, &self.paths.data_dir, &project_dir, input)
+            }
+            "notes.get" => {
+                let input: archive::NoteIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.get params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::get_note(&conn, input)
+            }
+            "notes.list" => {
+                let input: archive::ListNotesParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::list_notes(&conn, input)
+            }
+            "notes.folders" => {
+                let input: archive::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.folders params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::note_folders(&conn, input)
+            }
+            "notes.link" => {
+                let input: archive::NoteLinkParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.link params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::link_note(&conn, input)
+            }
+            "notes.unlink" => {
+                let input: archive::NoteLinkParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid notes.unlink params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::unlink_note(&conn, input)
+            }
+            "glossary.add" => {
+                let input: archive::AddGlossaryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid glossary.add params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::add_glossary_term(&conn, input)
+            }
+            "glossary.list" => {
+                let input: archive::ListGlossaryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid glossary.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::list_glossary(&conn, input)
+            }
+            "glossary.delete" => {
+                let input: archive::NoteIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid glossary.delete params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::delete_glossary_term(&conn, input)
+            }
+            "explain.record" => {
+                let input: archive::RecordExplainParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid explain.record params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::record_explain(&conn, input)
+            }
+            "explain.history" => {
+                let input: archive::ExplainHistoryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid explain.history params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::explain_history(&conn, input)
+            }
+            "explain.get" => {
+                let input: archive::NoteIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid explain.get params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                archive::get_explain(&conn, input)
+            }
             "lan.identity" => {
                 let conn = self.open_store_with_index()?;
                 let result = lan::identity(&conn)?;
@@ -1798,6 +2036,24 @@ impl Core {
         self.store.ensure_schema(&conn)?;
         workspace::ensure_schema(&self.paths.data_dir, &conn)?;
         Ok(conn)
+    }
+
+    /// Resolve the project row and its workspace directory for file-storing calls.
+    fn project_directory_for(
+        &self,
+        conn: &rusqlite::Connection,
+        project_id: &str,
+    ) -> Result<PathBuf, CoreError> {
+        let project_id = project_id.trim();
+        if project_id.is_empty() {
+            return Err(CoreError::invalid_params("params.projectId is required"));
+        }
+        let project = self.store.get_project(conn, project_id)?.ok_or_else(|| {
+            CoreError::not_found(format!(
+                "project not found in the native database: {project_id}"
+            ))
+        })?;
+        self.project_directory(&project)
     }
 
     /// The folder that owns one project's files (annotated exports live in

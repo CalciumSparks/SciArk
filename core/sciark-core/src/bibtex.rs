@@ -348,7 +348,7 @@ fn first_author_surname(paper: &PaperRecord) -> String {
     }
 }
 
-fn citation_base(paper: &PaperRecord) -> String {
+pub(crate) fn citation_base(paper: &PaperRecord) -> String {
     let year = paper
         .year
         .map(|year| year.to_string())

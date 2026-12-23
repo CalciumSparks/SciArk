@@ -1284,7 +1284,7 @@ fn store_pdf_attachment(
     result
 }
 
-fn find_duplicate_paper(
+pub(crate) fn find_duplicate_paper(
     conn: &Connection,
     project_id: &str,
     doi: Option<&str>,
@@ -1321,7 +1321,7 @@ fn find_duplicate_paper(
     Ok(title_match)
 }
 
-fn insert_pdf_paper(
+pub(crate) fn insert_pdf_paper(
     conn: &Connection,
     input: &ValidatedPdfImport,
     stored_path: &str,
@@ -1456,6 +1456,84 @@ pub fn ensure_papers_schema(conn: &Connection) -> Result<(), CoreError> {
     )
     .map_err(|err| CoreError::storage(format!("cannot index papers: {err}")))?;
     Ok(())
+}
+
+/// Insert one normalized paper record without duplicate checking and return its new id.
+///
+/// Shared by the archive/ingest module: callers resolve duplicates first, then insert
+/// with the same schema-tolerant column mapping [`import_records`] uses.
+pub(crate) fn insert_import_paper(
+    conn: &Connection,
+    project_id: &str,
+    record: &PaperRecord,
+) -> Result<String, CoreError> {
+    ensure_papers_schema(conn)?;
+    let columns = table_columns(conn, "papers")?;
+    let has = |name: &str| columns.iter().any(|column| column == name);
+    let authors_json = serde_json::to_string(&record.authors)
+        .map_err(|err| CoreError::internal(format!("cannot encode authors: {err}")))?;
+    let now = now_iso8601();
+    let paper_id = uuid::Uuid::new_v4().to_string();
+    let mut names: Vec<&str> = vec!["id", "project_id", "title"];
+    let mut values: Vec<SqlValue> = vec![
+        SqlValue::Text(paper_id.clone()),
+        SqlValue::Text(project_id.to_string()),
+        SqlValue::Text(record.title.clone()),
+    ];
+    let mut push = |name: &'static str, value: SqlValue| {
+        if has(name) {
+            names.push(name);
+            values.push(value);
+        }
+    };
+    push("authors_json", SqlValue::Text(authors_json.clone()));
+    push("authors", SqlValue::Text(authors_json));
+    push(
+        "year",
+        record.year.map(SqlValue::Integer).unwrap_or(SqlValue::Null),
+    );
+    push("venue", SqlValue::Text(record.venue.clone()));
+    push(
+        "doi",
+        record
+            .doi
+            .clone()
+            .map(SqlValue::Text)
+            .unwrap_or(SqlValue::Null),
+    );
+    push("abstract", SqlValue::Text(record.abstract_text.clone()));
+    push(
+        "url",
+        record
+            .url
+            .clone()
+            .map(SqlValue::Text)
+            .unwrap_or(SqlValue::Null),
+    );
+    push(
+        "source",
+        SqlValue::Text(
+            record
+                .source
+                .clone()
+                .unwrap_or_else(|| "manual".to_string()),
+        ),
+    );
+    push("created_at", SqlValue::Text(now.clone()));
+    push("added_at", SqlValue::Text(now.clone()));
+    push("updated_at", SqlValue::Text(now));
+
+    let placeholders = (1..=names.len())
+        .map(|index| format!("?{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "INSERT INTO papers ({}) VALUES ({placeholders})",
+        names.join(", ")
+    );
+    conn.execute(&sql, params_from_iter(values.iter()))
+        .map_err(|err| CoreError::storage(format!("cannot insert paper: {err}")))?;
+    Ok(paper_id)
 }
 
 /// Import contract records into one project.

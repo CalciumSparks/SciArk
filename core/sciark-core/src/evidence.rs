@@ -23,7 +23,7 @@ pub const MAX_MODEL_ID_CHARS: usize = 120;
 pub const MAX_VECTOR_DIM: usize = 2048;
 const RRF_K: f64 = 60.0;
 
-fn sha256_hex(text: &str) -> String {
+pub(crate) fn sha256_hex(text: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(text.as_bytes());
     format!("{:x}", hasher.finalize())
@@ -213,6 +213,60 @@ fn source_chunks(text: &str, section: &str) -> Vec<Chunk> {
         .collect()
 }
 
+/// Deterministic chunks for one material text, shared by `sync_passages` and the
+/// ingest snapshots so diff/evidence hashes agree. Returns `(page, text, hash)`.
+///
+/// Text containing form-feed page separators is chunked per page (1-based page
+/// numbers); otherwise the whole text is chunked and `page` is `None`.
+pub(crate) fn material_chunks(text: &str) -> Vec<(Option<i64>, String, String)> {
+    let mut out = Vec::new();
+    if text.contains('\u{000C}') {
+        for (page_index, page_text) in text.split('\u{000C}').enumerate() {
+            if page_text.trim().is_empty() {
+                continue;
+            }
+            for chunk in chunk_blocks(page_text) {
+                let hash = sha256_hex(&chunk);
+                out.push((Some(page_index as i64 + 1), chunk, hash));
+            }
+        }
+    } else {
+        for chunk in chunk_blocks(text) {
+            let hash = sha256_hex(&chunk);
+            out.push((None, chunk, hash));
+        }
+    }
+    out
+}
+
+fn material_chunk_list(text: &str) -> Vec<Chunk> {
+    let has_pages = text.contains('\u{000C}');
+    let mut chunks = Vec::new();
+    if has_pages {
+        let mut part_by_page: HashMap<i64, i64> = HashMap::new();
+        for (page, text, hash) in material_chunks(text) {
+            let page = page.unwrap_or(1);
+            let part = part_by_page.entry(page).or_insert(0);
+            let locator = json!({ "source": "material", "page": page, "part": *part });
+            *part += 1;
+            chunks.push(Chunk {
+                locator,
+                text,
+                hash,
+            });
+        }
+    } else {
+        for (index, (_, text, hash)) in material_chunks(text).into_iter().enumerate() {
+            chunks.push(Chunk {
+                locator: json!({ "source": "material", "part": index }),
+                text,
+                hash,
+            });
+        }
+    }
+    chunks
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult {
@@ -295,6 +349,35 @@ pub fn sync_passages(conn: &Connection, project_id: &str) -> Result<SyncResult, 
             }
         }
     }
+    let mut material_sources: Vec<(String, String, String)> = Vec::new();
+    if table_exists(conn, "materials")? && table_exists(conn, "material_texts")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT m.id, COALESCE(m.paper_id, ''), COALESCE(t.text, '')
+                 FROM materials m JOIN material_texts t ON t.material_id = m.id
+                 WHERE m.project_id=?1 AND m.status='parsed'
+                   AND m.kind IN ('pdf','docx','md','txt') AND length(COALESCE(t.text,''))>0
+                 ORDER BY m.id ASC",
+            )
+            .map_err(|err| CoreError::storage(format!("cannot read materials for index: {err}")))?;
+        let rows = stmt
+            .query_map([project_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|err| CoreError::storage(format!("cannot read materials for index: {err}")))?;
+        for row in rows {
+            let (material_id, paper_id, text) = row.map_err(|err| {
+                CoreError::storage(format!("cannot read material for index: {err}"))
+            })?;
+            if !text.trim().is_empty() {
+                material_sources.push((material_id, paper_id, text));
+            }
+        }
+    }
 
     let mut desired: Vec<(String, String, String, i64, Value, String, String)> = Vec::new();
     let mut active_sources: HashSet<(String, String)> = HashSet::new();
@@ -305,6 +388,20 @@ pub fn sync_passages(conn: &Connection, project_id: &str) -> Result<SyncResult, 
             desired.push((
                 source_type.clone(),
                 source_id.clone(),
+                paper_id.clone(),
+                ordinal as i64,
+                chunk.locator,
+                chunk.text,
+                chunk.hash,
+            ));
+        }
+    }
+    for (material_id, paper_id, text) in &material_sources {
+        active_sources.insert(("material".to_string(), material_id.clone()));
+        for (ordinal, chunk) in material_chunk_list(text).into_iter().enumerate() {
+            desired.push((
+                "material".to_string(),
+                material_id.clone(),
                 paper_id.clone(),
                 ordinal as i64,
                 chunk.locator,
@@ -939,6 +1036,106 @@ pub struct EvidenceCard {
     pub locator: Option<Value>,
     pub created_at: String,
     pub updated_at: String,
+    /// Additive 0.25: bibliographic context resolved from `papers`.
+    pub paper_title: String,
+    pub paper_authors: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper_year: Option<i64>,
+    pub citation_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
+    pub linked_note_ids: Vec<String>,
+}
+
+/// Fill the additive 0.25 fields on a card. Tolerant of databases that lack
+/// `papers`/`notes`/`note_links` tables or columns: defaults are returned instead.
+fn enrich_card(conn: &Connection, card: &mut EvidenceCard) -> Result<(), CoreError> {
+    card.paper_title = String::new();
+    card.paper_authors = Vec::new();
+    card.paper_year = None;
+    card.citation_key = String::new();
+    card.page = card
+        .locator
+        .as_ref()
+        .and_then(|locator| locator.get("page"))
+        .and_then(Value::as_i64);
+    card.linked_note_ids = Vec::new();
+    if !card.paper_id.is_empty()
+        && table_exists(conn, "papers")?
+        && column_exists(conn, "papers", "title")?
+    {
+        let has_authors_json = column_exists(conn, "papers", "authors_json")?;
+        let has_authors = column_exists(conn, "papers", "authors")?;
+        let authors_expr = match (has_authors_json, has_authors) {
+            (true, true) => {
+                "COALESCE(NULLIF(NULLIF(authors_json, ''), '[]'), NULLIF(authors, ''), '[]')"
+            }
+            (true, false) => "COALESCE(authors_json, '[]')",
+            (false, true) => "COALESCE(authors, '[]')",
+            (false, false) => "'[]'",
+        };
+        let year_expr = if column_exists(conn, "papers", "year")? {
+            "year"
+        } else {
+            "NULL"
+        };
+        let sql = format!(
+            "SELECT COALESCE(title, ''), {authors_expr}, {year_expr} FROM papers WHERE id=?1 AND project_id=?2"
+        );
+        let row: Option<(String, String, Option<i64>)> = conn
+            .query_row(&sql, params![card.paper_id, card.project_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()
+            .map_err(|err| CoreError::storage(format!("cannot read card paper: {err}")))?;
+        if let Some((title, raw_authors, year)) = row {
+            let authors: Vec<String> = serde_json::from_str::<Vec<String>>(&raw_authors)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|author| !author.trim().is_empty())
+                .collect();
+            let record = crate::bibtex::PaperRecord {
+                id: card.paper_id.clone(),
+                title: title.clone(),
+                authors: authors.clone(),
+                year,
+                venue: String::new(),
+                doi: None,
+                url: None,
+                abstract_text: String::new(),
+                metadata: Value::Null,
+            };
+            card.citation_key = crate::bibtex::citation_base(&record);
+            card.paper_title = title;
+            card.paper_authors = authors;
+            card.paper_year = year;
+        }
+    }
+    if table_exists(conn, "note_links")? && table_exists(conn, "notes")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT l.note_id FROM note_links l JOIN notes n ON n.id=l.note_id
+                 WHERE l.project_id=?1 AND l.target_type='evidence' AND l.target_id=?2
+                   AND n.project_id=?1 ORDER BY l.note_id ASC",
+            )
+            .map_err(|err| CoreError::storage(format!("cannot read note links: {err}")))?;
+        let rows = stmt
+            .query_map(params![card.project_id, card.id], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(|err| CoreError::storage(format!("cannot read note links: {err}")))?;
+        card.linked_note_ids = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| CoreError::storage(format!("cannot read note link row: {err}")))?;
+    }
+    Ok(())
+}
+
+fn enrich_cards(conn: &Connection, cards: &mut [EvidenceCard]) -> Result<(), CoreError> {
+    for card in cards.iter_mut() {
+        enrich_card(conn, card)?;
+    }
+    Ok(())
 }
 
 fn normalize_tags(tags: Option<Vec<String>>) -> Result<Vec<String>, CoreError> {
@@ -983,6 +1180,12 @@ fn card_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EvidenceCard> {
         locator: locator_json.and_then(|text| serde_json::from_str(&text).ok()),
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
+        paper_title: String::new(),
+        paper_authors: Vec::new(),
+        paper_year: None,
+        citation_key: String::new(),
+        page: None,
+        linked_note_ids: Vec::new(),
     })
 }
 
@@ -993,13 +1196,18 @@ fn load_card(
     project_id: &str,
     id: &str,
 ) -> Result<Option<EvidenceCard>, CoreError> {
-    conn.query_row(
-        &format!("{SELECT_CARD} WHERE e.project_id=?1 AND e.id=?2"),
-        params![project_id, id],
-        card_from_row,
-    )
-    .optional()
-    .map_err(|err| CoreError::storage(format!("cannot read evidence card: {err}")))
+    let mut card = conn
+        .query_row(
+            &format!("{SELECT_CARD} WHERE e.project_id=?1 AND e.id=?2"),
+            params![project_id, id],
+            card_from_row,
+        )
+        .optional()
+        .map_err(|err| CoreError::storage(format!("cannot read evidence card: {err}")))?;
+    if let Some(card) = card.as_mut() {
+        enrich_card(conn, card)?;
+    }
+    Ok(card)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1110,9 +1318,10 @@ pub fn list_evidence(conn: &Connection, params: ListEvidenceParams) -> Result<Va
     let rows = stmt
         .query_map(params![project_id, paper_id, status, limit], card_from_row)
         .map_err(|err| CoreError::storage(format!("cannot query evidence: {err}")))?;
-    let cards: Vec<EvidenceCard> = rows
+    let mut cards: Vec<EvidenceCard> = rows
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| CoreError::storage(format!("cannot read evidence row: {err}")))?;
+    enrich_cards(conn, &mut cards)?;
     Ok(json!({ "cards": cards }))
 }
 
@@ -1130,8 +1339,11 @@ pub fn cards_for_project(
     let rows = stmt
         .query_map(params![project_id], card_from_row)
         .map_err(|err| CoreError::storage(format!("cannot query evidence: {err}")))?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|err| CoreError::storage(format!("cannot read evidence row: {err}")))
+    let mut cards: Vec<EvidenceCard> = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| CoreError::storage(format!("cannot read evidence row: {err}")))?;
+    enrich_cards(conn, &mut cards)?;
+    Ok(cards)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1506,4 +1718,222 @@ pub fn decide_claim(conn: &Connection, params: DecideClaimParams) -> Result<Clai
     link.status = status.to_string();
     link.updated_at = now;
     Ok(link)
+}
+
+/// `evidence.summary` params.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryParams {
+    pub project_id: String,
+}
+
+/// Project-level evidence ledger counters (0.25).
+pub fn summary(conn: &Connection, params: SummaryParams) -> Result<Value, CoreError> {
+    let project_id = drafts::validate_project_id(&params.project_id)?;
+    let cards = cards_for_project(conn, &project_id)?;
+    let total = cards.len() as i64;
+    let mut active = 0i64;
+    let mut stale = 0i64;
+    let mut by_status: HashMap<String, i64> = HashMap::new();
+    let mut by_source: HashMap<String, i64> = HashMap::new();
+    let mut by_paper: HashMap<String, (String, i64, i64, i64)> = HashMap::new();
+    for card in &cards {
+        match card.status.as_str() {
+            "active" => active += 1,
+            "stale" => stale += 1,
+            _ => {}
+        }
+        *by_status.entry(card.status.clone()).or_insert(0) += 1;
+        let source_type = card
+            .source_type
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        *by_source.entry(source_type).or_insert(0) += 1;
+        let entry = by_paper
+            .entry(card.paper_id.clone())
+            .or_insert((String::new(), 0, 0, 0));
+        if entry.0.is_empty() {
+            entry.0 = card.paper_title.clone();
+        }
+        entry.1 += 1;
+        if card.status == "active" {
+            entry.2 += 1;
+        }
+        if card.status == "stale" {
+            entry.3 += 1;
+        }
+    }
+    let mut statuses: Vec<String> = by_status.keys().cloned().collect();
+    statuses.sort();
+    let by_status_json: Vec<Value> = statuses
+        .into_iter()
+        .map(|status| {
+            let count = by_status.get(&status).copied().unwrap_or(0);
+            json!({ "status": status, "count": count })
+        })
+        .collect();
+    let mut source_types: Vec<String> = by_source.keys().cloned().collect();
+    source_types.sort();
+    let by_source_json: Vec<Value> = source_types
+        .into_iter()
+        .map(|source_type| {
+            let count = by_source.get(&source_type).copied().unwrap_or(0);
+            json!({ "sourceType": source_type, "count": count })
+        })
+        .collect();
+    let mut paper_ids: Vec<String> = by_paper.keys().cloned().collect();
+    paper_ids.sort();
+    let by_paper_json: Vec<Value> = paper_ids
+        .into_iter()
+        .map(|paper_id| {
+            let (title, paper_total, paper_active, paper_stale) =
+                by_paper.get(&paper_id).cloned().unwrap_or_default();
+            json!({
+                "paperId": paper_id,
+                "paperTitle": title,
+                "total": paper_total,
+                "active": paper_active,
+                "stale": paper_stale,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "schema": "sciark-evidence@1",
+        "total": total,
+        "active": active,
+        "stale": stale,
+        "byStatus": by_status_json,
+        "bySourceType": by_source_json,
+        "byPaper": by_paper_json,
+    }))
+}
+
+/// `evidence.revalidateAll`: re-check every card in the project against its passage.
+pub fn revalidate_all(conn: &Connection, params: SummaryParams) -> Result<Value, CoreError> {
+    let project_id = drafts::validate_project_id(&params.project_id)?;
+    let cards = cards_for_project(conn, &project_id)?;
+    let now = now_iso8601();
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|err| CoreError::storage(format!("cannot begin evidence revalidation: {err}")))?;
+    let mut items = Vec::with_capacity(cards.len());
+    let mut active = 0i64;
+    let mut stale = 0i64;
+    for card in &cards {
+        let passage_text: Option<String> = tx
+            .query_row(
+                "SELECT text FROM passages WHERE id=?1",
+                [&card.passage_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|err| CoreError::storage(format!("cannot read evidence passage: {err}")))?;
+        let passage_exists = passage_text.is_some();
+        let quote_found = passage_text
+            .as_deref()
+            .map(|text| text.contains(&card.quote))
+            .unwrap_or(false);
+        let after_status = if quote_found { "active" } else { "stale" };
+        let reason = if quote_found {
+            "quote_still_matches"
+        } else if passage_exists {
+            "quote_not_found"
+        } else {
+            "passage_missing"
+        };
+        tx.execute(
+            "UPDATE evidence_cards SET status=?2, updated_at=?3 WHERE project_id=?1 AND id=?4",
+            params![project_id, after_status, now, card.id],
+        )
+        .map_err(|err| CoreError::storage(format!("cannot revalidate evidence card: {err}")))?;
+        if after_status == "active" {
+            active += 1;
+        } else {
+            stale += 1;
+        }
+        items.push(json!({
+            "id": card.id,
+            "paperId": card.paper_id,
+            "beforeStatus": card.status,
+            "afterStatus": after_status,
+            "reason": reason,
+        }));
+    }
+    tx.commit()
+        .map_err(|err| CoreError::storage(format!("cannot commit evidence revalidation: {err}")))?;
+    Ok(json!({
+        "revalidated": items.len() as i64,
+        "active": active,
+        "stale": stale,
+        "items": items,
+    }))
+}
+
+/// `evidence.diff`: explain whether a card's quote still appears in its passage.
+pub fn diff(conn: &Connection, params: IdParams) -> Result<Value, CoreError> {
+    let project_id = drafts::validate_project_id(&params.project_id)?;
+    let Some(card) = load_card(conn, &project_id, params.id.trim())? else {
+        return Err(CoreError::not_found("evidence card not found"));
+    };
+    let passage: Option<(String, String)> = conn
+        .query_row(
+            "SELECT text, text_hash FROM passages WHERE id=?1 AND project_id=?2",
+            params![card.passage_id, project_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|err| CoreError::storage(format!("cannot read evidence passage: {err}")))?;
+    let (passage_exists, quote_found, current_passage_hash, current_snippet) = match passage {
+        Some((text, hash)) => {
+            let found = text.contains(&card.quote);
+            let snippet: String = text.chars().take(200).collect();
+            (true, found, Some(hash), Some(snippet))
+        }
+        None => (false, false, None, None),
+    };
+    let (reason, message) = if !passage_exists {
+        (
+            "passage_missing",
+            "the passage this quote was anchored to no longer exists; re-extract or re-link the card",
+        )
+    } else if quote_found {
+        if card.status == "active" {
+            (
+                "exact_match",
+                "quote still appears verbatim in the current passage",
+            )
+        } else {
+            (
+                "exact_match",
+                "quote matches the current passage again; the card is marked stale and can be revalidated",
+            )
+        }
+    } else if card.status == "active" {
+        (
+            "quote_mismatch",
+            "card is marked active but the quote no longer appears in the current passage; revalidate or re-extract",
+        )
+    } else {
+        (
+            "passage_changed",
+            "quote no longer appears in the current passage; re-extract or revalidate",
+        )
+    };
+    let mut explanation = json!({
+        "status": card.status,
+        "reason": reason,
+        "quoteFound": quote_found,
+        "passageExists": passage_exists,
+        "beforeQuoteHash": card.quote_hash,
+        "message": message,
+    });
+    if let (Some(object), Some(hash)) = (explanation.as_object_mut(), current_passage_hash) {
+        object.insert("currentPassageHash".to_string(), json!(hash));
+    }
+    if let (Some(object), Some(snippet)) = (explanation.as_object_mut(), current_snippet) {
+        object.insert("currentSnippet".to_string(), json!(snippet));
+    }
+    Ok(json!({ "card": card, "explanation": explanation }))
 }

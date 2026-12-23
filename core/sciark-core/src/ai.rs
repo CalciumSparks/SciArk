@@ -48,7 +48,7 @@ pub fn tasks() -> Vec<AiTaskInfo> {
         AiTaskInfo {
             id: "copilot.explain",
             version: "1",
-            description: "围绕选中的论文原句与少量上下文，按读者背景生成三档精讲（通俗易懂 / 专业解读 / 深入探究）；不发送整篇论文。",
+            description: "围绕选中的论文原句，或公式/术语/图表/表格引用与少量上下文，按读者背景生成三档精讲（通俗易懂 / 专业解读 / 深入探究）；不发送整篇论文。",
             temperature: 0.3,
             max_tokens: 2000,
             output: "text",
@@ -432,10 +432,31 @@ fn prepare_explain(inputs: &Value) -> Result<Value, CoreError> {
         research_question: String,
         #[serde(default)]
         evidence: Vec<EvidenceInput>,
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
+        reference_note: String,
     }
     let parsed: ExplainInputs = serde_json::from_value(inputs.clone()).map_err(|err| {
         CoreError::invalid_params(format!("invalid copilot.explain inputs: {err}"))
     })?;
+    let kind = parsed.kind.trim().to_string();
+    let kind = if kind.is_empty() {
+        "sentence".to_string()
+    } else {
+        kind
+    };
+    if !["sentence", "term", "formula", "figure", "table"].contains(&kind.as_str()) {
+        return Err(CoreError::invalid_params(
+            "inputs.kind must be sentence, term, formula, figure, table",
+        ));
+    }
+    let reference_note = parsed.reference_note.trim();
+    if reference_note.chars().count() > 300 {
+        return Err(CoreError::invalid_params(
+            "inputs.referenceNote must be at most 300 characters",
+        ));
+    }
     let sentence = parsed.sentence.trim();
     let sentence_chars = sentence.chars().count();
     if !(4..=1200).contains(&sentence_chars) {
@@ -494,8 +515,27 @@ fn prepare_explain(inputs: &Value) -> Result<Value, CoreError> {
     } else {
         evidence.text.clone()
     };
+    let kind_label = match kind.as_str() {
+        "term" => "术语",
+        "formula" => "公式",
+        "figure" => "图表引用",
+        "table" => "表格",
+        _ => "原句",
+    };
+    let reference_text = if reference_note.is_empty() {
+        "（未提供引用备注）"
+    } else {
+        reference_note
+    };
+    let extra = if kind != "sentence" || !reference_note.is_empty() {
+        format!(
+            "本次精讲对象：{kind_label}\n引用备注：{reference_text}\n若提供了公式/术语/图表/表格引用备注，请结合备注解释符号、图表含义与适用条件，不编造文中没有的信息。\n\n"
+        )
+    } else {
+        String::new()
+    };
     let user = format!(
-        "读者背景：{background_text}\n研究问题：{question_text}\n\n<sentence>\n{sentence}\n</sentence>\n\n<context>\n{context_text}\n</context>\n\n<evidence>\n{evidence_text}\n</evidence>\n\n请围绕 <sentence> 输出三档精讲。"
+        "{extra}读者背景：{background_text}\n研究问题：{question_text}\n\n<sentence>\n{sentence}\n</sentence>\n\n<context>\n{context_text}\n</context>\n\n<evidence>\n{evidence_text}\n</evidence>\n\n请围绕 <sentence> 输出三档精讲。"
     );
     let total_chars = system.chars().count() + user.chars().count();
     Ok(json!({
@@ -518,6 +558,8 @@ fn prepare_explain(inputs: &Value) -> Result<Value, CoreError> {
             "sentenceChars": sentence_chars,
             "contextChars": context.chars().count(),
             "backgroundChars": background.chars().count(),
+            "kind": kind,
+            "referenceNoteChars": reference_note.chars().count(),
         }
     }))
 }

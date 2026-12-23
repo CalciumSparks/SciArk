@@ -1167,6 +1167,7 @@ name = "sciark-core"
 version = "0.24.0"
 dependencies = [
  "chrono",
+ "flate2",
  "lopdf",
  "reqwest",
  "rusqlite",
