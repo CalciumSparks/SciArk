@@ -652,6 +652,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="SciArk · Windows 桌面端 · 数据保存在本机"
                                    Style="{StaticResource CaptionTextStyle}" />
@@ -670,7 +671,18 @@
                                            VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <TextBlock Grid.Column="2"
+                        <!-- Phase 6 (0.29.0): explicit legacy/compatibility entry only. -->
+                        <Button x:Name="LegacyWorkspaceButton"
+                                Grid.Column="2"
+                                Style="{StaticResource GhostButtonStyle}"
+                                VerticalAlignment="Center"
+                                Click="OnOpenLegacyWorkspaceClick"
+                                ToolTipService.ToolTip="旧版工作区（兼容）：打开最近课题的 v1 兼容模块">
+                            <TextBlock Text="旧版工作区（兼容）"
+                                       Foreground="{StaticResource InkFaintBrush}"
+                                       VerticalAlignment="Center" />
+                        </Button>
+                        <TextBlock Grid.Column="3"
                                    x:Name="ContractText"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center"

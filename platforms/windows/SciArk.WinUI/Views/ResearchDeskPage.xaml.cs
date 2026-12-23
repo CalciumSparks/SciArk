@@ -96,12 +96,15 @@ public sealed partial class ResearchDeskPage : Page
         _navButtons["review"] = NavReviewButton;
         RegisterAccelerators();
         RenderTaskSuggestions();
+        Loaded += OnDeskLoaded;
         Unloaded += (_, _) => _autosaveTimer?.Stop();
     }
 
     /// <summary>
     /// Keyboard shortcuts: Ctrl+1..6 follow the research route, Ctrl+Shift+C toggles the copilot,
-    /// Ctrl+K focuses the desk task entry and Escape stops an in-flight model stream.
+    /// Ctrl+K focuses the desk task entry, Escape stops an in-flight model stream, F1 /
+    /// Ctrl+Shift+H toggles the first-run guide, Ctrl+Shift+M opens models &amp; privacy and
+    /// Ctrl+Shift+R refreshes the current tab.
     /// </summary>
     private void RegisterAccelerators()
     {
@@ -116,9 +119,12 @@ public sealed partial class ResearchDeskPage : Page
             (Windows.System.VirtualKey.C, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => OnCopilotToggleClick(this, new RoutedEventArgs())),
             (Windows.System.VirtualKey.K, Windows.System.VirtualKeyModifiers.Control, () =>
             {
-                _ = NavigateFromShortcutAsync("desk");
-                DeskTaskBox.Focus(FocusState.Programmatic);
+                _ = NavigateFromShortcutAsync("desk", focusPrimary: true);
             }),
+            (Windows.System.VirtualKey.F1, Windows.System.VirtualKeyModifiers.None, () => _ = ToggleOnboardingAsync()),
+            (Windows.System.VirtualKey.H, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => _ = ToggleOnboardingAsync()),
+            (Windows.System.VirtualKey.M, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => OnModelsClick(this, new RoutedEventArgs())),
+            (Windows.System.VirtualKey.R, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => _ = RefreshCurrentTabAsync()),
             (Windows.System.VirtualKey.Escape, Windows.System.VirtualKeyModifiers.None, () =>
             {
                 if (_copilotCts is not null && !_copilotCts.IsCancellationRequested) OnCopilotStopClick(this, new RoutedEventArgs());
@@ -136,10 +142,117 @@ public sealed partial class ResearchDeskPage : Page
         }
     }
 
-    private async Task NavigateFromShortcutAsync(string tab)
+    private async Task NavigateFromShortcutAsync(string tab, bool focusPrimary = true)
     {
-        try { await SwitchToAsync(tab); }
+        try
+        {
+            await SwitchToAsync(tab);
+            if (focusPrimary)
+            {
+                FocusPrimaryForTab(tab);
+            }
+        }
         catch (Exception ex) { SetError(ErrorMessage(ex)); }
+    }
+
+    private async Task RefreshCurrentTabAsync()
+    {
+        try
+        {
+            var tab = _activeTab;
+            await SwitchToAsync(tab, flush: false, reload: true);
+            _onboardingSignature = string.Empty;
+            UpdateOnboarding(force: tab == "desk");
+            FocusPrimaryForTab(tab);
+        }
+        catch (Exception ex) { SetError("刷新当前页失败：" + ErrorMessage(ex)); }
+    }
+
+    /// <summary>Focuses the primary input/action for the active tab after keyboard navigation.</summary>
+    private void FocusPrimaryForTab(string tab)
+    {
+        Control? target = tab switch
+        {
+            "desk" => DeskTaskBox,
+            "discover" => DiscoverQueryBox,
+            "read" => ReadQueryBox,
+            "synthesize" => SynthesisRecomputeButton,
+            "write" => WriteEditorBox.IsEnabled ? WriteEditorBox : WriteTitleBox,
+            "review" => ReviewRunButton,
+            _ => null,
+        };
+        if (target is null) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (target.IsLoaded && target.IsEnabled) target.Focus(FocusState.Programmatic);
+            }
+            catch (Exception)
+            {
+                // Focus is best-effort; never surface a focus failure over the page state.
+            }
+        });
+    }
+
+    private void OnDeskLoaded(object sender, RoutedEventArgs e)
+    {
+        ApplyResponsiveLayout(RootGrid.ActualWidth);
+    }
+
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ApplyResponsiveLayout(e.NewSize.Width);
+    }
+
+    /// <summary>
+    /// High-DPI / narrow-window layout: the left rail shrinks from 232 to 184 to a 72px icon rail
+    /// below 860 logical pixels; nav labels and brand text collapse at the narrow breakpoint.
+    /// </summary>
+    private void ApplyResponsiveLayout(double width)
+    {
+        if (width <= 0 || double.IsNaN(width) || double.IsInfinity(width))
+        {
+            return;
+        }
+        var railWidth = LayoutRules.RailWidth(width);
+        var railColumn = RootGrid.ColumnDefinitions[0];
+        var copilotColumn = RootGrid.ColumnDefinitions[2];
+        var copilotOpen = copilotColumn.Width.Value > 0;
+        // When the copilot is open it owns the horizontal space: collapse the rail rather than
+        // squeezing the document below a readable line length.
+        railColumn.Width = new GridLength(copilotOpen ? 0 : railWidth);
+        RailPanel.Padding = LayoutRules.IsNarrow(width) ? new Thickness(8, 12, 8, 10) : new Thickness(12, 16, 12, 12);
+        var showLabels = LayoutRules.ShowRailLabels(width) && !copilotOpen;
+        var labelVisibility = showLabels ? Visibility.Visible : Visibility.Collapsed;
+        RailBrandText.Visibility = labelVisibility;
+        RailRouteLabel.Visibility = labelVisibility;
+        foreach (var label in new[] { NavDeskLabel, NavDiscoverLabel, NavReadLabel, NavSynthesizeLabel, NavWriteLabel, NavReviewLabel })
+        {
+            label.Visibility = labelVisibility;
+        }
+        foreach (var number in new[] { NavDeskNumber, NavDiscoverNumber, NavReadNumber, NavSynthesizeNumber, NavWriteNumber, NavReviewNumber })
+        {
+            number.Visibility = labelVisibility;
+        }
+        foreach (var label in new[] { GuideButtonLabel, RailModelsLabel, ToolsButtonLabel, BackButtonLabel })
+        {
+            label.Visibility = labelVisibility;
+        }
+        if (!showLabels)
+        {
+            var collapsed = Visibility.Collapsed;
+            RailProjectFolderText.Visibility = collapsed;
+        }
+        else
+        {
+            RailProjectFolderText.Visibility = Visibility.Visible;
+        }
+        var navPadding = LayoutRules.IsNarrow(width) ? new Thickness(8, 8, 8, 8) : new Thickness(10, 8, 10, 8);
+        foreach (var button in _navButtons.Values)
+        {
+            button.Padding = navPadding;
+        }
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -165,15 +278,15 @@ public sealed partial class ResearchDeskPage : Page
         CopilotToggleButton.Content = "展开 Copilot";
         await LoadProjectAsync();
         await EnsureDataDirAsync();
+        LoadOnboardingState();
         await LoadProfilesAsync();
-        await SwitchToAsync("desk", flush: false, reload: true);
+        var initialTab = _args.InitialModuleNumber is "desk" or "discover" or "read" or "synthesize" or "write" or "review"
+            ? _args.InitialModuleNumber
+            : "desk";
+        await SwitchToAsync(initialTab, flush: false, reload: true);
         await LoadSynthesisAsync();
-    }
-
-    protected override void OnNavigatedFrom(NavigationEventArgs e)
-    {
-        base.OnNavigatedFrom(e);
-        _autosaveTimer?.Stop();
+        UpdateOnboarding(force: true);
+        ApplyResponsiveLayout(RootGrid.ActualWidth);
     }
 
     // -------------------------------------------------------------------------------------
@@ -453,6 +566,7 @@ public sealed partial class ResearchDeskPage : Page
                 await LoadReviewAsync();
                 break;
         }
+        UpdateOnboarding();
     }
 
     private async void OnBackClick(object sender, RoutedEventArgs e)
@@ -470,13 +584,13 @@ public sealed partial class ResearchDeskPage : Page
 
     private void OnCopilotToggleClick(object sender, RoutedEventArgs e)
     {
-        var railColumn = RootGrid.ColumnDefinitions[0];
         var copilotColumn = RootGrid.ColumnDefinitions[2];
         var collapsed = copilotColumn.Width.Value == 0;
-        copilotColumn.Width = new GridLength(collapsed ? 340 : 0);
+        var width = RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : 1360;
+        copilotColumn.Width = new GridLength(collapsed ? LayoutRules.CopilotWidthFor(width) : 0);
         // At narrow effective widths the rail yields space to the copilot instead of squeezing
         // the working document to a few characters per line.
-        railColumn.Width = new GridLength(collapsed ? 0 : 232);
+        ApplyResponsiveLayout(width);
         CopilotToggleButton.Content = collapsed ? "收起 Copilot" : "展开 Copilot";
     }
 
@@ -790,6 +904,7 @@ public sealed partial class ResearchDeskPage : Page
             var result = await CoreAsync(() => App.Core.ListPapers(_projectId, 200, 0));
             _papers = result.Papers;
             _papersTotal = Math.Max(result.Total, result.Papers.Count);
+            _onboardingPapersKnown = true;
             RebuildDiscoverImportedKeys();
             return null;
         }
@@ -828,11 +943,13 @@ public sealed partial class ResearchDeskPage : Page
                 ["limit"] = 200
             }));
             _evidence = result.Cards;
+            _onboardingEvidenceKnown = true;
         }
         catch (Exception ex)
         {
             SetError("读取证据卡失败：" + ErrorMessage(ex));
         }
+        UpdateOnboarding();
         await LoadEvidenceSummaryAsync();
         RenderReadEvidence();
         RenderDesk();
@@ -848,11 +965,13 @@ public sealed partial class ResearchDeskPage : Page
                 ["limit"] = 200
             }));
             _claims = result.Claims;
+            _onboardingClaimsKnown = true;
         }
         catch (Exception ex)
         {
             SetError("读取断言连接失败：" + ErrorMessage(ex));
         }
+        UpdateOnboarding();
         RenderWriteClaims();
         RenderSynthesize();
     }
@@ -897,6 +1016,7 @@ public sealed partial class ResearchDeskPage : Page
             CopilotInputBox.Text = "请基于课题中的证据，总结已有共识、相互矛盾之处与仍然缺少的证据。每条结论必须标注来源。";
             CopilotInputBox.Focus(FocusState.Programmatic);
         });
+        UpdateOnboarding();
     }
 
     // -------------------------------------------------------------------------------------
@@ -2846,6 +2966,7 @@ public sealed partial class ResearchDeskPage : Page
             {
                 _doc = null;
                 _suggestions = [];
+                _onboardingSuggestionsKnown = true;
                 _docRevisions = [];
                 WriteTitleBox.Text = string.Empty;
                 WriteEditorBox.Text = string.Empty;
@@ -3249,6 +3370,7 @@ public sealed partial class ResearchDeskPage : Page
                 ["limit"] = 50
             }));
             _suggestions = result.Suggestions;
+            _onboardingSuggestionsKnown = true;
             _suggestionDiffSummaries.Clear();
             if (_suggestions.Any(suggestion => suggestion.Status == "pending"))
             {
@@ -3262,6 +3384,7 @@ public sealed partial class ResearchDeskPage : Page
             return;
         }
         RenderSuggestions();
+        UpdateOnboarding();
     }
 
     private void RenderSuggestions()
@@ -3408,12 +3531,14 @@ public sealed partial class ResearchDeskPage : Page
         {
             var result = await CoreAsync(() => App.Core.Invoke<DeskProfilesResult>("models.profiles.get"));
             _profiles = result.Profiles;
+            _onboardingProfilesKnown = true;
         }
         catch (Exception ex)
         {
             _profiles = [];
             SetError("读取模型配置失败：" + ErrorMessage(ex));
         }
+        UpdateOnboarding();
         var chatProfiles = _profiles.Where(profile => profile.Kind == "chat" && profile.Enabled).ToList();
         var previousId = (CopilotProfileBox.SelectedItem as DeskModelProfile)?.Id;
         CopilotProfileBox.ItemsSource = chatProfiles;
@@ -3478,6 +3603,11 @@ public sealed partial class ResearchDeskPage : Page
             }
         });
         var packStatusText = Caption(DescribePackStatus(LocalModelPacks.GetStatus(LocalModelPacks.EmbeddingPackId)));
+        var rerankStatus = LocalRerank.GetRerankPackStatus();
+        var rerankPackStatusText = Caption($"可选本地重排（{LocalRerank.PackId}）：尚未固定文件哈希，当前使用词法重排回退。\n{rerankStatus.Detail}");
+        rerankPackStatusText.Name = "RerankPackStatusText";
+        var rerankDisabledButton = ActionButton("本地重排包尚未交付（未固定 SHA-256）", "GhostButtonStyle", (_, _) => { });
+        rerankDisabledButton.IsEnabled = false;
         var packProgressText = Caption(string.Empty);
         Button packDownloadButton = null!;
         packDownloadButton = ActionButton("下载并校验本地嵌入模型", "SecondaryButtonStyle", async (_, _) =>
@@ -3707,7 +3837,10 @@ public sealed partial class ResearchDeskPage : Page
                 captionBlock("本地 ONNX 模型包（可选 · 嵌入检索）"),
                 Caption("multilingual-e5-small · MIT 许可 · 384 维 · 固定修订 614241f6 · 5 个文件逐一锁定大小与 SHA-256，总计约 130 MB，仅从 Hugging Face 官方仓库下载。"),
                 Caption("安装后新增配置：用途选「嵌入模型」→ 传输选「本地 ONNX 模型包」→ 模型填 multilingual-e5-small-qint8（留空自动填入）→ 网关地址留空。"),
-                packStatusText, packDownloadButton, packVerifyButton, packDeleteButton, packProgressText
+                packStatusText, packDownloadButton, packVerifyButton, packDeleteButton, packProgressText,
+                new Border { Style = St("DividerBorderStyle") },
+                captionBlock("可选本地重排（bge-reranker-v2-m3）"),
+                rerankPackStatusText, rerankDisabledButton
             }
         };
         var dialog = new ContentDialog
@@ -4814,11 +4947,13 @@ public sealed partial class ResearchDeskPage : Page
             }
             var result = await CoreAsync(() => App.Core.Invoke<ReviewResult>("review.run", parameters));
             _review = result;
+            _onboardingReviewKnown = true;
             ReviewStatusText.Text = $"复核完成 · 文稿「{Shorten(result.DraftTitle, 40)}」· 检查于 {result.CheckedAt}";
         }
         catch (Exception ex)
         {
             _review = null;
+            _onboardingReviewKnown = true;
             ReviewStatusText.Text = "未能完成复核。";
             ReviewErrorText.Text = ex is NativeCoreException { Code: "not_found" }
                 ? "当前课题还没有可复核的文稿。请先到「成稿」新建文稿并写入章节，再回来复核。"
@@ -4830,6 +4965,7 @@ public sealed partial class ResearchDeskPage : Page
             _reviewBusy = false;
         }
         RenderReview();
+        UpdateOnboarding();
         await LoadReviewSupplementAsync(refreshStatcheck: true);
     }
 

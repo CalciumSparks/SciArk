@@ -117,6 +117,7 @@ public sealed partial class LaunchPage : Page
         HideStorageBanner();
         _cards.Clear();
         _bootstrapOk = false;
+        _legacyProject = null;
 
         try
         {
@@ -135,6 +136,7 @@ public sealed partial class LaunchPage : Page
                     {
                         _cards.Add(new ProjectCardItem(project));
                     }
+                    _legacyProject = ordered.FirstOrDefault();
 
                     _bootstrapOk = true;
                     EmptyStateTitle.Text = "还没有课题";
@@ -648,6 +650,11 @@ public sealed partial class LaunchPage : Page
         try
         {
             var project = await Task.Run(() => App.Core.OpenProject(item.Id));
+            _legacyProject = project;
+            if (LegacyWorkspaceButton is not null)
+            {
+                ToolTipService.SetToolTip(LegacyWorkspaceButton, LegacyWorkspaceTooltip(project));
+            }
             NavigateToWorkspace(project);
         }
         catch (NativeCoreUnavailableException)
@@ -1500,6 +1507,41 @@ public sealed partial class LaunchPage : Page
     {
         Frame.Navigate(typeof(ResearchDeskPage), new WorkspaceNavigationArgs(project, descriptorPath, initialModuleNumber));
     }
+
+    // Phase 6 (0.29.0): explicit legacy entry boundary. The launcher leads to the research desk by
+    // default; the compatibility workspace (v1 campus/compute/LAN/versions modules) is reachable
+    // only through this labelled entry with the currently selected project.
+    private async void OnOpenLegacyWorkspaceClick(object sender, RoutedEventArgs e)
+    {
+        if (_legacyProject is null)
+        {
+            ShowOperationError("请先在最近课题中选择一个课题，再打开旧版工作区（兼容）。");
+            return;
+        }
+
+        HideOperationError();
+        try
+        {
+            var project = await Task.Run(() => App.Core.OpenProject(_legacyProject.Id));
+            Frame.Navigate(typeof(WorkspacePage), new WorkspaceNavigationArgs(project));
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ApplyMissingCore();
+            ShowOperationError("找不到原生核心 sciark_core.dll。");
+        }
+        catch (Exception ex)
+        {
+            ShowOperationError($"打开旧版工作区失败：{ex.Message}");
+        }
+    }
+
+    private ProjectSummary? _legacyProject;
+
+    private static string LegacyWorkspaceTooltip(ProjectSummary? project) =>
+        project is null
+            ? "旧版工作区（兼容）：选择一个课题后可用"
+            : $"旧版工作区（兼容）· {project.Title}";
 
     private async void OnWorkspaceDirPickClick(object sender, RoutedEventArgs e)
     {

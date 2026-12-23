@@ -235,6 +235,8 @@ public sealed partial class WorkspacePage : Page
             ? module.English
             : $"{module.English} · {_args.Project.Title}";
 
+        ApplyLegacyModuleHint(module);
+
         if (isLiterature)
         {
             _ = EnsureLiteratureSourcesAsync();
@@ -305,6 +307,61 @@ public sealed partial class WorkspacePage : Page
         }
 
         ContentScroll.ChangeView(null, 0, null, true);
+    }
+
+    /// <summary>
+    /// Legacy modules 06 (写作舱), 14 (写作诊断), 16 (长文规划) and 02 (文献雷达) have a recommended
+    /// path in the research desk; show the convergence notice and a direct button for them.
+    /// </summary>
+    private void ApplyLegacyModuleHint(WorkspaceModule module)
+    {
+        var hasDeskEquivalent = module.Number is "02" or "06" or "14" or "16";
+        LegacyModuleHintPanel.Visibility = hasDeskEquivalent ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasDeskEquivalent)
+        {
+            return;
+        }
+
+        _legacyHintTab = module.Number switch
+        {
+            "02" => "discover",
+            "14" => "write",
+            _ => "write",
+        };
+        LegacyModuleHintText.Text = module.Number switch
+        {
+            "02" => "旧版兼容入口：该能力的推荐路径在「研究工作台」→「发现」（聚合检索与文献库）。",
+            "14" => "旧版兼容入口：该能力的推荐路径在「研究工作台」→「成稿 / 综合 / 复核」。",
+            "16" => "旧版兼容入口：该能力的推荐路径在「研究工作台」→「成稿」（长文蓝图与章节审计）。",
+            _ => "旧版兼容入口：该能力的推荐路径在「研究工作台」→「成稿 / 综合 / 复核」。",
+        };
+        LegacyModuleHintButton.Content = module.Number == "02" ? "去研究工作台 · 发现" : "去研究工作台";
+    }
+
+    private string _legacyHintTab = "write";
+
+    private void OnOpenResearchDeskClick(object sender, RoutedEventArgs e)
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        Frame.Navigate(
+            typeof(ResearchDeskPage),
+            new WorkspaceNavigationArgs(_args.Project, _args.DescriptorPath));
+    }
+
+    private void OnLegacyModuleHintClick(object sender, RoutedEventArgs e)
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        Frame.Navigate(
+            typeof(ResearchDeskPage),
+            new WorkspaceNavigationArgs(_args.Project, _args.DescriptorPath, _legacyHintTab));
     }
 
     // ---------------------------------------------------------------------------------------

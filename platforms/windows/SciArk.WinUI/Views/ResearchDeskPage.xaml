@@ -7,15 +7,15 @@
     Background="{StaticResource CanvasBrush}"
     NavigationCacheMode="Disabled">
 
-    <Grid x:Name="RootGrid">
+    <Grid x:Name="RootGrid" SizeChanged="OnRootSizeChanged">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="232" />
+            <ColumnDefinition x:Name="RailColumn" Width="232" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="0" />
         </Grid.ColumnDefinitions>
 
         <!-- Left rail: the six-step research route plus utilities. -->
-        <Border Grid.Column="0" Background="{StaticResource SurfaceColor}"
+        <Border x:Name="RailPanel" Grid.Column="0" Background="{StaticResource SurfaceColor}"
                 BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="0,0,1,0">
             <Grid RowSpacing="8" Padding="12,16,12,12">
                 <Grid.RowDefinitions>
@@ -25,10 +25,10 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Spacing="10" Margin="4,0,4,4">
+                <StackPanel x:Name="RailBrand" Spacing="10" Margin="4,0,4,4">
                     <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
                         <controls:BrandMark MarkSize="26" VerticalAlignment="Center" />
-                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                        <StackPanel x:Name="RailBrandText" Spacing="1" VerticalAlignment="Center">
                             <TextBlock Text="SCIARK" Style="{StaticResource EyebrowTextStyle}" />
                             <TextBlock Text="科研方舟" FontSize="12" Foreground="{StaticResource MutedBrush}" />
                         </StackPanel>
@@ -57,86 +57,96 @@
                     </Border>
                 </StackPanel>
 
-                <StackPanel Grid.Row="1" Spacing="3" Margin="0,8,0,0">
-                    <TextBlock Text="研究路线 · 01—06" Style="{StaticResource EyebrowTextStyle}" Margin="8,0,0,6" />
-                    <Button x:Name="NavDeskButton" Tag="desk" Click="OnNavClick"
+                <StackPanel x:Name="RailNavPanel" Grid.Row="1" Spacing="3" Margin="0,8,0,0">
+                    <TextBlock x:Name="RailRouteLabel" Text="研究路线 · 01—06" Style="{StaticResource EyebrowTextStyle}" Margin="8,0,0,6" />
+                    <Button x:Name="NavDeskButton" Tag="desk" Click="OnNavClick" TabIndex="10"
+                            ToolTipService.ToolTip="案头 · 定题与进度（Ctrl+1）"
                             Style="{StaticResource NavButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="compass" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="案头" VerticalAlignment="Center" />
-                            <TextBlock Text="01" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            <TextBlock x:Name="NavDeskLabel" Text="案头" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NavDeskNumber" Text="01" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NavDiscoverButton" Tag="discover" Click="OnNavClick"
+                    <Button x:Name="NavDiscoverButton" Tag="discover" Click="OnNavClick" TabIndex="11"
+                            ToolTipService.ToolTip="发现 · 检索与收入（Ctrl+2）"
                             Style="{StaticResource NavButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="search" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="发现" VerticalAlignment="Center" />
-                            <TextBlock Text="02" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            <TextBlock x:Name="NavDiscoverLabel" Text="发现" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NavDiscoverNumber" Text="02" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NavReadButton" Tag="read" Click="OnNavClick"
+                    <Button x:Name="NavReadButton" Tag="read" Click="OnNavClick" TabIndex="12"
+                            ToolTipService.ToolTip="研读 · 段落与证据（Ctrl+3）"
                             Style="{StaticResource NavButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="book" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="研读" VerticalAlignment="Center" />
-                            <TextBlock Text="03" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            <TextBlock x:Name="NavReadLabel" Text="研读" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NavReadNumber" Text="03" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NavSynthesizeButton" Tag="synthesize" Click="OnNavClick"
+                    <Button x:Name="NavSynthesizeButton" Tag="synthesize" Click="OnNavClick" TabIndex="13"
+                            ToolTipService.ToolTip="综合 · 论证与裁决（Ctrl+4）"
                             Style="{StaticResource NavButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="network" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="综合" VerticalAlignment="Center" />
-                            <TextBlock Text="04" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            <TextBlock x:Name="NavSynthesizeLabel" Text="综合" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NavSynthesizeNumber" Text="04" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NavWriteButton" Tag="write" Click="OnNavClick"
+                    <Button x:Name="NavWriteButton" Tag="write" Click="OnNavClick" TabIndex="14"
+                            ToolTipService.ToolTip="成稿 · 写作与修订（Ctrl+5）"
                             Style="{StaticResource NavButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="pen" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="成稿" VerticalAlignment="Center" />
-                            <TextBlock Text="05" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            <TextBlock x:Name="NavWriteLabel" Text="成稿" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NavWriteNumber" Text="05" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NavReviewButton" Tag="review" Click="OnNavClick"
+                    <Button x:Name="NavReviewButton" Tag="review" Click="OnNavClick" TabIndex="15"
+                            ToolTipService.ToolTip="复核 · 提交前核查（Ctrl+6）"
                             Style="{StaticResource NavButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="review" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="复核" VerticalAlignment="Center" />
-                            <TextBlock Text="06" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            <TextBlock x:Name="NavReviewLabel" Text="复核" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NavReviewNumber" Text="06" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Spacing="4">
                     <Border Style="{StaticResource DividerBorderStyle}" Margin="4,0,4,8" />
-                    <Button Click="OnGuideClick" Style="{StaticResource GhostButtonStyle}"
+                    <Button x:Name="GuideButton" Click="OnGuideClick" Style="{StaticResource GhostButtonStyle}"
+                            TabIndex="16" ToolTipService.ToolTip="使用指南"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="compass" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="使用指南" VerticalAlignment="Center" />
+                            <TextBlock x:Name="GuideButtonLabel" Text="使用指南" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}"
+                    <Button x:Name="RailModelsButton" Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}"
+                            TabIndex="17" ToolTipService.ToolTip="模型与隐私（Ctrl+Shift+M）"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="sliders" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="模型与隐私" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RailModelsLabel" Text="模型与隐私" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Click="OnToolsClick" Style="{StaticResource GhostButtonStyle}"
+                    <Button x:Name="ToolsButton" Click="OnToolsClick" Style="{StaticResource GhostButtonStyle}"
+                            TabIndex="18" ToolTipService.ToolTip="工具与活动"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="beaker" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="工具与活动" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ToolsButtonLabel" Text="工具与活动" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Click="OnBackClick" Style="{StaticResource GhostButtonStyle}"
+                    <Button x:Name="BackButton" Click="OnBackClick" Style="{StaticResource GhostButtonStyle}"
+                            TabIndex="19" ToolTipService.ToolTip="返回启动页"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <controls:IconView Kind="back" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock Text="返回启动页" VerticalAlignment="Center" />
+                            <TextBlock x:Name="BackButtonLabel" Text="返回启动页" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <TextBlock x:Name="RailFooterText" Style="{StaticResource CaptionTextStyle}"
@@ -166,13 +176,22 @@
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <Button Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}">
+                        <Button x:Name="OnboardingButton" Click="OnOnboardingToggleClick" Style="{StaticResource GhostButtonStyle}"
+                                ToolTipService.ToolTip="新手引导（F1 / Ctrl+Shift+H）">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <controls:IconView Kind="compass" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="新手引导" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}" TabIndex="2"
+                                ToolTipService.ToolTip="模型与隐私（Ctrl+Shift+M）">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <controls:IconView Kind="sliders" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
                                 <TextBlock Text="模型与隐私" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="CopilotToggleButton" Content="收起 Copilot" Click="OnCopilotToggleClick"
+                                TabIndex="3" ToolTipService.ToolTip="展开 / 收起证据 Copilot（Ctrl+Shift+C）"
                                 Style="{StaticResource SecondaryButtonStyle}" />
                     </StackPanel>
                 </Grid>
@@ -192,6 +211,38 @@
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
 
+                            <!-- Phase 6 (0.29.0): embedded first-run guide, derived from loaded data -->
+                            <Border x:Name="OnboardingPanel" Visibility="Collapsed"
+                                    Background="{StaticResource SurfaceRaisedBrush}"
+                                    BorderBrush="{StaticResource PrimarySoftStrongBrush}"
+                                    BorderThickness="1" CornerRadius="12" Padding="18,16">
+                                <StackPanel Spacing="12">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="3">
+                                            <TextBlock x:Name="OnboardingProgressText" Text="研究入门 · 已完成 0/6"
+                                                       Style="{StaticResource SectionTitleTextStyle}" />
+                                            <TextBlock x:Name="OnboardingPrivacyText"
+                                                       Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                                                       Text="所有步骤都在本机完成；模型密钥/令牌只保存在本机凭据存储，不会上传文稿。" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                                            <Button x:Name="OnboardingContinueButton" Content="继续下一步"
+                                                    Click="OnOnboardingContinueClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                            <Button x:Name="OnboardingRefreshButton" Content="刷新进度"
+                                                    Click="OnOnboardingRefreshClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button x:Name="OnboardingDismissButton" Content="跳过引导"
+                                                    Click="OnOnboardingDismissClick" Style="{StaticResource GhostButtonStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock x:Name="OnboardingBannerText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="OnboardingStepsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
                             <Border Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="今天想推进什么？" Style="{StaticResource SectionTitleTextStyle}" />
@@ -202,10 +253,10 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="DeskTaskBox" Style="{StaticResource FieldTextBoxStyle}"
+                                        <TextBox x:Name="DeskTaskBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="20"
                                                  PlaceholderText="例如：投稿前复核引用和数字，或 检索微塑料文献" />
-                                        <Button Grid.Column="1" Click="OnDeskTaskRunClick"
-                                                Style="{StaticResource PrimaryButtonStyle}">
+                                        <Button Grid.Column="1" x:Name="DeskTaskRunButton" Click="OnDeskTaskRunClick"
+                                                Style="{StaticResource PrimaryButtonStyle}" TabIndex="21">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <controls:IconView Kind="send" IconSize="15" Tint="{StaticResource SurfaceRaisedBrush}" VerticalAlignment="Center" />
                                                 <TextBlock Text="开始" VerticalAlignment="Center" />
@@ -347,11 +398,11 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="DiscoverQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                        <TextBox x:Name="DiscoverQueryBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="30"
                                                  PlaceholderText="研究问题或检索词，例如：microplastics sedimentation" />
-                                        <Button x:Name="DiscoverSearchButton" Grid.Column="1" Content="聚合检索"
+                                        <Button x:Name="DiscoverSearchButton" Grid.Column="1" Content="聚合检索" TabIndex="31"
                                                 Click="OnDiscoverSearchClick" Style="{StaticResource PrimaryButtonStyle}" />
-                                        <Button x:Name="DiscoverSmartButton" Grid.Column="2" Content="AI 智能检索"
+                                        <Button x:Name="DiscoverSmartButton" Grid.Column="2" Content="AI 智能检索" TabIndex="32"
                                                 Click="OnDiscoverSmartSearchClick" Style="{StaticResource SecondaryButtonStyle}" />
                                     </Grid>
                                     <TextBlock x:Name="DiscoverSourcesStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
@@ -466,9 +517,9 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="ReadQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                        <TextBox x:Name="ReadQueryBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="40"
                                                  PlaceholderText="在项目摘要/全文中检索：概念、方法或原文短语" />
-                                        <Button Grid.Column="1" Content="检索段落" Click="OnReadSearchClick"
+                                        <Button x:Name="ReadSearchButton" Grid.Column="1" Content="检索段落" Click="OnReadSearchClick" TabIndex="41"
                                                 Style="{StaticResource PrimaryButtonStyle}" />
                                     </Grid>
                                     <ComboBox x:Name="ReadScopeBox" Style="{StaticResource FieldComboBoxStyle}" Width="220"
@@ -679,7 +730,7 @@
                                                  Width="220" MaxLength="120" PlaceholderText="可选：限定章节键（留空为整篇）" />
                                         <TextBox x:Name="SynthesisRecomputeBlockBox" Style="{StaticResource FieldTextBoxStyle}"
                                                  Width="200" MaxLength="12" PlaceholderText="可选：段落序号（从 0 起）" />
-                                        <Button x:Name="SynthesisRecomputeButton" Content="运行确定性重算"
+                                        <Button x:Name="SynthesisRecomputeButton" Content="运行确定性重算" TabIndex="50"
                                                 Click="OnSynthesisRecomputeClick" Style="{StaticResource PrimaryButtonStyle}" />
                                     </StackPanel>
                                     <TextBlock x:Name="SynthesisRecomputeSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
@@ -766,7 +817,7 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="WriteTitleBox" Style="{StaticResource FieldTextBoxStyle}"
+                                        <TextBox x:Name="WriteTitleBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="60"
                                                  PlaceholderText="文稿标题" TextChanged="OnWriteTitleChanged" />
                                         <Button Grid.Column="1" Content="保存文稿" Click="OnWriteSaveClick"
                                                 Style="{StaticResource SecondaryButtonStyle}" />
@@ -780,7 +831,7 @@
                                             Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" />
                                     <TextBlock x:Name="WriteStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <StackPanel x:Name="WriteSectionsPanel" Orientation="Horizontal" Spacing="6" />
-                                    <TextBox x:Name="WriteEditorBox" Style="{StaticResource FieldTextBoxStyle}"
+                                    <TextBox x:Name="WriteEditorBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="62"
                                              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="300"
                                              FontSize="15" TextChanged="OnWriteEditorChanged" />
                                     <TextBlock x:Name="WriteMetaText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
@@ -818,7 +869,7 @@
                                     <TextBlock Text="按段落检查长句、限定词堆叠、套语、三段式罗列、模板化表达、重复句、重复词组与段落过长；只提示写法线索，不会自动改写正文。"
                                                Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="WriteDiagnosticsButton" Content="运行写作诊断"
+                                        <Button x:Name="WriteDiagnosticsButton" Content="运行写作诊断" TabIndex="64"
                                                 Click="OnWriteDiagnosticsClick" Style="{StaticResource PrimaryButtonStyle}" />
                                     </StackPanel>
                                     <TextBlock x:Name="WriteDiagnosticsSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
@@ -937,7 +988,7 @@
                                             <TextBlock Text="规则完全在本机运行；处置意见与备注随课题保存。"
                                                        Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <Button Grid.Column="1" Click="OnReviewRunClick" Style="{StaticResource PrimaryButtonStyle}">
+                                        <Button x:Name="ReviewRunButton" Grid.Column="1" Click="OnReviewRunClick" Style="{StaticResource PrimaryButtonStyle}" TabIndex="70">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <controls:IconView Kind="refresh" IconSize="15" Tint="{StaticResource SurfaceRaisedBrush}" VerticalAlignment="Center" />
                                                 <TextBlock Text="运行复核" VerticalAlignment="Center" />
@@ -1214,7 +1265,7 @@
 
                 <Border Grid.Row="2" BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="0,1,0,0" Padding="12,10,12,12">
                     <StackPanel Spacing="8">
-                        <TextBox x:Name="CopilotInputBox" Style="{StaticResource FieldTextBoxStyle}"
+                        <TextBox x:Name="CopilotInputBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="80"
                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
                                  PlaceholderText="问这些文献的共同方法、矛盾或证据缺口…" />
                         <Grid ColumnSpacing="8">
@@ -1222,9 +1273,9 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="检索证据并回答" Click="OnCopilotAskClick"
+                            <Button Grid.Column="0" Content="检索证据并回答" Click="OnCopilotAskClick" TabIndex="81"
                                     Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Stretch" />
-                            <Button Grid.Column="1" Content="审阅当前段" Click="OnReviewParagraphClick"
+                            <Button Grid.Column="1" Content="审阅当前段" Click="OnReviewParagraphClick" TabIndex="82"
                                     Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" />
                         </Grid>
                         <Button Click="OnExplainSentenceClick"

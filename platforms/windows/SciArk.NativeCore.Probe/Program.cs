@@ -1695,6 +1695,297 @@ finally
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Phase 6 (0.29.0) onboarding rules, layout breakpoints and optional rerank fallback:
+// offline logic checks (no network, no core calls).
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("0.29.0 onboarding, layout & rerank rules");
+
+var onboardingSteps = OnboardingRules.Steps;
+Check("OnboardingSteps has 6 steps with unique ids and targets in route order",
+    onboardingSteps.Count == 6
+        && onboardingSteps.Select(step => step.Id).Distinct(StringComparer.Ordinal).Count() == 6
+        && onboardingSteps.All(step => step.Number.Length == 2 && step.Title.Length > 0 && step.Description.Length > 0 && step.ActionLabel.Length > 0 && step.Target.Length > 0)
+        && string.Join(",", onboardingSteps.Select(step => step.Target)) == "models,discover,discover,read,synthesize,write",
+    string.Join(",", onboardingSteps.Select(step => step.Id)));
+Check("Onboarding privacy line states local-only keys and no manuscript upload",
+    OnboardingRules.PrivacyLine.Contains("本机凭据存储", StringComparison.Ordinal)
+        && OnboardingRules.PrivacyLine.Contains("不会上传文稿", StringComparison.Ordinal));
+Check("Onboarding model step copy mentions TokenDance, OpenAI-compatible and local ONNX",
+    onboardingSteps[0].Description.Contains("TokenDance", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("OpenAI", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("ONNX", StringComparison.Ordinal)
+        && onboardingSteps[0].Description.Contains("本机", StringComparison.Ordinal));
+
+var onboardingEmpty = OnboardingRules.ComputeProgress(new OnboardingFacts());
+Check("Onboarding empty facts: 0/6 complete, next target is models, nothing guessed",
+    onboardingEmpty is { Completed: 0, Total: 6, AllComplete: false, NextStepIndex: 0, NextTarget: "models" }
+        && onboardingEmpty.StepCompletion.Count == 6
+        && onboardingEmpty.StepCompletion.All(done => !done),
+    $"completed={onboardingEmpty.Completed}/{onboardingEmpty.Total} next={onboardingEmpty.NextTarget}");
+var onboardingUnknown = OnboardingRules.ComputeProgress(new OnboardingFacts
+{
+    ProfilesCount = 3, PapersTotal = 7, EvidenceCount = 4, ClaimsCount = 2, SuggestionsCount = 5,
+    AcceptedSuggestionsCount = 1, HasDraft = true, ReviewCompleted = true,
+});
+Check("Onboarding unknown facts with stray counts never count as complete",
+    onboardingUnknown is { Completed: 0, NextTarget: "models" } && onboardingUnknown.StepCompletion.All(done => !done),
+    $"completed={onboardingUnknown.Completed} next={onboardingUnknown.NextTarget}");
+
+var onboardingModels = OnboardingRules.ComputeProgress(new OnboardingFacts { ProfilesKnown = true, ProfilesCount = 1 });
+Check("Onboarding step 1 completes with a profile and jumps to discover",
+    onboardingModels is { Completed: 1, NextTarget: "discover" } && onboardingModels.StepCompletion[0] && !onboardingModels.StepCompletion[1],
+    $"completed={onboardingModels.Completed} next={onboardingModels.NextTarget}");
+var onboardingModelsEnabled = OnboardingRules.ComputeProgress(new OnboardingFacts { ProfilesKnown = true, ProfilesCount = 2, HasEnabledProfile = true });
+Check("Onboarding step 1 also completes via enabled profile flag",
+    onboardingModelsEnabled.Completed == 1 && onboardingModelsEnabled.StepCompletion[0]);
+var onboardingPapers = OnboardingRules.ComputeProgress(new OnboardingFacts { ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 3 });
+Check("Onboarding papers complete steps 2 and 3, next target read",
+    onboardingPapers is { Completed: 3, NextTarget: "read", NextStepIndex: 3 }
+        && onboardingPapers.StepCompletion[1] && onboardingPapers.StepCompletion[2]
+        && !onboardingPapers.StepCompletion[3],
+    $"completed={onboardingPapers.Completed} next={onboardingPapers.NextTarget}");
+var onboardingEvidence = OnboardingRules.ComputeProgress(new OnboardingFacts { ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 3, EvidenceKnown = true, EvidenceCount = 2 });
+Check("Onboarding evidence completes step 4, next target synthesize",
+    onboardingEvidence is { Completed: 4, NextTarget: "synthesize" },
+    $"completed={onboardingEvidence.Completed} next={onboardingEvidence.NextTarget}");
+var onboardingEvidenceActiveOnly = OnboardingRules.ComputeProgress(new OnboardingFacts
+{ ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 1, EvidenceKnown = true, ActiveEvidenceCount = 1 });
+Check("Onboarding active evidence count also completes step 4",
+    onboardingEvidenceActiveOnly.StepCompletion[3] && onboardingEvidenceActiveOnly.Completed == 4);
+var onboardingClaims = OnboardingRules.ComputeProgress(new OnboardingFacts
+{ ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 3, EvidenceKnown = true, EvidenceCount = 2, ClaimsKnown = true, ClaimsCount = 1 });
+Check("Onboarding claims complete step 5, next target write",
+    onboardingClaims is { Completed: 5, NextTarget: "write" } && onboardingClaims.StepCompletion[4],
+    $"completed={onboardingClaims.Completed} next={onboardingClaims.NextTarget}");
+var onboardingSuggestions = OnboardingRules.ComputeProgress(new OnboardingFacts
+{ ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 3, EvidenceKnown = true, EvidenceCount = 2, SuggestionsKnown = true, SuggestionsCount = 1 });
+Check("Onboarding pending suggestions also complete step 5",
+    onboardingSuggestions.StepCompletion[4] && onboardingSuggestions.Completed == 5);
+var onboardingReview = OnboardingRules.ComputeProgress(new OnboardingFacts
+{ ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 3, EvidenceKnown = true, EvidenceCount = 2, ClaimsKnown = true, ClaimsCount = 1, ReviewKnown = true, ReviewCompleted = true });
+Check("Onboarding review completes all 6 steps with nextTarget null",
+    onboardingReview is { Completed: 6, Total: 6, AllComplete: true, NextTarget: null, NextTitle: null }
+        && onboardingReview.StepCompletion.All(done => done),
+    $"completed={onboardingReview.Completed}/{onboardingReview.Total} next={onboardingReview.NextTarget}");
+var onboardingAccepted = OnboardingRules.ComputeProgress(new OnboardingFacts
+{ ProfilesKnown = true, ProfilesCount = 1, PapersKnown = true, PapersTotal = 3, EvidenceKnown = true, EvidenceCount = 2, SuggestionsKnown = true, SuggestionsCount = 2, AcceptedSuggestionsCount = 1 });
+Check("Onboarding accepted suggestion completes step 6",
+    onboardingAccepted is { Completed: 6, NextTarget: null } && onboardingAccepted.StepCompletion[5],
+    $"completed={onboardingAccepted.Completed} next={onboardingAccepted.NextTarget}");
+
+var onboardingRoot = Path.Combine(AppContext.BaseDirectory, "probe-onboarding", Guid.NewGuid().ToString("N"));
+var previousOnboardingDir = Environment.GetEnvironmentVariable(OnboardingState.DirectoryVariable);
+var previousDataDirForOnboarding = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
+try
+{
+    Environment.SetEnvironmentVariable(OnboardingState.DirectoryVariable, onboardingRoot);
+    Check("OnboardingState resolves the override directory and onboarding.json path",
+        string.Equals(Path.GetFullPath(OnboardingState.ResolveFilePath()), Path.GetFullPath(Path.Combine(onboardingRoot, "onboarding.json")), StringComparison.OrdinalIgnoreCase));
+
+    var missingState = OnboardingState.Load();
+    Check("OnboardingState missing file loads as not dismissed",
+        missingState is { Dismissed: false, UpdatedAt: "" });
+
+    var savedOnboarding = OnboardingState.TrySetDismissed(true, dataDirOverride: null, out var dismissedState, out var onboardingSaveError);
+    Check("OnboardingState TrySetDismissed writes { dismissed: true, updatedAt } JSON",
+        savedOnboarding
+            && File.Exists(Path.Combine(onboardingRoot, "onboarding.json"))
+            && dismissedState.Dismissed
+            && dismissedState.UpdatedAt.Length > 0
+            && File.ReadAllText(Path.Combine(onboardingRoot, "onboarding.json")).Contains("\"dismissed\": true", StringComparison.Ordinal),
+        onboardingSaveError ?? "file missing");
+    var reloadedOnboarding = OnboardingState.Load();
+    Check("OnboardingState load round-trips dismissed and updatedAt",
+        reloadedOnboarding.Dismissed
+            && reloadedOnboarding.UpdatedAt == dismissedState.UpdatedAt,
+        $"dismissed={reloadedOnboarding.Dismissed} updatedAt='{reloadedOnboarding.UpdatedAt}'");
+
+    var reopenSaved = OnboardingState.TrySetDismissed(false, dataDirOverride: null, out var reopenedState, out var reopenError);
+    Check("OnboardingState TrySetDismissed(false) persists re-enabled guide",
+        reopenSaved && !OnboardingState.Load().Dismissed && reopenedState.UpdatedAt.Length > 0,
+        reopenError ?? "still dismissed");
+
+    File.WriteAllText(Path.Combine(onboardingRoot, "onboarding.json"), "{ not valid json");
+    var corruptOnboarding = OnboardingState.Load();
+    Check("OnboardingState tolerates malformed JSON with default state",
+        corruptOnboarding is { Dismissed: false, UpdatedAt: "" });
+    File.WriteAllText(Path.Combine(onboardingRoot, "onboarding.json"), "null");
+    Check("OnboardingState tolerates null JSON with default state",
+        OnboardingState.Load().Dismissed == false);
+
+    var explicitDir = Path.Combine(onboardingRoot, "explicit-data");
+    var onboardingExplicitPath = Path.Combine(explicitDir, "onboarding.json");
+    Environment.SetEnvironmentVariable(OnboardingState.DirectoryVariable, null);
+    var savedExplicit = OnboardingState.TrySave(new OnboardingState { Dismissed = true, UpdatedAt = "2026-12-23T00:00:00Z" }, explicitDir, out var explicitError);
+    Check("OnboardingState explicit dataDir override stores under that directory",
+        savedExplicit && File.Exists(onboardingExplicitPath) && OnboardingState.Load(explicitDir).UpdatedAt == "2026-12-23T00:00:00Z",
+        explicitError ?? "not written");
+    Environment.SetEnvironmentVariable(OnboardingState.DirectoryVariable, onboardingRoot);
+}
+finally
+{
+    Environment.SetEnvironmentVariable(OnboardingState.DirectoryVariable, previousOnboardingDir);
+    Environment.SetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable, previousDataDirForOnboarding);
+    try
+    {
+        if (Directory.Exists(onboardingRoot)) Directory.Delete(onboardingRoot, recursive: true);
+    }
+    catch (Exception)
+    {
+        // best effort cleanup
+    }
+}
+
+var previousDataDirForFallback = Environment.GetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable);
+var previousOnboardingDirForFallback = Environment.GetEnvironmentVariable(OnboardingState.DirectoryVariable);
+try
+{
+    Environment.SetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable, null);
+    Environment.SetEnvironmentVariable(OnboardingState.DirectoryVariable, null);
+    Check("OnboardingState default directory falls back to %LOCALAPPDATA%\\SciArk when no override is set",
+        string.Equals(
+            Path.GetFullPath(OnboardingState.ResolveDirectory(dataDirOverride: null)),
+            Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SciArk")),
+            StringComparison.OrdinalIgnoreCase),
+        OnboardingState.ResolveDirectory(dataDirOverride: null));
+    Environment.SetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable, Path.Combine(Path.GetTempPath(), "sciark-onboarding-data"));
+    Check("OnboardingState follows SCIARK_DATA_DIR when set",
+        string.Equals(
+            Path.GetFullPath(OnboardingState.ResolveDirectory(dataDirOverride: null)),
+            Path.GetFullPath(Path.Combine(Path.GetTempPath(), "sciark-onboarding-data")),
+            StringComparison.OrdinalIgnoreCase),
+        OnboardingState.ResolveDirectory(dataDirOverride: null));
+}
+finally
+{
+    Environment.SetEnvironmentVariable(DataDirectoryPreference.DataDirectoryVariable, previousDataDirForFallback);
+    Environment.SetEnvironmentVariable(OnboardingState.DirectoryVariable, previousOnboardingDirForFallback);
+}
+
+Check("LayoutRules rail width maps 1100+→232, 860..1099→184, <860→72",
+    LayoutRules.RailWidth(1400) == 232
+        && LayoutRules.RailWidth(1100) == 232
+        && LayoutRules.RailWidth(1099) == 184
+        && LayoutRules.RailWidth(860) == 184
+        && LayoutRules.RailWidth(859) == 72
+        && LayoutRules.RailWidth(600) == 72
+        && LayoutRules.RailWidth(0) == 72,
+    $"1400={LayoutRules.RailWidth(1400)} 1099={LayoutRules.RailWidth(1099)} 860={LayoutRules.RailWidth(860)} 859={LayoutRules.RailWidth(859)}");
+Check("LayoutRules narrow flag and label visibility agree at breakpoints",
+    LayoutRules.IsNarrow(859) && !LayoutRules.IsNarrow(860) && !LayoutRules.IsNarrow(1100)
+        && !LayoutRules.ShowRailLabels(859) && LayoutRules.ShowRailLabels(860) && LayoutRules.ShowRailLabels(1100));
+Check("LayoutRules handles NaN/Infinity and narrow copilot width",
+    LayoutRules.RailWidth(double.NaN) == 232
+        && LayoutRules.RailWidth(double.PositiveInfinity) == 232
+        && LayoutRules.CopilotWidthFor(double.NaN) == 340
+        && LayoutRules.CopilotWidthFor(1000) == 340
+        && LayoutRules.CopilotWidthFor(800) == 320);
+
+var rerankStatus = LocalRerank.GetRerankPackStatus();
+Check("LocalRerank status is pending-pin and never claims installed",
+    rerankStatus.Id == "bge-reranker-v2-m3"
+        && rerankStatus.State == "pending-pin"
+        && !rerankStatus.Installed
+        && !rerankStatus.Verified
+        && rerankStatus.ModelId == "bge-reranker-v2-m3"
+        && rerankStatus.TotalBytes == 0
+        && rerankStatus.Files.Count == 0
+        && rerankStatus.DisplayName.Contains("bge-reranker-v2-m3", StringComparison.Ordinal)
+        && rerankStatus.DisplayName.Contains("尚未固定文件哈希", StringComparison.Ordinal)
+        && rerankStatus.Detail.Contains("SHA-256", StringComparison.Ordinal)
+        && rerankStatus.Detail.Contains("回退", StringComparison.Ordinal)
+        && rerankStatus.Detail.Contains("暂未交付下载", StringComparison.Ordinal),
+    $"state={rerankStatus.State} installed={rerankStatus.Installed} detail={rerankStatus.Detail}");
+
+var embeddingStatuses = LocalModelPacks.ListStatuses();
+Check("LocalModelPacks.ListStatuses still lists only the pinned embedding pack",
+    embeddingStatuses.Count == 1
+        && embeddingStatuses[0].Id == LocalModelPacks.EmbeddingPackId
+        && embeddingStatuses.All(item => item.Id != LocalRerank.PackId)
+        && embeddingStatuses[0].DisplayName.Contains("嵌入模型", StringComparison.Ordinal),
+    string.Join(",", embeddingStatuses.Select(item => $"{item.Id}:{item.DisplayName}")));
+
+var rerankCandidates = new[]
+{
+    "Microplastics settle faster in estuarine sediment",
+    "Sedimentation rates of microplastics in rivers",
+    "Unrelated literature about urban housing",
+    "microplastics microplastics microplastics sediment",
+};
+var rerankFirst = LocalRerank.RerankCandidates("microplastics sediment", rerankCandidates, topK: 10);
+var rerankSecond = LocalRerank.RerankCandidates("microplastics sediment", rerankCandidates, topK: 10);
+Check("LocalRerank lexical fallback is deterministic and reports fallback fields",
+    !rerankFirst.UsedModel
+        && rerankFirst.ModelId == "lexical-fallback"
+        && rerankFirst.FallbackReason == "optional rerank pack pending pinned SHA-256; lexical fallback used"
+        && rerankFirst.Items.Count == rerankCandidates.Length
+        && rerankFirst.Items.Select(item => item.Index).SequenceEqual(rerankSecond.Items.Select(item => item.Index))
+        && rerankFirst.Items.Select(item => item.Score).SequenceEqual(rerankSecond.Items.Select(item => item.Score)),
+    $"usedModel={rerankFirst.UsedModel} model={rerankFirst.ModelId} reason={rerankFirst.FallbackReason}");
+Check("LocalRerank orders matching candidates above the unrelated one with original indices",
+    rerankFirst.Items[^1].Index == 2
+        && rerankFirst.Items[0].Score > 0
+        && rerankFirst.Items.All(item => item.Text == rerankCandidates[item.Index])
+        && rerankFirst.Items.Zip(rerankFirst.Items.Skip(1), (a, b) => a.Score >= b.Score).All(ok => ok),
+    string.Join(";", rerankFirst.Items.Select(item => $"{item.Index}:{item.Score}")));
+
+var rerankTies = LocalRerank.RerankCandidates("alpha", new[] { "alpha one", "beta", "alpha one" }, topK: 5);
+Check("LocalRerank breaks equal scores by original index (stable ties)",
+    rerankTies.Items.Count == 3
+        && rerankTies.Items[0].Index == 0
+        && rerankTies.Items[1].Index == 2
+        && rerankTies.Items[2].Index == 1
+        && rerankTies.Items[0].Score == rerankTies.Items[1].Score,
+    string.Join(",", rerankTies.Items.Select(item => $"{item.Index}:{item.Score}")));
+
+var rerankTopK = LocalRerank.RerankCandidates("alpha", new[] { "alpha 1", "alpha 2", "alpha 3", "alpha 4", "alpha 5", "alpha 6" }, topK: 2);
+Check("LocalRerank respects topK and topK=0 returns no items",
+    rerankTopK.Items.Count == 2
+        && rerankTopK.Items.All(item => item.Index < 2)
+        && LocalRerank.RerankCandidates("alpha", rerankCandidates, topK: 0).Items.Count == 0,
+    $"count={rerankTopK.Items.Count}");
+
+var rerankEmpty = LocalRerank.RerankCandidates("microplastics", Array.Empty<string>(), topK: 5);
+var rerankBlankQuery = LocalRerank.RerankCandidates("   ", new[] { "a", "b" }, topK: 5);
+Check("LocalRerank handles empty candidates and blank queries with zero scores in original order",
+    rerankEmpty.Items.Count == 0
+        && !rerankEmpty.UsedModel
+        && rerankEmpty.FallbackReason.Length > 0
+        && rerankBlankQuery.Items.Count == 2
+        && rerankBlankQuery.Items[0].Index == 0
+        && rerankBlankQuery.Items[1].Index == 1
+        && rerankBlankQuery.Items.All(item => item.Score == 0 && !rerankBlankQuery.UsedModel),
+    $"empty={rerankEmpty.Items.Count} blank={rerankBlankQuery.Items.Count}");
+
+var rerankPhrase = LocalRerank.RerankCandidates("microplastics sediment", new[] { "sediment and microplastics apart", "microplastics sediment together" }, topK: 2);
+Check("LocalRerank awards a query phrase bonus over scattered terms",
+    rerankPhrase.Items[0].Index == 1 && rerankPhrase.Items[0].Score > rerankPhrase.Items[1].Score,
+    string.Join(",", rerankPhrase.Items.Select(item => $"{item.Index}:{item.Score}")));
+
+var rerankCjk = LocalRerank.RerankCandidates("微塑料 沉降", new[] { "城市河流的微塑料沉降通量", "城市住房价格研究", "沉积物中的沉降过程" }, topK: 3);
+Check("LocalRerank tokenizes CJK bigrams and ranks Chinese matches first",
+    rerankCjk.Items[0].Index == 0
+        && rerankCjk.Items[0].Score > rerankCjk.Items[1].Score
+        && rerankCjk.Items[1].Index == 2
+        && rerankCjk.Items[2].Index == 1
+        && rerankCjk.Items[2].Score == 0,
+    string.Join(",", rerankCjk.Items.Select(item => $"{item.Index}:{item.Score}")));
+
+var rerankSingleAscii = LocalRerank.RerankCandidates("a", new[] { "alpha", "beta" }, topK: 2);
+Check("LocalRerank ignores single-character ASCII query terms",
+    rerankSingleAscii.Items.All(item => item.Score == 0) && rerankSingleAscii.Items[0].Index == 0);
+Check("LocalRerank rejects a negative topK",
+    Throws<ArgumentOutOfRangeException>(() => LocalRerank.RerankCandidates("q", Array.Empty<string>(), topK: -1))
+        && Throws<ArgumentNullException>(() => LocalRerank.RerankCandidates("q", null!)));
+var rerankStubResult = LocalRerank.RerankCandidates("microplastics", rerankCandidates, topK: 3);
+Check("LocalRerank model path stays stubbed until hashes are pinned (always lexical fallback)",
+    !LocalRerank.TryModelRerank("microplastics", rerankCandidates, 3, out var stubbed)
+        && !stubbed.UsedModel
+        && stubbed.FallbackReason == LocalRerank.FallbackReasonText
+        && stubbed.Items.Select(item => item.Index).SequenceEqual(rerankStubResult.Items.Select(item => item.Index)));
+
 if (status.IsReady)
 {
     var sourcesAvailable = false;

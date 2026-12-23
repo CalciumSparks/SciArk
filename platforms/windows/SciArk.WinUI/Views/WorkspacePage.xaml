@@ -141,6 +141,60 @@
                 <Grid Margin="30,26,30,34" MaxWidth="940" HorizontalAlignment="Center">
                     <StackPanel Spacing="18">
 
+                        <!-- Phase 6 (0.29.0): explicit legacy/compatibility boundary -->
+                        <Border x:Name="LegacyBoundaryBanner"
+                                Background="{StaticResource BeaconSoftBrush}"
+                                BorderBrush="{StaticResource BeaconBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="16,12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Style="{StaticResource BodyTextStyle}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Text="旧版兼容工作区：保留 v1 兼容模块（校园、计算、协作、版本等）。日常检索—研读—综合—成稿—复核请使用研究工作台。" />
+                                <Button Grid.Column="1"
+                                        x:Name="OpenResearchDeskButton"
+                                        Content="打开研究工作台"
+                                        Click="OnOpenResearchDeskClick"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Phase 6 (0.29.0): shown for legacy modules that have a desk equivalent -->
+                        <Border x:Name="LegacyModuleHintPanel"
+                                Visibility="Collapsed"
+                                Background="{StaticResource SurfaceAltBrush}"
+                                BorderBrush="{StaticResource LineSoftBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12,8">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           x:Name="LegacyModuleHintText"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Text="旧版兼容入口：该能力的推荐路径在「研究工作台」→「成稿 / 综合 / 复核」。" />
+                                <Button Grid.Column="1"
+                                        x:Name="LegacyModuleHintButton"
+                                        Content="去研究工作台"
+                                        Click="OnLegacyModuleHintClick"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
                         <!-- =============================================== workbench -->
                         <StackPanel x:Name="WorkbenchPanel" Spacing="16">
                             <StackPanel Spacing="6">
