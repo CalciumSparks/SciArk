@@ -167,6 +167,7 @@ public sealed partial class ResearchDeskPage : Page
         await EnsureDataDirAsync();
         await LoadProfilesAsync();
         await SwitchToAsync("desk", flush: false, reload: true);
+        await LoadSynthesisAsync();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -438,6 +439,7 @@ public sealed partial class ResearchDeskPage : Page
                 await LoadEvidenceAsync();
                 await LoadClaimsAsync();
                 RenderSynthesize();
+                await LoadSynthesisAsync();
                 break;
             case "write":
                 await LoadPapersAsync();

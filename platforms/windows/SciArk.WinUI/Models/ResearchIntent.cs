@@ -20,12 +20,19 @@ public static class ResearchIntent
         new("继续成稿", "write"),
         new("提交前复核", "review"),
         new("连接模型", "models"),
+        // Phase 3 (core 0.26.0): synthesis workbench shortcuts.
+        new("重算数字与引用", "synthesize"),
+        new("生成研究地图", "synthesize"),
     ];
 
     private static readonly (string Target, string[] Keywords)[] Rules =
     [
         ("review", ["复核", "核查", "审稿", "校对", "检查", "投稿前", "提交前"]),
-        ("synthesize", ["综合", "断言", "论证", "证据矩阵", "矩阵", "裁决", "确认连接"]),
+        ("synthesize", [
+            "综合", "断言", "论证", "证据矩阵", "矩阵", "裁决", "确认连接",
+            // Phase 3 (core 0.26.0): deterministic recompute and research-map workbench.
+            "重算", "研究地图", "地图", "冲突", "矛盾", "矩阵快照", "研究地图快照",
+        ]),
         ("read", ["研读", "摘录", "摘为证据", "证据卡", "证据", "段落", "原文", "全文"]),
         ("write", ["成稿", "写作", "章节", "文稿", "继续写", "改稿", "润色"]),
         ("discover", ["发现", "检索", "搜索", "文献", "找论文", "查文献", "收入"]),

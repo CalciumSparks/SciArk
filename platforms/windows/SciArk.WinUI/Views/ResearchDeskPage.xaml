@@ -645,6 +645,108 @@
                                     <StackPanel x:Name="SynthesizeClaimsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- Phase 3 (core 0.26.0): synthesis workbench -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="证据矩阵与断言图" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="按当前文稿列出断言、锚点、来源状态与冲突线索；只呈现已有证据，不代替人工判断。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="SynthesisMatrixLoadButton" Content="刷新矩阵与冲突"
+                                                Click="OnSynthesisMatrixLoadClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button x:Name="SynthesisGraphLoadButton" Content="构建断言图摘要"
+                                                Click="OnSynthesisGraphLoadClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="SynthesisStatusText" Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="SynthesisErrorText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource EmberBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="SynthesisSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="SynthesisGraphPanel" Spacing="6" />
+                                    <StackPanel x:Name="SynthesisConflictPanel" Spacing="8" />
+                                    <StackPanel x:Name="SynthesisMatrixRowsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="确定性重算" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="重算只对照段落文本与证据摘录给出线索；不一致不代表主观问题，无法核验时请人工核对。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="SynthesisRecomputeSectionBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="220" MaxLength="120" PlaceholderText="可选：限定章节键（留空为整篇）" />
+                                        <TextBox x:Name="SynthesisRecomputeBlockBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="200" MaxLength="12" PlaceholderText="可选：段落序号（从 0 起）" />
+                                        <Button x:Name="SynthesisRecomputeButton" Content="运行确定性重算"
+                                                Click="OnSynthesisRecomputeClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="SynthesisRecomputeSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="SynthesisRecomputePanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="研究工作台 · 地图快照" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="生成只读研究地图（主题、方法、人群、争议、证据缺口），或保存不可变快照并比较两次快照的差异。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="SynthesisMapLabelBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="240" MaxLength="160" PlaceholderText="可选：快照标签" />
+                                        <Button x:Name="SynthesisMapGenerateButton" Content="生成研究地图"
+                                                Click="OnSynthesisMapGenerateClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="SynthesisMapExportButton" Content="导出地图 JSON"
+                                                Click="OnSynthesisMapExportClick" Style="{StaticResource SecondaryButtonStyle}"
+                                                IsEnabled="False" />
+                                        <Button x:Name="SynthesisMapSaveButton" Content="保存快照"
+                                                Click="OnSynthesisMapSaveClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="SynthesisMapNoticeText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource MossBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="SynthesisMapPreviewText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="SynthesisResearchMapPanel" Spacing="8">
+                                        <StackPanel x:Name="SynthesisMapPanel" Spacing="8" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="已保存的研究地图快照" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="SynthesisMapsListRefreshButton" Content="刷新快照"
+                                                    Click="OnSynthesisMapsRefreshClick" Style="{StaticResource GhostButtonStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="SynthesisMapsListPanel" Spacing="8" />
+                                    <Border Style="{StaticResource SunkCardBorderStyle}" Padding="10">
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="比较两次快照" Style="{StaticResource FormLabelTextStyle}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <ComboBox x:Name="SynthesisMapFromBox" Width="240"
+                                                          Style="{StaticResource FieldComboBoxStyle}"
+                                                          DisplayMemberPath="Label" PlaceholderText="起点快照" />
+                                                <ComboBox x:Name="SynthesisMapToBox" Width="240"
+                                                          Style="{StaticResource FieldComboBoxStyle}"
+                                                          DisplayMemberPath="Label" PlaceholderText="终点快照" />
+                                                <Button x:Name="SynthesisMapDiffButton" Content="比较所选快照"
+                                                        Click="OnSynthesisMapDiffClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                                <Button x:Name="SynthesisMapDiffCopyButton" Content="复制差异摘要"
+                                                        Click="OnSynthesisMapDiffCopyClick" Style="{StaticResource GhostButtonStyle}"
+                                                        IsEnabled="False" />
+                                            </StackPanel>
+                                            <StackPanel x:Name="SynthesisMapDiffPanel" Spacing="6" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- WRITE -->

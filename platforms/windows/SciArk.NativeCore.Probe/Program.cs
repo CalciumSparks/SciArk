@@ -693,6 +693,157 @@ Check("ExplainRecordRequest.ToWire omits unset optional fields and keeps verifie
     explainWire.Keys.ToHashSet().SetEquals(["projectId", "sentence", "answer", "kind", "verified"])
         && explainWire["verified"] is false,
     string.Join(",", explainWire.Keys));
+// ---------------------------------------------------------------------------------------------
+// Phase 3 (core 0.26.0) synthesis &amp; research-map DTOs: offline parse checks.
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("0.26.0 synthesis & research map contracts");
+
+var synthesisMatrixJson = JsonSerializer.Deserialize<SynthesisMatrixResult>(
+    """
+    {"schema":"sciark-synthesis@1","projectId":"p1","draftId":"d1","draftTitle":"Draft","generatedAt":"t","revision":3,
+     "summary":{"claims":2,"accepted":1,"proposed":1,"rejected":0,"stale":0,"evidenceCards":1,"activeEvidence":1,"staleEvidence":0,"papers":1,"conflicts":1},
+     "rows":[{"id":"c1","claimText":"Claim text","claimHash":"ch","sectionKey":"intro","sectionTitle":"引言","blockIndex":0,"relation":"support","confidence":0.9,"status":"accepted","anchorInRange":true,"evidenceCardId":"ev1","passageId":"ps1","evidence":{"cardId":"ev1","passageId":"ps1","passageText":"n = 120 [P1]","passageHash":"ph","quote":"n = 120","quoteHash":"qh","evidenceStatus":"active","sourceType":"fulltext","sourceId":"paper1","locator":{"page":2},"paperId":"paper1","paperTitle":"Title","paperAuthors":["A. One"],"paperYear":2024,"citationKey":"one2024","page":2,"linkedNoteIds":["n1"]},"sourceStatus":"ok"}],
+     "conflicts":[{"id":"cf1","kind":"contradiction","claimText":"Claim text","sectionKey":"intro","blockIndex":0,"summary":"Sources disagree","alternative":"Different populations","question":"Which population?","supports":[{"claimId":"c1","passageId":"ps1","evidenceCardId":"ev1","relation":"support","status":"accepted","paperId":"paper1","paperTitle":"Title","quote":"n = 120"}],"contradicts":[{"claimId":"c2","passageId":"ps2","relation":"contradict","status":"proposed","paperId":"paper2","paperTitle":"Other","quote":"no effect"}],"needsMaterial":["Need a replication","Need a control arm"]}],
+     "evidence":[{"cardId":"ev1","passageId":"ps1","passageText":"n = 120 [P1]","paperId":"paper1","paperTitle":"Title","paperAuthors":[],"citationKey":"one2024","linkedNoteIds":[]}]}
+    """,
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+var matrixRow = synthesisMatrixJson?.Rows.FirstOrDefault();
+Check("SynthesisMatrixResult parses summary, rows, evidence and anchor fields",
+    synthesisMatrixJson is { Schema: "sciark-synthesis@1", Revision: 3, DraftTitle: "Draft" }
+        && synthesisMatrixJson.Summary is { Claims: 2, Accepted: 1, Proposed: 1, StaleEvidence: 0, Conflicts: 1 }
+        && matrixRow is { SectionTitle: "引言", AnchorInRange: true, SourceStatus: "ok", Relation: "support", Confidence: 0.9, BlockIndex: 0 }
+        && matrixRow.Evidence is { CardId: "ev1", CitationKey: "one2024", PaperYear: 2024, Page: 2, EvidenceStatus: "active", SourceType: "fulltext" }
+        && matrixRow.Evidence.LinkedNoteIds.Count == 1
+        && synthesisMatrixJson.Evidence.Count == 1,
+    $"schema={synthesisMatrixJson?.Schema} rows={synthesisMatrixJson?.Rows.Count} status={matrixRow?.SourceStatus}");
+
+var matrixMinimalRow = JsonSerializer.Deserialize<SynthesisMatrixResult>(
+    """{"schema":"sciark-synthesis@1","projectId":"p1","draftId":"d1","rows":[{"id":"c1","claimText":"C","sectionKey":"s","blockIndex":0,"relation":"mention","confidence":0,"status":"proposed","anchorInRange":false,"passageId":"","sourceStatus":"evidence_missing"}],"conflicts":[],"evidence":[]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("SynthesisClaimRow tolerates absent sectionTitle/evidenceCardId/evidence",
+    matrixMinimalRow?.Rows.FirstOrDefault() is { SectionTitle: null, EvidenceCardId: null, Evidence: null, SourceStatus: "evidence_missing", AnchorInRange: false }
+        && matrixMinimalRow.Summary.Claims == 0
+        && matrixMinimalRow.Conflicts.Count == 0);
+
+var conflict = synthesisMatrixJson?.Conflicts.FirstOrDefault();
+Check("SynthesisConflict parses nested supports/contradicts and needsMaterial",
+    conflict is { Id: "cf1", Kind: "contradiction", Summary: "Sources disagree", Alternative: "Different populations", Question: "Which population?" }
+        && conflict.Supports.FirstOrDefault() is { ClaimId: "c1", EvidenceCardId: "ev1", PaperTitle: "Title", Relation: "support" }
+        && conflict.Contradicts.FirstOrDefault() is { ClaimId: "c2", EvidenceCardId: null, Relation: "contradict" }
+        && conflict.NeedsMaterial.Count == 2 && conflict.NeedsMaterial[0] == "Need a replication",
+    $"kind={conflict?.Kind} supports={conflict?.Supports.Count} needs={conflict?.NeedsMaterial.Count}");
+
+var synthesisGraphJson = JsonSerializer.Deserialize<SynthesisGraphResult>(
+    """{"schema":"sciark-synthesis@1","projectId":"p1","draftId":"d1","generatedAt":"t","nodes":[{"id":"n1","type":"claim","label":"C","sectionKey":"intro","blockIndex":0,"status":"accepted","meta":{"k":1}},{"id":"n2","type":"paper","label":"Title","paperId":"paper1","meta":null}],"edges":[{"id":"e1","from":"n1","to":"n2","kind":"supports","label":"supports"}],"summary":{"nodes":2,"edges":1,"claims":1,"evidence":1,"papers":1,"conflicts":0}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("SynthesisGraphResult parses nodes, edges and summary",
+    synthesisGraphJson is { Schema: "sciark-synthesis@1" }
+        && synthesisGraphJson.Summary is { Nodes: 2, Edges: 1, Claims: 1, Evidence: 1, Papers: 1, Conflicts: 0 }
+        && synthesisGraphJson.Nodes.FirstOrDefault() is { Id: "n1", Type: "claim", BlockIndex: 0, Status: "accepted" } firstNode
+        && firstNode.Meta is { ValueKind: JsonValueKind.Object }
+        && synthesisGraphJson.Nodes.Skip(1).FirstOrDefault() is { PaperId: "paper1", SectionKey: null, BlockIndex: null, Meta: null }
+        && synthesisGraphJson.Edges.FirstOrDefault() is { Id: "e1", From: "n1", To: "n2", Kind: "supports", Label: "supports" },
+    $"nodes={synthesisGraphJson?.Nodes.Count} edges={synthesisGraphJson?.Edges.Count}");
+
+var synthesisConflictsJson = JsonSerializer.Deserialize<SynthesisConflictsResult>(
+    """{"schema":"sciark-synthesis@1","projectId":"p1","draftId":"d1","generatedAt":"t","conflicts":[{"id":"cf1","kind":"contradiction","claimText":"C","sectionKey":"intro","blockIndex":0,"summary":"S","alternative":"A","question":"Q","supports":[],"contradicts":[],"needsMaterial":[]}],"summary":{"conflicts":1}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("synthesis.conflicts envelope parses conflicts and summary",
+    synthesisConflictsJson is { Schema: "sciark-synthesis@1" }
+        && synthesisConflictsJson.Summary.Conflicts == 1
+        && synthesisConflictsJson.Conflicts.FirstOrDefault() is { Id: "cf1", Supports.Count: 0 });
+
+var recomputeJson = JsonSerializer.Deserialize<SynthesisRecomputeResult>(
+    """{"schema":"sciark-recompute@1","projectId":"p1","draftId":"d1","generatedAt":"t","items":[{"id":"r1","kind":"sample_size","verdict":"match","claim":"n = 120","detail":"matches source","inputs":["120","120"],"source":{"passageId":"ps1","evidenceCardId":"ev1","paperTitle":"Title"},"anchor":{"sectionKey":"intro","sectionTitle":"引言","paragraphIndex":1,"snippet":"n = 120"}},{"id":"r2","kind":"citation_p","verdict":"mismatch","claim":"[P2]","detail":"not in bibliography","inputs":["P2"],"source":{"passageId":null,"evidenceCardId":null,"paperTitle":null},"anchor":{"sectionKey":"intro","sectionTitle":"引言","paragraphIndex":1,"snippet":"[P2]"}},{"id":"r3","kind":"number","verdict":"cannot_verify","claim":"42%","detail":"","inputs":[],"source":{},"anchor":{"sectionKey":"intro","sectionTitle":"引言","paragraphIndex":0,"snippet":"42%"}}],"summary":{"total":3,"match":1,"mismatch":1,"cannotVerify":1},"filters":{"sectionKey":null,"blockIndex":null}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("SynthesisRecomputeResult parses verdicts, kinds, anchors, optional source and filters",
+    recomputeJson is { Schema: "sciark-recompute@1" }
+        && recomputeJson.Summary is { Total: 3, Match: 1, Mismatch: 1, CannotVerify: 1 }
+        && recomputeJson.Items.FirstOrDefault() is { Kind: "sample_size", Verdict: "match" } item0
+        && item0.Inputs.Count == 2
+        && item0.Source.PaperTitle == "Title" && item0.Source.PassageId == "ps1" && item0.Source.EvidenceCardId == "ev1"
+        && item0.Anchor is { SectionKey: "intro", SectionTitle: "引言", ParagraphIndex: 1, Snippet: "n = 120" }
+        && recomputeJson.Items.Skip(1).FirstOrDefault() is { Verdict: "mismatch", Kind: "citation_p" } item1
+        && item1.Source.PassageId is null && item1.Source.PaperTitle is null
+        && recomputeJson.Items.Skip(2).FirstOrDefault() is { Verdict: "cannot_verify", Inputs.Count: 0 }
+        && recomputeJson.Filters.SectionKey is null && recomputeJson.Filters.BlockIndex is null,
+    $"schema={recomputeJson?.Schema} verdicts={string.Join(",", recomputeJson?.Items.Select(i => i.Verdict) ?? [])}");
+
+var researchMapJson = JsonSerializer.Deserialize<ResearchMapResult>(
+    """
+    {"map":{"schema":"sciark-researchmap@1","projectId":"p1","label":"Map","draftId":"d1","revision":2,"generatedAt":"t",
+     "topics":[{"topic":"Microplastics","paperCount":2,"analyzed":1,"missingAnalysis":1,"stances":{"supports":1,"mixed":0,"refutes":1,"unclear":0},"designs":["RCT"],"methods":["PCR"],"populations":["Adults"],"evidenceCount":3,"activeEvidence":2,"claimCount":1,"papers":[{"paperId":"paper1","title":"Title","year":2024,"stance":"supports","design":"RCT"}]}],
+     "methods":[{"name":"PCR","count":2,"paperIds":["paper1","paper2"]}],
+     "populations":[{"name":"Adults","count":1,"paperIds":["paper1"]}],
+     "controversies":[{"id":"cf1","kind":"contradiction","claimText":"C","sectionKey":"intro","blockIndex":0,"summary":"S","alternative":"A","question":"Q","supports":[],"contradicts":[],"needsMaterial":[]}],
+     "gaps":[{"topic":"Microplastics","kind":"no_evidence","detail":"Missing longitudinal data"}],
+     "evidenceGaps":[{"topic":"Microplastics","kind":"missing_analysis","detail":"One paper not analyzed"}],
+     "counts":{"papers":2,"analyzed":1,"missingAnalysis":1,"evidence":3,"activeEvidence":2,"staleEvidence":1,"claims":1,"acceptedClaims":1,"pendingClaims":0,"materials":1,"notes":0,"glossaryTerms":2}}}
+    """,
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+var researchMap = researchMapJson?.Map;
+Check("researchmap.generate parses topics, stances, methods, populations, controversies, gaps and counts",
+    researchMap is { Schema: "sciark-researchmap@1", Revision: 2, Label: "Map" }
+        && researchMap.Topics.FirstOrDefault() is { Topic: "Microplastics", PaperCount: 2, MissingAnalysis: 1, EvidenceCount: 3, ActiveEvidence: 2 } topic
+        && topic.Stances is { Supports: 1, Mixed: 0, Refutes: 1, Unclear: 0 }
+        && topic.Methods.Count == 1 && topic.Populations.Count == 1 && topic.Designs.Count == 1
+        && topic.Papers.FirstOrDefault() is { PaperId: "paper1", Year: 2024, Stance: "supports", Design: "RCT" }
+        && researchMap.Methods.FirstOrDefault() is { Name: "PCR", Count: 2 } method && method.PaperIds.Count == 2
+        && researchMap.Populations.FirstOrDefault() is { Name: "Adults", Count: 1 }
+        && researchMap.Controversies.Count == 1
+        && researchMap.Gaps.FirstOrDefault() is { Topic: "Microplastics", Kind: "no_evidence", Detail: "Missing longitudinal data" }
+        && researchMap.EvidenceGaps.FirstOrDefault() is { Kind: "missing_analysis" }
+        && researchMap.Counts is { Papers: 2, Analyzed: 1, MissingAnalysis: 1, Evidence: 3, ActiveEvidence: 2, StaleEvidence: 1, Claims: 1, AcceptedClaims: 1, PendingClaims: 0, Materials: 1, Notes: 0, GlossaryTerms: 2 },
+    $"schema={researchMap?.Schema} topics={researchMap?.Topics.Count} counts.papers={researchMap?.Counts.Papers}");
+
+var researchMapListJson = JsonSerializer.Deserialize<ResearchMapListResult>(
+    """{"snapshots":[{"id":"m1","projectId":"p1","label":"Map","draftId":"d1","revision":2,"contentHash":"hash1","createdAt":"t","counts":{"papers":2,"analyzed":1,"missingAnalysis":1,"evidence":3,"activeEvidence":2,"staleEvidence":1,"claims":1,"acceptedClaims":1,"pendingClaims":0,"materials":1,"notes":0,"glossaryTerms":2}}]}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ResearchMapListResult parses snapshot metadata and counts",
+    researchMapListJson?.Snapshots.FirstOrDefault() is { Id: "m1", ContentHash: "hash1", Revision: 2 } meta
+        && meta.Counts.Papers == 2 && meta.Counts.GlossaryTerms == 2);
+
+var researchMapSnapshotJson = JsonSerializer.Deserialize<ResearchMapSnapshotResult>(
+    """{"snapshot":{"id":"m1","projectId":"p1","label":"Map","draftId":"d1","revision":2,"contentHash":"hash1","createdAt":"t","counts":{"papers":2},"payload":{"schema":"sciark-researchmap@1","projectId":"p1","label":"Map","draftId":"d1","revision":2,"generatedAt":"t","topics":[],"methods":[],"populations":[],"controversies":[],"gaps":[],"evidenceGaps":[],"counts":{"papers":2}}}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("researchmap.get snapshot carries meta fields and payload schema",
+    researchMapSnapshotJson?.Snapshot is { Id: "m1", ContentHash: "hash1" } snap
+        && snap.Payload.Schema == "sciark-researchmap@1" && snap.Payload.Counts.Papers == 2);
+
+var researchMapDiffJson = JsonSerializer.Deserialize<ResearchMapDiffResult>(
+    """{"schema":"sciark-researchmap-diff@1","from":{"id":"m1","projectId":"p1","label":"A","draftId":"d1","revision":1,"contentHash":"h1","createdAt":"t1","counts":{"papers":1}},"to":{"id":"m2","projectId":"p1","label":"B","draftId":"d1","revision":2,"contentHash":"h2","createdAt":"t2","counts":{"papers":2}},"sameContent":false,"topicsAdded":["New topic"],"topicsRemoved":["Old topic"],"topicChanges":[{"topic":"T","change":"changed","fields":[{"name":"paperCount","before":1,"after":2},{"name":"label","before":"x","after":null}]}],"methodsAdded":["PCR"],"methodsRemoved":["WB"],"gapsAdded":[{"topic":"T","kind":"no_evidence","detail":"D"}],"gapsRemoved":[],"controversiesAdded":[],"controversiesRemoved":[],"counts":[{"name":"papers","before":1,"after":2}],"summary":{"text":"2 changes"}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+var topicChange = researchMapDiffJson?.TopicChanges.FirstOrDefault();
+var diffCount = researchMapDiffJson?.Counts.FirstOrDefault();
+Check("ResearchMapDiffResult parses before/after JsonElement values, gaps and counts",
+    researchMapDiffJson is { Schema: "sciark-researchmap-diff@1", SameContent: false }
+        && researchMapDiffJson.From is { Id: "m1", Revision: 1 } && researchMapDiffJson.To is { Id: "m2", Revision: 2 }
+        && researchMapDiffJson.TopicsAdded.Count == 1 && researchMapDiffJson.TopicsRemoved.Count == 1
+        && topicChange is { Topic: "T", Change: "changed" }
+        && topicChange.Fields.Count == 2
+        && topicChange.Fields[0] is { Name: "paperCount" } field0
+        && field0.Before is { ValueKind: JsonValueKind.Number } beforeNumber && beforeNumber.GetInt32() == 1
+        && field0.After is { ValueKind: JsonValueKind.Number } afterNumber && afterNumber.GetInt32() == 2
+        && topicChange.Fields[1] is { Name: "label" } field1
+        && field1.Before is { ValueKind: JsonValueKind.String } beforeString && beforeString.GetString() == "x"
+        && field1.After is null
+        && researchMapDiffJson.MethodsAdded.Count == 1 && researchMapDiffJson.MethodsRemoved.Count == 1
+        && researchMapDiffJson.GapsAdded.Count == 1 && researchMapDiffJson.GapsRemoved.Count == 0
+        && diffCount is { Name: "papers" } && diffCount.Before?.GetInt32() == 1 && diffCount.After?.GetInt32() == 2
+        && researchMapDiffJson.Summary.ValueKind == JsonValueKind.Object
+        && researchMapDiffJson.Summary.TryGetProperty("text", out var diffSummaryText) && diffSummaryText.GetString() == "2 changes",
+    $"topicsAdded={researchMapDiffJson?.TopicsAdded.Count} changes={researchMapDiffJson?.TopicChanges.Count} counts={researchMapDiffJson?.Counts.Count}");
+
+var diffStringSummary = JsonSerializer.Deserialize<ResearchMapDiffResult>(
+    """{"schema":"sciark-researchmap-diff@1","from":{},"to":{},"sameContent":true,"summary":"identical"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ResearchMapDiffResult tolerates string summary and absent lists",
+    diffStringSummary is { SameContent: true }
+        && diffStringSummary.Summary.ValueKind == JsonValueKind.String && diffStringSummary.Summary.GetString() == "identical"
+        && diffStringSummary.TopicsAdded.Count == 0 && diffStringSummary.TopicChanges.Count == 0
+        && diffStringSummary.Counts.Count == 0 && diffStringSummary.GapsRemoved.Count == 0);
+
 var updateSettingsWire = JsonSerializer.Deserialize<UpdateSettings>(
     """{"manifestUrl":"  https://example.org/sciark-release.json  "}""", UpdateJson.Options);
 Check("UpdateSettings trims manifestUrl for display and save",
@@ -5894,6 +6045,347 @@ if (demoMode && status.IsReady)
     catch (NativeCoreException ex)
     {
         Check("Phase 2 archive RPCs are available", false, $"code={ex.Code} message={ex.Message}");
+    }
+}
+
+// ============================================ Phase 3 synthesis & research map (core 0.26.0)
+if (demoMode && status.IsReady)
+{
+    // Probe support without creating a project: an older core answers unknown_method before the
+    // missing-project lookup, while a 0.26+ core answers not_found.
+    NativeCoreException? phase3Unsupported = null;
+    try
+    {
+        client.GetSynthesisMatrix("probe-missing-project-phase3");
+    }
+    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+    {
+        phase3Unsupported = ex;
+    }
+    catch (NativeCoreException)
+    {
+        // Synthesize RPCs exist (not_found for the missing project).
+    }
+    catch (Exception ex)
+    {
+        Check("Phase 3 synthesis RPCs are available", false, $"probe error: {ex.Message}");
+    }
+
+    if (phase3Unsupported is not null)
+    {
+        Console.WriteLine($"  SKIP  Phase 3 synthesis RPC checks (core < 0.26.0: {phase3Unsupported.Code})");
+    }
+    else
+    {
+        try
+        {
+            var phase3Project = client.CreateProject(new CreateProjectRequest
+            {
+                Title = "Phase 3 综合工作台演示",
+                Field = "科研工程",
+                Question = "验证 synthesis.* 与 researchmap.* 契约",
+            });
+
+            client.ImportPapers(phase3Project.Id,
+            [
+                new PaperRecord
+                {
+                    Title = "Phase 3 Synthesis Paper",
+                    Authors = ["A. Author"],
+                    Year = 2025,
+                    Venue = "Probe Journal",
+                    Abstract = "Probe synthesis paper record.",
+                    Source = "crossref"
+                }
+            ]);
+
+            const string synthesisMaterialText =
+                "实验一：样本量 n = 120，原文摘录显示沉降率约 50%。\n\n" +
+                "实验二：样本量 n = 120，结果未发现明显效果。";
+            var synthesisMaterial = client.ImportMaterial(new MaterialImportRequest
+            {
+                ProjectId = phase3Project.Id,
+                Format = "md",
+                FileName = "phase3-synthesis.md",
+                Text = synthesisMaterialText,
+                Title = "Phase 3 综合材料",
+            });
+            var passageOne = client.QuerySearch(phase3Project.Id, "沉降率约 50%", limit: 5).Hits.FirstOrDefault()
+                ?? throw new InvalidOperationException("synthesis material passage one not found");
+            var passageTwo = client.QuerySearch(phase3Project.Id, "未发现明显效果", limit: 5).Hits.FirstOrDefault()
+                ?? throw new InvalidOperationException("synthesis material passage two not found");
+            var synthesisCardOne = client.CreateEvidence(phase3Project.Id, passageOne.PassageId, tags: ["synthesis"]);
+            var synthesisCardTwo = client.CreateEvidence(phase3Project.Id, passageTwo.PassageId, tags: ["synthesis"]);
+
+            var synthesisDraft = client.SaveDraft(phase3Project.Id, new DraftSaveRequest
+            {
+                Title = "Phase 3 综合文稿",
+                Sections =
+                [
+                    new DraftSection
+                    {
+                        Key = "intro",
+                        Title = "引言",
+                        Content = "背景段落：微塑料会改变絮凝沉降。\n\n样本量 n = 120，见 [P1]，且 2 + 2 = 4，约 50% 的颗粒发生沉降。"
+                    },
+                    new DraftSection
+                    {
+                        Key = "results",
+                        Title = "结果",
+                        Content = "结果段落：另见 [P9] 与 3 × 4 = 12，以及 \\cite{missing2025} 引用。\n\n结论段落：效果受剂量调节。"
+                    },
+                ],
+            });
+
+            var supportClaim = client.CreateClaim(
+                phase3Project.Id,
+                synthesisDraft.Id,
+                "intro",
+                1,
+                "样本量 n = 120 的沉降结果",
+                passageOne.PassageId,
+                synthesisCardOne.Id,
+                relation: "support",
+                score: 0.9,
+                modelId: "probe:manual");
+            var contradictClaim = client.CreateClaim(
+                phase3Project.Id,
+                synthesisDraft.Id,
+                "intro",
+                1,
+                "样本量 n = 120 的沉降结果",
+                passageTwo.PassageId,
+                synthesisCardTwo.Id,
+                relation: "contradict",
+                score: 0.8,
+                modelId: "probe:manual");
+            client.DecideClaim(phase3Project.Id, supportClaim.Id, "accept");
+
+            // synthesis.matrix / graph / conflicts
+            var matrix = client.GetSynthesisMatrix(phase3Project.Id, synthesisDraft.Id);
+            var phase3MatrixRow = matrix.Rows.FirstOrDefault(row => row.Id == supportClaim.Id);
+            Check("synthesis.matrix returns schema, draft metadata, rows and summary",
+                matrix.Schema == "sciark-synthesis@1"
+                    && matrix.ProjectId == phase3Project.Id
+                    && matrix.DraftId == synthesisDraft.Id
+                    && matrix.DraftTitle.Length > 0
+                    && matrix.Revision > 0
+                    && matrix.Rows.Count >= 2
+                    && phase3MatrixRow is not null
+                    && phase3MatrixRow.ClaimText.Length > 0
+                    && phase3MatrixRow.Relation == "support"
+                    && phase3MatrixRow.Status == "accepted"
+                    && phase3MatrixRow.SectionKey == "intro"
+                    && phase3MatrixRow.BlockIndex == 1
+                    && phase3MatrixRow.AnchorInRange
+                    && phase3MatrixRow.Evidence is { PaperTitle.Length: > 0, CitationKey.Length: > 0 }
+                    && matrix.Summary.Claims >= 2
+                    && matrix.Summary.Accepted >= 1
+                    && matrix.Summary.ActiveEvidence >= 2
+                    && matrix.Summary.Papers >= 1
+                    && matrix.Summary.Conflicts >= 1,
+                $"schema={matrix.Schema} rows={matrix.Rows.Count} claims={matrix.Summary.Claims} accepted={matrix.Summary.Accepted} "
+                    + $"evidence={matrix.Summary.ActiveEvidence} papers={matrix.Summary.Papers} conflicts={matrix.Summary.Conflicts} "
+                    + $"rowStatus={phase3MatrixRow?.Status} anchor={phase3MatrixRow?.AnchorInRange} src={phase3MatrixRow?.SourceStatus}");
+
+            var matrixConflict = matrix.Conflicts.FirstOrDefault();
+            Check("synthesis.matrix reports a neutral relation conflict with sources and checklist",
+                matrixConflict is not null
+                    && matrixConflict.Kind == "relation_conflict"
+                    && matrixConflict.Summary.Length > 0
+                    && matrixConflict.Question.Length > 0
+                    && matrixConflict.Supports.Count >= 1
+                    && matrixConflict.Contradicts.Count >= 1
+                    && matrixConflict.NeedsMaterial.Count >= 1
+                    && matrixConflict.Supports.All(source => source.PaperTitle.Length > 0 && source.Quote.Length > 0)
+                    && matrixConflict.Contradicts.All(source => source.PaperTitle.Length > 0 && source.Quote.Length > 0),
+                $"conflicts={matrix.Conflicts.Count} kind={matrixConflict?.Kind} supports={matrixConflict?.Supports.Count} "
+                    + $"contradicts={matrixConflict?.Contradicts.Count} needs={matrixConflict?.NeedsMaterial.Count}");
+
+            var graph = client.GetSynthesisGraph(phase3Project.Id, synthesisDraft.Id);
+            Check("synthesis.graph returns deterministic nodes, edges and consistent summary",
+                graph.Schema == "sciark-synthesis@1"
+                    && graph.Nodes.Count > 0
+                    && graph.Edges.Count > 0
+                    && graph.Nodes.Any(node => node.Type == "claim")
+                    && graph.Edges.Any(edge => edge.Kind == "claim_conflict" || edge.Kind == "claim_evidence")
+                    && graph.Summary.Nodes == graph.Nodes.Count
+                    && graph.Summary.Edges == graph.Edges.Count
+                    && graph.Summary.Claims >= 2
+                    && graph.Summary.Evidence >= 2
+                    && graph.Summary.Papers >= 1
+                    && graph.Summary.Conflicts >= 1,
+                $"nodes={graph.Nodes.Count} edges={graph.Edges.Count} claims={graph.Summary.Claims} "
+                    + $"evidence={graph.Summary.Evidence} papers={graph.Summary.Papers} conflicts={graph.Summary.Conflicts}");
+
+            var conflicts = client.GetSynthesisConflicts(phase3Project.Id, synthesisDraft.Id);
+            Check("synthesis.conflicts matches the matrix conflict count",
+                conflicts.Schema == "sciark-synthesis@1"
+                    && conflicts.Conflicts.Count >= 1
+                    && conflicts.Summary.Conflicts == conflicts.Conflicts.Count
+                    && conflicts.Conflicts.Any(item => item.Id == matrixConflict?.Id && item.ClaimText == matrixConflict?.ClaimText),
+                $"conflicts={conflicts.Conflicts.Count} summary={conflicts.Summary.Conflicts}");
+
+            // synthesis.recompute
+            var recompute = client.RecomputeSynthesis(phase3Project.Id, synthesisDraft.Id);
+            var allowedVerdicts = new HashSet<string>(["match", "mismatch", "cannot_verify"]);
+            var allowedKinds = new HashSet<string>(["arithmetic", "percentage", "sample_size", "number", "citation_p", "citation_key"]);
+            var verdictCountsConsistent = recompute.Summary.Match == recompute.Items.Count(item => item.Verdict == "match")
+                && recompute.Summary.Mismatch == recompute.Items.Count(item => item.Verdict == "mismatch")
+                && recompute.Summary.CannotVerify == recompute.Items.Count(item => item.Verdict == "cannot_verify")
+                && recompute.Summary.Total == recompute.Items.Count
+                && recompute.Summary.Match + recompute.Summary.Mismatch + recompute.Summary.CannotVerify == recompute.Summary.Total;
+            Check("synthesis.recompute returns verdicts with consistent summary and anchors",
+                recompute.Schema == "sciark-recompute@1"
+                    && recompute.ProjectId == phase3Project.Id
+                    && recompute.DraftId == synthesisDraft.Id
+                    && recompute.Items.Count >= 1
+                    && recompute.Items.All(item => allowedVerdicts.Contains(item.Verdict))
+                    && recompute.Items.All(item => allowedKinds.Contains(item.Kind))
+                    && recompute.Items.All(item => item.Claim is { Length: > 0 } && item.Anchor is { SectionKey.Length: > 0 } && item.Detail is not null)
+                    && verdictCountsConsistent
+                    && recompute.Items.Any(item => item.Kind == "sample_size" || item.Kind == "arithmetic" || item.Kind == "citation_p"),
+                $"schema={recompute.Schema} total={recompute.Summary.Total} match={recompute.Summary.Match} "
+                    + $"mismatch={recompute.Summary.Mismatch} cannotVerify={recompute.Summary.CannotVerify} items={recompute.Items.Count}");
+
+            var recomputeScoped = client.RecomputeSynthesis(phase3Project.Id, synthesisDraft.Id, "results");
+            Check("synthesis.recompute honors section and block filters",
+                recomputeScoped.Filters.SectionKey == "results"
+                    && recomputeScoped.Filters.BlockIndex is null
+                    && recomputeScoped.Items.All(item => item.Anchor.SectionKey == "results")
+                    && recomputeScoped.Summary.Total == recomputeScoped.Items.Count,
+                $"section={recomputeScoped.Filters.SectionKey} items={recomputeScoped.Items.Count}");
+
+            var recomputeBlock = client.RecomputeSynthesis(phase3Project.Id, synthesisDraft.Id, "intro", 1);
+            Check("synthesis.recompute block filter reports blockIndex and anchors",
+                recomputeBlock.Filters.SectionKey == "intro"
+                    && recomputeBlock.Filters.BlockIndex == 1
+                    && recomputeBlock.Items.All(item => item.Anchor.SectionKey == "intro" && item.Anchor.ParagraphIndex == 1),
+                $"section={recomputeBlock.Filters.SectionKey} block={recomputeBlock.Filters.BlockIndex} items={recomputeBlock.Items.Count}");
+
+            // researchmap.generate / save / list / get / diff / delete
+            var generatedMap = client.GenerateResearchMap(phase3Project.Id, "Phase 3 地图", synthesisDraft.Id);
+            Check("researchmap.generate returns schema, topics, counts and gaps",
+                generatedMap.Schema == "sciark-researchmap@1"
+                    && generatedMap.ProjectId == phase3Project.Id
+                    && generatedMap.DraftId == synthesisDraft.Id
+                    && generatedMap.Label == "Phase 3 地图"
+                    && generatedMap.Topics.Count >= 1
+                    && generatedMap.Counts.Papers >= 1
+                    && generatedMap.Counts.Evidence >= 2
+                    && generatedMap.Counts.ActiveEvidence >= 2
+                    && generatedMap.Counts.Claims >= 2
+                    && generatedMap.Counts.AcceptedClaims >= 1,
+                $"schema={generatedMap.Schema} topics={generatedMap.Topics.Count} papers={generatedMap.Counts.Papers} "
+                    + $"evidence={generatedMap.Counts.ActiveEvidence} claims={generatedMap.Counts.Claims}");
+
+            var savedMapA = client.SaveResearchMap(phase3Project.Id, "Phase 3 快照 A", synthesisDraft.Id);
+            Check("researchmap.save stores a snapshot with contentHash and counts",
+                savedMapA.Id.Length > 0
+                    && savedMapA.ProjectId == phase3Project.Id
+                    && savedMapA.Label == "Phase 3 快照 A"
+                    && string.Equals(savedMapA.DraftId, synthesisDraft.Id, StringComparison.Ordinal)
+                    && savedMapA.Revision == generatedMap.Revision
+                    && savedMapA.ContentHash.Length == 64
+                    && savedMapA.CreatedAt.Length > 0
+                    && savedMapA.Counts.Papers == generatedMap.Counts.Papers
+                    && savedMapA.Counts.Evidence == generatedMap.Counts.Evidence,
+                $"id={savedMapA.Id} hash={savedMapA.ContentHash[..Math.Min(12, savedMapA.ContentHash.Length)]} revision={savedMapA.Revision}");
+
+            var savedMapB = client.SaveResearchMap(phase3Project.Id, "Phase 3 快照 B", synthesisDraft.Id);
+            Check("researchmap.save yields the same contentHash for unchanged state",
+                savedMapB.Id.Length > 0
+                    && savedMapB.Id != savedMapA.Id
+                    && savedMapB.ContentHash == savedMapA.ContentHash,
+                $"a={savedMapA.ContentHash[..Math.Min(12, savedMapA.ContentHash.Length)]} b={savedMapB.ContentHash[..Math.Min(12, savedMapB.ContentHash.Length)]}");
+
+            var mapList = client.ListResearchMaps(phase3Project.Id, 20);
+            Check("researchmap.list returns both saved snapshots",
+                mapList.Any(item => item.Id == savedMapA.Id) && mapList.Any(item => item.Id == savedMapB.Id),
+                $"count={mapList.Count}");
+
+            var fetchedMap = client.GetResearchMap(phase3Project.Id, savedMapA.Id);
+            Check("researchmap.get returns snapshot meta plus payload schema",
+                fetchedMap.Id == savedMapA.Id
+                    && fetchedMap.ContentHash == savedMapA.ContentHash
+                    && fetchedMap.Payload.Schema == "sciark-researchmap@1"
+                    && fetchedMap.Payload.ProjectId == phase3Project.Id
+                    && fetchedMap.Payload.Counts.Papers == generatedMap.Counts.Papers
+                    && fetchedMap.Payload.Topics.Count == generatedMap.Topics.Count,
+                $"id={fetchedMap.Id} payloadSchema={fetchedMap.Payload.Schema} topics={fetchedMap.Payload.Topics.Count}");
+
+            var sameDiff = client.DiffResearchMaps(phase3Project.Id, savedMapA.Id, savedMapB.Id);
+            Check("researchmap.diff reports sameContent:true for unchanged snapshots",
+                sameDiff.Schema == "sciark-researchmap-diff@1"
+                    && sameDiff.SameContent
+                    && sameDiff.From.Id == savedMapA.Id
+                    && sameDiff.To.Id == savedMapB.Id
+                    && (sameDiff.Summary.ValueKind == JsonValueKind.String || sameDiff.Summary.ValueKind == JsonValueKind.Object)
+                    && sameDiff.TopicsAdded.Count == 0
+                    && sameDiff.TopicsRemoved.Count == 0
+                    && sameDiff.TopicChanges.Count == 0
+                    && sameDiff.MethodsAdded.Count == 0
+                    && sameDiff.GapsAdded.Count == 0,
+                $"same={sameDiff.SameContent} from={sameDiff.From.Id} to={sameDiff.To.Id} topicsAdded={sameDiff.TopicsAdded.Count}");
+
+            // A third snapshot after adding a claim must differ from the first one.
+            client.CreateClaim(
+                phase3Project.Id,
+                synthesisDraft.Id,
+                "results",
+                0,
+                "结果段落的补充断言",
+                passageOne.PassageId,
+                synthesisCardOne.Id,
+                relation: "mention",
+                score: 0.5,
+                modelId: "probe:manual");
+            var savedMapC = client.SaveResearchMap(phase3Project.Id, "Phase 3 快照 C", synthesisDraft.Id);
+            var changedDiff = client.DiffResearchMaps(phase3Project.Id, savedMapA.Id, savedMapC.Id);
+            Check("researchmap.diff reports changes after a new claim",
+                !changedDiff.SameContent
+                    && changedDiff.From.Id == savedMapA.Id
+                    && changedDiff.To.Id == savedMapC.Id
+                    && changedDiff.Summary.ValueKind is JsonValueKind.String or JsonValueKind.Object
+                    && changedDiff.Counts.Any(count => count.Name == "claims" && count.Before is not null && count.After is not null)
+                    && (changedDiff.TopicsAdded.Count + changedDiff.TopicsRemoved.Count + changedDiff.TopicChanges.Count
+                        + changedDiff.GapsAdded.Count + changedDiff.GapsRemoved.Count + changedDiff.ControversiesAdded.Count
+                        + changedDiff.ControversiesRemoved.Count + changedDiff.Counts.Count > 0),
+                $"same={changedDiff.SameContent} topicsAdded={changedDiff.TopicsAdded.Count} changes={changedDiff.TopicChanges.Count} counts={changedDiff.Counts.Count}");
+
+            Check("researchmap.get/diff reject unknown snapshot ids with not_found",
+                LanErrorCode(() => client.GetResearchMap(phase3Project.Id, savedMapA.Id + "-missing")) == "not_found"
+                    && LanErrorCode(() => client.DeleteResearchMap(phase3Project.Id, savedMapA.Id + "-missing")) == "not_found"
+                    && LanErrorCode(() => client.DiffResearchMaps(phase3Project.Id, savedMapA.Id + "-missing", savedMapB.Id)) == "not_found"
+                    && LanErrorCode(() => client.DiffResearchMaps(phase3Project.Id, savedMapA.Id, savedMapB.Id + "-missing")) == "not_found",
+                "expected not_found for unknown snapshot ids");
+
+            Check("researchmap.delete removes snapshots and they disappear from the list",
+                client.DeleteResearchMap(phase3Project.Id, savedMapA.Id)
+                    && client.DeleteResearchMap(phase3Project.Id, savedMapB.Id)
+                    && client.DeleteResearchMap(phase3Project.Id, savedMapC.Id)
+                    && client.ListResearchMaps(phase3Project.Id, 20).All(item =>
+                        item.Id != savedMapA.Id && item.Id != savedMapB.Id && item.Id != savedMapC.Id),
+                "delete did not remove all probe snapshots");
+
+            // The matrix conflict should still be there after all the mutations.
+            var recheck = client.GetSynthesisConflicts(phase3Project.Id, synthesisDraft.Id);
+            Check("synthesis.conflicts survives unrelated snapshot operations",
+                recheck.Conflicts.Any(item => item.Id == matrixConflict?.Id),
+                $"conflicts={recheck.Conflicts.Count}");
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            Console.WriteLine($"  SKIP  Phase 3 synthesis RPC checks (core < 0.26.0: {ex.Code})");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("Phase 3 synthesis & researchmap RPCs are available", false, $"code={ex.Code} message={ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Check("Phase 3 synthesis probe fixture setup", false, ex.Message);
+        }
     }
 }
 
