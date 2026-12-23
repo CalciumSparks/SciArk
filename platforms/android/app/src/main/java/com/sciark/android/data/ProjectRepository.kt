@@ -1417,6 +1417,98 @@ class ProjectRepository(
         serializer = ExplainEntryResult.serializer(),
     )
 
+    // ── 0.26 综合工作台（Phase 3）：证据矩阵/图谱/冲突、确定性重算、研究地图 ────────
+
+    /** 0.26：证据矩阵与冲突提示（synthesis.matrix）；旧内核返回 unknown_method。 */
+    fun synthesisMatrix(projectId: String, draftId: String? = null): SynthesisMatrixDto = call(
+        method = "synthesis.matrix",
+        params = SynthesisParams.matrixParams(projectId, draftId),
+        serializer = SynthesisMatrixDto.serializer(),
+    )
+
+    /** 0.26：证据图谱（synthesis.graph）。 */
+    fun synthesisGraph(projectId: String, draftId: String? = null): SynthesisGraphDto = call(
+        method = "synthesis.graph",
+        params = SynthesisParams.graphParams(projectId, draftId),
+        serializer = SynthesisGraphDto.serializer(),
+    )
+
+    /** 0.26：冲突列表（synthesis.conflicts）。 */
+    fun synthesisConflicts(projectId: String, draftId: String? = null): SynthesisConflictsDto = call(
+        method = "synthesis.conflicts",
+        params = SynthesisParams.conflictsParams(projectId, draftId),
+        serializer = SynthesisConflictsDto.serializer(),
+    )
+
+    /** 0.26：确定性重算（synthesis.recompute），可按章节/段落筛选。 */
+    fun recomputeSynthesis(
+        projectId: String,
+        draftId: String? = null,
+        sectionKey: String? = null,
+        blockIndex: Int? = null,
+    ): RecomputeResultDto = call(
+        method = "synthesis.recompute",
+        params = SynthesisParams.recomputeParams(projectId, draftId, sectionKey, blockIndex),
+        serializer = RecomputeResultDto.serializer(),
+    )
+
+    /** 0.26：生成研究地图预览（不落库）。 */
+    fun generateResearchMap(
+        projectId: String,
+        label: String? = null,
+        draftId: String? = null,
+    ): ResearchMapResult = call(
+        method = "researchmap.generate",
+        params = SynthesisParams.researchMapGenerateParams(projectId, label, draftId),
+        serializer = ResearchMapResult.serializer(),
+    )
+
+    /** 0.26：保存一份研究地图快照并返回元数据。 */
+    fun saveResearchMap(
+        projectId: String,
+        label: String? = null,
+        draftId: String? = null,
+    ): ResearchMapSaveResult = call(
+        method = "researchmap.save",
+        params = SynthesisParams.researchMapSaveParams(projectId, label, draftId),
+        serializer = ResearchMapSaveResult.serializer(),
+    )
+
+    /** 0.26：研究地图快照列表（newest first）。 */
+    fun listResearchMaps(
+        projectId: String,
+        limit: Int? = null,
+    ): ResearchMapListResult = call(
+        method = "researchmap.list",
+        params = SynthesisParams.researchMapListParams(projectId, limit),
+        serializer = ResearchMapListResult.serializer(),
+    )
+
+    /** 0.26：读取单份研究地图快照（含完整 payload）。 */
+    fun getResearchMap(projectId: String, id: String): ResearchMapGetResult = call(
+        method = "researchmap.get",
+        params = SynthesisParams.researchMapGetParams(projectId, id),
+        serializer = ResearchMapGetResult.serializer(),
+    )
+
+    /** 0.26：删除本机研究地图快照。 */
+    fun deleteResearchMap(projectId: String, id: String): DeletedResult = call(
+        method = "researchmap.delete",
+        params = SynthesisParams.researchMapDeleteParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.26：比较两份研究地图快照的结构差异。 */
+    fun diffResearchMaps(
+        projectId: String,
+        fromId: String,
+        toId: String,
+    ): ResearchMapDiffDto = call(
+        method = "researchmap.diff",
+        params = SynthesisParams.researchMapDiffParams(projectId, fromId, toId),
+        serializer = ResearchMapDiffDto.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

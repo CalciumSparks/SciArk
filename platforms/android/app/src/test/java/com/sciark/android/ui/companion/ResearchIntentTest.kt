@@ -25,6 +25,19 @@ class ResearchIntentTest {
     }
 
     @Test
+    fun synthesis_keywords_cover_recompute_conflicts_and_research_maps() {
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("重算数字与引用"))
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("生成研究地图"))
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("重算段落里的数字"))
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("研究地图中的争议"))
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("查看证据矩阵"))
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("对比矩阵快照"))
+        assertEquals(CompanionSpace.SYNTHESIS, ResearchIntent.route("找出证据矛盾"))
+        assertTrue(ResearchIntent.suggestions.any { it.first == "重算数字与引用" && it.second == CompanionSpace.SYNTHESIS })
+        assertTrue(ResearchIntent.suggestions.any { it.first == "生成研究地图" && it.second == CompanionSpace.SYNTHESIS })
+    }
+
+    @Test
     fun every_suggestion_chip_routes_to_its_advertised_space() {
         assertTrue(ResearchIntent.suggestions.isNotEmpty())
         ResearchIntent.suggestions.forEach { (label, expected) ->

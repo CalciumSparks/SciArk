@@ -242,6 +242,8 @@ data class CompanionUiState(
     val reviewNotice: String? = null,
     // Copilot
     val copilot: CopilotState = CopilotState(),
+    // 0.26 综合工作台：证据矩阵/冲突/图谱、确定性重算、研究地图与快照差异
+    val synthesis: SynthesisUiState = SynthesisUiState(),
 ) {
     fun activeChatProfile(): ModelProfile? =
         profiles.firstOrNull { it.id == chatProfileId && it.kind == "chat" && it.enabled }

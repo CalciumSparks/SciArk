@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.ClaimLinkDto
+import com.sciark.android.data.SynthesisLabels
 import com.sciark.android.ui.components.ErrorNotice
 import com.sciark.android.ui.components.MetricTile
 import com.sciark.android.ui.components.ScreenGutter
@@ -64,6 +65,7 @@ fun SynthesisScreen(
     state: CompanionUiState,
     onReload: () -> Unit,
     onDecide: (String, String) -> Unit,
+    callbacks: SynthesisCallbacks,
 ) {
     val claims = state.claims
     val pending = claims.count { it.status == "proposed" }
@@ -171,6 +173,11 @@ fun SynthesisScreen(
                 )
             }
         }
+
+        // 0.26 综合工作台：证据矩阵与冲突提示、确定性重算、研究地图快照
+        SynthesisMatrixSection(synthesis = state.synthesis, callbacks = callbacks)
+        SynthesisRecomputeSection(synthesis = state.synthesis, callbacks = callbacks)
+        SynthesisResearchMapSection(synthesis = state.synthesis, callbacks = callbacks)
     }
 }
 
@@ -200,11 +207,7 @@ private fun ClaimCard(
         "stale" -> SurfaceAlt
         else -> BeaconSoft
     }
-    val relationLabel = when (claim.relation) {
-        "support" -> "支持"
-        "contradict" -> "矛盾"
-        else -> "提及"
-    }
+    val relationLabel = SynthesisLabels.relationLabel(claim.relation)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -221,7 +224,7 @@ private fun ClaimCard(
         Column(modifier = Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = claimStatusLabel(claim.status),
+                    text = SynthesisLabels.claimStatusLabel(claim.status),
                     style = MaterialTheme.typography.labelSmall,
                     color = statusColor,
                     modifier = Modifier
@@ -297,14 +300,6 @@ private fun SynthesisActionButton(
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
     )
-}
-
-private fun claimStatusLabel(status: String): String = when (status) {
-    "accepted" -> "已接受"
-    "rejected" -> "已拒绝"
-    "stale" -> "已过期"
-    "proposed" -> "待确认"
-    else -> status
 }
 
 private fun formatScore(score: Double): String {

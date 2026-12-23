@@ -47,6 +47,7 @@ import com.sciark.android.data.ProjectRepository
 import com.sciark.android.data.ProjectSummary
 import com.sciark.android.data.ProjectWorkspaceRules
 import com.sciark.android.data.SaveProfileParams
+import com.sciark.android.data.SynthesisLabels
 import com.sciark.android.data.UpdateEvidenceParams
 import com.sciark.android.data.MaterialDto
 import com.sciark.android.data.NoteDto
@@ -99,6 +100,13 @@ class CompanionViewModel(
     private var explainHistoryToken: Int = 0
     private var evidenceSummaryToken: Int = 0
     private var evidenceDiffToken: Int = 0
+    // 0.26 synthesis tokens
+    private var synthesisToken: Int = 0
+    private var recomputeToken: Int = 0
+    private var mapToken: Int = 0
+    private var mapsListToken: Int = 0
+    private var mapDetailToken: Int = 0
+    private var mapDiffToken: Int = 0
     private var pendingHighlightEntry: ExplainEntryDto? = null
     private var autosaveJob: Job? = null
     private var savingLoopActive: Boolean = false
@@ -163,6 +171,12 @@ class CompanionViewModel(
         explainHistoryToken += 1
         evidenceSummaryToken += 1
         evidenceDiffToken += 1
+        synthesisToken += 1
+        recomputeToken += 1
+        mapToken += 1
+        mapsListToken += 1
+        mapDetailToken += 1
+        mapDiffToken += 1
         pendingHighlightEntry = null
         cancelCopilotJob()
         pendingExit = null
@@ -196,8 +210,19 @@ class CompanionViewModel(
                 loadReview()
             }
             CompanionSpace.SYNTHESIS -> {
-                if (_state.value.claims.isEmpty() && !_state.value.claimsLoading) {
+                val current = _state.value
+                if (current.claims.isEmpty() && !current.claimsLoading) {
                     loadClaims()
+                }
+                // 0.26：进入综合时读取证据矩阵/图谱与研究地图快照列表（若尚未加载）。
+                val synthesis = current.synthesis
+                if ((synthesis.matrix == null && !synthesis.matrixLoading) ||
+                    (synthesis.graph == null && !synthesis.graphLoading)
+                ) {
+                    loadSynthesis()
+                }
+                if (!synthesis.mapsLoaded && !synthesis.mapsLoading) {
+                    loadResearchMaps()
                 }
             }
             CompanionSpace.READING -> {
@@ -2561,6 +2586,559 @@ class CompanionViewModel(
             }.onFailure { failure ->
                 updateState {
                     it.copy(claimBusyId = null, claimsError = "断言裁决失败：${describeFailure(failure)}")
+                }
+            }
+        }
+    }
+
+    // ── 0.26 综合工作台：证据矩阵/图谱、确定性重算、研究地图与快照差异 ────────────────
+
+    private fun synthesisUnsupported(failure: Throwable): String? = SynthesisLabels.unsupportedMessage(failure)
+
+    /** 读取证据矩阵（含冲突）与证据图谱；两者独立，任一失败不影响另一结果。 */
+    fun loadSynthesis() {
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++synthesisToken
+        val draftId = _state.value.document.id.takeIf { it.isNotBlank() }
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    matrixLoading = true,
+                    matrixError = null,
+                    matrixNotice = null,
+                    graphLoading = true,
+                    graphError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val matrixOutcome = runCatching {
+                withContext(Dispatchers.IO) { repository.synthesisMatrix(projectId, draftId) }
+            }
+            if (!isCurrent(gen, projectId) || token != synthesisToken) return@launch
+            (matrixOutcome.getOrNull() ?: matrixOutcome.exceptionOrNull())?.let { value ->
+                when (value) {
+                    is com.sciark.android.data.SynthesisMatrixDto -> updateState {
+                        it.copy(
+                            synthesis = it.synthesis.copy(
+                                matrix = value,
+                                matrixLoading = false,
+                                matrixError = null,
+                            ),
+                        )
+                    }
+                    else -> {
+                        val failure = matrixOutcome.exceptionOrNull()!!
+                        updateState {
+                            it.copy(
+                                synthesis = it.synthesis.copy(
+                                    matrixLoading = false,
+                                    matrixError = synthesisUnsupported(failure)
+                                        ?: "读取证据矩阵失败：${describeFailure(failure)}",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            val graphOutcome = runCatching {
+                withContext(Dispatchers.IO) { repository.synthesisGraph(projectId, draftId) }
+            }
+            if (!isCurrent(gen, projectId) || token != synthesisToken) return@launch
+            graphOutcome.onSuccess { graph ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            graph = graph,
+                            graphLoading = false,
+                            graphError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            graphLoading = false,
+                            graphError = synthesisUnsupported(failure)
+                                ?: "读取证据图谱失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 手动刷新证据矩阵、图谱与冲突提示。 */
+    fun refreshSynthesis() {
+        loadSynthesis()
+    }
+
+    /** 展开/收起图谱节点与连线详情。 */
+    fun toggleSynthesisGraph() {
+        updateState { it.copy(synthesis = it.synthesis.copy(graphExpanded = !it.synthesis.graphExpanded)) }
+    }
+
+    fun setRecomputeSection(raw: String) {
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    recomputeSectionDraft = raw.take(120),
+                    recomputeError = null,
+                    recomputeNotice = null,
+                    recompute = null,
+                ),
+            )
+        }
+    }
+
+    fun setRecomputeBlock(raw: String) {
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    recomputeBlockDraft = raw.take(9),
+                    recomputeError = null,
+                    recomputeNotice = null,
+                    recompute = null,
+                ),
+            )
+        }
+    }
+
+    /** 运行确定性重算：可选章节键与段落序号筛选；段落序号必须是非负整数。 */
+    fun runRecompute() {
+        val current = _state.value
+        if (current.synthesis.recomputeLoading) return
+        val projectId = boundProjectId.ifBlank { return }
+        val (blockIndex, blockError) = SynthesisRules.parseBlockIndex(current.synthesis.recomputeBlockDraft)
+        if (blockError != null) {
+            updateState { it.copy(synthesis = it.synthesis.copy(recomputeError = blockError, recomputeNotice = null)) }
+            return
+        }
+        val sectionKey = SynthesisRules.normalizeSectionFilter(current.synthesis.recomputeSectionDraft)
+        if (sectionKey != null && sectionKey.length > 120) {
+            updateState {
+                it.copy(synthesis = it.synthesis.copy(recomputeError = "章节键不能超过 120 个字符", recomputeNotice = null))
+            }
+            return
+        }
+        val gen = generation
+        val token = ++recomputeToken
+        val draftId = current.document.id.takeIf { it.isNotBlank() }
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    recomputeLoading = true,
+                    recomputeError = null,
+                    recomputeNotice = null,
+                    recompute = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.recomputeSynthesis(projectId, draftId, sectionKey, blockIndex)
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != recomputeToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            recompute = result,
+                            recomputeLoading = false,
+                            recomputeError = null,
+                            recomputeNotice = "确定性重算完成：${SynthesisLabels.recomputeSummaryText(result.summary)}",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            recomputeLoading = false,
+                            recomputeError = synthesisUnsupported(failure)
+                                ?: "确定性重算未完成：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun setMapLabel(raw: String) {
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapLabelDraft = raw.take(120),
+                    mapError = null,
+                    mapSaveError = null,
+                ),
+            )
+        }
+    }
+
+    /** 生成研究地图预览（不落库）；label 为空时省略，由内核使用缺省名称。 */
+    fun generateResearchMap() {
+        val current = _state.value
+        if (current.synthesis.mapLoading) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++mapToken
+        val label = current.synthesis.mapLabelDraft.trim().ifEmpty { null }
+        val draftId = current.document.id.takeIf { it.isNotBlank() }
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapLoading = true,
+                    mapError = null,
+                    mapNotice = null,
+                    mapSaveError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.generateResearchMap(projectId, label, draftId) }
+            }
+            if (!isCurrent(gen, projectId) || token != mapToken) return@launch
+            outcome.onSuccess { result ->
+                val generated = result.map
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapPreview = generated,
+                            mapLoading = false,
+                            mapError = null,
+                            mapNotice = "已生成研究地图预览：${generated.topics.size} 个主题 · ${generated.counts.papers} 篇文献",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapLoading = false,
+                            mapError = synthesisUnsupported(failure)
+                                ?: "生成研究地图失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 保存一份研究地图快照到本机内核；成功后刷新快照列表。 */
+    fun saveResearchMap() {
+        val current = _state.value
+        if (current.synthesis.mapSaving) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val label = current.synthesis.mapLabelDraft.trim().ifEmpty { null }
+        val draftId = current.document.id.takeIf { it.isNotBlank() }
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapSaving = true,
+                    mapSaveError = null,
+                    mapNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.saveResearchMap(projectId, label, draftId) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                val meta = result.snapshot
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapSaving = false,
+                            mapSaveError = null,
+                            mapNotice = "已保存快照 #${meta.id.take(8)}（修订 r${meta.revision}）",
+                            mapsLoaded = false,
+                        ),
+                    )
+                }
+                loadResearchMaps(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapSaving = false,
+                            mapSaveError = synthesisUnsupported(failure)
+                                ?: "保存研究地图快照失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 读取研究地图快照列表（newest first）；已加载时按 force 决定是否重读。 */
+    fun loadResearchMaps(force: Boolean = false) {
+        val state = _state.value
+        if (state.synthesis.mapsLoaded && !force && !state.synthesis.mapsLoading) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++mapsListToken
+        updateState { it.copy(synthesis = it.synthesis.copy(mapsLoading = true, mapsError = null)) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.listResearchMaps(projectId) }
+            }
+            if (!isCurrent(gen, projectId) || token != mapsListToken) return@launch
+            outcome.onSuccess { result ->
+                val ids = result.snapshots.map { it.id }.toSet()
+                updateState {
+                    val synthesis = it.synthesis
+                    it.copy(
+                        synthesis = synthesis.copy(
+                            maps = result.snapshots,
+                            mapsLoading = false,
+                            mapsLoaded = true,
+                            mapsError = null,
+                            mapDiffFrom = synthesis.mapDiffFrom?.takeIf { id -> id in ids },
+                            mapDiffTo = synthesis.mapDiffTo?.takeIf { id -> id in ids },
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapsLoading = false,
+                            mapsError = synthesisUnsupported(failure)
+                                ?: "读取研究地图快照失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 打开快照详情对话框并读取完整 payload。 */
+    fun openResearchMapDetail(id: String) {
+        if (id.isBlank()) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val token = ++mapDetailToken
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDetailId = id,
+                    mapDetail = null,
+                    mapDetailLoading = true,
+                    mapDetailError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.getResearchMap(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId) || token != mapDetailToken) return@launch
+            outcome.onSuccess { result ->
+                val snapshot = result.snapshot
+                updateState {
+                    if (it.synthesis.mapDetailId != id) {
+                        it
+                    } else {
+                        it.copy(
+                            synthesis = it.synthesis.copy(
+                                mapDetail = snapshot,
+                                mapDetailLoading = false,
+                                mapDetailError = null,
+                            ),
+                        )
+                    }
+                }
+            }.onFailure { failure ->
+                updateState {
+                    if (it.synthesis.mapDetailId != id) {
+                        it
+                    } else {
+                        it.copy(
+                            synthesis = it.synthesis.copy(
+                                mapDetailLoading = false,
+                                mapDetailError = synthesisUnsupported(failure)
+                                    ?: "读取研究地图快照失败：${describeFailure(failure)}",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeResearchMapDetail() {
+        mapDetailToken += 1
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDetailId = null,
+                    mapDetail = null,
+                    mapDetailLoading = false,
+                    mapDetailError = null,
+                ),
+            )
+        }
+    }
+
+    /** 删除本机研究地图快照；若该快照正被查看/选作差异起点终点，一并清理。 */
+    fun deleteResearchMap(id: String) {
+        val state = _state.value
+        if (id.isBlank() || state.synthesis.mapDeletingId != null) return
+        val projectId = boundProjectId.ifBlank { return }
+        val gen = generation
+        val meta = state.synthesis.maps.firstOrNull { it.id == id }
+        val label = meta?.label?.ifBlank { null } ?: "快照"
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDeletingId = id,
+                    mapNotice = null,
+                    mapsError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteResearchMap(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                mapsListToken += 1
+                closeDetailIf(id)
+                updateState { stateNow ->
+                    val synthesis = stateNow.synthesis
+                    stateNow.copy(
+                        synthesis = synthesis.copy(
+                            maps = synthesis.maps.filterNot { it.id == id },
+                            mapDeletingId = null,
+                            mapsLoaded = false,
+                            mapNotice = "已删除研究地图快照「$label」",
+                            mapDiffFrom = synthesis.mapDiffFrom?.takeIf { it != id },
+                            mapDiffTo = synthesis.mapDiffTo?.takeIf { it != id },
+                            mapDiff = if (synthesis.mapDiffFrom == id || synthesis.mapDiffTo == id) null else synthesis.mapDiff,
+                            mapDiffError = null,
+                            mapDiffNotice = null,
+                        ),
+                    )
+                }
+                loadResearchMaps(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapDeletingId = null,
+                            mapsError = synthesisUnsupported(failure)
+                                ?: "删除研究地图快照失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun closeDetailIf(id: String) {
+        if (_state.value.synthesis.mapDetailId != id) return
+        mapDetailToken += 1
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDetailId = null,
+                    mapDetail = null,
+                    mapDetailLoading = false,
+                    mapDetailError = null,
+                ),
+            )
+        }
+    }
+
+    fun selectMapDiffFrom(id: String?) {
+        val normalized = id?.trim()?.ifEmpty { null }
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDiffFrom = normalized,
+                    mapDiff = null,
+                    mapDiffError = null,
+                    mapDiffNotice = null,
+                ),
+            )
+        }
+    }
+
+    fun selectMapDiffTo(id: String?) {
+        val normalized = id?.trim()?.ifEmpty { null }
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDiffTo = normalized,
+                    mapDiff = null,
+                    mapDiffError = null,
+                    mapDiffNotice = null,
+                ),
+            )
+        }
+    }
+
+    /** 比较所选两份快照；缺少任一端时给出明确错误。 */
+    fun runResearchMapDiff() {
+        val current = _state.value
+        if (current.synthesis.mapDiffLoading) return
+        val projectId = boundProjectId.ifBlank { return }
+        val fromId = current.synthesis.mapDiffFrom
+        val toId = current.synthesis.mapDiffTo
+        val problem = SynthesisRules.validateDiffSelection(fromId, toId)
+        if (problem != null) {
+            updateState {
+                it.copy(synthesis = it.synthesis.copy(mapDiffError = problem, mapDiffNotice = null, mapDiff = null))
+            }
+            return
+        }
+        val gen = generation
+        val token = ++mapDiffToken
+        updateState {
+            it.copy(
+                synthesis = it.synthesis.copy(
+                    mapDiffLoading = true,
+                    mapDiffError = null,
+                    mapDiffNotice = null,
+                    mapDiff = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.diffResearchMaps(projectId, fromId!!, toId!!) }
+            }
+            if (!isCurrent(gen, projectId) || token != mapDiffToken) return@launch
+            outcome.onSuccess { diff ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapDiff = diff,
+                            mapDiffLoading = false,
+                            mapDiffError = null,
+                            mapDiffNotice = if (diff.sameContent) "两份快照的研究地图内容一致" else "已计算快照差异",
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        synthesis = it.synthesis.copy(
+                            mapDiffLoading = false,
+                            mapDiffError = synthesisUnsupported(failure)
+                                ?: "比较研究地图快照失败：${describeFailure(failure)}",
+                        ),
+                    )
                 }
             }
         }

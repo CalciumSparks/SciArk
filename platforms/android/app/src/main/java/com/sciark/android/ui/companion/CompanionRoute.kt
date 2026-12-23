@@ -163,6 +163,26 @@ fun CompanionRoute(appViewModel: AppViewModel) {
         }
     }
 
+    val synthesisCallbacks = remember(companion) {
+        SynthesisCallbacks(
+            onRefreshMatrix = companion::refreshSynthesis,
+            onToggleGraph = companion::toggleSynthesisGraph,
+            onRecomputeSectionChange = companion::setRecomputeSection,
+            onRecomputeBlockChange = companion::setRecomputeBlock,
+            onRunRecompute = companion::runRecompute,
+            onMapLabelChange = companion::setMapLabel,
+            onGenerateMap = companion::generateResearchMap,
+            onSaveMap = companion::saveResearchMap,
+            onReloadMaps = { companion.loadResearchMaps(force = true) },
+            onOpenMapDetail = companion::openResearchMapDetail,
+            onCloseMapDetail = companion::closeResearchMapDetail,
+            onDeleteMap = companion::deleteResearchMap,
+            onSelectDiffFrom = companion::selectMapDiffFrom,
+            onSelectDiffTo = companion::selectMapDiffTo,
+            onRunMapDiff = companion::runResearchMapDiff,
+        )
+    }
+
     val readingArchiveCallbacks = remember(companion) {
         ReadingArchiveCallbacks(
             onImportMaterialPicked = companion::importMaterialFromPicked,
@@ -308,6 +328,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     state = state,
                     onReload = companion::loadClaims,
                     onDecide = companion::decideClaim,
+                    callbacks = synthesisCallbacks,
                 )
 
                 CompanionSpace.DRAFT -> DraftScreen(
