@@ -17,6 +17,11 @@ public static class EditorLabels
         "hedge_stack" => "模糊限制词",
         "stock_phrase" => "套语",
         "list_of_three" => "首先其次最后",
+        // Phase 4 (core 0.27.0): additive diagnostic kinds.
+        "template_tone" => "模板化表达",
+        "repeated_sentence" => "重复句",
+        "repeated_phrase" => "重复词组",
+        "long_paragraph" => "段落过长",
         _ => string.IsNullOrWhiteSpace(value) ? "未分类" : value,
     };
 

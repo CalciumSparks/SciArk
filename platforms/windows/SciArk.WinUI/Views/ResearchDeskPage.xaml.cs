@@ -2858,6 +2858,7 @@ public sealed partial class ResearchDeskPage : Page
                 WriteSuggestionsPanel.Children.Add(Caption("新建文稿后，AI 建议会出现在这里。"));
                 WriteHistoryPanel.Children.Clear();
                 RenderWriteClaims();
+                await LoadWritingExtrasAsync();
                 return;
             }
             var draftId = _doc?.Id;
@@ -2871,6 +2872,7 @@ public sealed partial class ResearchDeskPage : Page
             ApplyDocument(doc, preserveEditor: false);
             await LoadSuggestionsAsync();
             await LoadHistoryForCurrentDocumentAsync();
+            await LoadWritingExtrasAsync();
         }
         catch (Exception ex)
         {
@@ -2946,6 +2948,11 @@ public sealed partial class ResearchDeskPage : Page
         BuildSectionChips();
         UpdateWriteMeta();
         WriteReloadButton.Visibility = Visibility.Collapsed;
+        // Phase 4: diagnostics follow the selected section.
+        if (_activeTab == "write" && (_writeDiagnostics is not null || _writeDiagnosticsOlderCore))
+        {
+            _ = LoadWriteDiagnosticsAsync();
+        }
     }
 
     private void SaveCurrentEditorIntoCache()
@@ -3007,6 +3014,7 @@ public sealed partial class ResearchDeskPage : Page
             ApplyDocument(doc, preserveEditor: false);
             await LoadSuggestionsAsync();
             await LoadHistoryForCurrentDocumentAsync();
+            await LoadWritingExtrasAsync();
         }
         catch (Exception ex) { WriteStatusText.Text = "重新载入失败：" + ErrorMessage(ex); }
     }
@@ -3099,6 +3107,7 @@ public sealed partial class ResearchDeskPage : Page
             await LoadHistoryForCurrentDocumentAsync();
             await RefreshMetricsAndRevisionsAsync();
             RenderDesk();
+            await RefreshWritingExtrasIfLoadedAsync();
         }
         catch (NativeCoreException ex) when (ex.Code == "conflict")
         {
@@ -3141,6 +3150,7 @@ public sealed partial class ResearchDeskPage : Page
             await LoadHistoryForCurrentDocumentAsync();
             await RefreshMetricsAndRevisionsAsync();
             RenderDesk();
+            await LoadWritingExtrasAsync();
         }
         catch (Exception ex)
         {
@@ -3211,6 +3221,7 @@ public sealed partial class ResearchDeskPage : Page
             await LoadHistoryForCurrentDocumentAsync();
             await RefreshMetricsAndRevisionsAsync();
             RenderDesk();
+            await RefreshWritingExtrasIfLoadedAsync();
         }
         catch (NativeCoreException ex) when (ex.Code == "conflict")
         {
@@ -3228,14 +3239,21 @@ public sealed partial class ResearchDeskPage : Page
         if (_doc is null) return;
         try
         {
+            // Phase 4 (core 0.27.0): list all statuses so accepted suggestions can be previewed and
+            // reverted; pending cards keep the existing accept/reject flow, rejected/stale cards
+            // stay visible without revert buttons.
             var result = await CoreAsync(() => App.Core.Invoke<DeskSuggestionList>("editor.listSuggestions", new Dictionary<string, object?>
             {
                 ["projectId"] = _projectId,
                 ["draftId"] = _doc.Id,
-                ["status"] = "pending",
                 ["limit"] = 50
             }));
             _suggestions = result.Suggestions;
+            _suggestionDiffSummaries.Clear();
+            if (_suggestions.Any(suggestion => suggestion.Status == "pending"))
+            {
+                await LoadSuggestionDiffSummariesAsync(result.Suggestions);
+            }
         }
         catch (Exception ex)
         {
@@ -3254,21 +3272,88 @@ public sealed partial class ResearchDeskPage : Page
             WriteSuggestionsPanel.Children.Add(Caption("没有待处理建议。可在编辑框里把光标放到某个段落后，点「把当前段交给 Copilot 审阅」。"));
             return;
         }
-        foreach (var suggestion in _suggestions)
+        var pending = _suggestions.Where(item => item.Status == "pending").ToList();
+        var accepted = _suggestions.Where(item => item.Status == "accepted").ToList();
+        var resolved = _suggestions.Where(item => item.Status is "rejected" or "stale").ToList();
+
+        if (pending.Count == 0 && accepted.Count == 0 && resolved.Count == 0)
         {
-            var copy = suggestion;
-            var body = new StackPanel { Spacing = 5 };
-            body.Children.Add(Txt($"{copy.SectionKey} · 段 {copy.BlockIndex + 1} · 来源 {(copy.Source == "ai" ? "模型" : copy.Source)}", "FormLabelTextStyle"));
-            body.Children.Add(Caption("原文：" + Shorten(copy.OriginalText, 180)));
-            body.Children.Add(Txt("建议：" + Shorten(copy.ProposedText, 240), "BodyTextStyle", selectable: true));
-            if (!string.IsNullOrWhiteSpace(copy.Rationale)) body.Children.Add(Caption("理由：" + copy.Rationale));
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            actions.Children.Add(ActionButton("采纳并写入", "PrimaryButtonStyle", async (_, _) => await DecideSuggestionAsync(copy.Id, "accept")));
-            actions.Children.Add(ActionButton("拒绝", "GhostButtonStyle", async (_, _) => await DecideSuggestionAsync(copy.Id, "reject")));
-            body.Children.Add(actions);
-            WriteSuggestionsPanel.Children.Add(Card(body));
+            WriteSuggestionsPanel.Children.Add(Caption("没有待处理建议。可在编辑框里把光标放到某个段落后，点「把当前段交给 Copilot 审阅」。"));
+            return;
+        }
+
+        if (pending.Count == 0)
+        {
+            WriteSuggestionsPanel.Children.Add(Caption("没有待处理建议。可在编辑框里把光标放到某个段落后，点「把当前段交给 Copilot 审阅」。"));
+        }
+        foreach (var suggestion in pending)
+        {
+            WriteSuggestionsPanel.Children.Add(BuildSuggestionCard(suggestion, "pending"));
+        }
+
+        if (accepted.Count > 0)
+        {
+            WriteSuggestionsPanel.Children.Add(Txt($"已采纳建议（{accepted.Count}）", "FormLabelTextStyle"));
+            foreach (var suggestion in accepted)
+            {
+                WriteSuggestionsPanel.Children.Add(BuildSuggestionCard(suggestion, "accepted"));
+            }
+        }
+
+        if (resolved.Count > 0)
+        {
+            WriteSuggestionsPanel.Children.Add(Txt($"已拒绝 / 已过期建议（{resolved.Count}）", "FormLabelTextStyle"));
+            foreach (var suggestion in resolved)
+            {
+                WriteSuggestionsPanel.Children.Add(BuildSuggestionCard(suggestion, suggestion.Status));
+            }
         }
     }
+
+    private Border BuildSuggestionCard(DeskEditorSuggestion suggestion, string status)
+    {
+        var copy = suggestion;
+        var body = new StackPanel { Spacing = 5 };
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        head.Children.Add(ChipView(SuggestionStatusBadge(status),
+            status == "accepted" ? "MossSoftBrush" : status == "pending" ? "GoldSoftBrush" : status == "stale" ? "EmberSoftBrush" : "SurfaceRaisedBrush",
+            status == "accepted" ? "MossDeepBrush" : status == "pending" ? "GoldDeepBrush" : status == "stale" ? "EmberDeepBrush" : "InkSoftBrush"));
+        head.Children.Add(Txt($"{copy.SectionKey} · 段 {copy.BlockIndex + 1} · 来源 {EditorLabels.Source(copy.Source)}", "FormLabelTextStyle"));
+        body.Children.Add(head);
+        body.Children.Add(Caption("原文：" + Shorten(copy.OriginalText, 180)));
+        body.Children.Add(Txt("建议：" + Shorten(copy.ProposedText, 240), "BodyTextStyle", selectable: true));
+        if (!string.IsNullOrWhiteSpace(copy.Rationale)) body.Children.Add(Caption("理由：" + copy.Rationale));
+        if (status == "accepted" && _suggestionDiffSummaries.TryGetValue(copy.Id, out var summary))
+        {
+            body.Children.Add(Caption(summary));
+        }
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (status == "pending")
+        {
+            actions.Children.Add(ActionButton("预览差异", "SecondaryButtonStyle", async (_, _) => await PreviewSuggestionDiffAsync(copy)));
+            actions.Children.Add(ActionButton("采纳并写入", "PrimaryButtonStyle", async (_, _) => await DecideSuggestionAsync(copy.Id, "accept")));
+            actions.Children.Add(ActionButton("拒绝", "GhostButtonStyle", async (_, _) => await DecideSuggestionAsync(copy.Id, "reject")));
+        }
+        else if (status == "accepted")
+        {
+            actions.Children.Add(ActionButton("预览差异", "SecondaryButtonStyle", async (_, _) => await PreviewSuggestionDiffAsync(copy)));
+            actions.Children.Add(ActionButton("撤回", "GhostButtonStyle", async (_, _) => await RevertSuggestionAsync(copy)));
+        }
+        if (actions.Children.Count > 0)
+        {
+            body.Children.Add(actions);
+        }
+        return Card(body);
+    }
+
+    private static string SuggestionStatusBadge(string? status) => status switch
+    {
+        "pending" => "待处理",
+        "accepted" => "已采纳",
+        "rejected" => "已拒绝",
+        "stale" => "已过期",
+        _ => string.IsNullOrWhiteSpace(status) ? "建议" : status,
+    };
 
     private async Task DecideSuggestionAsync(string suggestionId, string decision)
     {
@@ -3305,6 +3390,7 @@ public sealed partial class ResearchDeskPage : Page
             await LoadHistoryForCurrentDocumentAsync();
             await RefreshMetricsAndRevisionsAsync();
             RenderDesk();
+            await RefreshWritingExtrasIfLoadedAsync();
         }
         catch (Exception ex)
         {

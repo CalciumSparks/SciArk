@@ -23,6 +23,9 @@ public static class ResearchIntent
         // Phase 3 (core 0.26.0): synthesis workbench shortcuts.
         new("重算数字与引用", "synthesize"),
         new("生成研究地图", "synthesize"),
+        // Phase 4 (core 0.27.0): writing workbench shortcuts.
+        new("写作诊断", "write"),
+        new("双语对照", "write"),
     ];
 
     private static readonly (string Target, string[] Keywords)[] Rules =
@@ -34,7 +37,11 @@ public static class ResearchIntent
             "重算", "研究地图", "地图", "冲突", "矛盾", "矩阵快照", "研究地图快照",
         ]),
         ("read", ["研读", "摘录", "摘为证据", "证据卡", "证据", "段落", "原文", "全文"]),
-        ("write", ["成稿", "写作", "章节", "文稿", "继续写", "改稿", "润色"]),
+        ("write", [
+            "成稿", "写作", "章节", "文稿", "继续写", "改稿", "润色",
+            // Phase 4 (core 0.27.0): writing diagnostics, long-form blueprint audit and bilingual pairs.
+            "诊断", "蓝图", "长文", "双语", "译文", "对照", "术语表",
+        ]),
         ("discover", ["发现", "检索", "搜索", "文献", "找论文", "查文献", "收入"]),
         ("models", ["模型", "密钥", "预算", "token", "设置", "账户", "TokenDance"]),
     ];

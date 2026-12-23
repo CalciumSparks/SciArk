@@ -64,6 +64,24 @@ static string? LanErrorCode(Action action)
     }
 }
 
+// Returns the NativeCoreException of a failing call, or null when the call succeeded.
+static NativeCoreException? LanError(Action action)
+{
+    try
+    {
+        action();
+        return null;
+    }
+    catch (NativeCoreException ex)
+    {
+        return ex;
+    }
+    catch (Exception)
+    {
+        return null;
+    }
+}
+
 // Returns the core error message of a failing lan.* call, or null when the call succeeded.
 static string? LanErrorMessage(Action action)
 {
@@ -843,6 +861,155 @@ Check("ResearchMapDiffResult tolerates string summary and absent lists",
         && diffStringSummary.Summary.ValueKind == JsonValueKind.String && diffStringSummary.Summary.GetString() == "identical"
         && diffStringSummary.TopicsAdded.Count == 0 && diffStringSummary.TopicChanges.Count == 0
         && diffStringSummary.Counts.Count == 0 && diffStringSummary.GapsRemoved.Count == 0);
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4 (core 0.27.0) writing workbench DTOs: offline parse checks (no network).
+// ---------------------------------------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("0.27.0 writing workbench contracts");
+
+var previewDiffJson = JsonSerializer.Deserialize<PreviewDiffResult>(
+    """{"schema":"sciark-editor@1","same":false,"hunks":[{"index":0,"kind":"equal","original":"结果表明，","proposed":"结果表明，"},{"index":1,"kind":"delete","original":"重要组成部分","proposed":""},{"index":2,"kind":"insert","original":"","proposed":"核心成分"},{"index":3,"kind":"equal","original":"去除率为 82%[P1]。","proposed":"去除率为 82%[P1]。"}],"stats":{"originalChars":30,"proposedChars":28,"equalChars":22,"insertedChars":4,"deletedChars":6},"guard":{"ok":true,"violations":[],"summary":"保真校验通过"}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("PreviewDiffResult parses hunks, stats and guard",
+    previewDiffJson is { Schema: "sciark-editor@1", Same: false, HasChanges: true }
+        && previewDiffJson.Hunks.Count == 4
+        && previewDiffJson.Hunks[0] is { Index: 0, Kind: "equal" }
+        && previewDiffJson.Hunks[1] is { Index: 1, Kind: "delete", Original: "重要组成部分" }
+        && previewDiffJson.Hunks[2] is { Index: 2, Kind: "insert", Proposed: "核心成分" }
+        && previewDiffJson.Stats is { OriginalChars: 30, ProposedChars: 28, EqualChars: 22, InsertedChars: 4, DeletedChars: 6 }
+        && previewDiffJson.Guard is { Ok: true, Summary: "保真校验通过" } && previewDiffJson.Guard.Violations.Count == 0,
+    $"schema={previewDiffJson?.Schema} hunks={previewDiffJson?.Hunks.Count} ok={previewDiffJson?.Guard.Ok}");
+
+var previewDiffSame = JsonSerializer.Deserialize<PreviewDiffResult>(
+    """{"schema":"sciark-editor@1","same":true,"hunks":[],"stats":{},"guard":{"ok":true,"violations":[{"code":"number","detail":"82% -> 28%"}]}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("PreviewDiffResult tolerates same result, absent hunks stats and guard violations",
+    previewDiffSame is { Same: true, HasChanges: false }
+        && previewDiffSame.Hunks.Count == 0
+        && previewDiffSame.Stats.OriginalChars == 0
+        && previewDiffSame.Guard.Violations.FirstOrDefault() is { Code: "number", Detail: "82% -> 28%" });
+
+var applyPartialJson = JsonSerializer.Deserialize<ApplyPartialResult>(
+    """{"suggestion":{"id":"s1","draftId":"d1","sectionKey":"intro","blockIndex":0,"status":"partially_accepted","source":"manual","originalText":"A","proposedText":"B"},"applied":true,"draft":{"id":"d1","title":"Draft","revision":4,"sections":[{"key":"intro","title":"引言","content":"B"}]},"appliedHunks":[1],"skippedHunks":[2,3],"mergedText":"B"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ApplyPartialResult parses suggestion, draft, applied/skipped hunks and mergedText",
+    applyPartialJson is { Applied: true, MergedText: "B" }
+        && applyPartialJson.Suggestion is { Id: "s1", DraftId: "d1", Status: "partially_accepted" }
+        && applyPartialJson.Draft is { Id: "d1", Revision: 4 } && applyPartialJson.Draft.Sections.Count == 1
+        && applyPartialJson.AppliedHunks.SequenceEqual([1])
+        && applyPartialJson.SkippedHunks.SequenceEqual([2, 3]),
+    $"applied={applyPartialJson?.Applied} hunks={string.Join(",", applyPartialJson?.AppliedHunks ?? [])}");
+
+var applyPartialStale = JsonSerializer.Deserialize<ApplyPartialResult>(
+    """{"suggestion":{"id":"s1","status":"stale"},"applied":false,"draft":null,"appliedHunks":[],"skippedHunks":[],"mergedText":""}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ApplyPartialResult tolerates stale response with null draft and empty lists",
+    applyPartialStale is { Applied: false, Draft: null, MergedText: "" }
+        && applyPartialStale.Suggestion.Status == "stale"
+        && applyPartialStale.AppliedHunks.Count == 0 && applyPartialStale.SkippedHunks.Count == 0);
+
+var revertJson = JsonSerializer.Deserialize<RevertResult>(
+    """{"suggestion":{"id":"s1","status":"reverted"},"reverted":true,"draft":{"id":"d1","revision":5,"sections":[]},"reason":"restored"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("RevertResult parses reverted flag, draft and reason",
+    revertJson is { Reverted: true, Reason: "restored" }
+        && revertJson.Suggestion is { Id: "s1", Status: "reverted" }
+        && revertJson.Draft is { Revision: 5 });
+
+var revertNoop = JsonSerializer.Deserialize<RevertResult>(
+    """{"suggestion":{"id":"s1","status":"pending"},"reverted":false,"draft":null,"reason":"not_accepted"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("RevertResult tolerates reverted=false with null draft",
+    revertNoop is { Reverted: false, Draft: null, Reason: "not_accepted" });
+
+var conflictException = new NativeCoreException("conflict", "revision mismatch", "editor.revert",
+    JsonSerializer.Deserialize<JsonElement>("""{"currentRevision":7,"hint":"reload"}"""));
+var conflictNoRevision = new NativeCoreException("conflict", "revision mismatch", "editor.revert", null);
+Check("TryGetConflictCurrentRevision reads data.currentRevision and tolerates absent data",
+    NativeCoreClient.TryGetConflictCurrentRevision(conflictException) == 7
+        && NativeCoreClient.TryGetConflictCurrentRevision(conflictNoRevision) is null);
+
+var longformAuditJson = JsonSerializer.Deserialize<LongformAuditResult>(
+    """{"schema":"sciark-longform@1","projectId":"p1","built":true,"chapters":[{"chapterId":"c1","title":"引言","order":1,"sectionKey":"intro","status":"drafting","words":300,"actualWords":120,"targetWords":240,"percent":50,"contract":{"papers":5,"citations":3,"figures":1},"actual":{"papers":2,"citations":1,"figures":0},"warnings":[{"kind":"below_target","message":"字数未达目标"}]}],"warnings":["1 章未完成"],"completeBlocked":true,"summary":{"chapters":1,"done":0,"planned":0,"drafting":1,"words":120,"targetWords":240,"percent":50}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("LongformAuditResult parses chapters, budget vs actual, warnings and summary",
+    longformAuditJson is { Schema: "sciark-longform@1", ProjectId: "p1", Built: true, CompleteBlocked: true }
+        && longformAuditJson.Warnings.Count == 1
+        && longformAuditJson.Summary is { Chapters: 1, Done: 0, Drafting: 1, Words: 120, TargetWords: 240, Percent: 50 }
+        && longformAuditJson.Chapters.FirstOrDefault() is { ChapterId: "c1", SectionKey: "intro", Status: "drafting", Words: 300, ActualWords: 120, TargetWords: 240, Percent: 50 } chapter
+        && chapter.Contract is { Papers: 5, Citations: 3, Figures: 1 }
+        && chapter.Actual is { Papers: 2, Citations: 1, Figures: 0 }
+        && chapter.Warnings.FirstOrDefault() is { Kind: "below_target", Message: "字数未达目标" },
+    $"schema={longformAuditJson?.Schema} chapters={longformAuditJson?.Chapters.Count} blocked={longformAuditJson?.CompleteBlocked}");
+
+var longformAuditUnbuilt = JsonSerializer.Deserialize<LongformAuditResult>(
+    """{"schema":"sciark-longform@1","projectId":"p1","built":false,"chapters":[],"warnings":[],"completeBlocked":false,"summary":{"chapters":0,"done":0,"planned":0,"drafting":0,"words":0,"targetWords":0,"percent":0}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("LongformAuditResult tolerates unbuilt plan with empty chapters",
+    longformAuditUnbuilt is { Built: false, CompleteBlocked: false } && longformAuditUnbuilt.Chapters.Count == 0 && longformAuditUnbuilt.Summary.Chapters == 0);
+
+var bilingualPairJson = JsonSerializer.Deserialize<BilingualSaveResult>(
+    """{"pair":{"id":"bp1","projectId":"p1","draftId":"d1","sectionKey":"intro","sectionTitle":"引言","blockIndex":0,"lang":"en","text":"The removal rate was 82% [P1].","textHash":"th","sourceText":"去除率为 82%[P1]。","sourceHash":"sh","currentSourceHash":"sh","sourceChanged":false,"updatedAt":"t"}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("BilingualSaveResult parses pair fields and sourceChanged",
+    bilingualPairJson?.Pair is { Id: "bp1", SectionKey: "intro", BlockIndex: 0, Lang: "en", SourceChanged: false, SourceHash: "sh", CurrentSourceHash: "sh" }
+        && bilingualPairJson.Pair.Text.Contains("82%", StringComparison.Ordinal),
+    $"id={bilingualPairJson?.Pair.Id} lang={bilingualPairJson?.Pair.Lang}");
+
+var bilingualListJson = JsonSerializer.Deserialize<BilingualListResult>(
+    """{"schema":"sciark-bilingual@1","projectId":"p1","draftId":"d1","pairs":[{"id":"bp1","sectionKey":"intro","blockIndex":0,"lang":"en","sourceChanged":true}],"summary":{"pairs":1,"sourceChanged":1}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("BilingualListResult parses pairs and summary counts",
+    bilingualListJson is { Schema: "sciark-bilingual@1", ProjectId: "p1", DraftId: "d1" }
+        && bilingualListJson.Pairs.FirstOrDefault() is { Id: "bp1", SourceChanged: true }
+        && bilingualListJson.Summary is { Pairs: 1, SourceChanged: 1 });
+
+var bilingualCompareJson = JsonSerializer.Deserialize<BilingualCompareResult>(
+    """{"schema":"sciark-bilingual@1","projectId":"p1","draftId":"d1","pairs":[{"id":"bp1","projectId":"p1","draftId":"d1","sectionKey":"intro","sectionTitle":"引言","blockIndex":0,"lang":"en","sourceLang":"zh","sourceText":"去除率为 82%[P1]。","translatedText":"The rate was 82%.","sourceHash":"sh","currentSourceHash":"sh2","sourceChanged":true,"status":"needs_review","issues":[{"kind":"number","detail":"82% vs 28%","source":"82%","target":"28%"},{"kind":"citation","detail":"missing [P1]","source":"[P1]","target":null},{"kind":"missing_translation","detail":"no translation","source":null,"target":null}]}],"summary":{"paragraphs":2,"translated":1,"missing":1,"aligned":0,"needsReview":1}}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("BilingualCompareResult parses comparisons, issues and summary",
+    bilingualCompareJson is { Schema: "sciark-bilingual@1" }
+        && bilingualCompareJson.Summary is { Paragraphs: 2, Translated: 1, Missing: 1, Aligned: 0, NeedsReview: 1 }
+        && bilingualCompareJson.Pairs.FirstOrDefault() is { Id: "bp1", Status: "needs_review", SourceChanged: true, SourceLang: "zh", Lang: "en" } comparison
+        && comparison.Issues.Count == 3
+        && comparison.Issues[0] is { Kind: "number", Detail: "82% vs 28%", Source: "82%", Target: "28%" }
+        && comparison.Issues[1] is { Kind: "citation", Target: null }
+        && comparison.Issues[2] is { Kind: "missing_translation", Source: null, Target: null },
+    $"schema={bilingualCompareJson?.Schema} status={bilingualCompareJson?.Pairs.FirstOrDefault()?.Status} issues={bilingualCompareJson?.Pairs.FirstOrDefault()?.Issues.Count}");
+
+var referenceCheckJson = JsonSerializer.Deserialize<ReferenceCheckResult>(
+    """{"schema":"sciark-reference-check@1","query":"microplastics sedimentation","doi":"10.1000/xyz","title":"Sleep and memory","candidates":[{"index":0,"title":"Microplastics in rivers","authors":["A. One","B. Two"],"year":2024,"venue":"Water Research","doi":"10.1000/xyz","url":"https://example.org/a","source":"crossref","match":"doi_match"},{"index":1,"title":"River microplastics","authors":[],"year":null,"venue":"","doi":null,"url":null,"source":"arxiv","match":"title_match"},{"index":2,"title":"Unclear record","authors":[],"year":2023,"venue":"Preprint","doi":null,"url":null,"source":"arxiv","match":"unconfirmed"}],"reports":[{"source":"crossref","status":"ok","count":1,"ms":120,"message":null,"rateLimited":false},{"source":"arxiv","status":"empty","count":0,"ms":40,"message":"no hits","rateLimited":false}],"savedReportId":"r1","boundary":"仅返回公开题录线索。"}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReferenceCheckResult parses candidates, reports, savedReportId and boundary",
+    referenceCheckJson is { Schema: "sciark-reference-check@1", SavedReportId: "r1", Boundary: "仅返回公开题录线索。" }
+        && referenceCheckJson.Query == "microplastics sedimentation" && referenceCheckJson.Doi == "10.1000/xyz"
+        && referenceCheckJson.Candidates.Count == 3
+        && referenceCheckJson.Candidates[0] is { Index: 0, Match: "doi_match", Source: "crossref", Year: 2024 } match0
+        && match0.Authors.Count == 2 && match0.Url == "https://example.org/a"
+        && referenceCheckJson.Candidates[1] is { Match: "title_match", Year: null, Doi: null, Url: null }
+        && referenceCheckJson.Candidates[2] is { Match: "unconfirmed", Venue: "Preprint" }
+        && referenceCheckJson.Reports.Count == 2
+        && referenceCheckJson.Reports[0] is { Source: "crossref", Status: "ok", Count: 1, Ms: 120 }
+        && referenceCheckJson.Reports[1] is { Status: "empty", RateLimited: false },
+    $"schema={referenceCheckJson?.Schema} candidates={referenceCheckJson?.Candidates.Count} reports={referenceCheckJson?.Reports.Count}");
+
+var referenceCheckMinimal = JsonSerializer.Deserialize<ReferenceCheckResult>(
+    """{"schema":"sciark-reference-check@1","query":"","doi":"","title":"","candidates":[],"reports":[],"savedReportId":null,"boundary":""}""",
+    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+Check("ReferenceCheckResult tolerates empty candidates, null savedReportId and blank boundary",
+    referenceCheckMinimal is { Candidates.Count: 0, Reports.Count: 0, SavedReportId: null, Boundary: "" });
+
+Check("writing client methods validate arguments before invoking the core",
+    Throws<ArgumentException>(() => client.PreviewEditorDiff(" "))
+        && Throws<ArgumentNullException>(() => client.ApplyEditorPartial("p1", "s1", null!))
+        && Throws<ArgumentException>(() => client.SaveBilingualPair("p1", "d1", "intro", 0, "", "t"))
+        && Throws<ArgumentOutOfRangeException>(() => client.SaveBilingualPair("p1", "d1", "intro", -1, "en", "t"))
+        && Throws<ArgumentException>(() => client.RevertEditorSuggestion("p1", " "))
+        && Throws<ArgumentOutOfRangeException>(() => client.RevertEditorSuggestion("p1", "s1", baseRevision: -1))
+        && Throws<ArgumentException>(() => client.AuditLongform(""))
+        && Throws<ArgumentException>(() => client.DeleteBilingualPair("p1", " "))
+        && Throws<ArgumentOutOfRangeException>(() => client.LongformBuild("p1", targetWords: 50)));
 
 var updateSettingsWire = JsonSerializer.Deserialize<UpdateSettings>(
     """{"manifestUrl":"  https://example.org/sciark-release.json  "}""", UpdateJson.Options);
@@ -6385,6 +6552,403 @@ if (demoMode && status.IsReady)
         catch (InvalidOperationException ex)
         {
             Check("Phase 3 synthesis probe fixture setup", false, ex.Message);
+        }
+    }
+}
+
+// ============================================ Phase 4 writing workbench (core 0.27.0)
+if (demoMode && status.IsReady)
+{
+    // Probe support without creating a project: an older core answers unknown_method before the
+    // missing-project lookup, while a 0.27+ core answers not_found.
+    NativeCoreException? phase4Unsupported = null;
+    try
+    {
+        client.AuditLongform("probe-missing-project-phase4");
+    }
+    catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+    {
+        phase4Unsupported = ex;
+    }
+    catch (NativeCoreException)
+    {
+        // Writing RPCs exist (not_found for the missing project).
+    }
+    catch (Exception ex)
+    {
+        Check("Phase 4 writing RPCs are available", false, $"probe error: {ex.Message}");
+    }
+
+    if (phase4Unsupported is not null)
+    {
+        Console.WriteLine($"  SKIP  Phase 4 writing RPC checks (core < 0.27.0: {phase4Unsupported.Code})");
+    }
+    else
+    {
+        try
+        {
+            var phase4Project = client.CreateProject(new CreateProjectRequest
+            {
+                Title = "Phase 4 写作工作台演示",
+                Field = "科研工程",
+                Question = "验证 editor.previewDiff/applyPartial/revert、longform.audit、bilingual.* 与 reference.check 契约",
+            });
+
+            client.ImportPapers(phase4Project.Id,
+            [
+                new PaperRecord
+                {
+                    Title = "Smith 2020 Sleep",
+                    Authors = ["J. Smith"],
+                    Year = 2020,
+                    Venue = "Probe Journal",
+                    Abstract = "Probe writing workbench paper record.",
+                    Source = "crossref"
+                }
+            ]);
+
+            const string originalParagraph = "结果表明，去除率为 82%[P1]，图 1 显示重要组成部分重要组成部分重要组成部分。";
+            const string proposedParagraph = "综上，去除率为 82%[P1]，图 1 显示核心成分。";
+            var phase4Draft = client.ApplyDocument(new DocumentApplyRequest
+            {
+                ProjectId = phase4Project.Id,
+                Title = "Phase 4 写作工作台文稿",
+                BaseRevision = 0,
+                Kind = "manual",
+                Label = "Phase 4 新建文稿",
+                Sections =
+                [
+                    new DocumentSectionInput { Key = "intro", Title = "引言", Content = originalParagraph },
+                ],
+            });
+            Check("Phase 4 fixture creates a structured draft via document.apply",
+                phase4Draft.Id.Length > 0 && phase4Draft.Revision >= 1
+                    && phase4Draft.Sections.Count == 1 && phase4Draft.Sections[0].Content == originalParagraph,
+                $"draft={phase4Draft.Id} revision={phase4Draft.Revision}");
+
+            // ---- editor.previewDiff (explicit original/proposed, no suggestion)
+            var directPreview = client.PreviewEditorDiff(phase4Project.Id, originalText: originalParagraph, proposedText: proposedParagraph);
+            var directChanged = directPreview.Hunks.Where(hunk => hunk.Kind != "equal").ToList();
+            Check("editor.previewDiff returns hunks, stats and a passing guard for a faithful rewrite",
+                directPreview.Schema == "sciark-editor@1"
+                    && !directPreview.Same
+                    && directPreview.Hunks.Count >= 1
+                    && directChanged.Count >= 2
+                    && directPreview.Hunks.All(hunk => hunk.Kind is "equal" or "insert" or "delete")
+                    && directPreview.Hunks.All(hunk => hunk.Index >= 0)
+                    && directPreview.Stats.OriginalChars == originalParagraph.Length
+                    && directPreview.Stats.ProposedChars == proposedParagraph.Length
+                    && directPreview.Stats.EqualChars > 0
+                    && directPreview.Stats.InsertedChars > 0
+                    && directPreview.Stats.DeletedChars > 0
+                    && directPreview.Guard.Ok
+                    && directPreview.Guard.Violations.Count == 0,
+                $"schema={directPreview.Schema} same={directPreview.Same} hunks={directPreview.Hunks.Count} changed={directChanged.Count} "
+                    + $"stats={directPreview.Stats.OriginalChars}/{directPreview.Stats.ProposedChars}/{directPreview.Stats.EqualChars}/{directPreview.Stats.InsertedChars}/{directPreview.Stats.DeletedChars} guard={directPreview.Guard.Ok}");
+
+            var samePreview = client.PreviewEditorDiff(phase4Project.Id, originalText: originalParagraph, proposedText: originalParagraph);
+            Check("editor.previewDiff reports same=true and no changed hunks for identical text",
+                samePreview.Schema == "sciark-editor@1"
+                    && samePreview.Same
+                    && samePreview.Hunks.All(hunk => hunk.Kind == "equal")
+                    && samePreview.Stats.InsertedChars == 0
+                    && samePreview.Stats.DeletedChars == 0,
+                $"same={samePreview.Same} hunks={samePreview.Hunks.Count} inserted={samePreview.Stats.InsertedChars} deleted={samePreview.Stats.DeletedChars}");
+
+            var numberChangePreview = client.PreviewEditorDiff(
+                phase4Project.Id,
+                originalText: originalParagraph,
+                proposedText: "结果表明，去除率为 28%[P1]，图 1 显示核心成分。");
+            Check("editor.previewDiff guard fails when a protected number changes",
+                numberChangePreview.Schema == "sciark-editor@1"
+                    && !numberChangePreview.Guard.Ok
+                    && numberChangePreview.Guard.Violations.Count >= 1
+                    && numberChangePreview.Guard.Summary.Length > 0,
+                $"guard={numberChangePreview.Guard.Ok} violations={numberChangePreview.Guard.Violations.Count} summary={numberChangePreview.Guard.Summary}");
+
+            // ---- create manual suggestion, preview by id, partial adoption, revert
+            var phase4Suggestion = client.Invoke<Suggestion>("editor.createSuggestion", new Dictionary<string, object?>
+            {
+                ["projectId"] = phase4Project.Id,
+                ["draftId"] = phase4Draft.Id,
+                ["sectionKey"] = "intro",
+                ["blockIndex"] = 0,
+                ["originalText"] = originalParagraph,
+                ["proposedText"] = proposedParagraph,
+                ["rationale"] = "Phase 4 partial adoption probe",
+                ["source"] = "manual",
+            });
+            Check("editor.createSuggestion stores a pending manual suggestion",
+                phase4Suggestion.Id.Length > 0 && phase4Suggestion.Status == "pending" && phase4Suggestion.Source == "manual",
+                $"id={phase4Suggestion.Id} status={phase4Suggestion.Status} source={phase4Suggestion.Source}");
+
+            var suggestionPreview = client.PreviewEditorDiff(phase4Project.Id, suggestionId: phase4Suggestion.Id);
+            var suggestionChanged = suggestionPreview.Hunks.Where(hunk => hunk.Kind != "equal").Select(hunk => hunk.Index).ToList();
+            Check("editor.previewDiff by suggestionId matches the direct diff",
+                suggestionPreview.Schema == "sciark-editor@1"
+                    && !suggestionPreview.Same
+                    && suggestionChanged.Count >= 2
+                    && suggestionPreview.Guard.Ok
+                    && suggestionPreview.Stats.OriginalChars == directPreview.Stats.OriginalChars
+                    && suggestionPreview.Stats.ProposedChars == directPreview.Stats.ProposedChars,
+                $"hunks={suggestionPreview.Hunks.Count} changed={suggestionChanged.Count} guard={suggestionPreview.Guard.Ok}");
+
+            var invalidSelection = LanErrorCode(() => client.ApplyEditorPartial(phase4Project.Id, phase4Suggestion.Id, [], draftId: phase4Draft.Id));
+            var outOfRangeSelection = LanErrorCode(() => client.ApplyEditorPartial(phase4Project.Id, phase4Suggestion.Id, [9999], draftId: phase4Draft.Id));
+            Check("editor.applyPartial rejects an empty or unknown hunk selection with invalid_params",
+                invalidSelection == "invalid_params" && outOfRangeSelection == "invalid_params",
+                $"empty={invalidSelection} unknown={outOfRangeSelection}");
+
+            var selectedHunk = suggestionChanged[0];
+            var partial = client.ApplyEditorPartial(
+                phase4Project.Id,
+                phase4Suggestion.Id,
+                [selectedHunk],
+                draftId: phase4Draft.Id,
+                label: "部分采纳建议");
+            Check("editor.applyPartial applies only the selected hunk and reports skipped hunks",
+                partial.Applied
+                    && partial.Suggestion.Id == phase4Suggestion.Id
+                    && partial.Suggestion.Status != "stale"
+                    && partial.AppliedHunks.Count == 1 && partial.AppliedHunks[0] == selectedHunk
+                    && partial.SkippedHunks.Count >= 1
+                    && partial.Draft is not null
+                    && partial.Draft.Revision > phase4Draft.Revision
+                    && partial.MergedText.Length > 0
+                    && partial.MergedText != originalParagraph
+                    && partial.MergedText != proposedParagraph
+                    && partial.Draft.Sections.Count == 1
+                    && partial.Draft.Sections[0].Content == partial.MergedText,
+                $"applied={partial.Applied} status={partial.Suggestion?.Status} appliedHunks={string.Join(",", partial.AppliedHunks ?? [])} "
+                    + $"skippedHunks={string.Join(",", partial.SkippedHunks ?? [])} mergedLen={partial.MergedText?.Length}");
+
+            var afterPartialDoc = client.GetDocument(phase4Project.Id, phase4Draft.Id);
+            Check("partial adoption persists the merged paragraph in the draft",
+                afterPartialDoc.Revision == partial.Draft?.Revision
+                    && afterPartialDoc.Sections.Count == 1
+                    && afterPartialDoc.Sections[0].Content == partial.MergedText,
+                $"revision={afterPartialDoc.Revision} contentLen={afterPartialDoc.Sections.FirstOrDefault()?.Content.Length}");
+
+            var revert = client.RevertEditorSuggestion(phase4Project.Id, phase4Suggestion.Id, draftId: phase4Draft.Id);
+            var revertedDoc = client.GetDocument(phase4Project.Id, phase4Draft.Id);
+            Check("editor.revert restores the paragraph and appends a restore revision",
+                revert.Reverted
+                    && revert.Draft is not null
+                    && revert.Draft.Revision > afterPartialDoc.Revision
+                    && revertedDoc.Revision == revert.Draft.Revision
+                    && revertedDoc.Sections.Count == 1
+                    && revertedDoc.Sections[0].Content == originalParagraph
+                    && revert.Reason.Length > 0,
+                $"reverted={revert.Reverted} revision={revertedDoc.Revision} reason={revert.Reason} content={revertedDoc.Sections.FirstOrDefault()?.Content}");
+
+            // ---- editor.diagnostics with additive kinds (template / repeated / long paragraph)
+            var repeatedSentence = "本文旨在探讨微塑料的沉降机制并分析其影响因素";
+            var longParagraph = string.Join("", Enumerable.Repeat("重要组成部分在沉积物中反复出现并影响沉降通量。", 40));
+            var diagnosticsContent = string.Join("\n\n",
+            [
+                repeatedSentence + "。" + repeatedSentence + "。",
+                longParagraph,
+                "重要组成部分重要组成部分重要组成部分重要组成部分重要组成部分重要组成部分重要组成部分。",
+            ]);
+            var diagnosticsDoc = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", diagnosticsContent, revertedDoc.Revision, label: "Phase 4 诊断测试");
+            var phase4Diagnostics = client.EditorDiagnostics(phase4Project.Id, phase4Draft.Id, "intro");
+            var allowedKinds = new HashSet<string>(["long_sentence", "hedge_stack", "stock_phrase", "list_of_three", "template_tone", "repeated_sentence", "repeated_phrase", "long_paragraph"]);
+            var seenKinds = phase4Diagnostics.Paragraphs.SelectMany(p => p.Diagnostics).Select(d => d.Kind).ToHashSet();
+            var newKinds = new HashSet<string>(["template_tone", "repeated_sentence", "repeated_phrase", "long_paragraph"]);
+            Check("editor.diagnostics surfaces additive writing kinds for repeated/template/long-paragraph fixtures",
+                phase4Diagnostics.Schema.Length > 0
+                    && phase4Diagnostics.FlaggedCount >= 1
+                    && phase4Diagnostics.Paragraphs.Count >= 1
+                    && seenKinds.IsSubsetOf(allowedKinds)
+                    && seenKinds.Any(newKinds.Contains)
+                    && phase4Diagnostics.Paragraphs.All(p => p.Diagnostics.All(d => d.Message.Length > 0 && d.Severity.Length > 0)),
+                $"flagged={phase4Diagnostics.FlaggedCount} kinds={string.Join(",", seenKinds)} paragraphs={phase4Diagnostics.Paragraphs.Count}");
+
+            // ---- longform.build / longform.audit / longform.digest / longform.progress
+            var auditBeforeBuild = client.AuditLongform(phase4Project.Id);
+            Check("longform.audit reports built=false before the first blueprint build",
+                auditBeforeBuild.Schema == "sciark-longform@1"
+                    && !auditBeforeBuild.Built
+                    && auditBeforeBuild.Chapters.Count == 0
+                    && auditBeforeBuild.CompleteBlocked == false,
+                $"schema={auditBeforeBuild.Schema} built={auditBeforeBuild.Built} chapters={auditBeforeBuild.Chapters.Count}");
+
+            var builtBlueprint = client.LongformBuild(phase4Project.Id, draftId: phase4Draft.Id);
+            var blueprintChapters = builtBlueprint.Blueprint?.Chapters ?? [];
+            var audit = client.AuditLongform(phase4Project.Id);
+            var firstAuditChapter = audit.Chapters.FirstOrDefault();
+            Check("longform.audit reports built blueprint, budget vs actual and completeBlocked",
+                audit.Schema == "sciark-longform@1"
+                    && audit.ProjectId == phase4Project.Id
+                    && audit.Built
+                    && audit.Chapters.Count >= 1
+                    && audit.Chapters.Count == blueprintChapters.Count
+                    && firstAuditChapter is { SectionKey.Length: > 0, Contract.Papers: > 0, Contract.Citations: > 0, Contract.Figures: > 0 }
+                    && firstAuditChapter.Title.Length > 0 && firstAuditChapter.Order >= 1
+                    && firstAuditChapter.Actual.Papers >= 0 && firstAuditChapter.Actual.Citations >= 0 && firstAuditChapter.Actual.Figures >= 0
+                    && firstAuditChapter.ActualWords >= 0 && firstAuditChapter.Words >= 0 && firstAuditChapter.TargetWords >= 100
+                    && firstAuditChapter.Percent is >= 0 and <= 100
+                    && audit.Summary.Chapters == audit.Chapters.Count
+                    && audit.Summary.Done + audit.Summary.Planned + audit.Summary.Drafting == audit.Summary.Chapters
+                    && audit.CompleteBlocked,
+                $"built={audit.Built} chapters={audit.Chapters.Count} blocked={audit.CompleteBlocked} summaryChapters={audit.Summary.Chapters} "
+                    + $"contract={firstAuditChapter?.Contract.Papers}/{firstAuditChapter?.Contract.Citations}/{firstAuditChapter?.Contract.Figures} "
+                    + $"actual={firstAuditChapter?.Actual.Papers}/{firstAuditChapter?.Actual.Citations}/{firstAuditChapter?.Actual.Figures}");
+
+            if (firstAuditChapter is not null)
+            {
+                var conflictDoc = client.GetDocument(phase4Project.Id, phase4Draft.Id);
+            client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", originalParagraph, conflictDoc.Revision, label: "Phase 4 冲突前置复位");
+            var conflictSuggestion = client.Invoke<Suggestion>("editor.createSuggestion", new Dictionary<string, object?>
+            {
+                ["projectId"] = phase4Project.Id,
+                ["draftId"] = phase4Draft.Id,
+                ["sectionKey"] = "intro",
+                ["blockIndex"] = 0,
+                ["originalText"] = originalParagraph,
+                ["proposedText"] = "结果表明，去除率为 82%[P1]，图 1 显示核心成分。",
+                ["rationale"] = "Phase 4 revert conflict probe",
+                ["source"] = "manual",
+            });
+            var conflictPreview = client.PreviewEditorDiff(phase4Project.Id, suggestionId: conflictSuggestion.Id);
+            var conflictHunks = conflictPreview.Hunks.Where(hunk => hunk.Kind != "equal").Select(hunk => hunk.Index).ToList();
+            var conflictAccept = client.ApplyEditorPartial(phase4Project.Id, conflictSuggestion.Id, conflictHunks, draftId: phase4Draft.Id, label: "采纳以测试撤回冲突");
+            var conflictBase = conflictAccept.Draft?.Revision ?? client.GetDocument(phase4Project.Id, phase4Draft.Id).Revision;
+            var shifted = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", originalParagraph + "\n\n第二轮附加段落。", conflictBase, label: "Phase 4 冲突前置改动");
+            var conflictError = LanError(() => client.RevertEditorSuggestion(phase4Project.Id, conflictSuggestion.Id, draftId: phase4Draft.Id, baseRevision: conflictBase));
+            Check("editor.revert with a stale baseRevision returns conflict with data.currentRevision",
+                conflictAccept.Applied
+                    && conflictError is not null
+                    && conflictError.Code == "conflict"
+                    && NativeCoreClient.TryGetConflictCurrentRevision(conflictError) == shifted.Revision,
+                $"accepted={conflictAccept.Applied} code={conflictError?.Code} current={(conflictError is null ? null : NativeCoreClient.TryGetConflictCurrentRevision(conflictError))} revision={shifted.Revision}");
+
+            var notDoneDigest = client.LongformDigest(phase4Project.Id, firstAuditChapter.ChapterId, "Phase 4 摘要检查点（未完成）", 1, 200, false);
+                var afterNotDone = client.AuditLongform(phase4Project.Id);
+                var stillOpen = afterNotDone.Chapters.FirstOrDefault(c => c.ChapterId == firstAuditChapter.ChapterId);
+                Check("longform.digest with markDone=false does not mark the chapter done",
+                    notDoneDigest.Digest.ChapterId == firstAuditChapter.ChapterId
+                        && notDoneDigest.Chapter.Status != "done"
+                        && stillOpen is not null && stillOpen.Status != "done"
+                        && afterNotDone.CompleteBlocked,
+                    $"status={stillOpen?.Status} blocked={afterNotDone.CompleteBlocked}");
+
+                var doneDigest = client.LongformDigest(phase4Project.Id, firstAuditChapter.ChapterId, "Phase 4 摘要检查点（完成）", 2, 400, true);
+                var afterDone = client.AuditLongform(phase4Project.Id);
+                var progressAfterDone = client.LongformProgress(phase4Project.Id);
+                var digests = client.LongformDigests(phase4Project.Id, firstAuditChapter.ChapterId, 20);
+                var allSingleDone = audit.Chapters.Count == 1;
+                Check("longform.digest with markDone=true updates audit status, progress and digest history",
+                    doneDigest.Chapter.Status == "done"
+                        && afterDone.Chapters.Any(c => c.ChapterId == firstAuditChapter.ChapterId && c.Status == "done")
+                        && afterDone.Summary.Done >= 1
+                        && progressAfterDone.Done >= 1
+                        && digests.Digests.Count >= 2
+                        && digests.Digests.Any(d => d.Summary.Contains("完成", StringComparison.Ordinal))
+                        && (allSingleDone ? !afterDone.CompleteBlocked : true),
+                    $"done={afterDone.Summary.Done} progressDone={progressAfterDone.Done} blocked={afterDone.CompleteBlocked} digests={digests.Digests.Count}");
+            }
+
+            // ---- bilingual.save / compare / list / delete / sourceChanged
+            var bilingualInitial = client.CompareBilingual(phase4Project.Id, phase4Draft.Id, "en");
+            Check("bilingual.compare reports missing translations before any save",
+                bilingualInitial.Schema == "sciark-bilingual@1"
+                    && bilingualInitial.ProjectId == phase4Project.Id
+                    && bilingualInitial.DraftId == phase4Draft.Id
+                    && bilingualInitial.Summary.Paragraphs >= 1
+                    && bilingualInitial.Summary.Missing == bilingualInitial.Summary.Paragraphs
+                    && bilingualInitial.Summary.Translated == 0
+                    && bilingualInitial.Summary.Aligned == 0
+                    && bilingualInitial.Pairs.Count == bilingualInitial.Summary.Paragraphs
+                    && bilingualInitial.Pairs.All(pair => pair.Status == "missing" && pair.Lang == "en"
+                        && pair.Issues.Any(issue => issue.Kind == "missing_translation")),
+                $"schema={bilingualInitial.Schema} paragraphs={bilingualInitial.Summary.Paragraphs} missing={bilingualInitial.Summary.Missing} pairs={bilingualInitial.Pairs.Count}");
+
+            var sourceParagraph1 = diagnosticsDoc.Sections[0].Content.Split("\n\n")[0];
+            var alignedTranslation = "This paper aims to explore the settling mechanism of microplastics and analyze its influencing factors. This paper aims to explore the settling mechanism of microplastics and analyze its influencing factors.";
+            var savedAligned = client.SaveBilingualPair(phase4Project.Id, phase4Draft.Id, "intro", 0, "en", alignedTranslation);
+            Check("bilingual.save stores a paragraph pair with hashes and sourceChanged=false",
+                savedAligned.Pair.Id.Length > 0
+                    && savedAligned.Pair.ProjectId == phase4Project.Id
+                    && savedAligned.Pair.DraftId == phase4Draft.Id
+                    && savedAligned.Pair.SectionKey == "intro"
+                    && savedAligned.Pair.BlockIndex == 0
+                    && savedAligned.Pair.Lang == "en"
+                    && savedAligned.Pair.Text == alignedTranslation
+                    && savedAligned.Pair.TextHash.Length > 0
+                    && savedAligned.Pair.SourceHash.Length > 0
+                    && savedAligned.Pair.CurrentSourceHash == savedAligned.Pair.SourceHash
+                    && !savedAligned.Pair.SourceChanged
+                    && savedAligned.Pair.SourceText == sourceParagraph1,
+                $"id={savedAligned.Pair.Id} sourceChanged={savedAligned.Pair.SourceChanged} hashes={savedAligned.Pair.SourceHash.Length}/{savedAligned.Pair.TextHash.Length}");
+
+            var alignedCompare = client.CompareBilingual(phase4Project.Id, phase4Draft.Id, "en");
+            Check("bilingual.compare marks a faithful translation aligned",
+                alignedCompare.Summary.Translated >= 1
+                    && alignedCompare.Summary.Aligned >= 1
+                    && alignedCompare.Pairs.Any(pair => pair.Id == savedAligned.Pair.Id && pair.Status == "aligned"
+                        && pair.TranslatedText == alignedTranslation && pair.Issues.Count == 0),
+                $"translated={alignedCompare.Summary.Translated} aligned={alignedCompare.Summary.Aligned} "
+                    + $"status={alignedCompare.Pairs.FirstOrDefault()?.Status} issues={alignedCompare.Pairs.FirstOrDefault()?.Issues.Count}");
+
+            const string badTranslation = "This paragraph changed the numbers to 28% and dropped the citation.";
+            client.SaveBilingualPair(phase4Project.Id, phase4Draft.Id, "intro", 0, "en", badTranslation);
+            var reviewCompare = client.CompareBilingual(phase4Project.Id, phase4Draft.Id, "en");
+            var reviewPair = reviewCompare.Pairs.FirstOrDefault(pair => pair.Id == savedAligned.Pair.Id);
+            Check("bilingual.compare flags a translation with mismatched numbers/citations as needs_review",
+                reviewCompare.Summary.NeedsReview >= 1
+                    && reviewPair is { Status: "needs_review", TranslatedText: badTranslation }
+                    && reviewPair.Issues.Any(issue => issue.Kind == "number")
+                    && reviewPair.Issues.Any(issue => issue.Kind == "citation"),
+                $"needsReview={reviewCompare.Summary.NeedsReview} status={reviewPair?.Status} issues={string.Join(",", reviewPair?.Issues.Select(i => i.Kind) ?? [])}");
+
+            var bilingualList = client.ListBilingualPairs(phase4Project.Id, phase4Draft.Id, "en");
+            Check("bilingual.list returns stored pairs and summary",
+                bilingualList.Schema == "sciark-bilingual@1"
+                    && bilingualList.Pairs.Count >= 1
+                    && bilingualList.Pairs.Any(pair => pair.Id == savedAligned.Pair.Id && pair.Text == badTranslation)
+                    && bilingualList.Summary.Pairs == bilingualList.Pairs.Count
+                    && bilingualList.Summary.SourceChanged == 0,
+                $"pairs={bilingualList.Pairs.Count} summary={bilingualList.Summary.Pairs} changed={bilingualList.Summary.SourceChanged}");
+
+            var changedContent = diagnosticsDoc.Sections[0].Content.Replace("微塑料", "纳米塑料");
+            var updatedSourceDoc = client.PatchSection(phase4Project.Id, phase4Draft.Id, "intro", changedContent, diagnosticsDoc.Revision, label: "Phase 4 修改源段落");
+            var changedCompare = client.CompareBilingual(phase4Project.Id, phase4Draft.Id, "en");
+            var changedPair = changedCompare.Pairs.FirstOrDefault(pair => pair.SectionKey == "intro" && pair.BlockIndex == 0 && pair.Lang == "en");
+            Check("bilingual.compare marks the pair sourceChanged after the draft paragraph changes",
+                updatedSourceDoc.Revision > diagnosticsDoc.Revision
+                    && changedPair is not null
+                    && changedPair.SourceChanged
+                    && changedPair.Status == "needs_review"
+                    && changedPair.Issues.Any(issue => issue.Kind == "source_changed"),
+                $"revision={updatedSourceDoc.Revision} sourceChanged={changedPair?.SourceChanged} status={changedPair?.Status} issues={string.Join(",", changedPair?.Issues.Select(i => i.Kind) ?? [])}");
+
+            var deletedPair = client.DeleteBilingualPair(phase4Project.Id, savedAligned.Pair.Id);
+            var afterDeleteList = client.ListBilingualPairs(phase4Project.Id, phase4Draft.Id, "en");
+            Check("bilingual.delete removes the pair and list reflects it",
+                deletedPair
+                    && afterDeleteList.Pairs.All(pair => pair.Id != savedAligned.Pair.Id)
+                    && afterDeleteList.Summary.Pairs == afterDeleteList.Pairs.Count,
+                $"deleted={deletedPair} remaining={afterDeleteList.Pairs.Count}");
+
+            // ---- reference.check validation only (never triggers network in probe)
+            var emptyRefCode = LanErrorCode(() => client.CheckReference());
+            var shortRefCode = LanErrorCode(() => client.CheckReference(query: "a"));
+            Check("reference.check rejects empty params and too-short query with invalid_params without networking",
+                emptyRefCode == "invalid_params" && shortRefCode == "invalid_params",
+                $"empty={emptyRefCode} short={shortRefCode}");
+        }
+        catch (NativeCoreException ex) when (NativeCoreClient.IsOlderCore(ex))
+        {
+            Console.WriteLine($"  SKIP  Phase 4 writing RPC checks (core < 0.27.0: {ex.Code})");
+        }
+        catch (NativeCoreException ex)
+        {
+            Check("Phase 4 writing RPCs are available", false, $"code={ex.Code} message={ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Check("Phase 4 writing probe fixture setup", false, ex.Message);
         }
     }
 }

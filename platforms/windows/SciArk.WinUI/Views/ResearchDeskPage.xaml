@@ -805,11 +805,99 @@
                             <Border Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="AI 建议收件箱" Style="{StaticResource SectionTitleTextStyle}" />
-                                    <TextBlock Text="只显示当前文稿的建议。采纳前会重新校验段落是否已变化；每一次采纳、拒绝都记入账本。"
+                                    <TextBlock Text="只显示当前文稿的建议。采纳前会重新校验段落是否已变化；每一次采纳、拒绝都记入账本。已采纳的建议可预览差异、部分采纳，或撤回恢复原段落。"
                                                Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <StackPanel x:Name="WriteSuggestionsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- Phase 4 (core 0.27.0): writing diagnostics -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="写作诊断" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="按段落检查长句、限定词堆叠、套语、三段式罗列、模板化表达、重复句、重复词组与段落过长；只提示写法线索，不会自动改写正文。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="WriteDiagnosticsButton" Content="运行写作诊断"
+                                                Click="OnWriteDiagnosticsClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="WriteDiagnosticsSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="WriteDiagnosticsNeutralText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource InkFaintBrush}" TextWrapping="Wrap"
+                                               Text="诊断只提示写法线索，不会自动改写正文。" />
+                                    <StackPanel x:Name="WriteDiagnosticsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 4 (core 0.27.0): long-form blueprint & chapter audit -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="长文蓝图与章节审计" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="蓝图把当前文稿的章节组织成长文计划，并对照预算与实际核对文献、引用、图表数量。蓝图与摘要检查点只记录计划，不生成正文。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="WriteLongformBuildButton" Content="生成/重建蓝图"
+                                                Click="OnWriteLongformBuildClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="WriteLongformRefreshButton" Content="刷新蓝图与审计"
+                                                Click="OnWriteLongformRefreshClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="WriteLongformSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="WriteLongformWarningsText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource GoldDeepBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="WriteLongformCompleteNoteText" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource EmberDeepBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="WriteLongformStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="WriteLongformPanel" Spacing="8" />
+                                    <TextBlock x:Name="WriteLongformDigestTitleText" Text="摘要检查点" Style="{StaticResource FormLabelTextStyle}" Visibility="Collapsed" />
+                                    <StackPanel x:Name="WriteLongformDigestPanel" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 4 (core 0.27.0): bilingual paragraph comparison -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="双语写作 · 段落对照与术语" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="为每个段落保存译文，并与原段落核对数字、引用、链接、术语与语气线索。对照只提示差异，不自动改写译文。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="WriteBilingualLangBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="90" MaxLength="20" Text="en"
+                                                 PlaceholderText="语言代码" />
+                                        <Button x:Name="WriteBilingualRefreshButton" Content="刷新对照"
+                                                Click="OnWriteBilingualRefreshClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button x:Name="WriteBilingualSaveButton" Content="保存当前段译文"
+                                                Click="OnWriteBilingualSaveCurrentClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="WriteBilingualCopyButton" Content="复制对照摘要"
+                                                Click="OnWriteBilingualCopyClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock Text="语言代码，如 en / zh / ja；留空则不筛选语言。" Style="{StaticResource CaptionTextStyle}"
+                                               Foreground="{StaticResource InkFaintBrush}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="WriteBilingualSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="WriteBilingualStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="WriteBilingualPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 4 (core 0.27.0): reference clue check (network only on explicit click) -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="参考文献线索核查" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="把 DOI、标题或检索词发送到 Crossref 与 arXiv 公开接口查询题录线索；不会上传正文或密钥，也不会自动写入参考文献。核查只在你点击并确认后联网。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="WriteReferenceQueryBox" Style="{StaticResource FieldTextBoxStyle}"
+                                                 Width="340" MaxLength="400"
+                                                 PlaceholderText="DOI、标题或检索词（来自正文或手动输入）" />
+                                        <Button x:Name="WriteReferenceCheckButton" Content="核查线索（联网）"
+                                                Click="OnWriteReferenceCheckClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Name="WriteReferenceFromDraftButton" Content="用当前段开头作检索词"
+                                                Click="OnWriteReferenceFromDraftClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="WriteReferenceStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="WriteReferencePanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
                             <Border Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="当前文稿的断言连接" Style="{StaticResource SectionTitleTextStyle}" />

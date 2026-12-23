@@ -30,7 +30,7 @@ public sealed partial class NativeCoreClient
     /// <c>main</c> volume, a target of twice the section length and a fixed 5/3/1 budget. An empty
     /// draft still yields a single 正文 chapter, so this never fails for a missing draft.
     /// </summary>
-    public LongformBlueprintResult LongformBuild(string projectId, string? title = null)
+    public LongformBlueprintResult LongformBuild(string projectId, string? title = null, string? draftId = null, int? targetWords = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
         var parameters = new Dictionary<string, object?>
@@ -40,6 +40,18 @@ public sealed partial class NativeCoreClient
         if (!string.IsNullOrWhiteSpace(title))
         {
             parameters["title"] = title.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(draftId))
+        {
+            parameters["draftId"] = draftId.Trim();
+        }
+        if (targetWords is { } target)
+        {
+            if (target is < 100 or > 200_000)
+            {
+                throw new ArgumentOutOfRangeException(nameof(targetWords), target, "targetWords must be between 100 and 200000.");
+            }
+            parameters["targetWords"] = target;
         }
 
         return Invoke<LongformBlueprintResult>("longform.build", parameters);
