@@ -251,6 +251,21 @@ CREATE TABLE IF NOT EXISTS explain_history (
 CREATE INDEX IF NOT EXISTS idx_explain_history_project_created ON explain_history(project_id, created_at DESC);
 ",
     ),
+    (
+        "006_research_maps",
+        "CREATE TABLE IF NOT EXISTS research_maps (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    draft_id TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 0,
+    payload TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_research_maps_project_created ON research_maps(project_id, created_at DESC, id DESC);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.
@@ -427,7 +442,10 @@ fn document_mode(document: &drafts::DraftDocument) -> String {
     }
 }
 
-fn read_meta(conn: &Connection, draft_id: &str) -> Result<(i64, Option<String>), CoreError> {
+pub(crate) fn read_meta(
+    conn: &Connection,
+    draft_id: &str,
+) -> Result<(i64, Option<String>), CoreError> {
     conn.query_row(
         "SELECT revision, head_revision_id FROM document_meta WHERE draft_id = ?1",
         [draft_id],
@@ -497,7 +515,7 @@ fn check_kind(kind: Option<&str>) -> Result<String, CoreError> {
     Ok(value.to_string())
 }
 
-fn check_label(label: Option<&str>) -> Result<String, CoreError> {
+pub(crate) fn check_label(label: Option<&str>) -> Result<String, CoreError> {
     let value = label.unwrap_or("").trim();
     if value.chars().count() > 200 {
         return Err(CoreError::invalid_params(

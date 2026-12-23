@@ -252,7 +252,7 @@ fn severity_rank(severity: &str) -> u8 {
     }
 }
 
-fn snippet(text: &str) -> String {
+pub(crate) fn snippet(text: &str) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.chars().count() <= SNIPPET_CHARS {
         return collapsed;
@@ -303,10 +303,10 @@ fn quote_terms(terms: &[&str]) -> String {
 /// percentages, decimals, values after `=`, `<`, `>`, `≈`, `±`, and `倍` ratios.
 /// Plain integers (years, counts of sections, citation labels like `P3`) are ignored so the
 /// review does not drown in noise.
-fn quantitative_tokens(text: &str) -> Vec<String> {
+/// Quantitative tokens with their character ranges `(token, start, end)`.
+pub(crate) fn quantitative_token_spans(text: &str) -> Vec<(String, usize, usize)> {
     let chars: Vec<char> = text.chars().collect();
-    let mut tokens: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut tokens: Vec<(String, usize, usize)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -364,7 +364,18 @@ fn quantitative_tokens(text: &str) -> Vec<String> {
             || token.contains('倍')
             || token.contains('.')
             || matches!(before, '=' | '<' | '>' | '≈' | '±');
-        if quantitative && seen.insert(token.clone()) {
+        if quantitative {
+            tokens.push((token, start, end));
+        }
+    }
+    tokens
+}
+
+pub(crate) fn quantitative_tokens(text: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for (token, _, _) in quantitative_token_spans(text) {
+        if seen.insert(token.clone()) {
             tokens.push(token);
         }
     }
@@ -376,7 +387,7 @@ fn limitation_present(text: &str) -> bool {
     LIMITATION_TERMS.iter().any(|term| lower.contains(term))
 }
 
-fn split_blocks(content: &str) -> Vec<String> {
+pub(crate) fn split_blocks(content: &str) -> Vec<String> {
     let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
     // Same separator as `evidence::find_block` so `blockIndex` stays aligned with claims.
     normalized

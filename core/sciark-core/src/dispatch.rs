@@ -44,6 +44,7 @@ use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::references;
+use crate::researchmap;
 use crate::review;
 use crate::settings::{
     load_ai_settings, load_campus_school, load_settings, save_ai_settings, save_campus_selection,
@@ -51,6 +52,7 @@ use crate::settings::{
 };
 use crate::storage::attach_storage_data;
 use crate::store::Store;
+use crate::synthesis;
 use crate::templates;
 use crate::update;
 use crate::vcs;
@@ -412,6 +414,109 @@ impl Core {
                 require_project(self, &conn, &input.project_id)?;
                 let result = review::decide(&conn, input)?;
                 to_value(&result, "review decision")
+            }
+            "synthesis.matrix" => {
+                let input: synthesis::SynthesisParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid synthesis.matrix params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = synthesis::matrix(&conn, input)?;
+                to_value(&result, "synthesis matrix")
+            }
+            "synthesis.graph" => {
+                let input: synthesis::SynthesisParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid synthesis.graph params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = synthesis::graph(&conn, input)?;
+                to_value(&result, "synthesis graph")
+            }
+            "synthesis.conflicts" => {
+                let input: synthesis::SynthesisParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid synthesis.conflicts params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = synthesis::conflicts(&conn, input)?;
+                to_value(&result, "synthesis conflicts")
+            }
+            "synthesis.recompute" => {
+                let input: synthesis::RecomputeParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid synthesis.recompute params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = synthesis::recompute(&conn, input)?;
+                to_value(&result, "synthesis recompute")
+            }
+            "researchmap.generate" => {
+                let input: researchmap::GenerateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid researchmap.generate params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                researchmap::generate_result(&conn, input)
+            }
+            "researchmap.save" => {
+                let input: researchmap::GenerateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid researchmap.save params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                researchmap::save(&conn, input)
+            }
+            "researchmap.list" => {
+                let input: researchmap::ListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid researchmap.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                researchmap::list(&conn, input)
+            }
+            "researchmap.get" => {
+                let input: researchmap::IdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid researchmap.get params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                researchmap::get(&conn, input)
+            }
+            "researchmap.delete" => {
+                let input: researchmap::IdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid researchmap.delete params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                researchmap::delete(&conn, input)
+            }
+            "researchmap.diff" => {
+                let input: researchmap::DiffParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid researchmap.diff params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = researchmap::diff(&conn, input)?;
+                to_value(&result, "research map diff")
             }
             "settings.get" => {
                 let settings: Settings = load_settings(&self.paths.data_dir);
