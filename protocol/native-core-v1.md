@@ -1559,6 +1559,93 @@ and settings remain in the core data directory (`app.bootstrap.dataDir`); the fo
 per-project files, and the core remains the sole SQLite writer. Clients show the folder in the
 new-project form, the project desk/header and the workspace rail, and let the user pick or edit it.
 
+## Phase 4 - drafting, long-form safety and bilingual writing (0.27.0, contract still 1)
+
+Core 0.27.0 adds diff preview and partial adoption/revert for the suggestion inbox, extra writing
+diagnostics, long-form chapter audits, paragraph-level bilingual comparisons and an explicit
+reference-clue check. Migration `007_writing_guard` adds the additive tables `editor_applications`
+and `bilingual_paragraphs`.
+
+### Diff preview, partial adoption and revert
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `editor.previewDiff` | `{ projectId, suggestionId?, originalText?, proposedText? }` | `{ schema, same, hunks[], stats, guard }` |
+| `editor.applyPartial` | `{ projectId, draftId?, suggestionId, selectedHunks[], label? }` | `{ suggestion, applied, draft\|null, appliedHunks[], skippedHunks[], mergedText }` |
+| `editor.revert` | `{ projectId, draftId?, suggestionId, baseRevision? }` | `{ suggestion, reverted, draft\|null, reason }` |
+
+- `editor.previewDiff` uses a stored suggestion when `suggestionId` is supplied, otherwise the
+  explicit `originalText`/`proposedText` pair (both ≤20000 characters; `proposedText` is required).
+  The deterministic token diff (CJK characters, ASCII words, whitespace runs and punctuation as
+  tokens; bounded fallback for very large inputs) yields merged `hunks` with `kind`
+  `equal|insert|delete`, `original`/`proposed` text, `stats` (character counts) and a fidelity
+  `guard` computed by the same `ai::fidelity_violations` rules used for AI suggestions.
+- `editor.applyPartial` applies only the non-`equal` hunks listed in `selectedHunks` (non-empty,
+  unique, changed indices) to the paragraph, re-runs the fidelity guard on the merged paragraph
+  (`invalid_params` when the merged text drops or invents numbers, citations, URLs or epistemic
+  hedges), and writes the result in one immediate transaction. A changed paragraph marks the
+  suggestion `stale` with `applied:false` and leaves the draft untouched; otherwise the suggestion
+  becomes `accepted`, provenance and audit events are updated, a revision is appended when history
+  exists, and an `editor_applications` row records the original/applied text and applied hunks.
+- `editor.revert` restores the original paragraph from that application record only when the
+  current paragraph still matches the applied hash (and, if supplied, `baseRevision` matches the
+  current document revision); otherwise it returns `conflict` with `currentRevision`/
+  `headRevisionId` data. A successful revert appends a `restore` revision (`撤回已采纳建议`) and
+  keeps the suggestion record for audit. Full accepts through `editor.decide` also record an
+  application row so they can be reverted the same way.
+
+### Writing diagnostics extension
+
+`editor.diagnostics` keeps all existing kinds (`long_sentence`, `hedge_stack`, `stock_phrase`,
+`list_of_three`) and adds deterministic paragraph-level hints: `template_tone` (stock template
+phrases such as 随着社会的发展 / 具有重要意义), `repeated_sentence` (identical normalized sentences
+inside one paragraph), `repeated_phrase` (4-character CJK n-grams or English word bigrams repeated
+≥3 times) and `long_paragraph` (>800 non-space characters). Diagnostics only describe observations
+and hints; the core never rewrites text.
+
+### Long-form audit
+
+`longform.audit { projectId }` → `{ schema:"sciark-longform@1", projectId, built, chapters[],
+warnings[], completeBlocked, summary }`. Each chapter audit reports stored vs actual draft word
+counts and target percent, its evidence budget and the actual linked papers / citation markers /
+figure-table references found in the matching draft section, plus warnings (`chapter_not_done`,
+`words_under`, `words_over`, `papers_under`, `citations_under`, `figures_under`). An unbuilt plan
+returns `built:false`, a warning that the plan cannot be treated as complete, and
+`completeBlocked:true`. `completeBlocked` is also true while any chapter status is not `done`.
+
+### Bilingual writing (`bilingual.*`)
+
+`BilingualPair` is `{ id, projectId, draftId, sectionKey, sectionTitle, blockIndex, lang, text,
+textHash, sourceText, sourceHash, currentSourceHash, sourceChanged, updatedAt }`.
+
+- `bilingual.save { projectId, draftId?, sectionKey, blockIndex, lang, text }` upserts one
+  paragraph translation (`lang` 2..=10 ASCII letters/dash, e.g. `en`, `zh`, `ja`, `pt-br`; `text`
+  non-empty ≤20000 chars; the source paragraph must exist in the current draft) and records the
+  hash of the source paragraph it was written against. `bilingual.list { projectId, draftId?, lang? }`
+  returns pairs in draft order with `summary { pairs, sourceChanged }`;
+  `bilingual.delete { projectId, id }`.
+- `bilingual.compare { projectId, draftId?, lang? }` returns per-paragraph comparisons across the
+  draft: `id`, section/paragraph anchor, `sourceLang` (zh when the source contains CJK else en),
+  `lang`, `sourceText`, `translatedText`, hashes, `sourceChanged`, `status`
+  (`missing|aligned|needs_review`) and `issues[]` with `kind` `missing_translation`,
+  `source_changed`, `number`, `citation`, `url`, `term`, `negation`, `possibility`, `reporting`,
+  `limitation` (plus `source`/`target` values). Numbers, `[P#]` citations, URLs and epistemic
+  hedge classes must survive translation; project glossary terms present in the source must appear
+  in the translation (term or alias). Comparisons never modify the draft: every difference is
+  flagged for human review, and summary counts `paragraphs/translated/missing/aligned/needsReview`.
+
+### Reference-clue check
+
+`reference.check { projectId?, doi?, title?, query? }` → `{ schema:"sciark-reference-check@1",
+query, doi, title, candidates[], reports[], savedReportId, boundary }`. At least one of `doi`,
+`title` or `query` is required; the check queries the free Crossref and arXiv sources through the
+existing `literature.search` path (`limit` 5), classifies each candidate as `doi_match`,
+`title_match` or `unconfirmed`, and echoes per-source `reports`. Optional non-empty `projectId`
+must exist and stores the result as a local `search` discovery report (`savedReportId`). The fixed
+`boundary` text states that results are clues from public metadata, require manual verification,
+and never insert or fabricate references. This is the only Phase 4 method with network I/O and is
+only called from an explicit user action.
+
 ## Phase 3 - synthesis, argumentation and research desk (0.26.0, contract still 1)
 
 Core 0.26.0 adds deterministic synthesis views over the existing claim/evidence ledgers, a neutral

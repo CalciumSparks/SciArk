@@ -88,3 +88,13 @@ SQLite (+ backups/)
 - **确定性重算**：`synthesis.recompute` 对段落内算式、百分比、样本量、数值、`[P#]`、BibTeX 引用键进行本地规则核验，输出 match / mismatch / cannot_verify、输入值、来源证据与段落锚点；可按 `sectionKey`/`blockIndex` 过滤，结果可复制为报告。
 - **研究地图（`core/sciark-core/src/researchmap.rs`）**：`researchmap.generate/save/list/get/delete/diff` 组合 `analysis.coverage`、证据卡、断言、材料/笔记/术语表计数生成主题/方法/人群/争议/缺口快照，保存时计算排除 `generatedAt` 与 `label` 的内容哈希；`researchmap.diff` 给出主题/方法/缺口/争议/计数的新增/删除/字段变化与中文摘要。
 - **客户端**：Windows「04 综合」与 Android 综合页新增证据矩阵与冲突提示、可展开断言图摘要、确定性重算、研究地图生成/预览/保存/查看/删除/两份快照对比；`ResearchIntent` 本地关键词路由增加「重算」「研究地图」「地图」「冲突」「矛盾」等任务入口与建议芯片。
+
+## 成稿、长文安全与双语写作（0.27.0 / Phase 4）
+
+- **迁移 007**：`007_writing_guard` 新增 `editor_applications`（建议应用记录，支持撤回与冲突检测）与 `bilingual_paragraphs`（段落译文，按 `(draftId, sectionKey, blockIndex, lang)` 唯一）。
+- **Diff 与部分采纳（`editor.rs`）**：`editor.previewDiff` 提供确定性 token diff、字符统计与保真校验摘要；`editor.applyPartial` 仅应用所选非 equal hunk，合并段落重新经保真守卫校验，事务化更新草稿/建议/溯源/事件与修订；`editor.revert` 校验段落哈希与修订号后恢复原文、追加恢复修订并保留建议记录；完整 `editor.decide` 也写入应用记录。
+- **写作诊断扩展**：`editor.diagnostics` 在原有四类之外追加 `template_tone`、`repeated_sentence`、`repeated_phrase`、`long_paragraph`，仅提示不自动改写。
+- **长文审计**：`longform.audit` 汇总每章实际字数/目标百分比、证据/引用/图表预算与实际值、章节未完成/字数偏离/预算不足警告、全局 `completeBlocked`（未生成蓝图或存在未完成章节则不可视为完稿）与摘要。
+- **双语（`bilingual.rs`）**：`bilingual.save/list/delete` 保存与列出译文；`bilingual.compare` 比较当前草稿原文与译文，标出缺失译文、源段落已修改、数字/引用/链接差异、否定/可能性/报道/限定语气变化与术语未用约定译法，状态仅 `missing/aligned/needs_review`，只提示待人工复核。
+- **参考文献线索（`reference.rs`）**：`reference.check` 复用 `literature.search` 查询 Crossref 与 arXiv 公开题录，按归一化 DOI / 标题匹配分类候选并给出 `boundary` 提示；可选把结果保存为本地发现报告；需用户显式触发，不自动写入参考文献。
+- **客户端**：Windows「05 成稿」与 Android 成稿页新增写作诊断、建议差异预览/部分采纳/撤回、长文蓝图审计（章节状态、摘要检查点、预算/警告）、双语段落对照与译文编辑、参考文献线索联网核查（先确认，只显示线索与边界）；`ResearchIntent` 增加写作诊断/长文/双语关键词。
