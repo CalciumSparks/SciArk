@@ -15,7 +15,10 @@ object ResearchIntent {
             "重算", "研究地图", "地图", "冲突", "矛盾", "矩阵快照",
         ),
         CompanionSpace.READING to listOf("研读", "摘录", "摘为证据", "证据卡", "证据", "段落", "原文", "全文"),
-        CompanionSpace.DRAFT to listOf("成稿", "写作", "章节", "文稿", "继续写", "改稿", "润色"),
+        CompanionSpace.DRAFT to listOf(
+            "成稿", "写作", "章节", "文稿", "继续写", "改稿", "润色",
+            "诊断", "蓝图", "长文", "双语", "译文", "术语表",
+        ),
         CompanionSpace.DISCOVER to listOf("发现", "检索", "搜索", "文献", "找论文", "查文献", "收入"),
         CompanionSpace.MODELS to listOf("模型", "密钥", "预算", "token", "设置", "账户", "TokenDance"),
     )
@@ -28,6 +31,8 @@ object ResearchIntent {
         "重算数字与引用" to CompanionSpace.SYNTHESIS,
         "生成研究地图" to CompanionSpace.SYNTHESIS,
         "继续成稿" to CompanionSpace.DRAFT,
+        "写作诊断" to CompanionSpace.DRAFT,
+        "双语对照" to CompanionSpace.DRAFT,
         "提交前复核" to CompanionSpace.REVIEW,
         "连接模型" to CompanionSpace.MODELS,
     )
@@ -43,7 +48,7 @@ object ResearchIntent {
 
     /** A plain-language refusal used when the phrase does not match any local action. */
     const val UNRECOGNIZED_MESSAGE: String =
-        "本地规则没有识别出对应的研究动作。可以试试：检索文献、摘录证据、裁决断言、重算数字与引用、生成研究地图、继续成稿、提交前复核或连接模型。"
+        "本地规则没有识别出对应的研究动作。可以试试：检索文献、摘录证据、裁决断言、重算数字与引用、生成研究地图、继续成稿、写作诊断、双语对照、提交前复核或连接模型。"
 }
 
 /** Maps the project stage recorded in 案头 onto the research route for the stepper highlight. */

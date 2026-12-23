@@ -1509,6 +1509,143 @@ class ProjectRepository(
         serializer = ResearchMapDiffDto.serializer(),
     )
 
+    // ── 0.27 写作扩展（Phase 4）：差异预览/部分采纳/撤回、长文审计、双语、参考文献核查 ──
+
+    /** 0.27：预览建议差异与保真校验（editor.previewDiff）；旧内核返回 unknown_method。 */
+    fun previewEditorDiff(
+        projectId: String,
+        suggestionId: String? = null,
+        originalText: String? = null,
+        proposedText: String? = null,
+    ): EditorDiffPreviewResult = call(
+        method = "editor.previewDiff",
+        params = WritingParams.previewDiffParams(projectId, suggestionId, originalText, proposedText),
+        serializer = EditorDiffPreviewResult.serializer(),
+    )
+
+    /** 0.27：按选中片段部分采纳建议（editor.applyPartial）；stale 时 applied=false。 */
+    fun applyEditorPartial(
+        projectId: String,
+        suggestionId: String,
+        selectedHunks: List<Int>,
+        draftId: String? = null,
+        label: String? = null,
+    ): EditorApplyPartialResult = call(
+        method = "editor.applyPartial",
+        params = WritingParams.applyPartialParams(projectId, suggestionId, selectedHunks, draftId, label),
+        serializer = EditorApplyPartialResult.serializer(),
+    )
+
+    /** 0.27：撤回已采纳建议并追加恢复修订（editor.revert）；冲突时内核返回 code=conflict。 */
+    fun revertEditorSuggestion(
+        projectId: String,
+        suggestionId: String,
+        draftId: String? = null,
+        baseRevision: Int? = null,
+    ): EditorRevertResult = call(
+        method = "editor.revert",
+        params = WritingParams.revertParams(projectId, suggestionId, draftId, baseRevision),
+        serializer = EditorRevertResult.serializer(),
+    )
+
+    /** 0.27：长文蓝图与章节审计（longform.audit）。 */
+    fun longformAudit(projectId: String): LongformAuditResult = call(
+        method = "longform.audit",
+        params = WritingParams.longformAuditParams(projectId),
+        serializer = LongformAuditResult.serializer(),
+    )
+
+    /** 0.27：按当前文稿生成/重建长文蓝图（longform.build）。 */
+    fun longformBuild(
+        projectId: String,
+        draftId: String? = null,
+        title: String? = null,
+    ): LongformBlueprintResult = call(
+        method = "longform.build",
+        params = WritingParams.longformBuildParams(projectId, draftId, title),
+        serializer = LongformBlueprintResult.serializer(),
+    )
+
+    /** 0.27：更新一个章节的状态/目标等部分字段（longform.chapter）。 */
+    fun longformChapter(
+        projectId: String,
+        chapterId: String,
+        status: String? = null,
+    ): LongformChapterResult = call(
+        method = "longform.chapter",
+        params = WritingParams.longformChapterParams(projectId, chapterId, status),
+        serializer = LongformChapterResult.serializer(),
+    )
+
+    /** 0.27：追加章节摘要检查点（longform.digest）。 */
+    fun longformDigest(
+        projectId: String,
+        chapterId: String,
+        summary: String,
+        citations: Int? = null,
+        words: Int? = null,
+        markDone: Boolean = false,
+    ): LongformDigestResult = call(
+        method = "longform.digest",
+        params = WritingParams.longformDigestParams(projectId, chapterId, summary, citations, words, markDone),
+        serializer = LongformDigestResult.serializer(),
+    )
+
+    /** 0.27：保存/更新一段译文（bilingual.save）。 */
+    fun saveBilingualPair(
+        projectId: String,
+        draftId: String? = null,
+        sectionKey: String,
+        blockIndex: Int,
+        lang: String,
+        text: String,
+    ): BilingualSaveResult = call(
+        method = "bilingual.save",
+        params = WritingParams.bilingualSaveParams(projectId, draftId, sectionKey, blockIndex, lang, text),
+        serializer = BilingualSaveResult.serializer(),
+    )
+
+    /** 0.27：列出已保存译文对（bilingual.list）。 */
+    fun listBilingualPairs(
+        projectId: String,
+        draftId: String? = null,
+        lang: String? = null,
+    ): BilingualListResult = call(
+        method = "bilingual.list",
+        params = WritingParams.bilingualListParams(projectId, draftId, lang),
+        serializer = BilingualListResult.serializer(),
+    )
+
+    /** 0.27：删除一段译文（bilingual.delete）。 */
+    fun deleteBilingualPair(projectId: String, id: String): DeletedResult = call(
+        method = "bilingual.delete",
+        params = WritingParams.bilingualDeleteParams(projectId, id),
+        serializer = DeletedResult.serializer(),
+    )
+
+    /** 0.27：逐段对照原文与译文并标出待复核问题（bilingual.compare）。 */
+    fun compareBilingual(
+        projectId: String,
+        draftId: String? = null,
+        lang: String? = null,
+    ): BilingualCompareResult = call(
+        method = "bilingual.compare",
+        params = WritingParams.bilingualCompareParams(projectId, draftId, lang),
+        serializer = BilingualCompareResult.serializer(),
+    )
+
+    /** 0.27：通过内核联网核查参考文献线索（reference.check，Crossref/arXiv 公开题录）。 */
+    fun checkReference(
+        projectId: String? = null,
+        doi: String? = null,
+        title: String? = null,
+        query: String? = null,
+    ): ReferenceCheckResult = call(
+        method = "reference.check",
+        params = WritingParams.referenceCheckParams(projectId, doi, title, query),
+        serializer = ReferenceCheckResult.serializer(),
+    )
+
     private fun <T> call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),

@@ -38,6 +38,20 @@ class ResearchIntentTest {
     }
 
     @Test
+    fun writing_extras_keywords_and_chips_route_to_draft() {
+        assertEquals(CompanionSpace.DRAFT, ResearchIntent.route("看看写作诊断"))
+        assertEquals(CompanionSpace.DRAFT, ResearchIntent.route("生成长文蓝图"))
+        assertEquals(CompanionSpace.DRAFT, ResearchIntent.route("查看译文"))
+        assertEquals(CompanionSpace.DRAFT, ResearchIntent.route("打开双语对照"))
+        assertEquals(CompanionSpace.DRAFT, ResearchIntent.route("整理术语表"))
+        assertEquals(CompanionSpace.DRAFT, ResearchIntent.route("长文审计"))
+        assertTrue(ResearchIntent.suggestions.any { it.first == "写作诊断" && it.second == CompanionSpace.DRAFT })
+        assertTrue(ResearchIntent.suggestions.any { it.first == "双语对照" && it.second == CompanionSpace.DRAFT })
+        assertTrue(ResearchIntent.UNRECOGNIZED_MESSAGE.contains("写作诊断"))
+        assertTrue(ResearchIntent.UNRECOGNIZED_MESSAGE.contains("双语对照"))
+    }
+
+    @Test
     fun every_suggestion_chip_routes_to_its_advertised_space() {
         assertTrue(ResearchIntent.suggestions.isNotEmpty())
         ResearchIntent.suggestions.forEach { (label, expected) ->

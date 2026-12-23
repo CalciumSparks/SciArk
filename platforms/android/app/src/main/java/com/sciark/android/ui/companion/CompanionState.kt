@@ -244,6 +244,8 @@ data class CompanionUiState(
     val copilot: CopilotState = CopilotState(),
     // 0.26 综合工作台：证据矩阵/冲突/图谱、确定性重算、研究地图与快照差异
     val synthesis: SynthesisUiState = SynthesisUiState(),
+    // 0.27 写作扩展：诊断、差异预览/部分采纳/撤回、长文审计、双语对照、参考文献核查
+    val writingExtras: WritingUiState = WritingUiState(),
 ) {
     fun activeChatProfile(): ModelProfile? =
         profiles.firstOrNull { it.id == chatProfileId && it.kind == "chat" && it.enabled }

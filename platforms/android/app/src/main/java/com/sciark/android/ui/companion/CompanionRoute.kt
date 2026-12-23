@@ -129,6 +129,13 @@ fun CompanionRoute(appViewModel: AppViewModel) {
         }
     }
 
+    // 0.27：进入成稿且文稿已载入时加载写作扩展（诊断/长文审计/双语对照/建议差异摘要）。
+    LaunchedEffect(state.space, state.document.id) {
+        if (state.space == CompanionSpace.DRAFT && state.document.id.isNotBlank()) {
+            companion.ensureWritingExtras()
+        }
+    }
+
     val updateCallbacks = UpdateCallbacks(
         onDraftChange = appViewModel::editUpdateUrl,
         onGithubRepoChange = appViewModel::editUpdateGithubRepo,
@@ -180,6 +187,46 @@ fun CompanionRoute(appViewModel: AppViewModel) {
             onSelectDiffFrom = companion::selectMapDiffFrom,
             onSelectDiffTo = companion::selectMapDiffTo,
             onRunMapDiff = companion::runResearchMapDiff,
+        )
+    }
+
+    val writingCallbacks = remember(companion) {
+        WritingCallbacks(
+            onRefreshDiagnostics = companion::loadWritingDiagnostics,
+            onOpenSuggestionDiff = companion::openSuggestionDiff,
+            onToggleSuggestionHunk = companion::toggleSuggestionHunk,
+            onSelectAllHunks = companion::selectAllSuggestionHunks,
+            onSelectInsertedHunks = companion::selectInsertedSuggestionHunks,
+            onClearHunks = companion::clearSuggestionHunks,
+            onCloseSuggestionDiff = companion::closeSuggestionDiff,
+            onApplySuggestionPartial = companion::applySuggestionPartial,
+            onRevertSuggestion = companion::revertSuggestion,
+            onRefreshLongform = { companion.loadLongformAudit(force = true) },
+            onBuildLongformBlueprint = companion::buildLongformBlueprint,
+            onUpdateChapterStatus = companion::updateChapterStatus,
+            onOpenDigestEditor = companion::openDigestEditor,
+            onUpdateDigestSummary = { text ->
+                companion.updateDigestEditor { it.copy(summary = text.take(2000)) }
+            },
+            onUpdateDigestCitations = { text ->
+                companion.updateDigestEditor { it.copy(citationsDraft = text.filter { ch -> ch.isDigit() }.take(9)) }
+            },
+            onUpdateDigestWords = { text ->
+                companion.updateDigestEditor { it.copy(wordsDraft = text.filter { ch -> ch.isDigit() }.take(9)) }
+            },
+            onToggleDigestMarkDone = { mark -> companion.updateDigestEditor { it.copy(markDone = mark) } },
+            onSaveDigestEditor = companion::saveDigestEditor,
+            onCloseDigestEditor = companion::closeDigestEditor,
+            onBilingualLangChange = companion::setBilingualLang,
+            onLoadBilingual = companion::loadBilingual,
+            onOpenBilingualEditor = companion::openBilingualEditor,
+            onUpdateBilingualDraft = companion::updateBilingualDraft,
+            onSaveBilingualEditor = companion::saveBilingualEditor,
+            onCloseBilingualEditor = companion::closeBilingualEditor,
+            onDeleteBilingualPair = companion::deleteBilingualPair,
+            onSelectSection = companion::selectDocumentSection,
+            onReferenceQueryChange = companion::setReferenceQueryDraft,
+            onRunReferenceCheck = companion::runReferenceCheck,
         )
     }
 
@@ -348,6 +395,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onLoadRevisions = companion::loadRevisions,
                     onRestoreRevision = companion::restoreRevision,
                     onOpenReview = { companion.selectSpace(CompanionSpace.REVIEW) },
+                    writingCallbacks = writingCallbacks,
                 )
 
                 CompanionSpace.REVIEW -> ReviewScreen(

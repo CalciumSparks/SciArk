@@ -25,24 +25,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sciark.android.data.ClaimLinkDto
 import com.sciark.android.data.DocumentRevisionSummary
 import com.sciark.android.data.EditorSuggestion
+import com.sciark.android.data.WritingLabels
 import com.sciark.android.data.WritingText
 import com.sciark.android.ui.components.ErrorNotice
+import com.sciark.android.ui.editorSuggestionStatusLabel
+import com.sciark.android.ui.components.Pill
 import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.theme.Gold
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
 import com.sciark.android.ui.theme.InkSoft
+import com.sciark.android.ui.theme.Moss
+import com.sciark.android.ui.theme.MossSoft
 import com.sciark.android.ui.theme.Muted
+import com.sciark.android.ui.theme.PaperDeep
 import com.sciark.android.ui.theme.Pine
 import com.sciark.android.ui.theme.PineDeep
 import com.sciark.android.ui.theme.PineSoft
@@ -67,8 +75,10 @@ fun DraftScreen(
     onLoadRevisions: () -> Unit,
     onRestoreRevision: (String) -> Unit,
     onOpenReview: () -> Unit,
+    writingCallbacks: WritingCallbacks,
 ) {
     var pendingRestore by remember { mutableStateOf<DocumentRevisionSummary?>(null) }
+    var pendingRevert by remember { mutableStateOf<EditorSuggestion?>(null) }
     val doc = state.document
     Column(
         modifier = Modifier
@@ -252,9 +262,12 @@ fun DraftScreen(
                         SuggestionCard(
                             suggestion = suggestion,
                             busy = state.suggestionBusyId == suggestion.id,
-                            anyBusy = state.suggestionBusyId != null,
+                            anyBusy = state.suggestionBusyId != null || state.writingExtras.revertBusyId != null,
+                            diffSummary = state.writingExtras.diffSummaries[suggestion.id],
                             onAccept = { onDecideSuggestion(suggestion.id, "accept") },
                             onReject = { onDecideSuggestion(suggestion.id, "reject") },
+                            onPreviewDiff = { writingCallbacks.onOpenSuggestionDiff(suggestion) },
+                            onRequestRevert = { pendingRevert = suggestion },
                         )
                     }
                 }
@@ -324,8 +337,60 @@ fun DraftScreen(
                         onRequestRestore = { pendingRestore = revision },
                     )
                 }
+
+                // ── 0.27 写作扩展：诊断、长文审计、双语对照、参考文献线索 ─────────────
+                WritingDiagnosticsSection(
+                    writing = state.writingExtras,
+                    callbacks = writingCallbacks,
+                )
+                LongformAuditSection(
+                    state = state,
+                    callbacks = writingCallbacks,
+                )
+                BilingualSection(
+                    state = state,
+                    callbacks = writingCallbacks,
+                )
+                ReferenceCheckSection(
+                    writing = state.writingExtras,
+                    callbacks = writingCallbacks,
+                )
             }
         }
+    }
+
+    SuggestionDiffDialog(
+        diff = state.writingExtras.diff,
+        callbacks = writingCallbacks,
+    )
+    DigestEditorDialog(
+        editor = state.writingExtras.digestEditor,
+        callbacks = writingCallbacks,
+    )
+    BilingualEditorDialog(
+        editor = state.writingExtras.bilingualEditor,
+        callbacks = writingCallbacks,
+    )
+
+    pendingRevert?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRevert = null },
+            title = { Text("撤回已采纳建议？") },
+            text = {
+                Text("将恢复原段落并追加恢复修订。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRevert = null
+                        writingCallbacks.onRevertSuggestion(target)
+                    },
+                ) { Text("撤回并恢复原段落", color = Rust) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRevert = null }) { Text("取消") }
+            },
+        )
     }
 
     pendingRestore?.let { target ->
@@ -369,25 +434,48 @@ private fun SuggestionCard(
     suggestion: EditorSuggestion,
     busy: Boolean,
     anyBusy: Boolean,
+    diffSummary: SuggestionDiffSummary?,
     onAccept: () -> Unit,
     onReject: () -> Unit,
+    onPreviewDiff: () -> Unit,
+    onRequestRevert: () -> Unit,
 ) {
     SectionCard {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "改写建议 · source ${suggestion.source.ifBlank { "unknown" }} · section ${suggestion.sectionKey} / block ${suggestion.blockIndex}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Muted,
+                modifier = Modifier.weight(1f),
             )
-            Text(
-                text = suggestion.status,
-                style = MaterialTheme.typography.labelMedium,
-                color = when (suggestion.status) {
-                    "pending" -> Pine
-                    "accepted" -> Pine
-                    "rejected", "stale" -> Rust
-                    else -> Muted
+            Spacer(Modifier.width(6.dp))
+            val status = suggestion.status.trim().lowercase()
+            Pill(
+                text = editorSuggestionStatusLabel(suggestion.status),
+                container = when (status) {
+                    "pending" -> PineSoft
+                    "accepted" -> MossSoft
+                    "rejected", "stale" -> RustSoft
+                    else -> PaperDeep
                 },
+                contentColor = when (status) {
+                    "pending" -> Pine
+                    "accepted" -> Moss
+                    "rejected", "stale" -> Rust
+                    else -> InkFaint
+                },
+            )
+        }
+        if (diffSummary != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                WritingLabels.suggestionDiffSummaryText(
+                    diffSummary.insertedChars,
+                    diffSummary.deletedChars,
+                    diffSummary.guardOk,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (diffSummary.guardOk) Moss else Gold,
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -400,7 +488,7 @@ private fun SuggestionCard(
         }
         if (suggestion.status == "pending") {
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryActionButton(
                     text = if (busy) "处理中…" else "接受改写",
                     onClick = onAccept,
@@ -408,6 +496,16 @@ private fun SuggestionCard(
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = onReject, enabled = !anyBusy) { Text("拒绝") }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = onPreviewDiff, enabled = !anyBusy) { Text("预览差异", color = Pine) }
+        } else if (suggestion.status == "accepted") {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onPreviewDiff, enabled = !anyBusy) { Text("查看差异", color = Pine) }
+                OutlinedButton(onClick = onRequestRevert, enabled = !anyBusy) {
+                    Text(if (busy) "撤回中…" else "撤回", color = Rust)
+                }
             }
         }
     }

@@ -51,6 +51,12 @@ import com.sciark.android.data.SynthesisLabels
 import com.sciark.android.data.UpdateEvidenceParams
 import com.sciark.android.data.MaterialDto
 import com.sciark.android.data.NoteDto
+import com.sciark.android.data.BilingualComparison
+import com.sciark.android.data.DraftDocument
+import com.sciark.android.data.EditorDiagnosticsResult
+import com.sciark.android.data.EditorSuggestion
+import com.sciark.android.data.WritingLabels
+import com.sciark.android.ui.longformStatusLabel
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +113,13 @@ class CompanionViewModel(
     private var mapsListToken: Int = 0
     private var mapDetailToken: Int = 0
     private var mapDiffToken: Int = 0
+    // 0.27 writing extras tokens
+    private var writingDiagnosticsToken: Int = 0
+    private var diffPreviewToken: Int = 0
+    private var diffSummaryToken: Int = 0
+    private var longformToken: Int = 0
+    private var bilingualToken: Int = 0
+    private var writingExtrasDocId: String = ""
     private var pendingHighlightEntry: ExplainEntryDto? = null
     private var autosaveJob: Job? = null
     private var savingLoopActive: Boolean = false
@@ -177,6 +190,12 @@ class CompanionViewModel(
         mapsListToken += 1
         mapDetailToken += 1
         mapDiffToken += 1
+        writingDiagnosticsToken += 1
+        diffPreviewToken += 1
+        diffSummaryToken += 1
+        longformToken += 1
+        bilingualToken += 1
+        writingExtrasDocId = ""
         pendingHighlightEntry = null
         cancelCopilotJob()
         pendingExit = null
@@ -1930,6 +1949,7 @@ class CompanionViewModel(
                 loadRevisions()
                 loadSuggestions()
                 loadClaims()
+                loadWritingExtras()
             } else {
                 val failure = outcome.exceptionOrNull()
                 if (failure is CoreException && failure.code == "not_found") {
@@ -2001,7 +2021,11 @@ class CompanionViewModel(
     }
 
     fun selectDocumentSection(key: String) {
+        val changed = _state.value.document.selectedSectionKey != key
         updateState { it.copy(document = CompanionDocumentRules.selectSection(it.document, key)) }
+        if (changed && _state.value.document.id.isNotBlank()) {
+            loadWritingDiagnostics()
+        }
     }
 
     fun addDocumentSection() {
@@ -2214,6 +2238,7 @@ class CompanionViewModel(
                 loadRevisions()
                 if (wasNew && _state.value.document.id.isNotBlank()) {
                     loadSuggestions()
+                    loadWritingExtras()
                 }
                 if (_state.value.document.dirty) {
                     scheduleAutosave()
@@ -2346,6 +2371,9 @@ class CompanionViewModel(
                 loadRevisions()
                 loadSuggestions()
                 loadClaims()
+                loadWritingDiagnostics()
+                loadBilingual()
+                loadLongformAudit(force = true)
             }.onFailure { failure ->
                 val rev = conflictRevision(failure)
                 updateState {
@@ -2398,6 +2426,7 @@ class CompanionViewModel(
                 updateState {
                     it.copy(suggestions = result.suggestions, suggestionsLoading = false, suggestionsError = null)
                 }
+                loadSuggestionDiffSummaries()
             }.onFailure { failure ->
                 updateState {
                     it.copy(suggestionsLoading = false, suggestionsError = "读取改写建议失败：${describeFailure(failure)}")
@@ -2469,6 +2498,15 @@ class CompanionViewModel(
                         },
                     )
                 }
+                if (decision == "reject") {
+                    updateState {
+                        it.copy(
+                            writingExtras = it.writingExtras.copy(
+                                diffSummaries = it.writingExtras.diffSummaries - id,
+                            ),
+                        )
+                    }
+                }
                 return@launch
             }
             val updatedDraft = result.draft
@@ -2518,6 +2556,9 @@ class CompanionViewModel(
                 loadRevisions()
                 loadSuggestions()
                 loadClaims()
+                loadWritingDiagnostics()
+                loadBilingual()
+                loadLongformAudit(force = true)
             }.onFailure { failure ->
                 val rev = conflictRevision(failure)
                 updateState {
@@ -3137,6 +3178,1156 @@ class CompanionViewModel(
                             mapDiffLoading = false,
                             mapDiffError = synthesisUnsupported(failure)
                                 ?: "比较研究地图快照失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 0.27 writing extras: diagnostics, diff preview/partial apply/revert, longform audit,
+    //    bilingual comparison, reference lookup ──────────────────────────────────────────
+
+    private fun applyDraftToState(
+        draft: DraftDocument,
+        notice: String,
+    ): CompanionDocumentState {
+        val envelope = DocumentEnvelope(
+            id = draft.id,
+            projectId = draft.projectId,
+            title = draft.title,
+            sections = draft.sections,
+            latexSource = draft.latexSource,
+            templateId = draft.templateId,
+            createdAt = draft.createdAt,
+            updatedAt = draft.updatedAt,
+            revision = _state.value.document.revision + 1,
+            headRevisionId = _state.value.document.headRevisionId,
+            mode = _state.value.document.mode,
+        )
+        return CompanionDocumentRules
+            .fromEnvelope(envelope, _state.value.document.selectedSectionKey)
+            .copy(saveNotice = notice)
+    }
+
+    /** 进入成稿时按需加载写作扩展；同一文稿已加载过则不重复请求（新文档 id 时重新加载）。 */
+    fun ensureWritingExtras() {
+        val docId = _state.value.document.id
+        if (docId.isBlank() || writingExtrasDocId == docId) return
+        loadWritingExtras()
+    }
+
+    /** 进入成稿时加载写作扩展：诊断、长文审计/摘要、双语对照与建议差异摘要。 */
+    fun loadWritingExtras() {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        if (current.document.id.isBlank()) {
+            writingExtrasDocId = ""
+            writingDiagnosticsToken += 1
+            longformToken += 1
+            bilingualToken += 1
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        diagnostics = null,
+                        diagnosticsLoading = false,
+                        diagnosticsError = null,
+                        diagnosticsSectionKey = "",
+                        longform = null,
+                        longformLoading = false,
+                        longformError = null,
+                        longformDigests = emptyList(),
+                        digestsLoading = false,
+                        bilingual = null,
+                        bilingualLoading = false,
+                        bilingualError = null,
+                        diffSummaries = emptyMap(),
+                    ),
+                )
+            }
+            return
+        }
+        writingExtrasDocId = current.document.id
+        loadWritingDiagnostics()
+        loadLongformAudit(force = true)
+        loadBilingual()
+        loadSuggestionDiffSummaries()
+    }
+
+    /** 刷新当前章节的段落级写法诊断（editor.diagnostics）。 */
+    fun loadWritingDiagnostics() {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val draftId = current.document.id
+        val sectionKey = current.document.selectedSection()?.key.orEmpty()
+        if (draftId.isBlank() || sectionKey.isBlank()) {
+            writingDiagnosticsToken += 1
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        diagnostics = null,
+                        diagnosticsLoading = false,
+                        diagnosticsError = null,
+                        diagnosticsSectionKey = "",
+                    ),
+                )
+            }
+            return
+        }
+        val gen = generation
+        val token = ++writingDiagnosticsToken
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diagnosticsLoading = true,
+                    diagnosticsError = null,
+                    diagnosticsNotice = null,
+                    diagnosticsSectionKey = sectionKey,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.editorDiagnostics(projectId, draftId, sectionKey)
+                }
+            }
+            if (!isCurrent(gen, projectId) || _state.value.document.id != draftId ||
+                token != writingDiagnosticsToken
+            ) {
+                return@launch
+            }
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            diagnostics = result,
+                            diagnosticsLoading = false,
+                            diagnosticsError = null,
+                            diagnosticsSectionKey = sectionKey,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                val message = WritingLabels.diagnosticsUnsupportedMessage(failure)
+                    ?: "读取写作诊断失败：${describeFailure(failure)}"
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            diagnostics = null,
+                            diagnosticsLoading = false,
+                            diagnosticsError = message,
+                            diagnosticsSectionKey = sectionKey,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Best-effort 并行读取 pending / accepted 建议的差异摘要；失败静默忽略。 */
+    private fun loadSuggestionDiffSummaries() {
+        val state = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val draftId = state.document.id
+        if (draftId.isBlank()) return
+        val ids = state.suggestions
+            .filter { it.status == "pending" || it.status == "accepted" }
+            .map { it.id }
+            .filter { it.isNotBlank() && it !in state.writingExtras.diffSummaries }
+        if (ids.isEmpty()) return
+        val gen = generation
+        val token = ++diffSummaryToken
+        viewModelScope.launch {
+            ids.forEach { id ->
+                if (!isCurrent(gen, projectId) || _state.value.document.id != draftId ||
+                    token != diffSummaryToken
+                ) {
+                    return@launch
+                }
+                val outcome = runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.previewEditorDiff(projectId, suggestionId = id)
+                    }
+                }
+                if (!isCurrent(gen, projectId) || _state.value.document.id != draftId ||
+                    token != diffSummaryToken
+                ) {
+                    return@launch
+                }
+                outcome.onSuccess { preview ->
+                    val summary = SuggestionDiffSummary(
+                        insertedChars = preview.stats.insertedChars,
+                        deletedChars = preview.stats.deletedChars,
+                        guardOk = preview.guard.ok,
+                    )
+                    updateState {
+                        it.copy(
+                            writingExtras = it.writingExtras.copy(
+                                diffSummaries = it.writingExtras.diffSummaries + (id to summary),
+                            ),
+                        )
+                    }
+                }
+                // 失败静默忽略：摘要只是可选的提示，不伪造。
+            }
+        }
+    }
+
+    /** 打开建议的差异预览对话框并默认选中全部改动片段。 */
+    fun openSuggestionDiff(suggestion: EditorSuggestion) {
+        val projectId = boundProjectId.ifBlank { return }
+        if (suggestion.id.isBlank()) return
+        val gen = generation
+        val token = ++diffPreviewToken
+        val title = WritingRules.suggestionDiffTitle(suggestion.sectionKey, suggestion.blockIndex)
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diff = SuggestionDiffUiState(
+                        suggestionId = suggestion.id,
+                        suggestionTitle = title,
+                        loading = true,
+                    ),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.previewEditorDiff(projectId, suggestionId = suggestion.id)
+                }
+            }
+            if (!isCurrent(gen, projectId) || token != diffPreviewToken) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            diff = SuggestionDiffUiState(
+                                suggestionId = suggestion.id,
+                                suggestionTitle = title,
+                                loading = false,
+                                error = null,
+                                result = result,
+                                selectedHunks = WritingLabels.defaultSelectedHunks(result.hunks),
+                            ),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            diff = SuggestionDiffUiState(
+                                suggestionId = suggestion.id,
+                                suggestionTitle = title,
+                                loading = false,
+                                error = WritingLabels.unsupportedMessage(failure)
+                                    ?: "读取差异预览失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleSuggestionHunk(index: Int) {
+        val diff = _state.value.writingExtras.diff ?: return
+        val result = diff.result ?: return
+        val hunk = result.hunks.firstOrNull { it.index == index } ?: return
+        if (!WritingLabels.isChangedHunk(hunk)) return
+        val next = if (index in diff.selectedHunks) diff.selectedHunks - index else diff.selectedHunks + index
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diff = diff.copy(selectedHunks = next, applyError = null),
+                ),
+            )
+        }
+    }
+
+    fun selectAllSuggestionHunks() {
+        val diff = _state.value.writingExtras.diff ?: return
+        val result = diff.result ?: return
+        val all = WritingLabels.defaultSelectedHunks(result.hunks)
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diff = diff.copy(selectedHunks = all, applyError = null),
+                ),
+            )
+        }
+    }
+
+    fun selectInsertedSuggestionHunks() {
+        val diff = _state.value.writingExtras.diff ?: return
+        val result = diff.result ?: return
+        val inserted = WritingLabels.insertedHunkIndices(result.hunks)
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diff = diff.copy(selectedHunks = inserted, applyError = null),
+                ),
+            )
+        }
+    }
+
+    fun clearSuggestionHunks() {
+        val diff = _state.value.writingExtras.diff ?: return
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diff = diff.copy(selectedHunks = emptySet(), applyError = null),
+                ),
+            )
+        }
+    }
+
+    fun closeSuggestionDiff() {
+        diffPreviewToken += 1
+        updateState { it.copy(writingExtras = it.writingExtras.copy(diff = null)) }
+    }
+
+    /** 部分采纳：仅应用用户选中的改动片段，保留其下的其余片段。 */
+    fun applySuggestionPartial() {
+        val current = _state.value
+        val diff = current.writingExtras.diff ?: return
+        if (diff.applying) return
+        val projectId = boundProjectId
+        val draftId = current.document.id.ifBlank { null }
+        if (projectId.isBlank() || diff.suggestionId.isBlank()) return
+        if (current.document.dirty || current.document.saving) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        diff = diff.copy(applyError = "请先保存当前修改，再部分采纳建议。"),
+                    ),
+                )
+            }
+            return
+        }
+        val selected = WritingRules.selectedChangedIndices(diff.result, diff.selectedHunks)
+        val gateError = WritingRules.applyGateError(diff.result, selected)
+        if (gateError != null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        diff = diff.copy(applyError = gateError),
+                    ),
+                )
+            }
+            return
+        }
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    diff = diff.copy(applying = true, applyError = null, applyNotice = null),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.applyEditorPartial(
+                        projectId = projectId,
+                        suggestionId = diff.suggestionId,
+                        selectedHunks = selected,
+                        draftId = draftId,
+                        label = "Android 部分采纳",
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                val currentDiff = _state.value.writingExtras.diff
+                if (!result.applied) {
+                    val status = result.suggestion.status
+                    updateState { state ->
+                        state.copy(
+                            writingExtras = state.writingExtras.copy(
+                                diff = currentDiff?.copy(
+                                    applying = false,
+                                    applyError = if (status == "stale") {
+                                        "段落在此之后已被修改，该建议已标记为 stale，未改动正文。"
+                                    } else {
+                                        "该建议未应用（状态 ${status.ifBlank { "未知" }}）"
+                                    },
+                                ),
+                                diffSummaries = state.writingExtras.diffSummaries - diff.suggestionId,
+                            ),
+                            suggestions = state.suggestions.map { old ->
+                                if (old.id == result.suggestion.id) result.suggestion else old
+                            },
+                            suggestionsNotice = if (status == "stale") {
+                                "段落已变化，该建议已标记为 stale，未改动正文"
+                            } else {
+                                "该建议未应用（状态 ${status.ifBlank { "未知" }}）"
+                            },
+                            suggestionBusyId = null,
+                        )
+                    }
+                    loadSuggestions()
+                    return@launch
+                }
+                val updatedDraft = result.draft
+                val notice = "已部分采纳：应用 ${result.appliedHunks.size} 处，跳过 ${result.skippedHunks.size} 处"
+                updateState { state ->
+                    val merged = if (updatedDraft != null) {
+                        applyDraftToState(
+                            updatedDraft,
+                            "$notice · 已记录修订 ${state.document.revision + 1}",
+                        )
+                    } else {
+                        state.document.copy(saveNotice = notice)
+                    }
+                    state.copy(
+                        document = merged,
+                        writingExtras = state.writingExtras.copy(
+                            diff = null,
+                            diffSummaries = state.writingExtras.diffSummaries - diff.suggestionId,
+                        ),
+                        suggestionsNotice = notice,
+                        suggestionBusyId = null,
+                    )
+                }
+                diffPreviewToken += 1
+                if (updatedDraft == null) {
+                    loadDocument()
+                } else {
+                    loadRevisions()
+                    loadSuggestions()
+                    loadWritingDiagnostics()
+                    loadBilingual()
+                }
+            }.onFailure { failure ->
+                val message = if ((failure as? CoreException)?.code == "conflict") {
+                    WritingRules.CONFLICT_APPLY_MESSAGE
+                } else {
+                    WritingLabels.unsupportedMessage(failure)
+                        ?: "部分采纳失败：${describeFailure(failure)}"
+                }
+                updateState { state ->
+                    val currentDiff = state.writingExtras.diff ?: diff
+                    state.copy(
+                        writingExtras = state.writingExtras.copy(
+                            diff = currentDiff.copy(applying = false, applyError = message),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 撤回已采纳建议：恢复原段落并追加恢复修订；版本冲突时如实提示。 */
+    fun revertSuggestion(suggestion: EditorSuggestion) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val doc = current.document
+        if (suggestion.id.isBlank() || doc.id.isBlank() || current.writingExtras.revertBusyId != null) return
+        if (suggestion.status != "accepted") return
+        if (doc.dirty || doc.saving) {
+            updateState {
+                it.copy(
+                    suggestionsNotice = "请先保存当前修改，再撤回已采纳建议。",
+                    suggestionsError = null,
+                )
+            }
+            return
+        }
+        val gen = generation
+        val draftId = suggestion.draftId.takeIf { it.isNotBlank() } ?: doc.id
+        val baseRevision = doc.revision
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(revertBusyId = suggestion.id),
+                suggestionsError = null,
+                suggestionsNotice = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.revertEditorSuggestion(
+                        projectId = projectId,
+                        suggestionId = suggestion.id,
+                        draftId = draftId,
+                        baseRevision = baseRevision,
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                if (!result.reverted) {
+                    val reason = result.reason.trim().ifEmpty { "未撤回" }
+                    updateState { state ->
+                        state.copy(
+                            writingExtras = state.writingExtras.copy(revertBusyId = null),
+                            suggestions = state.suggestions.map { old ->
+                                if (old.id == result.suggestion.id) result.suggestion else old
+                            },
+                            suggestionsError = "无法撤回：$reason。请手工核对或从修订历史恢复。",
+                        )
+                    }
+                    loadSuggestions()
+                    loadDocument()
+                    return@launch
+                }
+                val updatedDraft = result.draft
+                val notice = "已撤回已采纳建议，恢复原段落并追加恢复修订。"
+                updateState { state ->
+                    val merged = if (updatedDraft != null) {
+                        applyDraftToState(
+                            updatedDraft,
+                            "已撤回建议 · 已记录修订 ${state.document.revision + 1}",
+                        )
+                    } else {
+                        state.document.copy(saveNotice = notice)
+                    }
+                    state.copy(
+                        document = merged,
+                        writingExtras = state.writingExtras.copy(
+                            revertBusyId = null,
+                            diffSummaries = state.writingExtras.diffSummaries - suggestion.id,
+                        ),
+                        suggestions = state.suggestions.map { old ->
+                            if (old.id == result.suggestion.id) result.suggestion else old
+                        },
+                        suggestionsNotice = notice,
+                        suggestionsError = null,
+                    )
+                }
+                if (updatedDraft == null) {
+                    loadDocument()
+                } else {
+                    loadRevisions()
+                    loadSuggestions()
+                    loadWritingDiagnostics()
+                    loadBilingual()
+                }
+            }.onFailure { failure ->
+                val conflict = (failure as? CoreException)?.code == "conflict"
+                updateState { state ->
+                    state.copy(
+                        writingExtras = state.writingExtras.copy(revertBusyId = null),
+                        suggestionsError = if (conflict) {
+                            WritingRules.CONFLICT_REVERT_MESSAGE
+                        } else {
+                            WritingLabels.unsupportedMessage(failure)
+                                ?: "撤回建议失败：${describeFailure(failure)}"
+                        },
+                    )
+                }
+                if (conflict) {
+                    loadSuggestions()
+                    loadDocument()
+                }
+            }
+        }
+    }
+
+    // ── 长文蓝图与章节审计 ──────────────────────────────────────────────────────
+
+    /** 读取 longform.audit 与 longform.digests；force=false 时已有结果不重复请求。 */
+    fun loadLongformAudit(force: Boolean = false) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        if (!force && (current.writingExtras.longformLoading || current.writingExtras.longform != null)) return
+        val gen = generation
+        val token = ++longformToken
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    longformLoading = true,
+                    longformError = null,
+                    digestsLoading = true,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val auditOutcome = runCatching {
+                withContext(Dispatchers.IO) { repository.longformAudit(projectId) }
+            }
+            if (!isCurrent(gen, projectId) || token != longformToken) return@launch
+            auditOutcome.onSuccess { audit ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            longform = audit,
+                            longformLoading = false,
+                            longformError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            longformLoading = false,
+                            longformError = WritingLabels.unsupportedMessage(failure)
+                                ?: "读取长文蓝图审计失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+            val digestsOutcome = runCatching {
+                withContext(Dispatchers.IO) { repository.longformDigests(projectId) }
+            }
+            if (!isCurrent(gen, projectId) || token != longformToken) return@launch
+            digestsOutcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            longformDigests = result.digests,
+                            digestsLoading = false,
+                        ),
+                    )
+                }
+            }.onFailure {
+                updateState {
+                    it.copy(writingExtras = it.writingExtras.copy(digestsLoading = false))
+                }
+            }
+        }
+    }
+
+    /** 按当前文稿生成/重建长文蓝图（longform.build）。 */
+    fun buildLongformBlueprint() {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        if (current.writingExtras.longformBuilding) return
+        val draftId = current.document.id.takeIf { it.isNotBlank() }
+        if (draftId == null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        longformError = "请先保存文稿以生成长文蓝图。",
+                        longformNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        if (current.document.dirty || current.document.saving) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        longformError = "请先保存当前修改，再生成或重建长文蓝图。",
+                        longformNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    longformBuilding = true,
+                    longformError = null,
+                    longformNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.longformBuild(projectId, draftId = draftId) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                val chapters = result.blueprint?.chapters?.size ?: 0
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            longformBuilding = false,
+                            longformError = null,
+                            longformNotice = "已按当前文稿生成/重建长文蓝图：$chapters 章",
+                        ),
+                    )
+                }
+                loadLongformAudit(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            longformBuilding = false,
+                            longformError = WritingLabels.unsupportedMessage(failure)
+                                ?: "生成/重建长文蓝图失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 更新章节状态（planned / drafting / done），随后重新读取审计。 */
+    fun updateChapterStatus(chapterId: String, status: String) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        if (chapterId.isBlank() || status !in listOf("planned", "drafting", "done")) return
+        if (current.writingExtras.chapterBusyId != null) return
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    chapterBusyId = chapterId,
+                    longformError = null,
+                    longformNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.longformChapter(projectId, chapterId, status = status)
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            chapterBusyId = null,
+                            longformNotice = "已更新章节状态为「${longformStatusLabel(status)}」",
+                        ),
+                    )
+                }
+                loadLongformAudit(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            chapterBusyId = null,
+                            longformError = WritingLabels.unsupportedMessage(failure)
+                                ?: "更新章节状态失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openDigestEditor(chapterId: String, chapterTitle: String) {
+        if (chapterId.isBlank()) return
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    digestEditor = DigestEditorState(
+                        chapterId = chapterId,
+                        chapterTitle = chapterTitle,
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun updateDigestEditor(transform: (DigestEditorState) -> DigestEditorState) {
+        updateState { state ->
+            val editor = state.writingExtras.digestEditor ?: return@updateState state
+            state.copy(
+                writingExtras = state.writingExtras.copy(
+                    digestEditor = transform(editor).copy(error = null),
+                ),
+            )
+        }
+    }
+
+    fun closeDigestEditor() {
+        updateState {
+            it.copy(writingExtras = it.writingExtras.copy(digestEditor = null))
+        }
+    }
+
+    /** 保存章节摘要检查点（longform.digest）；校验摘要非空且 ≤2000 字，计数须为非负整数。 */
+    fun saveDigestEditor() {
+        val current = _state.value
+        val editor = current.writingExtras.digestEditor ?: return
+        if (editor.saving) return
+        val projectId = boundProjectId.ifBlank { return }
+        val summary = editor.summary.trim()
+        val summaryError = WritingRules.validateDigestSummary(editor.summary)
+        if (summaryError != null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        digestEditor = editor.copy(error = summaryError),
+                    ),
+                )
+            }
+            return
+        }
+        val (citations, citationsError) = WritingRules.parseOptionalCount(editor.citationsDraft)
+        val (words, wordsError) = WritingRules.parseOptionalCount(editor.wordsDraft)
+        val parseError = citationsError ?: wordsError
+        if (parseError != null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        digestEditor = editor.copy(error = parseError),
+                    ),
+                )
+            }
+            return
+        }
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    digestEditor = editor.copy(saving = true, error = null),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.longformDigest(
+                        projectId = projectId,
+                        chapterId = editor.chapterId,
+                        summary = summary,
+                        citations = citations,
+                        words = words,
+                        markDone = editor.markDone,
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            digestEditor = null,
+                            longformNotice = "已记录摘要检查点",
+                            longformError = null,
+                        ),
+                    )
+                }
+                loadLongformAudit(force = true)
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            digestEditor = editor.copy(
+                                saving = false,
+                                error = WritingLabels.unsupportedMessage(failure)
+                                    ?: "记录摘要检查点失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 双语写作与术语对照 ──────────────────────────────────────────────────────
+
+    fun setBilingualLang(value: String) {
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    bilingualLangDraft = value.take(24),
+                    bilingualError = null,
+                    bilingualNotice = null,
+                ),
+            )
+        }
+    }
+
+    /** 读取双语对照（bilingual.compare）；lang 留空时由内核使用默认语言。 */
+    fun loadBilingual() {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        val draftId = current.document.id.takeIf { it.isNotBlank() }
+        if (draftId == null) {
+            bilingualToken += 1
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        bilingual = null,
+                        bilingualLoading = false,
+                        bilingualError = null,
+                        bilingualEditor = null,
+                    ),
+                )
+            }
+            return
+        }
+        val langError = WritingRules.validateLang(current.writingExtras.bilingualLangDraft)
+        if (langError != null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        bilingualError = langError,
+                        bilingualNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val lang = WritingRules.normalizeLang(current.writingExtras.bilingualLangDraft)
+        val gen = generation
+        val token = ++bilingualToken
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    bilingualLoading = true,
+                    bilingualError = null,
+                    bilingualNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.compareBilingual(projectId, draftId, lang) }
+            }
+            if (!isCurrent(gen, projectId) || _state.value.document.id != draftId ||
+                token != bilingualToken
+            ) {
+                return@launch
+            }
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            bilingual = result,
+                            bilingualLoading = false,
+                            bilingualError = null,
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            bilingualLoading = false,
+                            bilingualError = WritingLabels.unsupportedMessage(failure)
+                                ?: "读取双语对照失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openBilingualEditor(comparison: BilingualComparison) {
+        if (comparison.sectionKey.isBlank()) return
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    bilingualEditor = BilingualEditorState(
+                        sectionKey = comparison.sectionKey,
+                        sectionTitle = comparison.sectionTitle,
+                        blockIndex = comparison.blockIndex,
+                        lang = comparison.lang.ifBlank { it.writingExtras.bilingualLangDraft.trim() },
+                        sourceText = comparison.sourceText,
+                        draftText = comparison.translatedText,
+                        existingPairId = comparison.id.takeIf { id -> id.isNotBlank() },
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun updateBilingualDraft(text: String) {
+        updateState { state ->
+            val editor = state.writingExtras.bilingualEditor ?: return@updateState state
+            state.copy(
+                writingExtras = state.writingExtras.copy(
+                    bilingualEditor = editor.copy(
+                        draftText = text.take(WritingRules.TRANSLATION_MAX_CHARS),
+                        error = null,
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun closeBilingualEditor() {
+        updateState {
+            it.copy(writingExtras = it.writingExtras.copy(bilingualEditor = null))
+        }
+    }
+
+    /** 保存当前编辑的译文（bilingual.save）；成功后关闭编辑器并刷新对照。 */
+    fun saveBilingualEditor() {
+        val current = _state.value
+        val editor = current.writingExtras.bilingualEditor ?: return
+        if (editor.saving) return
+        val projectId = boundProjectId.ifBlank { return }
+        val validation = WritingRules.validateTranslation(editor.draftText)
+        if (validation != null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        bilingualEditor = editor.copy(error = validation),
+                    ),
+                )
+            }
+            return
+        }
+        val lang = editor.lang.trim().ifEmpty { current.writingExtras.bilingualLangDraft.trim().ifEmpty { "en" } }
+        val draftId = current.document.id.takeIf { it.isNotBlank() }
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    bilingualEditor = editor.copy(saving = true, error = null),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.saveBilingualPair(
+                        projectId = projectId,
+                        draftId = draftId,
+                        sectionKey = editor.sectionKey,
+                        blockIndex = editor.blockIndex,
+                        lang = lang,
+                        text = editor.draftText.trim(),
+                    )
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            bilingualEditor = null,
+                            bilingualNotice = "已保存译文",
+                            bilingualError = null,
+                        ),
+                    )
+                }
+                loadBilingual()
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            bilingualEditor = editor.copy(
+                                saving = false,
+                                error = WritingLabels.unsupportedMessage(failure)
+                                    ?: "保存译文失败：${describeFailure(failure)}",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 删除一段已保存译文（bilingual.delete），随后刷新对照。 */
+    fun deleteBilingualPair(id: String) {
+        val current = _state.value
+        val projectId = boundProjectId.ifBlank { return }
+        if (id.isBlank() || current.writingExtras.bilingualDeletingId != null) return
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    bilingualDeletingId = id,
+                    bilingualError = null,
+                    bilingualNotice = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteBilingualPair(projectId, id) }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess {
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            bilingualDeletingId = null,
+                            bilingualNotice = "已删除译文",
+                        ),
+                    )
+                }
+                loadBilingual()
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            bilingualDeletingId = null,
+                            bilingualError = WritingLabels.unsupportedMessage(failure)
+                                ?: "删除译文失败：${describeFailure(failure)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 参考文献线索核查（联网；UI 侧先弹出确认对话框） ─────────────────────────
+
+    fun setReferenceQueryDraft(value: String) {
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    referenceQueryDraft = value.take(WritingRules.REFERENCE_QUERY_MAX_CHARS),
+                    referenceError = null,
+                    referenceNotice = null,
+                ),
+            )
+        }
+    }
+
+    /** 调用 reference.check 联网核查参考文献线索；仅在用户确认后由 UI 触发。 */
+    fun runReferenceCheck() {
+        val current = _state.value
+        if (current.writingExtras.referenceBusy) return
+        val projectId = boundProjectId.ifBlank { return }
+        val query = current.writingExtras.referenceQueryDraft.trim()
+        val validation = WritingRules.validateReferenceQuery(query)
+        if (validation != null) {
+            updateState {
+                it.copy(
+                    writingExtras = it.writingExtras.copy(
+                        referenceError = validation,
+                        referenceNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        val gen = generation
+        updateState {
+            it.copy(
+                writingExtras = it.writingExtras.copy(
+                    referenceBusy = true,
+                    referenceError = null,
+                    referenceNotice = null,
+                    reference = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.checkReference(projectId = projectId, query = query)
+                }
+            }
+            if (!isCurrent(gen, projectId)) return@launch
+            outcome.onSuccess { result ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            reference = result,
+                            referenceBusy = false,
+                            referenceError = null,
+                            referenceNotice = WritingLabels.referenceCandidatesSummary(result.candidates.size),
+                        ),
+                    )
+                }
+            }.onFailure { failure ->
+                updateState {
+                    it.copy(
+                        writingExtras = it.writingExtras.copy(
+                            referenceBusy = false,
+                            referenceError = WritingLabels.unsupportedMessage(failure)
+                                ?: "核查线索失败：${describeFailure(failure)}",
                         ),
                     )
                 }
