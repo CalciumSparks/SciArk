@@ -298,6 +298,40 @@ CREATE TABLE IF NOT EXISTS bilingual_paragraphs (
 CREATE INDEX IF NOT EXISTS idx_bilingual_paragraphs_draft ON bilingual_paragraphs(project_id, draft_id);
 ",
     ),
+    (
+        "008_review_reports",
+        "CREATE TABLE IF NOT EXISTS review_reports (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    draft_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_reports_project_created ON review_reports(project_id, created_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS figure_provenance (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    draft_id TEXT NOT NULL DEFAULT '',
+    figure_key TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'figure',
+    source_data TEXT NOT NULL DEFAULT '',
+    evidence_card_ids_json TEXT NOT NULL DEFAULT '[]',
+    material_id TEXT NOT NULL DEFAULT '',
+    parameters_json TEXT NOT NULL DEFAULT '{}',
+    colors_json TEXT NOT NULL DEFAULT '[]',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(project_id, draft_id, figure_key)
+);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

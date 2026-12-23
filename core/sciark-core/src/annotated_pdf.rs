@@ -811,6 +811,458 @@ fn publish(temporary: &Path, destination: &Path) -> Result<(), CoreError> {
         .map_err(|err| CoreError::storage(format!("cannot publish the annotated PDF: {err}")))
 }
 
+// ---------------------------------------------------------------------------
+// Phase 5 (0.28.0): local PDF preflight (`papers.preflight`)
+// ---------------------------------------------------------------------------
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// Boundary text returned by every preflight result.
+pub const PREFLIGHT_BOUNDARY: &str = "本地 PDF 预检仅作提交前线索（页面尺寸、字体嵌入、链接、元数据），不替代出版方或 IEEE PDF eXpress 等官方检查。";
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightCheck {
+    pub id: String,
+    pub label: String,
+    /// `pass`, `warn` or `fail`.
+    pub status: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightMetadata {
+    pub title: String,
+    pub author: String,
+    pub subject: String,
+    pub creator: String,
+    pub producer: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightResult {
+    pub schema: String,
+    pub project_id: String,
+    pub paper_id: String,
+    pub file_name: String,
+    pub bytes: u64,
+    pub pages: usize,
+    pub sha256: String,
+    /// `ok`, `warning` or `failed`.
+    pub status: String,
+    pub checks: Vec<PreflightCheck>,
+    pub metadata: PreflightMetadata,
+    pub boundary: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightParams {
+    pub project_id: String,
+    pub paper_id: String,
+}
+
+fn preflight_check(id: &str, label: &str, status: &str, detail: String) -> PreflightCheck {
+    PreflightCheck {
+        id: id.to_string(),
+        label: label.to_string(),
+        status: status.to_string(),
+        detail,
+    }
+}
+
+fn font_base_name(dict: &Dictionary, key: &[u8]) -> String {
+    dict.get(b"BaseFont")
+        .ok()
+        .and_then(|object| object.as_name().ok())
+        .map(|name| String::from_utf8_lossy(name).to_string())
+        .unwrap_or_else(|| String::from_utf8_lossy(key).to_string())
+}
+
+/// True when the font dictionary (or its Type0 descendant) references an embedded font
+/// program (`/FontFile`, `/FontFile2` or `/FontFile3`).
+fn font_is_embedded(document: &Document, dict: &Dictionary) -> bool {
+    let descriptor_embedded = |descriptor: &Dictionary| -> bool {
+        descriptor.has(b"FontFile") || descriptor.has(b"FontFile2") || descriptor.has(b"FontFile3")
+    };
+    if let Ok(descriptor) = dict.get_deref(b"FontDescriptor", document) {
+        if let Ok(descriptor) = descriptor.as_dict() {
+            if descriptor_embedded(descriptor) {
+                return true;
+            }
+        }
+    }
+    // Type0 composite fonts carry the descriptor on the first descendant.
+    if let Ok(descendants) = dict.get(b"DescendantFonts") {
+        let resolved = match descendants {
+            Object::Reference(id) => document.get_object(*id).ok(),
+            other => Some(other),
+        };
+        if let Some(Object::Array(items)) = resolved {
+            for item in items {
+                let descendant = match item {
+                    Object::Reference(id) => document.get_dictionary(*id).ok(),
+                    Object::Dictionary(child) => Some(child),
+                    _ => None,
+                };
+                if let Some(child) = descendant {
+                    if let Ok(descriptor) = child.get_deref(b"FontDescriptor", document) {
+                        if let Ok(descriptor) = descriptor.as_dict() {
+                            if descriptor_embedded(descriptor) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn page_box(document: &Document, page_id: ObjectId) -> Option<[f64; 4]> {
+    inherited(document, page_id, b"MediaBox")
+        .and_then(|object| box_bounds(&object))
+        .or_else(|| inherited(document, page_id, b"CropBox").and_then(|object| box_bounds(&object)))
+}
+
+fn is_common_page_size(width: f64, height: f64) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() <= 5.0;
+    let fits =
+        |w: f64, h: f64| (near(width, w) && near(height, h)) || (near(width, h) && near(height, w));
+    fits(595.0, 842.0) || fits(612.0, 792.0)
+}
+
+fn sha256_file(path: &Path) -> Result<String, CoreError> {
+    let mut file = fs::File::open(path)
+        .map_err(|err| CoreError::not_found(format!("cannot read PDF file: {err}")))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        use std::io::Read;
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| CoreError::not_found(format!("cannot read PDF file: {err}")))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Run the local preflight on one paper's stored PDF attachment.
+///
+/// A missing or unreadable attachment is `not_found`. A file that exists but cannot be
+/// parsed as a PDF returns `Ok` with `status: "failed"` and a failed `pdf_loadable` check.
+pub fn preflight_paper_pdf(
+    conn: &rusqlite::Connection,
+    data_dir: &Path,
+    project_id: &str,
+    paper_id: &str,
+) -> Result<PreflightResult, CoreError> {
+    let project_id = crate::drafts::validate_project_id(project_id)?;
+    let paper_id = paper_id.trim().to_string();
+    if paper_id.is_empty() {
+        return Err(CoreError::invalid_params(
+            "params.paperId must be a non-empty string",
+        ));
+    }
+    let path = crate::papers::paper_pdf_path(conn, data_dir, &project_id, &paper_id)?;
+    let metadata = fs::metadata(&path)
+        .map_err(|_| CoreError::not_found("paper does not have a readable PDF attachment"))?;
+    let bytes = metadata.len();
+    if bytes > crate::papers::MAX_PDF_BYTES {
+        return Err(CoreError::invalid_params(format!(
+            "PDF file exceeds the {} MiB limit",
+            crate::papers::MAX_PDF_BYTES / (1024 * 1024)
+        )));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let sha256 = sha256_file(&path)?;
+
+    let document = match fs::read(&path)
+        .map_err(|err| CoreError::not_found(format!("cannot read PDF file: {err}")))
+        .and_then(|bytes| {
+            Document::load_mem(&bytes)
+                .map_err(|err| CoreError::internal(format!("cannot parse stored PDF: {err}")))
+        }) {
+        Ok(document) => document,
+        Err(_) => {
+            return Ok(PreflightResult {
+                schema: crate::review::PREFLIGHT_SCHEMA.to_string(),
+                project_id,
+                paper_id,
+                file_name,
+                bytes,
+                pages: 0,
+                sha256,
+                status: "failed".to_string(),
+                checks: vec![preflight_check(
+                    "pdf_loadable",
+                    "PDF 可解析",
+                    "fail",
+                    "PDF 文件无法解析，可能已损坏或格式不正确。".to_string(),
+                )],
+                metadata: PreflightMetadata::default(),
+                boundary: PREFLIGHT_BOUNDARY.to_string(),
+            });
+        }
+    };
+
+    let mut checks: Vec<PreflightCheck> = Vec::new();
+    checks.push(preflight_check(
+        "pdf_loadable",
+        "PDF 可解析",
+        "pass",
+        "PDF 文件可被本地解析器读取。".to_string(),
+    ));
+
+    let page_ids = document.get_pages();
+    let pages = page_ids.len();
+    if pages > 0 {
+        checks.push(preflight_check(
+            "page_count",
+            "页数",
+            "pass",
+            format!("共 {pages} 页。"),
+        ));
+    } else {
+        checks.push(preflight_check(
+            "page_count",
+            "页数",
+            "fail",
+            "PDF 中未找到任何页面。".to_string(),
+        ));
+    }
+
+    // Page sizes.
+    let mut odd_sizes: Vec<String> = Vec::new();
+    for (number, page_id) in &page_ids {
+        if let Some([x1, y1, x2, y2]) = page_box(&document, *page_id) {
+            let width = (x2 - x1).abs();
+            let height = (y2 - y1).abs();
+            if width >= MIN_BOX_SIDE
+                && height >= MIN_BOX_SIDE
+                && !is_common_page_size(width, height)
+            {
+                odd_sizes.push(format!("第 {number} 页 {:.0}×{:.0} pt", width, height));
+            }
+        }
+    }
+    if pages > 0 {
+        if odd_sizes.is_empty() {
+            checks.push(preflight_check(
+                "page_size",
+                "页面尺寸",
+                "pass",
+                format!("页面尺寸符合常见 A4/Letter（±5 pt），共 {pages} 页。"),
+            ));
+        } else {
+            let listed = odd_sizes
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("、");
+            let more = if odd_sizes.len() > 5 { " 等" } else { "" };
+            checks.push(preflight_check(
+                "page_size",
+                "页面尺寸",
+                "warn",
+                format!(
+                    "{} 页的页面尺寸不属于常见 A4（595×842 pt）或 Letter（612×792 pt）：{listed}{more}。",
+                    odd_sizes.len()
+                ),
+            ));
+        }
+    }
+
+    // Fonts.
+    let mut missing_fonts: Vec<String> = Vec::new();
+    let mut font_total = 0usize;
+    for page_id in page_ids.values() {
+        let fonts = match document.get_page_fonts(*page_id) {
+            Ok(fonts) => fonts,
+            Err(_) => continue,
+        };
+        for (key, dict) in fonts {
+            font_total += 1;
+            if font_is_embedded(&document, dict) {
+                continue;
+            }
+            let name = font_base_name(dict, &key);
+            // Any font without a font program (including standard Type1 fonts such as
+            // Helvetica) is reported, because the preflight cannot prove embedding.
+            if !missing_fonts.iter().any(|existing| existing == &name) {
+                missing_fonts.push(name);
+            }
+        }
+    }
+    if missing_fonts.is_empty() {
+        checks.push(preflight_check(
+            "embedded_fonts",
+            "字体嵌入",
+            "pass",
+            if font_total == 0 {
+                "未发现需要嵌入的字体。".to_string()
+            } else {
+                format!("{font_total} 个字体均已嵌入或属于标准字体。")
+            },
+        ));
+    } else {
+        let listed = missing_fonts
+            .iter()
+            .take(8)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("、");
+        let more = if missing_fonts.len() > 8 { " 等" } else { "" };
+        checks.push(preflight_check(
+            "embedded_fonts",
+            "字体嵌入",
+            "warn",
+            format!("{} 个字体未嵌入：{listed}{more}。", missing_fonts.len()),
+        ));
+    }
+
+    // Links.
+    let mut link_count = 0usize;
+    for page_id in page_ids.values() {
+        if let Ok(annotations) = document.get_page_annotations(*page_id) {
+            for annotation in annotations {
+                let is_link = annotation
+                    .get(b"Subtype")
+                    .ok()
+                    .and_then(|object| object.as_name().ok())
+                    .is_some_and(|name| name == b"Link");
+                if is_link {
+                    link_count += 1;
+                }
+            }
+        }
+    }
+    checks.push(preflight_check(
+        "links",
+        "链接与交叉引用",
+        "pass",
+        if link_count == 0 {
+            "未发现外部链接。".to_string()
+        } else {
+            format!("包含 {link_count} 个链接注释。")
+        },
+    ));
+
+    // Metadata.
+    let info = document
+        .trailer
+        .get(b"Info")
+        .ok()
+        .and_then(|object| match object {
+            Object::Reference(id) => document.get_dictionary(*id).ok(),
+            Object::Dictionary(dict) => Some(dict),
+            _ => None,
+        });
+    let read_text = |key: &[u8]| -> String {
+        info.and_then(|dict| dict.get(key).ok())
+            .and_then(|object| lopdf::decode_text_string(object).ok())
+            .map(|text| text.trim().to_string())
+            .unwrap_or_default()
+    };
+    let metadata = PreflightMetadata {
+        title: read_text(b"Title"),
+        author: read_text(b"Author"),
+        subject: read_text(b"Subject"),
+        creator: read_text(b"Creator"),
+        producer: read_text(b"Producer"),
+    };
+    if metadata.title.is_empty() {
+        checks.push(preflight_check(
+            "metadata_title",
+            "标题元数据",
+            "warn",
+            "PDF 元数据缺少标题（Title）。".to_string(),
+        ));
+    } else {
+        checks.push(preflight_check(
+            "metadata_title",
+            "标题元数据",
+            "pass",
+            "PDF 元数据包含标题。".to_string(),
+        ));
+    }
+    if metadata.author.is_empty() {
+        checks.push(preflight_check(
+            "metadata_author",
+            "作者元数据",
+            "warn",
+            "PDF 元数据缺少作者（Author）。".to_string(),
+        ));
+    } else {
+        checks.push(preflight_check(
+            "metadata_author",
+            "作者元数据",
+            "pass",
+            "PDF 元数据包含作者。".to_string(),
+        ));
+    }
+
+    // Encryption.
+    if document.is_encrypted() {
+        checks.push(preflight_check(
+            "encrypted",
+            "加密状态",
+            "warn",
+            "PDF 已加密；预检仅检查结构，不绕过任何保护。".to_string(),
+        ));
+    } else {
+        checks.push(preflight_check(
+            "encrypted",
+            "加密状态",
+            "pass",
+            "PDF 未加密。".to_string(),
+        ));
+    }
+
+    let status = if checks.iter().any(|check| check.status == "fail") {
+        "failed"
+    } else if checks.iter().any(|check| check.status == "warn") {
+        "warning"
+    } else {
+        "ok"
+    };
+
+    Ok(PreflightResult {
+        schema: crate::review::PREFLIGHT_SCHEMA.to_string(),
+        project_id,
+        paper_id,
+        file_name,
+        bytes,
+        pages,
+        sha256,
+        status: status.to_string(),
+        checks,
+        metadata,
+        boundary: PREFLIGHT_BOUNDARY.to_string(),
+    })
+}
+
+/// `papers.preflight`: local PDF preflight for one paper's stored attachment.
+pub fn preflight(
+    conn: &rusqlite::Connection,
+    data_dir: &Path,
+    params: PreflightParams,
+) -> Result<PreflightResult, CoreError> {
+    preflight_paper_pdf(conn, data_dir, &params.project_id, &params.paper_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

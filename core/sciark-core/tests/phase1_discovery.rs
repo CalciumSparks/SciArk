@@ -547,6 +547,7 @@ fn migration_004_is_additive_backed_up_and_idempotent_on_legacy_database() {
                 "005_knowledge_archive",
                 "006_research_maps",
                 "007_writing_guard",
+                "008_review_reports",
             ]
         );
 

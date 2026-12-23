@@ -27,6 +27,20 @@ use crate::store::now_iso8601;
 
 /// Schema tag returned by `review.run`.
 pub const REVIEW_SCHEMA: &str = "sciark-review@1";
+/// Rule version reported by `review.run`, `review.report` and `integrity.report`.
+pub const REVIEW_RULE_VERSION: &str = "sciark-review-rules@1";
+/// Rule version of `statcheck.run`.
+pub const STAT_RULE_VERSION: &str = "sciark-statcheck@1";
+/// Schema tag of audit / review report payloads.
+pub const AUDIT_SCHEMA: &str = "sciark-audit@1";
+/// Schema tag of `integrity.report`.
+pub const INTEGRITY_SCHEMA: &str = "sciark-integrity@1";
+/// Schema tag of `figure.*` payloads.
+pub const FIGURE_SCHEMA: &str = "sciark-figures@1";
+/// Schema tag of `papers.preflight`.
+pub const PREFLIGHT_SCHEMA: &str = "sciark-pdf-preflight@1";
+/// Schema tag of the exported review report object.
+pub const REPORT_SCHEMA: &str = "sciark-report@1";
 /// Upper bound on returned findings; `summary.truncated` is true when the cap applies.
 pub const MAX_FINDINGS: usize = 200;
 const SNIPPET_CHARS: usize = 160;
@@ -208,6 +222,10 @@ pub struct ReviewResult {
     pub draft_id: String,
     pub draft_title: String,
     pub checked_at: String,
+    /// Rule version of the deterministic checks (additive 0.28).
+    pub rule_version: String,
+    /// SHA-256 over the canonical review inputs (additive 0.28).
+    pub input_hash: String,
     pub summary: ReviewSummary,
     pub findings: Vec<ReviewFinding>,
 }
@@ -698,6 +716,20 @@ pub fn build_review(
                     });
                 }
             }
+
+            // Additive 0.28 statistics consistency checks: appended after the existing
+            // per-paragraph checks so the stable sort keeps the original finding order.
+            for stat_finding in crate::statcheck::review_findings_for_block(block) {
+                findings.push(FindingDraft {
+                    severity: "clarify",
+                    category: "statistics",
+                    title: stat_finding.title,
+                    anchor: anchor(section_anchor, paragraph_index, block),
+                    observation: stat_finding.observation,
+                    alternative: stat_finding.alternative,
+                    question: stat_finding.question,
+                });
+            }
         }
     }
 
@@ -902,6 +934,7 @@ pub fn build_review(
         stale_evidence: cards.len() - active_cards.len(),
     };
     debug_assert_eq!(all_count, total);
+    let input_hash = review_input_hash(draft, cards, claims, decisions);
 
     ReviewResult {
         schema: REVIEW_SCHEMA.to_string(),
@@ -909,9 +942,83 @@ pub fn build_review(
         draft_id: draft.id.clone(),
         draft_title: draft.title.clone(),
         checked_at: now_iso8601(),
+        rule_version: REVIEW_RULE_VERSION.to_string(),
+        input_hash,
         summary,
         findings: resolved_findings.into_iter().take(MAX_FINDINGS).collect(),
     }
+}
+
+/// Canonical SHA-256 over the review inputs, ignoring timestamps and row ids:
+/// draft sections, evidence card quote hashes and statuses, claim links and decisions.
+/// Re-running after an edit to the draft, evidence, claims or decisions yields a new hash.
+pub fn review_input_hash(
+    draft: &DraftDocument,
+    cards: &[EvidenceCard],
+    claims: &[ClaimLink],
+    decisions: &HashMap<String, StoredDecision>,
+) -> String {
+    let sections: Vec<serde_json::Value> = draft
+        .sections
+        .iter()
+        .map(|section| {
+            serde_json::json!({
+                "key": section.key,
+                "title": section.title,
+                "content": section.content,
+            })
+        })
+        .collect();
+    let mut evidence: Vec<&EvidenceCard> = cards.iter().collect();
+    evidence.sort_by(|a, b| a.id.cmp(&b.id));
+    let evidence: Vec<serde_json::Value> = evidence
+        .iter()
+        .map(|card| {
+            serde_json::json!({
+                "id": card.id,
+                "quoteHash": card.quote_hash,
+                "status": card.status,
+            })
+        })
+        .collect();
+    let mut links: Vec<&ClaimLink> = claims.iter().collect();
+    links.sort_by(|a, b| a.id.cmp(&b.id));
+    let claim_values: Vec<serde_json::Value> = links
+        .iter()
+        .map(|claim| {
+            serde_json::json!({
+                "id": claim.id,
+                "claimHash": claim.claim_hash,
+                "sectionKey": claim.section_key,
+                "blockIndex": claim.block_index,
+                "relation": claim.relation,
+                "status": claim.status,
+                "evidenceCardId": claim.evidence_card_id,
+                "passageId": claim.passage_id,
+            })
+        })
+        .collect();
+    let mut decision_rows: Vec<(&String, &StoredDecision)> = decisions.iter().collect();
+    decision_rows.sort_by(|a, b| a.0.cmp(b.0));
+    let decision_values: Vec<serde_json::Value> = decision_rows
+        .iter()
+        .map(|(fingerprint, decision)| {
+            serde_json::json!({
+                "fingerprint": fingerprint,
+                "disposition": decision.disposition,
+                "note": decision.note,
+            })
+        })
+        .collect();
+    let canonical = serde_json::json!({
+        "draftId": draft.id,
+        "title": draft.title,
+        "sections": sections,
+        "evidence": evidence,
+        "claims": claim_values,
+        "decisions": decision_values,
+    });
+    sha256_hex(&canonical.to_string())
 }
 
 #[cfg(test)]

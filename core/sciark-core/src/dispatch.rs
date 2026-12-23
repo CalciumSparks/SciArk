@@ -16,6 +16,7 @@ use crate::annotations::{
     SaveAnnotationParams,
 };
 use crate::archive;
+use crate::audit;
 use crate::bibtex::{self, BibtexParams, BibtexResult};
 use crate::bilingual;
 use crate::campus;
@@ -28,6 +29,7 @@ use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::editor;
 use crate::error::{CoreError, ErrorCode};
 use crate::evidence;
+use crate::figure;
 use crate::fulltext;
 use crate::index::{merge_with_database, projects_from_index};
 use crate::ingest;
@@ -52,6 +54,7 @@ use crate::settings::{
     load_ai_settings, load_campus_school, load_settings, save_ai_settings, save_campus_selection,
     validate_save_ai_settings, SaveAiSettingsParams,
 };
+use crate::statcheck;
 use crate::storage::attach_storage_data;
 use crate::store::Store;
 use crate::synthesis;
@@ -416,6 +419,124 @@ impl Core {
                 require_project(self, &conn, &input.project_id)?;
                 let result = review::decide(&conn, input)?;
                 to_value(&result, "review decision")
+            }
+            "review.report" => {
+                let input: audit::ReportParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid review.report params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = audit::report(&conn, input)?;
+                to_value(&result, "review report")
+            }
+            "review.reports" => {
+                let input: audit::ReportListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid review.reports params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = audit::list_reports(&conn, input)?;
+                to_value(&result, "review report list")
+            }
+            "review.reportGet" => {
+                let input: audit::ReportIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid review.reportGet params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = audit::get_report(&conn, input)?;
+                to_value(&result, "review report")
+            }
+            "review.reportDelete" => {
+                let input: audit::ReportIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid review.reportDelete params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = audit::delete_report(&conn, input)?;
+                to_value(&result, "review report deletion")
+            }
+            "statcheck.run" => {
+                let input: statcheck::RunParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid statcheck.run params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = statcheck::run(&conn, input)?;
+                to_value(&result, "statcheck")
+            }
+            "integrity.report" => {
+                let input: audit::IntegrityParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid integrity.report params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = audit::integrity_report(&conn, &self.paths.data_dir, input)?;
+                to_value(&result, "integrity report")
+            }
+            "figure.save" => {
+                let input: figure::SaveParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid figure.save params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = figure::save(&conn, input)?;
+                to_value(&result, "figure")
+            }
+            "figure.list" => {
+                let input: figure::ListParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid figure.list params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = figure::list(&conn, input)?;
+                to_value(&result, "figure list")
+            }
+            "figure.get" => {
+                let input: figure::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid figure.get params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = figure::get(&conn, input)?;
+                to_value(&result, "figure")
+            }
+            "figure.delete" => {
+                let input: figure::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid figure.delete params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let result = figure::delete(&conn, input)?;
+                to_value(&result, "figure deletion")
+            }
+            "figure.colorCheck" => {
+                let input: figure::ColorCheckParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid figure.colorCheck params: {err}"
+                        ))
+                    })?;
+                let result = figure::color_check(input)?;
+                to_value(&result, "color check")
+            }
+            "papers.preflight" => {
+                let input: annotated_pdf::PreflightParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.preflight params: {err}"))
+                    })?;
+                let project_id = input.project_id.trim().to_string();
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &project_id)?;
+                let result = annotated_pdf::preflight(&conn, &self.paths.data_dir, input)?;
+                to_value(&result, "PDF preflight")
             }
             "synthesis.matrix" => {
                 let input: synthesis::SynthesisParams =
