@@ -9,10 +9,10 @@
 | 项目 | 定位与形态 | 值得借鉴的机制 | 不适合直接照搬的部分 |
 | --- | --- | --- | --- |
 | **Open DeepTutor**（deeptutor.info，HKUDS，Apache 2.0，v1.7.7） | 本地优先的开源 AI 学习工作台：桌面/PyPI/Docker/CLI，任意模型 | ① **单一 agent loop** 与工具/能力注册（`deep_research`、`deep_solve`、`deep_question`、`visualize` 等），`ask_user` 可在澄清点暂停回合；② **上下文用量读数 chip**（按实际组装的分桶显示 prompt/工具/消息占用）；③ **三层可审阅记忆**：L1 工作区实时镜像 → L2 每表面摘要 → L3 跨表面综合，可编辑可审计，提供 Memory Graph，偏好只由显式 `write_memory` 写入；④ **可复用 Agent Skills**：纯 Markdown `SKILL.md`（name/description/tags/allowed-tools），社区库 EduHub；⑤ **学习闭环**：Books、Mastery Path（目标→路线→路标，记录测验或自述，Outline/Study/Review 三模式）、练习、沉浸阅读、资料/收藏/题库/学习日志；⑥ **Notebook 块编辑器 + 行内 AI 建议**（定位到块/行，建议需 accept/dismiss，目标块变化则标 stale）；⑦ **Partners / 个性角色 / MCP 服务商店 / IM 渠道**；⑧ **Agent Handoff**：CLI/SDK/JSON 输出让别的 agent 驱动它。 | 云端托管知识库、外部 IM 渠道与 OAuth MCP 商店会扩大凭据与数据外发面；学习型功能（拍照解题、视频课）与科研写作主线关联较弱，只取其「目标→路标→记录」与「建议须确认」的结构。 |
-| **Modex · MH Agent**（mingheng.xin，Windows 桌面，展示仓库 321★） | 数模竞赛 + 科研全流程自动化 Windows 桌面软件，内置 Python/Node/Git/TeX/Pandoc/draw.io 等运行时 | ① **跨模型对抗式协作**：执行者模型（Claude 等）与评审模型（GPT/GLM/MiniMax/Kimi/DeepSeek 等任意 OpenAI 兼容）互不评自己的作业；② **实时步骤进度与日志**，关键决策点设**检查点**，支持「确认继续 / 提交修改意见 / 单步重跑」；③ **模板向导**（竞赛/科研工作流，填参数后开跑）与**按步骤分组的产物**，核心产物高亮；④ **在线三栏 LaTeX 编辑器**：文件树 + 源码 + PDF 预览、对话式编辑、10 项格式自动检查、一键编译；⑤ **90+ 可组合纯 Markdown Skill**（科研/写作/图表/竞赛）；⑥ 内置运行时与增量更新。 | 全自动「一夜跑完」并直接产出投稿级 PDF 的定位与 SciArk「AI 只给建议、写操作由人确认、不伪造」原则冲突；竞赛模板与内置庞大运行时不在 SciArk 能力范围内。 |
+| **Modex · MH Agent**（mingheng.xin，明珩科技 MHcoding，Windows 桌面，展示仓库 321★，官网与《Modex 使用手册》24 章已完整核对） | 数模竞赛（12+ 赛事）+ 论文/投稿/科研全流程自动化 Windows 桌面软件，内置 Python/Node/Claude CLI/TinyTeX 等运行时；账户+实名+积分或自带 Key | ① **跨模型对抗式协作**：多角色分工（写作者/审稿人/验证者/推理者），论文评审支持最多 4 轮「模拟评审」循环并把问题清单落回修改，任何 OpenAI 兼容 Key 可用；② **右侧五分页**（预览/步骤/文件/历史/项目设置）：步骤页每步有状态与大白话小结，做完的步可「重跑这一步 / 从这一步重跑到最后 / 问 AI / 在后面加一步」，未做的可「只跑这一步 / 从这里跑到最后 / 跳过」；文件页按「最终成果、分析与报告、论文图表、题目与原始数据」分组并支持打包下载；③ **对话块**：任务块（可停止，已完成步骤保留）、结果块（改动文件 + 自动检查 + 看对比/撤销）、**选项框**（列出方案/理由/推荐，点选后锁定交由 AI 执行）、**要求核对卡**（逐条列出用户要求：做到/未做到/看不出/未到步骤，可让 AI 修）、模拟评审结果卡；④ **版本历史**：每次改文件前自动存版，可回到任意版本、两版对比、撤销；⑤ **按步选模型与思考强度**（聊天模型与执行模型分开），BYOK 粘贴 Key 后自动列出可用模型；⑥ **图表库**：100+ 统计图与流程图/架构图模板，可对整篇论文逐图评审「换个更合适画法」或一句话改图并同步脚本与版本；⑦ **MCP 外部工具接入确认卡**：列出将运行的程序/网址、参数、工作目录、环境变量，密钥只进本机密钥箱，默认只读，必须本人点「接上」；⑧ **诚信底线**：明确「辅助与草稿工具、不保证录用、没有真实数据时先找公开真实数据，模拟数据必须写明」；⑨ 90+ 纯 Markdown Skill、在线 LaTeX 编辑器（文件树+代码+PDF、10 项格式检查、一键编译）、智演 SlideAI（资料→PPTX/PDF）。 | 「一夜跑完、醒来 PDF」的全自动定位与实名/积分/云主机协作模式不采纳；内置庞大运行时与竞赛/问卷/软著/专利/PPT 生成器等非核心场景不在 SciArk 范围；AI 生成内容直接作为成品交付与「只给建议、写操作由人确认」原则冲突。 |
 | **ClawsGO Science**（clawsgo.cn，BitMiracle.AI，云端 SaaS） | 一句话任务 → 云端主机数小时无人值守运行；三端同步；订阅/积分 | ① **可溯源的过程回放**：检索、阅读、命令、文件改动都在发生位置展示，整轮可重放、有步骤面板与耗时；② **交付物导向**：研究报告、LaTeX 论文、图表、系统综述（PRISMA 流程、风险偏倚）、尽调/政策/行研/RFC/竞品矩阵；③ **文献筛选流水线**：多源检索 → 去重 → 两轮筛选（题录→全文）→ 结构化证据表 → 统计脚本与图表（PRISMA 流图、森林图、漏斗图）→ 分节起草 → 逐条引用核对 → 编译；④ **可复现图表包**：图+代码+环境+版本历史，圈选批注生成修订清单；⑤ **AI 原生 LaTeX 工作台**（源码/PDF 并排、自动编译、SyncTeX、期刊引擎）；⑥ 项目即目录，任务/文件集中。 | 云端常驻主机、无人值守自动运行、云浏览器接管、SSH 实验室 GPU、积分与自动上传文稿均超出本地优先与用户确认边界；只吸收其「流水线可视化、交付物模板、可复现图表与引用核对」的产品设计。 |
 
-> 调研方式：直接抓取 deeptutor.info 首页、中文首页、文档首页与 12 篇关键文档页；抓取 clawsgo.cn 首页全部可见文案；mingheng.xin 站点源站网络不可达（DNS 指向 82.158.225.219，连接超时），其官网文案与功能来自 Bing 索引摘要及公开展示仓库 `N-allpass/modex-mh-agent` 的 README（2026-12-24 访问）。本文不包含任何来自未核实来源的断言。
+> 调研方式：直接抓取 deeptutor.info 首页、中文首页、文档首页与 12 篇关键文档页；抓取 clawsgo.cn 首页全部可见文案；原站可达性修复后直接抓取 mingheng.xin 官网首页全部可见文案与《Modex 使用手册》（24 章、2000+ 行正文，含界面、步骤、检查点、撤销、模拟评审循环、图表库、MCP、设置与诚信章节），并参考公开展示仓库 `N-allpass/modex-mh-agent` README（2026-12-24 访问）。本文不包含任何来自未核实来源的断言。
 
 ## 2. 产品方向与不可妥协的原则（延续 V1）
 
@@ -40,15 +40,16 @@
 | DeepTutor · 上下文用量 | 按实际组装内容分桶显示窗口占用 | 新增 `ai.context.estimate` 确定性估算 RPC：按任务模板与选区报告 system/任务提示/证据/历史/查询字符与估算 tokens、窗口上限百分比与超限建议；Windows/Android Copilot 与成稿/复核入口显示用量 chip | 估算为离线启发式，不宣称等于服务商精确 tokenizer；不自动截断用户内容 |
 | DeepTutor · 三层可审阅记忆 | L1 实时镜像 → L2 表面摘要 → L3 综合；Memory Graph；偏好显式写入 | 迁移 `009_memory`：`memory_entries`（层、范围、表面、内容、来源引用、固定标记）；L1 仅由项目真实数据确定性生成（不调用模型）；L2 仅经用户确认的 `memory.summarize` 建议写入；L3 仅手动保存；`memory.list/refresh/update/delete/export` 与确定性来源边图；偏好只通过显式「保存为偏好」写入 | 不做隐藏向量记忆、不自动推断用户画像；所有条目可编辑/删除/导出 |
 | DeepTutor · `ask_user` 澄清与技能 | 回合可在澄清点暂停；`SKILL.md` 可组合方法 | 新增 `copilot.clarify` 任务（结构化澄清问题，需 `ai.verify` 校验）；Copilot 问题卡由用户选择/作答后作为新回合继续。新增本地 Skill 库（纯 Markdown `SKILL.md`：frontmatter name/description/tags/allowed-tools，无脚本执行），内置科研写作技能包 + `<数据Dir>/skills` 用户技能，挂载到 Copilot/审稿/工作流时计入出站字符并确认 | 不运行技能脚本、不安装第三方插件、不接远程技能商店；技能只影响提示词组织 |
-| Modex · 跨模型对抗审稿 | 执行模型与评审模型互不评自己的作业 | 模型配置新增 `role`（`executor` / `reviewer`，非机密，Windows 主用）；新增任务 `paper.adversarialReview` 与 `ai.verify` 契约，评审报告保存为 `review_reports(kind="adversarial")`；同一 provider+model 时警告并拒绝作为独立评审；用户逐条处置，绝不自动改稿 | 不声称「同行评审」；不自动多轮互评循环消耗额度；不要求额外服务商 |
-| Modex · 工作流模板、检查点与单步重跑 | 模板参数化、步骤进度日志、关键点暂停确认/修改意见/单步重跑 | 迁移 `010_workflow_runs`：本地确定性工作流（综述初稿 / 证据表 / 图表清单 / 审稿回复 / 论文投稿包），每步显式确认后才推进，步骤产物落为笔记/草稿/建议/交付物，单步重跑保留历史版本并记录日志；Windows 工作流面板（步骤、日志、确认、修改意见、重跑、取消），Android 只读进度与确认 | 不提供「一夜全自动成稿」；没有模型或校验失败时停在当前步骤并如实说明；不执行网络脚本 |
-| Modex · 三栏 LaTeX 工作台 | 文件树 + 源码 + PDF、格式检查、一键编译、对话式编辑 | Windows 成稿/旧版写作舱升级：源码与编译 PDF 并排、自动编译防抖、编译日志与错误行定位；确定性 10 项格式检查（引用键存在、`\ref` 未定义、图表被引用、摘要/关键词、参考文献条目、Unicode/中文、行长度警告等）；「请 AI 修改」仅产生建议收件箱条目（保真守卫） | 不内置 TeX 发行版；无编译引擎时如实提示；SyncTeX 仅在检测到可用时启用 |
+| Modex · 跨模型对抗审稿 | 写作者/审稿人/验证者等多角色分工，最多 4 轮模拟评审循环并落回修改清单 | 模型配置新增 `role`（`executor` / `reviewer`，非机密，Windows 主用）；新增任务 `paper.adversarialReview` 与 `ai.verify` 契约，评审报告保存为 `review_reports(kind="adversarial")`；同一 provider+model 时警告并拒绝作为独立评审；用户逐条处置，绝不自动改稿；可选「按步选模型」覆盖（工作流每步可指定 profile） | 不声称「同行评审」；不自动多轮互评循环消耗额度（每轮必须由用户确认发起）；不要求额外服务商 |
+| Modex · 右侧五分页、对话块与检查点单步重跑 | 预览/步骤/文件/历史/项目设置；结果块带看对比与撤销；选项框给出方案/理由/推荐；要求核对卡逐条标注做到/未做到/看不出；步骤可单步重跑、从某步跑到最后、加步、跳过；改文件前自动存版 | 迁移 `010_workflow_runs`：本地确定性工作流（综述初稿 / 证据表 / 图表清单 / 审稿回复 / 论文投稿包），每步显式确认后才推进，步骤产物落为笔记/草稿/建议/交付物，单步重跑保留历史版本并记录日志；Windows 工作流面板包含步骤状态+小结、产物分组、历史对比/撤销、确认/修改意见/重跑/跳过/取消、**选项框**（多个合法方案+理由+推荐，点选即锁定记录）与**要求核对卡**（来自本机复核与预算检查的逐条满足/未满足/无法核验），Android 只读进度与确认 | 不提供「一夜全自动成稿」；没有模型或校验失败时停在当前步骤并如实说明；不执行网络脚本或任意命令 |
+| Modex · 三栏 LaTeX 工作台与图表库 | 文件树 + 源码 + PDF、格式检查、一键编译、对话式编辑；整篇论文逐图评审「换画法」，改图时脚本与版本同步 | Windows 成稿/旧版写作舱升级：源码与编译 PDF 并排、自动编译防抖、编译日志与错误行定位；确定性 10 项格式检查（引用键存在、`\ref` 未定义、图表被引用、摘要/关键词、参考文献条目、Unicode/中文、行长度警告等）；「请 AI 修改」仅产生建议收件箱条目（保真守卫）；图表库按章节汇总全部图表（缺图/可改进标记），「请 AI 评审图表」与「换一种画法」只生成建议与修订项 | 不内置 TeX 发行版；无编译引擎时如实提示；SyncTeX 仅在检测到可用时启用；不内置 100+ 图表模板库 |
 | ClawsGO · 过程时间线与回放 | 每个动作在原位展示、可重放、步骤耗时 | 新增 `trace.timeline`（聚合已有事件、证据、草稿修订、复核处置、AI 用量、工作流步骤，按时间排序、可过滤）与 `trace.replay`（草稿修订逐条回放所需状态；不执行任何代码）；Windows 时间线面板与版本回放播放条 | 不记录键盘/屏幕；不远程执行或回放命令 |
 | ClawsGO · 文献筛选与交付物 | 去重→两轮筛选→证据表→图表→分节起草→引用核对→编译；PRISMA/森林图等交付物模板 | 迁移 `011_screening`：候选文献的纳入/排除决定与原因（本地）；确定性 PRISMA 计数与流程 SVG 导出；`deliverable.list/build/export` 本地生成：证据表 CSV、PRISMA 流程、投稿包（draft LaTeX + BibTeX + 图表清单 + sha256 清单）、审稿回复信骨架、政策/研究报告骨架；导出到 `<workspaceDir>/exports/`，保留本地 manifest | 不做自动全文抓取绕过访问限制；不自动投稿；不生成未经证据支持的结论 |
 | ClawsGO · 可复现图表包 | 图+代码+环境+版本历史；圈选批注生成修订清单 | 扩展 `figure.*`：`script`、`environment`、修订项列表与版本历史（迁移 `012_figure_revisions`），`figure.revision.add/list/resolve` 与「请 AI 修订」仅生成建议；图表包可导出 JSON/文件夹 | 不在核心执行绘图脚本；无脚本时只记录来源与参数，不宣称可复现 |
 | DeepTutor · Mastery Path / 题库 | 目标→路标→记录（测验或自述）、Outline/Study/Review | 迁移 `013_practice`：`practice.deck.generate`（从术语表/证据卡/断言确定性地生成复习卡）、`practice.attempt`（自评或模型评分建议）、`practice.due`（间隔重复计划）；Windows/Android 轻量复习卡与掌握进度 | 不自动判分不改写正文；不替代真正的同行评议；复习提醒不出系统通知 |
 | DeepTutor · Notebook 块与行内建议 | 页面/子页、块选择后行内 AI、建议接受/忽略、目标变化标 stale | 升级 `notes.*`：`parentId` 页面树、`note_blocks` 或块级锚点；`notes.suggestEdit`（生成编辑建议，与 `editor` 收件箱同规则，目标块变化标 stale，确认才写入）；按块/行定位的精讲入口 | 不引入协同编辑与云端同步；笔记导出仍为本地文件 |
 | DeepTutor / ClawsGO · 建议多端与 IM/云主机 | Partners + IM 渠道、云端常驻、SSH GPU、云浏览器 | **不做**（见第 6 节明确不做）；仅保留 SciArk 已有的 MCP 只读/写工具接口与本地导航，并在 Phase 12 增加 `SKILL.md` Agent Handoff 文档与只读时间线资源 | 任何外部渠道/OAuth 商店/远程主机/自动上传都不在本路线图内 |
+| Modex · 诚信与数据真实性声明 | 明确「辅助与草稿工具、不保证录用」；无真实数据时先找公开真实数据，模拟数据必须写明；AI 使用声明提示 | 交付物模板与投稿包内置「AI 参与与数据真实性声明」检查项（`deliverable.build` 列出需作者核实/填写的条目：AI 使用披露、数据来源与模拟数据声明、姓名/单位占位），复核报告的边界声明保持「不替代同行评审/出版方检查」；`reference.check` 继续只给线索、不补造文献 | 不做实名认证、账号积分或云端账号体系；不代替作者承担学术责任 |
 | Modex / DeepTutor · 规范与文档同步 | 开放文档、PR 共建、示例夹具 | 每个 Phase 同步 `protocol/native-core-v1.md`、`docs/PRIVACY.md`、`docs/ARCHITECTURE.md`、README「最新动态」、`release/notes.md`、核心/客户端/Probe/Android 测试与版本号；新 RPC 按已有约定编号迁移 | 不提交生成产物、真实密钥或用户数据 |
 
 ## 5. 分阶段路线图
@@ -80,7 +81,7 @@
 
 ### Phase 8 — 跨模型对抗审稿、工作流检查点与单步重跑（0.32.0）
 
-**目标**：吸收 Modex 的「执行者 ≠ 评审者」与「可暂停、可单步重跑的工作流」，在 SciArk 的本地确认与证据锚点框架内落地。
+**目标**：吸收 Modex 的「执行者 ≠ 评审者、模拟评审循环」与「右侧五分页、选项框、要求核对卡、可暂停/单步重跑/撤销的工作流」，在 SciArk 的本地确认与证据锚点框架内落地。
 
 工作项：
 
@@ -93,8 +94,9 @@
    - 内置确定性模板（本地定义，非脚本）：`review-draft`（综述初稿：协议 → 候选导入/筛选 → 证据表 → 断言/建议 → 分节成稿 → 复核 → 导出）、`evidence-table`（证据表提取）、`figure-plan`（图表清单与可复现数据）、`response-letter`（审稿回复骨架）、`submission-pack`（投稿包）。
    - RPC：`workflow.templates { }`、`workflow.create { projectId, templateId, params }`、`workflow.list { projectId }`、`workflow.get { projectId, id }`、`workflow.updateCheckpoint { projectId, id, stepId, decision:"confirm"|"revise"|"skip", note? }`、`workflow.rerunStep { projectId, id, stepId }`（保留旧步骤产物为新版本并记录日志）、`workflow.cancel { projectId, id }`、`workflow.stepArtifact { projectId, id, stepId }`。
    - 每步输出落为本地产物（证据表/清单/草稿/建议/复核发现/交付物引用），步骤状态：`pending|awaiting_confirm|running|done|skipped|failed|cancelled`；运行前检查每日 Token 预算；需要模型时只生成建议，不自动写入正文；重跑记录 `attempt` 与时间戳。
-   - Windows 新增「工作流」面板（可从综合/成稿/复核进入或左侧工具入口）：模板选择与参数向导、步骤时间线、步骤日志、当前检查点操作（确认继续 / 提交修改意见 / 单步重跑 / 跳过 / 取消）、产物视图。Android 显示只读进度与确认/取消（重计算标注「在 Windows 完成」）。
-3. **模型与隐私扩展**：显示每个 profile 的角色标签（执行者/评审者），对抗审稿选择与预算/用量提示。
+   - 工作流支持**每步模型覆盖**（步骤参数 `profileId?`，缺省用该角色或默认聊天配置）、**选项框**（步骤可声明 2–4 个合法选项及推荐与理由，用户点选后写入 `workflow_runs` 并锁定，等价于检查点决定）与**要求核对卡**（汇总该工作流参数与本机检查：已满足/未满足/无法核验，可一键跳到未满足步骤重跑）。
+   - Windows 新增「工作流」面板（可从综合/成稿/复核进入或左侧工具入口）：模板选择与参数向导、步骤时间线（每步状态+小结+耗时）、步骤日志、当前检查点操作（确认继续 / 提交修改意见 / 单步重跑 / 从这一步重跑到最后 / 跳过 / 取消）、按「最终成果、分析与产物、图表、原始数据」分组的产物视图与历史对比/撤销。Android 显示只读进度与确认/取消（重计算标注「在 Windows 完成」）。
+3. **模型与隐私扩展**：显示每个 profile 的角色标签（执行者/评审者），对抗审稿选择与预算/用量提示。；并显示「按步选模型」入口。
 
 验收门：
 
@@ -121,14 +123,15 @@
 
 ### Phase 10 — 文献筛选、交付物导出与 LaTeX 工作台（0.34.0）
 
-**目标**：吸收 ClawsGO 的「筛选—证据表—交付物」流水线与 Modex 的三栏 LaTeX 编辑体验，但保持本地导出与人工确认。
+**目标**：吸收 ClawsGO 的「筛选—证据表—交付物」流水线与 Modex 的三栏 LaTeX 编辑、逐图评审与诚信披露体验，但保持本地导出与人工确认。
 
 工作项：
 
 1. **文献筛选与 PRISMA**（迁移 `013_screening`：`screening_decisions(id, project_id, paper_key, title, authors, year, doi, source, stage: title_abstract|fulltext, decision: include|exclude|maybe, reason, notes, created_at, updated_at)`）：RPC `screening.get { projectId, paperKey }`、`screening.set { projectId, paperKey, stage, decision, reason?, notes?, title?, authors?, year?, doi?, source? }`、`screening.list { projectId }`、`screening.prisma { projectId }`（确定性计数：来源记录数、重复、初筛排除、全文评估、纳入；缺输入处标 `null` 并列出缺失原因）、`screening.exportCsv { projectId }`。Windows 发现/研读页对待收录入候选提供纳入/排除/待定与排除原因；`screening.prisma` 生成确定性 SVG 流图（文字转义、无脚本、无外部资源）到导出目录。
-2. **交付物生成与导出**（`deliverable.*`）：`deliverable.list { }`（模板：`research-report`、`policy-brief`、`systematic-review`、`response-letter`、`evidence-table`、`submission-pack`）；`deliverable.build { projectId, kind, draftId?, options? }` 返回结构化预览（各节/表格/引用锚点/缺失项提示，不调用模型）；`deliverable.export { projectId, kind, draftId?, format:"json"|"csv"|"markdown"|"html"|"zip" }` 写入 `<workspaceDir>/exports/<kind>-<timestamp>/`（含 `manifest.json` 与 sha256、CSV 证据表、BibTeX、图表清单、PRISMA SVG、投稿包 README），返回 `{ path, files:[{name,bytes,sha256}], missing[] }`；缺失项明确列出（例如无证据卡的断言、未保存的草稿、空筛选）。不自动上传、不自动投稿。
+2. **交付物生成与导出**（`deliverable.*`）：`deliverable.list { }`（模板：`research-report`、`policy-brief`、`systematic-review`、`response-letter`、`evidence-table`、`submission-pack`）；`deliverable.build { projectId, kind, draftId?, options? }` 返回结构化预览（各节/表格/引用锚点/缺失项提示，不调用模型）；`deliverable.export { projectId, kind, draftId?, format:"json"|"csv"|"markdown"|"html"|"zip" }` 写入 `<workspaceDir>/exports/<kind>-<timestamp>/`（含 `manifest.json` 与 sha256、CSV 证据表、BibTeX、图表清单、PRISMA SVG、投稿包 README），返回 `{ path, files:[{name,bytes,sha256}], missing[] }`；缺失项明确列出（例如无证据卡的断言、未保存的草稿、空筛选）。不自动上传、不自动投稿。预览与导出都附带「AI 参与与数据真实性声明」检查项：列出 AI 使用披露、数据来源、模拟数据声明（若参数声明为模拟，必须写入导出文件与 manifest）、姓名/单位占位等待作者确认项；不替作者填写或自动提交。
 3. **Windows LaTeX 工作台升级**：在成稿/旧版写作舱：源码与编译 PDF 并排预览（现有 latex 编译能力检测可用引擎；无 TeX 时明确提示安装路径并可只做格式检查）；自动编译防抖（可关闭）；确定性格式检查清单（至少 10 项：`\cite` 键存在于 BibTeX、`\ref/\label` 成对、图表均有引用、摘要/关键词存在、参考文献条目、中文/Unicode 混排警告、过行警告、空章节、重复 label、图片文件存在），每项给出级别与行列锚点；「请 AI 修改当前段/当前行」只生成建议（经保真守卫）。
    - 若 `synctex` 可用（用户配置路径或随发行版），启用源码↔PDF 双向定位；不可用则隐藏并说明，不附带回退假实现。
+   - **图表库视图**：按章节汇总当前草稿引用的全部图表与 `figure.*` 溯源记录，「缺图/无溯源/配色对比度未达 AA/修订项未解决」直接标出；「请 AI 评审图表」只生成评审线索（可选，经确认），「换一种画法/改图」只生成图表修订项或建议，不自动替换正文与文件名。
 
 验收门：
 
@@ -212,6 +215,7 @@
 - 不建立隐藏向量记忆、不自动推断用户画像、不把模型评审表述为同行评审或学术不端判定；
 - 不绕过付费墙、登录认证、CAPTCHA、DRM 或数据库许可；不克隆或运行研究代码仓库；
 - 学习型能力只做与科研写作直接相关的复习卡/掌握记录，不做拍照解题、视频课、课堂日历与社交学习；
+- 不做实名认证、积分充值、云端账号体系、云 GPU/SSH 服务器执行、可见/可接管的浏览器自动化、问卷中心、软著/专利申请材料生成、PPT（智演类）生成或 100+ 图表模板库；不内置 Python/Node/TeX 运行时；
 - 本地 ONNX 重排/版面/OCR 可选包仍不阻塞主路线，未固定 SHA-256 前不得宣称已交付。
 
 ## 8. 文档与变更协同
