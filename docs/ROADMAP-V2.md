@@ -1,4 +1,4 @@
-# SciArk 开发路线图 V2（0.31.0 → 0.36.0）
+# SciArk 开发路线图 V2（0.31.0 → 0.39.0）
 
 > 基线：SciArk `0.30.1` · native-core contract `1` · Windows WinUI 3 + Android Compose + Rust 核心
 > 上一轮路线图（Phase 0–6，v0.22.0–v0.29.0 以及 0.30.x 的 BYOK / 本地 CLI / 模型列表）已全部交付，归档于 [`ROADMAP-VNEXT.md`](ROADMAP-VNEXT.md)。
@@ -174,6 +174,85 @@
 - 干净检出可按 `SKILL.md` + MCP 只读模式完成：查询状态 → 检索 → 查看证据 → 查看复核发现 → 查看时间线；`--read-only` 下写工具全部拒绝。
 - 三端版本一致；Release 资产四项齐全且 checksums 校验通过；文档无冲突链接；全部测试/Probe/Android/夹具通过。
 
+### Phase 13 — 检索增强、对话续写与文献队列治理（0.37.0）
+
+**目标**：补齐现有检索/问答/文献库在长期使用中的短板，让大篇幅证据、长对话、重复题录与隐私敏感词可控，不依赖外部服务。
+
+工作项：
+
+1. **分块证据回答与多轮对话续写**：
+   - `ai.tasks.prepare("copilot.answer")` 增加可选 `history`（最近 ≤6 轮，每轮 ≤1200 字符，超出截断并计入 `egress.historyChars`）与可选 `part` 参数支持「继续生成剩余部分」（同一问题按既有证据续写，标明续写、不重复引用已给内容）；`copilot.answer` 校验保持引用集合不变；确认框显示历史轮数/字符与「续写」状态。
+   - 新增 `chat.sessions` 存储（迁移 `015_chat_sessions`：`id, project_id, title, mode: answer|explain, messages_json, created_at, updated_at`）与 `chat.session.create/append/list/get/delete`；**仅保存用户本机对话记录**，写入由用户确认（默认不自动持久化，UI 提供「保存到本地会话」开关）；会话中的助手回答仍带 [P#] 引用与原始问题，便于复核；切换话题/清空会丢弃上下文。
+   - 长回答拆分导出：`copilot.answer` 的回答可一键「追加为笔记」或「插入成稿建议」（走建议收件箱与保真守卫，不直接改正文）。
+2. **AI 用量与上下文效率**：
+   - `ai.usage.summary` 增加按日期序列 `daily[]`、最近调用明细（`recent[]` 限 50，含 task/model/tokens/outcome/时间）与 `avgTokensPerCall`，供模型与隐私面板画简单本地用量条形图（无外部统计）。
+   - `ai.context.estimate` 的估算规则与 `ai.tasks.prepare` 的 `egress` 字符统计对齐并加测试（同一输入两条 RPC 一致）。
+3. **文献库治理**：
+   - `papers.update { projectId, id, title?, authors?, year?, venue?, doi?, abstract?, tags?, url? }`（本地编辑，校验非空标题、DOI 规范；修改历史写入 `papers_events` 或时间线来源）；`papers.merge { projectId, keepId, duplicateId }`（合并标签/注释/证据引用/全文记录到保留项，被合并项标记 `merged_into` 并隐去重复计数；不可逆操作需确认，提供撤销记录）。
+   - **批量 PDF 导入**：`materials.import` 支持 `batch`（客户端传入多个源文件路径逐一提交，每项独立结果，失败不阻断其余）；Windows 研读页支持一次选多个 PDF 并显示成功/失败/跳过清单。
+   - **本地脱敏自定义词表**（Windows DPAPI/Android Keystore 之外的纯本地非机密设置）：`redaction.get/save` 保存 ≤200 个自定义敏感词（姓名、机构、项目代号等），客户端在发送前脱敏中一并替换为占位符；规则只在内存生效，不上传，不出现在导出报告中。
+   - **PDF 传输格式**：`review.report` 在无 PDF 库时导出「打印就绪 HTML」（\@media print 分页 + 目录 + 锚点编号），有可用 PDF 引擎（本地可用工具）时另存 `.pdf`；导出 JSON 的 `manifest` 记录各文件 sha256。`deliverable.build` 同等支持。
+
+验收门：
+
+- 续写/历史上下文：历史截断、字符统计、引用校验、确认框展示；会话默认不落盘、保存后重启可读、删除后不可恢复；本地会话不进入导出包与 MCP 读取（或按显式开关）。
+- `papers.update/merge` 正反例、重复合并后 `papers.list` 计数/搜索/证据引用一致、合并留痕可查；批量导入失败项不丢结果；自定义脱敏词表命中/未命中、不写日志。
+- 用量明细与 `ai.context.estimate` 规则一致；双端 UI 与文档同步。
+
+### Phase 14 — 引文格式化、写作工坊与导出（0.38.0）
+
+**目标**：让「从草稿到投稿件」的最后一步更完整：引文样式、跨章节批量一致改写、DOCX/Markdown/LaTeX 导出、投稿信与图表评审，而不改变人机边界。
+
+工作项：
+
+1. **多引文样式**（`drafts.bibliography` / `references.bibliography` 扩展）：
+   - 新建 `reference.styles { }`（返回内置样式 id/名称/示例）与 `reference.render { projectId, draftId?, style, locale?, format:"text"|"latex" }`；内置至少 4 种：`numeric-brackets`（现有 `[1]` 顺序编号）、`author-date-apa`（作者-年括号、参考文献表 APA 7 近似）、`author-date-harvard`、`gb-t-7714`（中文 GB/T 7714 顺序编码近似）。所有样式只对已有题录做确定性格式化，缺失字段用占位并列出 `missing`；不编造题录。
+   - `drafts.bibliography` 增加可选 `style`；引文编号/排序规则随样式变化并保持 `drafts.renumberCitations` 的幂等性；在草稿中改样式时生成 diff 预览，用户确认后应用（保留应用记录可撤回）。
+   - Windows/Android 成稿站「参考文献」卡片提供样式选择、样例预览与缺失字段提示。
+2. **跨章节一致性与批量改写（建议收件箱）**：
+   - `editor.suggestScope { projectId, draftId, sectionKeys? }`：确定性扫描多章节，按规则（长句、套语、模板化表达、重复术语、绝对化措辞、术语不一致等）生成建议草稿；每条仍走 `editor.previewDiff` 保真校验，批量确认逐条应用或进收件箱。
+   - `editor.batchApply { projectId, draftId, suggestionIds[], label? }`：在一个事务内按顺序应用所选建议；任一锚点已变化则整体不写并返回逐条 `stale` 结果（或明确策略）；保留撤回能力与修订记录（一条修订 + 事件列表）。
+   - 术语一致性：调用项目术语表检查草稿中同一术语的多种写法/英文大小写，只给建议与定位，不自动替换。
+3. **导出与投稿材料**：
+   - `drafts.export { projectId, draftId?, format:"markdown"|"html"|"docx"|"latex", style?, includeBibliography? }`：生成到 `<workspaceDir>/exports/` 并返回 `{ path, bytes, sha256, missing[] }`；DOCX 用确定性最小 OOXML（标题/段落/粗体/参考文献）写出，HTML 无脚本，Markdown 含引用编号与参考文献表；不写入原稿、不覆盖已有文件。
+   - `letter.draft { projectId, kind:"cover"|"rebuttal", journal?, notes? }`：确定性模板生成投稿信/审稿回复骨架（仅占位待作者填写，不调用模型；可选 AI 润色走建议收件箱）；列出需要作者确认的贡献声明、数据可用性与利益冲突条目。
+   - `figure.library { projectId, draftId? }`：按章节汇总草稿引用的全部图表、溯源状态、对比度 AA 状态与未解决修订项；`figure.evaluate { projectId, figureId }` 只返回确定性检查清单（缺来源数据/缺证据卡/对比度未过 AA/修订未解决），模型评审经确认可选，不改图。
+
+验收门：
+
+- 4 种样式正反例（含缺失字段、中文姓名、多作者截断、DOI/URL 输出）与幂等性；切换样式不丢原引用节点；导出内容与 bibliography 一致；DOCX 可被 ZIP/XML 校验解析。
+- 批量改写：选中所选全部应用、部分 stale 的整体不写与逐条报告、撤回恢复、修订历史一致性；术语表检测正反例。
+- 投稿信/回复信骨架不编造数据与结论（固定占位并提示用户填写）；图表库汇总与草稿实际引用一致、无脚本无外部请求。
+
+### Phase 15 — 隐私与安全守护、数据完整性与本地协作（0.39.0）
+
+**目标**：把「本地优先」做到可证明、可恢复、可验证：敏感信息守卫、数据库健康、端口/模型安全审计、项目打包迁移与安全联机共享。
+
+工作项：
+
+1. **隐私与安全守卫**：
+   - `privacy.scan { projectId?, draftId?, text?, kinds? }`：确定性本地扫描（邮箱、手机号、证件号、IP、密钥样式字符串如 `sk-…`/`Bearer …`、URL 中的 token 参数、作者姓名自定词表），返回命中类型/数量/段落锚点与脱敏建议（不自动改写正文）；双端在成稿/导出前可一键扫描。
+   - `privacy.audit { projectId? }`：汇总本地隐私面（已保存密钥数量，不输出内容；最近外发记录数与目标主机/模型；当前每日预算；已启用模型阈值）；绝不读取或打印密钥内容。
+   - 模型网络策略统一：所有模型/列表/测试/批量请求都经 `EndpointPolicy`（HTTPS 或回环）、拒绝重定向、超时与响应上限；Windows/Android 测试覆盖自定义 baseUrl、跨源重定向、大小写/尾斜杠、IPv6 回环（`[::1]`）。
+   - 导出/报告 HTML/SVG 统一转义与无脚本测试（含注入样例）。
+2. **数据库健康与本地备份**：
+   - `db.health { }`：SQLite `integrity_check`（快速 + 外键检查）、表/索引与迁移清单、大小、最近备份、孤立文件检查；`db.backup { label? }` 使用 `VACUUM INTO` 写入 `<数据目录>/backups/` 并返回路径/sha256/大小（仅本机路径、拒绝越界）。
+   - `db.restore { backupPath }`：仅在数据库未被占用且目标通过完整性检查时，先自动备份当前库再替换；需要显式二次确认与重启客户端；文档给出人工恢复步骤。
+   - 自动保留最近 N 份备份（不删除用户手动命名的备份）；设置页/模型与隐私显示健康摘要与「立即备份」。
+3. **项目导出/导入与迁移**：
+   - `project.export { projectId, includeAttachments?: bool, format:"zip"|"json" }`：导出 `project.json`（课题元数据、草稿、证据、断言、笔记、术语表、设置，不含密钥/凭据）、可选附件目录与 `manifest.json`（版本、文件哈希、导出时间）；写入 `<workspaceDir>/exports/` 或指定本机安全路径；拒绝打包数据库文件与凭据文件。
+   - `project.import { path, workspaceDir? }`：校验 manifest/版本/哈希与安全路径（防 zip-slip），创建新课题（不覆盖现有），报告跳过项与冲突；导入后重建索引并核对数量。
+   - `project.relocate { projectId, newWorkspaceDir }`：现有 `projects.update` 仅记录路径不移动文件；新 RPC 可选移动项目文件（同盘/跨盘复制校验哈希后更新引用，失败回滚），并验证附件/导出路径安全。
+4. **可选加密的局域网只读共享（在现有 v1 LAN 兼容层之外的新契约）**：
+   - `share.create { projectId, scope: draft|evidence|notes|review, expiresAt?, passphrase? }` 生成一次性只读分享令牌（本机，带过期与访问日志）；`share.revoke`、`share.list`；`share.read { token }` 仅返回所选范围的只读摘要与来源锚点，不包含路径、密钥、未授权附件。
+   - 传输默认要求本机回环或同一私网 + 用户确认配对码；不自动广播、不上传中继；访问全程记本地审计（时间/来源/读取条数）。Windows/Android 仅作客户端/查看端，接收分享需用户输入令牌或扫码（离线二维码，不联网）。
+   - 与旧 `lan.*` 保持隔离，旧 LAN 仍为兼容适配器。
+
+验收门：
+
+- `privacy.scan/audit` 正反例、密钥不落日志、脱敏建议不移除正文内容（除非用户确认）；HTML/SVG 注入用例不产生脚本；网络策略测试（含 `[::1]`、重定向、超大响应）。
+- `db.health/backup/restore` 在临时库上端到端验证（损坏库不替换、备份 sha256 一致、恢复前自动备份）；项目 zip 导出/导入往返一致、zip-slip 与越界拒绝、不含密钥/数据库；重定位失败不丢文件且不更新路径；分享令牌过期/撤销/范围隔离/审计记录正确。
+
 ## 6. 里程碑与优先级总表
 
 | ID | 里程碑 | 版本 | 优先级 | 依赖 | 交付物 | 验收要点 |
@@ -193,6 +272,15 @@
 | V2-M11.2 | 块级笔记建议 | 0.35.0 | P2 | 0.25.0 | `notes.suggestEdit`、块锚点 | stale 检测、可回滚、旧数据兼容 |
 | V2-M12.1 | Agent Handoff | 0.36.0 | P2 | 0.30.1 | 根 `SKILL.md`、`docs/MCP.md` 扩展 | 只读全通、写工具受限 |
 | V2-M12.2 | 收尾与文档同步 | 0.36.0 | P1 | 全部 | 协议/隐私/架构/README/发布 | 三端版本一致、CI 全绿 |
+| V2-M13.1 | 检索增强/续写/本地会话 | 0.37.0 | P1 | 0.36.0 | `chat_sessions`、`copilot.answer` history/续写、会话 RPC | 历史截断统计、默认不落盘、引用保持 |
+| V2-M13.2 | 文献库治理与自定义脱敏 | 0.37.0 | P1 | 0.30.1 | `papers.update/merge`、批量 PDF 导入、自定义脱敏词表 | 合并一致可回滚、失败不阻断、词表仅内存 |
+| V2-M13.3 | 用量明细与打印就绪报告 | 0.37.0 | P2 | 0.30.1 | `ai.usage.summary` daily/recent、打印 HTML / 可选 PDF | 统计一致、manifest 哈希 |
+| V2-M14.1 | 多引文样式与导出 | 0.38.0 | P1 | 0.37.0 | `reference.styles/render`、`drafts.export`、cover/rebuttal | 4 样式正反例、DOCX 可解析 |
+| V2-M14.2 | 跨章节批量建议与术语一致 | 0.38.0 | P1 | 0.27.0 | `editor.suggestScope/batchApply`、术语表检测 | 全部/部分 stale、撤回、修订一致 |
+| V2-M14.3 | 图表库与投稿材料 | 0.38.0 | P2 | 0.34.0 | `figure.library/evaluate`、`letter.draft` | 不自动改图、占位不编造 |
+| V2-M15.1 | 隐私与安全守卫 | 0.39.0 | P1 | 0.38.0 | `privacy.scan/audit`、策略/转义测试 | 密钥不泄露、注入不执行 |
+| V2-M15.2 | 数据库健康与备份恢复 | 0.39.0 | P1 | 0.30.1 | `db.health/backup/restore` | 损坏不替换、恢复前备份 |
+| V2-M15.3 | 项目导出/导入/迁移与只读分享 | 0.39.0 | P2 | 0.30.1 | `project.export/import/relocate`、`share.*` | 往返一致、zip-slip 拒绝、令牌隔离审计 |
 
 ## 7. 风险、依赖与明确不做
 
@@ -206,6 +294,11 @@
 - **LaTeX 环境差异**：引擎/SyncTeX 探测失败时隐藏相应能力并提示安装位置；格式检查纯文本确定性执行，不依赖 TeX。
 - **CI/测试体量增长**：每 Phase 控制 RPC 与 UI 变更在单次版本内，沿用 Probe/JUnit 离线 fixture，不新增外网测试。
 
+- **长对话与本地会话记录**：只保存用户显式确认的会话，默认不持久化；会话不出现在导出包，不写入 MCP 可读资源，删除即不可恢复。
+- **引文样式近似与 DOCX/PDF 导出差异**：样式为确定性近似，导出文件不保证与期刊模板像素级一致；缺失字段必须列出，用户需在投稿前人工核对。
+- **批量改写/合并文献误操作**：全部支持预览、逐条或整体取消、应用记录与撤回；合并与重定位需要二次确认，失败不覆盖原数据。
+- **只读分享的泄露面**：一次性令牌 + 过期 + 范围限制 + 本地审计 + 仅私网/回环；不提供中继或公网暴露。
+
 ### 明确不做 / 延后
 
 - 不做 IM 渠道接入（微信/QQ/飞书/Slack/Telegram 等）、Partners 推送或第三方 MCP OAuth 商店；
@@ -217,6 +310,7 @@
 - 学习型能力只做与科研写作直接相关的复习卡/掌握记录，不做拍照解题、视频课、课堂日历与社交学习；
 - 不做实名认证、积分充值、云端账号体系、云 GPU/SSH 服务器执行、可见/可接管的浏览器自动化、问卷中心、软著/专利申请材料生成、PPT（智演类）生成或 100+ 图表模板库；不内置 Python/Node/TeX 运行时；
 - 本地 ONNX 重排/版面/OCR 可选包仍不阻塞主路线，未固定 SHA-256 前不得宣称已交付。
+- 不引入云端同步/协作编辑、自动投稿、期刊模板爬取、第三方引文样式商店或远程分享中继；出站请求仍仅由用户显式触发并逐次确认。
 
 ## 8. 文档与变更协同
 
