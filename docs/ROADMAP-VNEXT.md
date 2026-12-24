@@ -1,4 +1,6 @@
-# SciArk 开发路线图（RoadMap）
+# SciArk 开发路线图（RoadMap）V1（已归档）
+
+> 本路线图（Phase 0–6，v0.22.0–v0.29.0）已完成并归档；后续路线图见 [`ROADMAP-V2.md`](ROADMAP-V2.md)（基线 0.30.1，Phase 7–12，v0.31.0–v0.36.0）。
 
 > 基线：SciArk `0.22.0` · native-core contract `1` · Windows WinUI 3 + Android Compose + Rust 核心
 > 本文是产品方向、参考项目融合方式、分阶段交付物和验收门禁的单一事实来源；更新实现前先更新本文。
