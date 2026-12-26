@@ -420,6 +420,65 @@ pub(crate) fn all_tools() -> Vec<ToolDef> {
             "一次返回长文蓝图（longform.get）与计划进度（longform.progress）；未生成蓝图时返回 built:false。",
             Schema::new().prop_req("projectId", project_id()).build(),
         ),
+        read_only(
+            "plan_list",
+            "研究计划列表",
+            "只读列出课题的研究计划与里程碑条目（plan.list）。",
+            Schema::new().prop_req("projectId", project_id()).build(),
+        ),
+        read_only(
+            "plan_upcoming",
+            "近期研究待办",
+            "只读汇总近期计划与真实项目信号（plan.upcoming：待确认断言、过期证据、待审建议）。",
+            Schema::new()
+                .prop_req("projectId", project_id())
+                .prop("days", limit(365, "向前/向后天数窗口。"))
+                .build(),
+        ),
+        read_only(
+            "trace_replay",
+            "修订历史回放",
+            "只读按修订号升序返回草稿快照序列（trace.replay），不产生任何写入副作用。",
+            Schema::new()
+                .prop_req("projectId", project_id())
+                .prop_req("draftId", non_empty_string("文稿 ID。"))
+                .prop("revisionId", non_empty_string("可选的目标修订 ID。"))
+                .build(),
+        ),
+        read_only(
+            "deliverable_list",
+            "交付物模板列表",
+            "只读返回 6 种内置结构化交付物模板（deliverable.list）。",
+            Schema::new().build(),
+        ),
+        read_only(
+            "workflow_list",
+            "工作流列表",
+            "只读列出课题的检查点工作流运行记录（workflow.list）。",
+            Schema::new().prop_req("projectId", project_id()).build(),
+        ),
+        read_only(
+            "memory_list",
+            "可审阅记忆列表",
+            "只读列出课题的 L1/L2/L3 可审阅记忆条目（memory.list）。",
+            Schema::new()
+                .prop_req("projectId", project_id())
+                .prop("layer", non_empty_string("可选层级过滤：L1 / L2 / L3。"))
+                .prop("surface", non_empty_string("可选表面过滤。"))
+                .build(),
+        ),
+        read_only(
+            "screening_list",
+            "文献筛选列表",
+            "只读列出课题的文献筛选决定（screening.list）。",
+            Schema::new().prop_req("projectId", project_id()).build(),
+        ),
+        read_only(
+            "practice_stats",
+            "复习掌握统计",
+            "只读返回课题复习卡数量、到期数、已掌握数与练习次数（practice.stats）。",
+            Schema::new().prop_req("projectId", project_id()).build(),
+        ),
         write(
             "create_project",
             "创建课题",

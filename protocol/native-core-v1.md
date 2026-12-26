@@ -2738,3 +2738,11 @@ user input.
   `1..4`, max interval 180 days), and `practice.stats`.
 - **Block-level note RPCs**: `notes.suggestEdit` (records `originalHash` of the target paragraph) and
   `notes.applyBlockSuggestion` (marks suggestion `stale` and returns `conflict` if the block changed).
+
+## Phase 12 — Agent Handoff & MCP V2 read-only extensions (`0.36.0`)
+
+- Root `SKILL.md` defines the agent handoff contract, safety boundaries, and recommended tool flow.
+- `sciark-mcp` adds 8 read-only V2 tools (`plan_list`, `plan_upcoming`, `trace_replay`,
+  `deliverable_list`, `workflow_list`, `memory_list`, `screening_list`, `practice_stats`) and 4
+  read-only resources (`sciark://deliverables`, `sciark://plan`, `sciark://timeline`,
+  `sciark://memory`). All honor `--read-only` and dispatch solely through `sciark-core`.

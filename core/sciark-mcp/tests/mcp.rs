@@ -295,6 +295,18 @@ fn tools_list_exposes_annotations_and_schemas() {
     // No duplicate names.
     let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
     assert_eq!(unique.len(), names.len());
+    for expected in [
+        "plan_list",
+        "plan_upcoming",
+        "trace_replay",
+        "deliverable_list",
+        "workflow_list",
+        "memory_list",
+        "screening_list",
+        "practice_stats",
+    ] {
+        assert!(names.contains(&expected), "missing v2 tool {expected}");
+    }
 
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
@@ -1066,9 +1078,16 @@ fn resources_list_and_read() {
         vec![
             "sciark://core/status",
             "sciark://projects",
-            "sciark://guide"
+            "sciark://guide",
+            "sciark://deliverables",
+            "sciark://plan",
+            "sciark://timeline",
+            "sciark://memory",
         ]
     );
+    let deliverables = tc.result("resources/read", json!({ "uri": "sciark://deliverables" }));
+    let deliv_text = deliverables["contents"][0]["text"].as_str().unwrap();
+    assert!(deliv_text.contains("submission-pack"));
     for resource in resources {
         assert!(resource["name"].as_str().is_some());
         assert!(resource["description"].as_str().is_some());

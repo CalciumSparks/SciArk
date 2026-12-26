@@ -131,6 +131,16 @@ sciark-mcp --http 127.0.0.1:8765 --data-dir /abs/path/to/sciark-data
 | `index_status` | `index.status` | 段落/向量索引状态（会同步段落索引） |
 | `editor_diagnostics` | `editor.diagnostics` | 章节词法写作诊断 |
 | `longform_status` | `longform.get` + `longform.progress` | 长文蓝图与计划进度 |
+| `plan_list` | `plan.list` | 研究计划与里程碑列表（V2 只读） |
+| `plan_upcoming` | `plan.upcoming` | 近期计划与真实项目信号（V2 只读） |
+| `trace_replay` | `trace.replay` | 只读草稿修订快照回放（V2 只读） |
+| `deliverable_list` | `deliverable.list` | 6 种结构化交付物模板列表（V2 只读） |
+| `workflow_list` | `workflow.list` | 检查点工作流运行记录（V2 只读） |
+| `memory_list` | `memory.list` | L1/L2/L3 可审阅记忆条目（V2 只读） |
+| `screening_list` | `screening.list` | 文献筛选决定列表（V2 只读） |
+| `practice_stats` | `practice.stats` | 复习卡与掌握统计（V2 只读） |
+
+V2 新增只读资源：`sciark://deliverables`、`sciark://plan`、`sciark://timeline`、`sciark://memory`。Agent Handoff 规范见仓库根目录 [`SKILL.md`](../SKILL.md)。
 
 ### 写工具（`--read-only` 时隐藏并拒绝）
 

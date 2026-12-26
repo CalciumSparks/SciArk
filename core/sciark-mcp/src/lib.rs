@@ -484,6 +484,36 @@ impl McpServer {
                 "text/markdown",
                 GUIDE_MARKDOWN.to_string(),
             )),
+            "sciark://deliverables" => {
+                let value = self
+                    .core_call("deliverable.list", json!({}))
+                    .map_err(Self::core_failure_to_rpc)?;
+                Ok(resource_text(uri, "application/json", pretty(&value)))
+            }
+            "sciark://plan" => Ok(resource_text(
+                uri,
+                "application/json",
+                pretty(&json!({
+                    "schema": "sciark-mcp-plan-hint@1",
+                    "description": "Use tools `plan_list` or `plan_upcoming` with { projectId } to query local research plans and upcoming signals.",
+                })),
+            )),
+            "sciark://timeline" => Ok(resource_text(
+                uri,
+                "application/json",
+                pretty(&json!({
+                    "schema": "sciark-mcp-timeline-hint@1",
+                    "description": "Use tools `trace_timeline` or `trace_replay` with { projectId, draftId } to inspect read-only revision timelines.",
+                })),
+            )),
+            "sciark://memory" => Ok(resource_text(
+                uri,
+                "application/json",
+                pretty(&json!({
+                    "schema": "sciark-mcp-memory-hint@1",
+                    "description": "Use tool `memory_list` with { projectId } to read L1/L2/L3 reviewable project memory entries.",
+                })),
+            )),
             other => Err(RpcError::resource_not_found(other)),
         }
     }
@@ -522,6 +552,15 @@ impl McpServer {
             "index_status" => self.core_call("index.status", args.clone()),
             "editor_diagnostics" => self.core_call("editor.diagnostics", args.clone()),
             "longform_status" => self.tool_longform_status(args),
+            // Phase 12 V2 read-only tools.
+            "plan_list" => self.core_call("plan.list", args.clone()),
+            "plan_upcoming" => self.core_call("plan.upcoming", args.clone()),
+            "trace_replay" => self.core_call("trace.replay", args.clone()),
+            "deliverable_list" => self.core_call("deliverable.list", json!({})),
+            "workflow_list" => self.core_call("workflow.list", args.clone()),
+            "memory_list" => self.core_call("memory.list", args.clone()),
+            "screening_list" => self.core_call("screening.list", args.clone()),
+            "practice_stats" => self.core_call("practice.stats", args.clone()),
             // Write tools. Hidden and refused when `self.read_only` is true.
             "create_project" => self.core_call("projects.create", args.clone()),
             "update_project" => self.core_call("projects.update", args.clone()),
@@ -632,6 +671,30 @@ pub fn resources_list() -> Vec<Value> {
             "name": "SciArk 数据与边界说明",
             "description": "SciArk MCP 的数据边界、隐私约束、推荐工作流与只读模式说明（中文 Markdown）。",
             "mimeType": "text/markdown",
+        }),
+        json!({
+            "uri": "sciark://deliverables",
+            "name": "SciArk 交付物模板列表",
+            "description": "6 种本地结构化交付物模板（研究报告/政策简报/系统综述/审稿回复/证据表/投稿包）。",
+            "mimeType": "application/json",
+        }),
+        json!({
+            "uri": "sciark://plan",
+            "name": "SciArk 计划日历说明",
+            "description": "指引如何通过 plan_list / plan_upcoming 读取课题计划与待办信号。",
+            "mimeType": "application/json",
+        }),
+        json!({
+            "uri": "sciark://timeline",
+            "name": "SciArk 时间线与回放说明",
+            "description": "指引如何通过 trace_timeline / trace_replay 读取只读时间线与修订回放。",
+            "mimeType": "application/json",
+        }),
+        json!({
+            "uri": "sciark://memory",
+            "name": "SciArk 三层记忆说明",
+            "description": "指引如何通过 memory_list 读取 L1/L2/L3 可审阅记忆条目。",
+            "mimeType": "application/json",
         }),
     ]
 }
