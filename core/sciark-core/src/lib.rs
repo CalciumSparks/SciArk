@@ -51,6 +51,7 @@ pub mod model_profiles;
 pub mod papers;
 pub mod paths;
 pub mod plan;
+pub mod practice;
 pub mod reference;
 pub mod references;
 pub mod researchmap;

@@ -49,6 +49,7 @@ use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::plan;
+use crate::practice;
 use crate::reference;
 use crate::references;
 use crate::researchmap;
@@ -720,6 +721,65 @@ impl Core {
                         CoreError::invalid_params(format!("invalid latex.lint params: {err}"))
                     })?;
                 deliverables::latex_lint(input)
+            }
+            "practice.deck.generate" => {
+                let input: practice::GenerateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid practice.deck.generate params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                practice::generate_deck(&conn, input)
+            }
+            "practice.due" => {
+                let input: practice::DueParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid practice.due params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                practice::list_due(&conn, input)
+            }
+            "practice.attempt" => {
+                let input: practice::AttemptParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid practice.attempt params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                practice::record_attempt(&conn, input)
+            }
+            "practice.stats" => {
+                let input: practice::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid practice.stats params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                practice::stats(&conn, input)
+            }
+            "notes.suggestEdit" => {
+                let input: practice::SuggestNoteEditParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid notes.suggestEdit params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                practice::suggest_note_edit(&conn, input)
+            }
+            "notes.applyBlockSuggestion" => {
+                let input: practice::ApplyNoteSuggestionParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid notes.applyBlockSuggestion params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                practice::apply_note_suggestion(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

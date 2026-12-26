@@ -440,6 +440,51 @@ CREATE TABLE IF NOT EXISTS figure_pack_meta (
 CREATE INDEX IF NOT EXISTS idx_screening_project_stage ON screening_decisions(project_id, stage, decision);
 ",
     ),
+    (
+        "014_practice",
+        "CREATE TABLE IF NOT EXISTS practice_cards (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    front TEXT NOT NULL,
+    back TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    interval_days INTEGER NOT NULL DEFAULT 1,
+    ease REAL NOT NULL DEFAULT 2.5,
+    lapses INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(project_id, source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_practice_cards_project_due ON practice_cards(project_id, due_at);
+CREATE TABLE IF NOT EXISTS practice_attempts (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'self_assess',
+    rating TEXT NOT NULL DEFAULT '',
+    score REAL,
+    feedback TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_project ON practice_attempts(project_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS note_block_suggestions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    original_text TEXT NOT NULL,
+    original_hash TEXT NOT NULL,
+    suggested_text TEXT NOT NULL,
+    instruction TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_block_suggestions_note ON note_block_suggestions(project_id, note_id, status);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

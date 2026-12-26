@@ -8974,6 +8974,12 @@ Check("Phase10Rules validates screening stages, decisions and deliverable kinds"
         && Phase10Rules.IsValidDeliverableKind("submission-pack")
         && !Phase10Rules.IsValidDeliverableKind("unknown"));
 
+Check("Phase11Rules validates SRS ratings",
+    Phase11Rules.IsValidRating("again")
+        && Phase11Rules.IsValidRating("good")
+        && Phase11Rules.IsValidRating("4")
+        && !Phase11Rules.IsValidRating("unknown"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

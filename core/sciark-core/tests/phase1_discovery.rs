@@ -553,6 +553,7 @@ fn migration_004_is_additive_backed_up_and_idempotent_on_legacy_database() {
                 "011_plan_items",
                 "012_figure_revisions",
                 "013_screening",
+                "014_practice",
             ]
         );
 

@@ -2729,3 +2729,12 @@ user input.
   `manifest.json` SHA-256 hashes; never overwrites existing folders).
 - **LaTeX lint RPC**: `latex.lint { source, bibKeys? }` runs 10 deterministic syntax/structure checks
   without invoking TeX or external commands.
+
+## Phase 11 — Practice SRS & block-level note edit suggestions (`0.35.0`)
+
+- **Migration `014_practice`**: adds `practice_cards`, `practice_attempts`, and `note_block_suggestions`.
+- **Practice RPCs**: `practice.deck.generate` (deterministic, idempotent, cap 200), `practice.due`
+  (flags `sourceStale` when source evidence is stale), `practice.attempt` (`again|hard|good|easy` or
+  `1..4`, max interval 180 days), and `practice.stats`.
+- **Block-level note RPCs**: `notes.suggestEdit` (records `originalHash` of the target paragraph) and
+  `notes.applyBlockSuggestion` (marks suggestion `stale` and returns `conflict` if the block changed).

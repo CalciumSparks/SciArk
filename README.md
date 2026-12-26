@@ -45,9 +45,9 @@
 | **Meridian 2.0 + Phase 7** | `0.31.0` | 六站分段子标签、`Ctrl+K` 命令面板、跨站引导条、`ai.context.estimate`、三层可审阅记忆（`009_memory`）、澄清回合、7 个内置 Markdown Skill | ✅ 已发布 |
 | **Phase 8** | `0.32.0` | 跨模型对抗审稿（`role`、`paper.adversarialReview`）与检查点工作流（`010_workflow_runs`，5 模板、选项框、单步重跑） | ✅ 已发布 |
 | **Phase 9** | `0.33.0` | 计划日历与 ICS 导出（`011_plan_items`）、只读时间线回放（`trace.replay`）、可复现图表包（`012_figure_revisions`） | ✅ 已发布 |
-| **Phase 10** | `0.34.0` | 文献筛选与 PRISMA SVG/CSV（`013_screening`）、6 类结构化交付物与披露清单、10 项 LaTeX 语法检查 | ✅ 当前版本 |
-| **Phase 11** | `0.35.0` | 复习卡间隔重复 SRS（`014_practice`）与块级笔记编辑建议 | 🚧 开发中 |
-| **Phase 12** | `0.36.0` | Agent Handoff 根级 `SKILL.md` 与 `sciark-mcp` V2 只读资源/工具扩展 | ⏳ 规划中 |
+| **Phase 10** | `0.34.0` | 文献筛选与 PRISMA SVG/CSV（`013_screening`）、6 类结构化交付物与披露清单、10 项 LaTeX 语法检查 | ✅ 已发布 |
+| **Phase 11** | `0.35.0` | 复习卡间隔重复 SRS（`014_practice`）与块级笔记编辑建议 | ✅ 当前版本 |
+| **Phase 12** | `0.36.0` | Agent Handoff 根级 `SKILL.md` 与 `sciark-mcp` V2 只读资源/工具扩展 | 🚧 开发中 |
 | **Phase 13** | `0.37.0` | 多轮对话历史（`015_chat_sessions`）、文献合并、批量 PDF 导入、自定义脱敏词库、打印就绪 HTML | ⏳ 规划中 |
 | **Phase 14** | `0.38.0` | 多引文格式（APA/GB/IEEE/MLA）、批量建议应用、多格式导出（DOCX/MD/HTML/LaTeX）、投稿信与图表评审 | ⏳ 规划中 |
 | **Phase 15** | `0.39.0` | 隐私扫描/审计、数据库健康/备份/恢复、课题迁移包、本地只读令牌分享（`016_shares`） | ⏳ 规划中 |
