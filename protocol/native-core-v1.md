@@ -2746,3 +2746,13 @@ user input.
   `deliverable_list`, `workflow_list`, `memory_list`, `screening_list`, `practice_stats`) and 4
   read-only resources (`sciark://deliverables`, `sciark://plan`, `sciark://timeline`,
   `sciark://memory`). All honor `--read-only` and dispatch solely through `sciark-core`.
+
+## Phase 13 — Chat sessions, paper governance, redaction & print HTML (`0.37.0`)
+
+- **Migration `015_chat_sessions`**: adds `chat_sessions`, `chat_messages`, and `redaction_rules`.
+- **Session RPCs**: `chat.session.create / list / get / append / delete` (opt-in local storage).
+- **Library governance**: `papers.update`, `papers.merge` (rebinds evidence cards and notes, merges tags),
+  `materials.importBatch` (partial failures never block remaining entries).
+- **Redaction & print**: `redaction.get / save` (cap 200 local terms), `drafts.exportPrintHtml`
+  (script-free escaped HTML with `@media print`).
+- **`ai.usage.summary` enrichment**: adds `daily[]`, `recent[]` (≤50), and `avgTokensPerCall`.

@@ -8980,6 +8980,12 @@ Check("Phase11Rules validates SRS ratings",
         && Phase11Rules.IsValidRating("4")
         && !Phase11Rules.IsValidRating("unknown"));
 
+Check("Phase13Rules validates session modes and redaction cap",
+    Phase13Rules.IsValidSessionMode("answer")
+        && Phase13Rules.IsValidSessionMode("explain")
+        && !Phase13Rules.IsValidSessionMode("other")
+        && Phase13Rules.MaxRedactionTerms == 200);
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

@@ -48,6 +48,7 @@ use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CON
 use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
+use crate::phase13;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -780,6 +781,112 @@ impl Core {
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &input.project_id)?;
                 practice::apply_note_suggestion(&conn, input)
+            }
+            "chat.session.create" => {
+                let input: phase13::SessionCreateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid chat.session.create params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::session_create(&conn, input)
+            }
+            "chat.session.list" => {
+                let input: phase13::SessionProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid chat.session.list params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::session_list(&conn, input)
+            }
+            "chat.session.get" => {
+                let input: phase13::SessionIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid chat.session.get params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::session_get(&conn, input)
+            }
+            "chat.session.append" => {
+                let input: phase13::SessionAppendParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid chat.session.append params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::session_append(&conn, input)
+            }
+            "chat.session.delete" => {
+                let input: phase13::SessionIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid chat.session.delete params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::session_delete(&conn, input)
+            }
+            "papers.update" => {
+                let input: phase13::PaperUpdateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.update params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::paper_update(&conn, input)
+            }
+            "papers.merge" => {
+                let input: phase13::PaperMergeParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid papers.merge params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::paper_merge(&conn, input)
+            }
+            "materials.importBatch" => {
+                let input: phase13::BatchImportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid materials.importBatch params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let project_dir = self.project_directory_for(&conn, &input.project_id)?;
+                phase13::import_batch(&conn, &self.paths.data_dir, &project_dir, input)
+            }
+            "redaction.get" => {
+                let conn = self.open_store_with_index()?;
+                phase13::redaction_get(&conn)
+            }
+            "redaction.save" => {
+                let input: phase13::RedactionSaveParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid redaction.save params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase13::redaction_save(&conn, input)
+            }
+            "drafts.exportPrintHtml" => {
+                let input: phase13::PrintHtmlParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid drafts.exportPrintHtml params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase13::export_print_html(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

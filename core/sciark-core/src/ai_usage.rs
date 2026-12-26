@@ -275,15 +275,70 @@ pub fn summarize(
     } else {
         None
     };
+    let mut daily_stmt = conn
+        .prepare(
+            "SELECT substr(created_at, 1, 10) AS day, COUNT(*), COALESCE(SUM(total_tokens),0)
+             FROM ai_usage
+             WHERE (?1 = '' OR project_id = ?1) AND (?2 IS NULL OR created_at >= ?2)
+             GROUP BY day ORDER BY day DESC LIMIT 30",
+        )
+        .map_err(|err| CoreError::storage(format!("cannot summarize AI usage daily: {err}")))?;
+    let daily: Vec<Value> = daily_stmt
+        .query_map(params![project_id, since], |row| {
+            Ok(json!({
+                "date": row.get::<_, String>(0)?,
+                "calls": row.get::<_, i64>(1)?,
+                "totalTokens": row.get::<_, i64>(2)?
+            }))
+        })
+        .map_err(|err| CoreError::storage(format!("cannot summarize AI usage daily: {err}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| CoreError::storage(format!("cannot read AI usage daily: {err}")))?;
+
+    let mut recent_stmt = conn
+        .prepare(
+            "SELECT id, task_id, model_id, prompt_tokens, completion_tokens, total_tokens, elapsed_ms, outcome, created_at
+             FROM ai_usage
+             WHERE (?1 = '' OR project_id = ?1) AND (?2 IS NULL OR created_at >= ?2)
+             ORDER BY created_at DESC LIMIT 50",
+        )
+        .map_err(|err| CoreError::storage(format!("cannot read recent AI usage: {err}")))?;
+    let recent: Vec<Value> = recent_stmt
+        .query_map(params![project_id, since], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "taskId": row.get::<_, String>(1)?,
+                "modelId": row.get::<_, String>(2)?,
+                "promptTokens": row.get::<_, i64>(3)?,
+                "completionTokens": row.get::<_, i64>(4)?,
+                "totalTokens": row.get::<_, i64>(5)?,
+                "elapsedMs": row.get::<_, i64>(6)?,
+                "outcome": row.get::<_, String>(7)?,
+                "createdAt": row.get::<_, String>(8)?
+            }))
+        })
+        .map_err(|err| CoreError::storage(format!("cannot read recent AI usage: {err}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| CoreError::storage(format!("cannot map recent AI usage: {err}")))?;
+
+    let avg_tokens_per_call = if calls == 0 {
+        0.0
+    } else {
+        ((total_tokens as f64) / (calls as f64) * 10.0).round() / 10.0
+    };
+
     Ok(json!({
         "schema": USAGE_SCHEMA,
         "calls": calls,
         "promptTokens": prompt_tokens,
         "completionTokens": completion_tokens,
         "totalTokens": total_tokens,
+        "avgTokensPerCall": avg_tokens_per_call,
         "elapsedMs": elapsed_ms,
         "byTask": by_task,
         "byModel": by_model,
+        "daily": daily,
+        "recent": recent,
         "budget": {
             "dailyTokenLimit": limit,
             "windowStart": effective_since,

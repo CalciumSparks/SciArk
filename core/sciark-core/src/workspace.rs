@@ -485,6 +485,33 @@ CREATE TABLE IF NOT EXISTS note_block_suggestions (
 CREATE INDEX IF NOT EXISTS idx_note_block_suggestions_note ON note_block_suggestions(project_id, note_id, status);
 ",
     ),
+    (
+        "015_chat_sessions",
+        "CREATE TABLE IF NOT EXISTS chat_sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'answer',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_project ON chat_sessions(project_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    citations_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at ASC);
+CREATE TABLE IF NOT EXISTS redaction_rules (
+    term TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.
