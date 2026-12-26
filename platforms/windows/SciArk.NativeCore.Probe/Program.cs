@@ -8986,6 +8986,15 @@ Check("Phase13Rules validates session modes and redaction cap",
         && !Phase13Rules.IsValidSessionMode("other")
         && Phase13Rules.MaxRedactionTerms == 200);
 
+Check("Phase14Rules validates citation styles, export formats and letter kinds",
+    Phase14Rules.IsValidCitationStyle("gb-t-7714")
+        && Phase14Rules.IsValidCitationStyle("ieee")
+        && !Phase14Rules.IsValidCitationStyle("unknown")
+        && Phase14Rules.IsValidExportFormat("docx")
+        && !Phase14Rules.IsValidExportFormat("exe")
+        && Phase14Rules.IsValidLetterKind("cover")
+        && !Phase14Rules.IsValidLetterKind("other"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

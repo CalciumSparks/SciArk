@@ -1,8 +1,8 @@
-SciArk 0.37.0 — Phase 13 多轮对话历史、文献合并、批量导入与隐私词库
+SciArk 0.38.0 — Phase 14 多引文格式、批量建议、多格式导出与投稿信/图表审稿
 
-- 版本统一 0.37.0（core / Windows / Android，Android versionCode 26）。native-core contract 保持 1，新增迁移 `015_chat_sessions`。
-- **本地对话会话**：新增 `chat.session.create / list / get / append / delete`（仅用户显式保存）。
-- **文献库治理与批量导入**：新增 `papers.update`、`papers.merge`（重绑证据卡与笔记引用、合并标签）与 `materials.importBatch`（单条失败不阻断其余）。
-- **脱敏词库与打印导出**：新增 `redaction.get / save`（上限 200 词，仅本地保存）、`drafts.exportPrintHtml`（无脚本、已转义、`@media print`）。
-- **用量明细增强**：`ai.usage.summary` 向后兼容地追加 `daily[]`、`recent[]`（≤50）与 `avgTokensPerCall`。
+- 版本统一 0.38.0（core / Windows / Android，Android versionCode 27）。native-core contract 保持 1。
+- **多引文格式**：新增 `reference.styles` 与 `reference.render`（`numeric-brackets`、`author-date-apa`、`gb-t-7714`、`ieee`、`mla-9`），缺失字段诚实上报 `missing[]`。
+- **跨章节建议与原子批量应用**：新增 `editor.suggestScope` 与 `editor.batchApply`（任一锚点过期即整体回滚返回 `conflict`）。
+- **多格式导出与投稿信骨架**：新增 `drafts.export`（`markdown` / `html` / `latex` / `docx` OOXML XML，附 SHA-256）、`letter.draft`（`cover` / `rebuttal`，仅占位待作者确认）。
+- **图表库评估**：新增 `figure.library` 与 `figure.evaluate`（只读核查来源数据、证据关联与未关闭修订项）。
 - 未配置签名时产物保持未签名。

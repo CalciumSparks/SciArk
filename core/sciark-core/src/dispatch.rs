@@ -49,6 +49,7 @@ use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::phase13;
+use crate::phase14;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -887,6 +888,75 @@ impl Core {
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &input.project_id)?;
                 phase13::export_print_html(&conn, input)
+            }
+            "reference.styles" => Ok(phase14::list_styles()),
+            "reference.render" => {
+                let input: phase14::RenderRefsParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid reference.render params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase14::render_references(&conn, input)
+            }
+            "editor.suggestScope" => {
+                let input: phase14::SuggestScopeParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid editor.suggestScope params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase14::suggest_scope(&conn, input)
+            }
+            "editor.batchApply" => {
+                let input: phase14::BatchApplyParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid editor.batchApply params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase14::batch_apply(&conn, input)
+            }
+            "drafts.export" => {
+                let input: phase14::ExportDraftParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid drafts.export params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let ws_dir = self.project_directory_for(&conn, &input.project_id)?;
+                phase14::export_draft(&conn, &ws_dir, input)
+            }
+            "letter.draft" => {
+                let input: phase14::LetterParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid letter.draft params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase14::letter_draft(&conn, input)
+            }
+            "figure.library" => {
+                let input: phase14::FigureLibraryParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid figure.library params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase14::figure_library(&conn, input)
+            }
+            "figure.evaluate" => {
+                let input: phase14::FigureEvalParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid figure.evaluate params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase14::figure_evaluate(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

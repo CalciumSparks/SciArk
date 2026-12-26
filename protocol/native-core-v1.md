@@ -2756,3 +2756,14 @@ user input.
 - **Redaction & print**: `redaction.get / save` (cap 200 local terms), `drafts.exportPrintHtml`
   (script-free escaped HTML with `@media print`).
 - **`ai.usage.summary` enrichment**: adds `daily[]`, `recent[]` (≤50), and `avgTokensPerCall`.
+
+## Phase 14 — Multi-style references, batch apply, export & letters (`0.38.0`)
+
+- **References**: `reference.styles` and `reference.render` (`numeric-brackets`, `author-date-apa`,
+  `gb-t-7714`, `ieee`, `mla-9`) with explicit `missing[]` field reporting.
+- **Cross-section editing**: `editor.suggestScope` (deterministic style/length hints) and
+  `editor.batchApply` (all-or-nothing anchor hash validation; returns `conflict` if any item is stale).
+- **Exports & letters**: `drafts.export` (`markdown`, `html`, `latex`, `docx` minimal OOXML XML) to
+  `<workspaceDir>/exports/` with SHA-256; `letter.draft` (`cover`, `rebuttal`) skeleton requiring
+  explicit author confirmation.
+- **Figures**: `figure.library` and `figure.evaluate` (read-only provenance/evidence/revision checks).
