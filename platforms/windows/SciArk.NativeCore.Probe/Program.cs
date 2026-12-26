@@ -9000,6 +9000,11 @@ Check("Phase15Rules validates local read-only share scopes",
         && Phase15Rules.IsValidShareScope("review")
         && !Phase15Rules.IsValidShareScope("credentials"));
 
+Check("Phase16Rules confirms all four Meridian V2 UI hub slots are registered",
+    Phase16Rules.HasCompleteV2HubSlots()
+        && CommandPaletteRules.Filter("prisma").Any(item => item.SubTab == "screening")
+        && CommandPaletteRules.Filter("备份").Any(item => item.SubTab == "deliverables"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

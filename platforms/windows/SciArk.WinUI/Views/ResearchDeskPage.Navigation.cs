@@ -122,6 +122,7 @@ public sealed partial class ResearchDeskPage
                 SetVis(DeskEvidenceSummaryCard, showAll || active == "overview");
                 SetVis(DeskProfileCard, showAll || active == "profile");
                 SetVis(DeskWorkspaceCard, showAll || active == "profile");
+                SetVis(DeskPlanHubCard, showAll || active == "plan");
                 break;
 
             case "discover":
@@ -129,6 +130,7 @@ public sealed partial class ResearchDeskPage
                 SetVis(DiscoverSearchInputGrid, showAll || active == "search");
                 SetVis(DiscoverCampusBlock, showAll || active == "campus");
                 SetVis(DiscoverLibraryCard, showAll || active == "library");
+                SetVis(DiscoverScreeningHubCard, showAll || active == "screening");
                 break;
 
             case "read":
@@ -161,6 +163,7 @@ public sealed partial class ResearchDeskPage
                 SetVis(WriteReferenceCard, showAll || active == "bilingual");
                 SetVis(WriteClaimsCard, showAll || active == "history");
                 SetVis(WriteHistoryCard, showAll || active == "history");
+                SetVis(WritePublishHubCard, showAll || active == "publish");
                 break;
 
             case "review":
@@ -172,6 +175,7 @@ public sealed partial class ResearchDeskPage
                 SetVis(ReviewFiguresCard, showAll || active == "figures");
                 SetVis(ReviewPreflightCard, showAll || active == "figures");
                 SetVis(ReviewReportsCard, showAll || active == "reports");
+                SetVis(ReviewDeliverablesHubCard, showAll || active == "deliverables");
                 break;
         }
     }

@@ -2780,3 +2780,11 @@ user input.
   (creates a new project), and `project.relocate`.
 - **Local-only shares**: `share.create`, `share.list`, `share.revoke`, `share.read` (enforces
   expiry, revocation, scope isolation, and logs every read).
+
+## Phase 16 — V2 UI hub wiring & offline sandbox demo (`0.40.0`)
+
+- **`sandbox.seedDemo { title? }`**: creates a self-contained offline project explicitly marked
+  `isDemo: true` with 6 sample papers, 1 evidence card, 1 draft, 2 SRS practice cards, and 2 plan
+  items so users can explore the six-station workflow without any network or model key.
+- Windows `ResearchDeskPage` exposes four new focused sub-tabs wired directly to core RPCs:
+  `desk:plan`, `discover:screening`, `write:publish`, and `review:deliverables`.

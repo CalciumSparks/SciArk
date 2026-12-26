@@ -51,6 +51,7 @@ use crate::paths::{display_path, CorePaths};
 use crate::phase13;
 use crate::phase14;
 use crate::phase15;
+use crate::phase16;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -1055,6 +1056,17 @@ impl Core {
                     })?;
                 let conn = self.open_store_with_index()?;
                 phase15::share_read(&conn, input)
+            }
+            "sandbox.seedDemo" => {
+                let input: phase16::SeedDemoParams = if params.is_null() {
+                    phase16::SeedDemoParams::default()
+                } else {
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid sandbox.seedDemo params: {err}"))
+                    })?
+                };
+                let conn = self.open_store_with_index()?;
+                phase16::seed_demo(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

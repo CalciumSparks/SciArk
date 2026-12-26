@@ -441,6 +441,27 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Phase 16 (0.40.0): Plan, SRS Practice & Offline Sandbox Demo -->
+                            <Border x:Name="DeskPlanHubCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="研究计划、复习卡与离线示范课题" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="管理本地里程碑与到期任务（支持导出 RFC 5545 ICS 日历），从术语/证据/断言生成 SRS 复习卡；新用户可一键生成纯离线合成示范课题。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="DeskPlanTitleBox" Style="{StaticResource FieldTextBoxStyle}" Width="300"
+                                                 PlaceholderText="输入计划或里程碑标题…" MaxLength="200" />
+                                        <Button Content="新增计划" Click="OnAddQuickPlanClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button Content="刷新计划/复习" Click="OnLoadPlanAndPracticeClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Content="生成复习卡" Click="OnGeneratePracticeDeckClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Content="导出 ICS" Click="OnExportPlanIcsClick" Style="{StaticResource GhostButtonStyle}" />
+                                        <Button Content="创建离线示范课题" Click="OnSeedSandboxDemoClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DeskPlanStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="DeskPlanOutputText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MaxHeight="220" FontFamily="Consolas" Style="{StaticResource FieldTextBoxStyle}" />
+                                </StackPanel>
+                            </Border>
+
                             <Grid x:Name="DeskMetricsGrid" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -613,6 +634,24 @@
                                                    Text="共 0 篇" />
                                     </Grid>
                                     <StackPanel x:Name="DiscoverLibraryPanel" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 16 (0.40.0): Screening & PRISMA Hub -->
+                            <Border x:Name="DiscoverScreeningHubCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="文献两轮筛选与 PRISMA 统计" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="本地记录题录/全文筛选决定，生成确定性 PRISMA 计数与无脚本、已 XML 转义的 SVG 流程图。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="DiscoverScreenKeyBox" Style="{StaticResource FieldTextBoxStyle}" Width="300"
+                                                 PlaceholderText="输入文献键（DOI 或标题）…" MaxLength="200" />
+                                        <Button Content="快速纳入（初筛）" Click="OnAddScreeningIncludeClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button Content="刷新 PRISMA 统计" Click="OnLoadPrismaClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DiscoverScreeningStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="DiscoverScreeningOutputText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MaxHeight="240" FontFamily="Consolas" Style="{StaticResource FieldTextBoxStyle}" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1087,6 +1126,31 @@
                                     <StackPanel x:Name="WriteHistoryPanel" Spacing="6" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- Phase 16 (0.40.0): LaTeX Lint & Multi-Style Reference Hub -->
+                            <Border x:Name="WritePublishHubCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="排版语法检查与多格式参考文献渲染" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="运行 10 项确定性 LaTeX 检查（无外部 TeX 进程依赖），并按 APA 7 / GB/T 7714 / IEEE / MLA 9 / 顺序编码渲染参考文献。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="WriteLatexSourceBox" AcceptsReturn="True" TextWrapping="Wrap" Height="100"
+                                             PlaceholderText="粘贴 LaTeX 片段，例如 \section{Intro} \cite{missing}" Style="{StaticResource FieldTextBoxStyle}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="运行 10 项 LaTeX 检查" Click="OnRunLatexLintClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <ComboBox x:Name="WriteRefStyleCombo" SelectedIndex="2" Width="180">
+                                            <ComboBoxItem Content="顺序编码 [1]" Tag="numeric-brackets" />
+                                            <ComboBoxItem Content="APA 7" Tag="author-date-apa" />
+                                            <ComboBoxItem Content="GB/T 7714" Tag="gb-t-7714" />
+                                            <ComboBoxItem Content="IEEE" Tag="ieee" />
+                                            <ComboBoxItem Content="MLA 9" Tag="mla-9" />
+                                        </ComboBox>
+                                        <Button Content="渲染参考文献" Click="OnRenderReferencesClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="WritePublishStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="WritePublishOutputText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MaxHeight="240" FontFamily="Consolas" Style="{StaticResource FieldTextBoxStyle}" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- REVIEW -->
@@ -1214,6 +1278,32 @@
                                                Foreground="{StaticResource EmberBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
                                     <TextBlock Text="已保存的报告" Style="{StaticResource FormLabelTextStyle}" />
                                     <StackPanel x:Name="ReviewReportsPanel" Spacing="8" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Phase 16 (0.40.0): Deliverables, Privacy Audit, DB Backup & Local Share Hub -->
+                            <Border x:Name="ReviewDeliverablesHubCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="交付物包、隐私审计、备份与本地只读分享" Style="{StaticResource SectionTitleTextStyle}" />
+                                    <TextBlock Text="构建 6 类交付物预览（含 AI 参与/数据真实性声明待作者确认清单）；执行本地隐私审计、VACUUM INTO 备份或生成 24 小时有效的纯本地只读分享令牌。"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ComboBox x:Name="ReviewDeliverableCombo" SelectedIndex="5" Width="180">
+                                            <ComboBoxItem Content="研究报告" Tag="research-report" />
+                                            <ComboBoxItem Content="政策简报" Tag="policy-brief" />
+                                            <ComboBoxItem Content="系统综述包" Tag="systematic-review" />
+                                            <ComboBoxItem Content="审稿回复信" Tag="response-letter" />
+                                            <ComboBoxItem Content="证据表" Tag="evidence-table" />
+                                            <ComboBoxItem Content="论文投稿包" Tag="submission-pack" />
+                                        </ComboBox>
+                                        <Button Content="构建预览" Click="OnBuildDeliverableClick" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button Content="隐私与健康审计" Click="OnRunPrivacyAuditClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Content="立即备份数据库" Click="OnRunDbBackupClick" Style="{StaticResource SecondaryButtonStyle}" />
+                                        <Button Content="创建只读分享令牌" Click="OnCreateLocalShareClick" Style="{StaticResource GhostButtonStyle}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReviewDeliverableStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBox x:Name="ReviewDeliverableOutputText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                             MaxHeight="240" FontFamily="Consolas" Style="{StaticResource FieldTextBoxStyle}" />
                                 </StackPanel>
                             </Border>
 

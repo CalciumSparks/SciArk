@@ -35,12 +35,14 @@ public static class WorkspaceNavigationRules
             [
                 new("overview", "概览与任务", "研究路线、一句话任务入口、关键读数与下一步"),
                 new("profile", "课题档案与目录", "编辑研究问题、阶段与本机项目文件夹"),
+                new("plan", "计划与复习", "里程碑待办、ICS 导出、SRS 复习卡与离线示范课题"),
             ],
             ["discover"] =
             [
                 new("search", "聚合检索", "免费学术来源聚合与 AI 智能检索"),
                 new("campus", "校园数据库", "选择学校、WebVPN/CARSI 登录与校园检索"),
                 new("library", "课题文献库", "已收入当前课题的文献记录与全文状态"),
+                new("screening", "筛选与 PRISMA", "两轮纳入/排除决定、PRISMA 统计与 SVG/CSV 导出"),
             ],
             ["read"] =
             [
@@ -62,6 +64,7 @@ public static class WorkspaceNavigationRules
                 new("quality", "诊断与蓝图", "写作诊断、长文蓝图与章节审计"),
                 new("bilingual", "双语与引文", "段落译文对照与参考文献线索核查"),
                 new("history", "断言与修订", "文稿断言连接与不可变修订时间线"),
+                new("publish", "排版与导出", "10 项 LaTeX 语法检查、5 种引文格式与多格式导出"),
             ],
             ["review"] =
             [
@@ -69,6 +72,7 @@ public static class WorkspaceNavigationRules
                 new("integrity", "统计与完整性", "统计一致性重算与完整性清单"),
                 new("figures", "图表与预检", "图表溯源、配色对比度与 PDF 预检"),
                 new("reports", "历史报告", "导出并回看复核报告（JSON/HTML/Markdown）"),
+                new("deliverables", "交付物与运维", "6 类交付物包、隐私扫描、数据库备份与只读分享"),
             ],
         };
 
@@ -159,6 +163,10 @@ public static class CommandPaletteRules
             new("sub.review.integrity", "复核 · 统计与完整性", "统计一致性检查与完整性清单", "子视图", "", "navigate", "review", "integrity", "integrity statcheck grim 统计 完整性"),
             new("sub.review.figures", "复核 · 图表与预检", "图表溯源、配色对比度与 PDF 预检", "子视图", "", "navigate", "review", "figures", "figure preflight pdf color 图表 配色 预检"),
             new("sub.review.reports", "复核 · 历史报告", "导出 JSON/HTML/Markdown 并回看历史", "子视图", "", "navigate", "review", "reports", "report export html markdown 报告 导出 历史"),
+            new("sub.desk.plan", "案头 · 计划与复习", "里程碑待办、ICS 导出、SRS 复习卡与示范课题", "子视图", "", "navigate", "desk", "plan", "plan calendar ics srs practice demo 计划 日历 复习 示范"),
+            new("sub.discover.screening", "发现 · 筛选与 PRISMA", "两轮文献筛选、PRISMA 统计与 SVG/CSV", "子视图", "", "navigate", "discover", "screening", "screening prisma include exclude 筛选 纳入 排除"),
+            new("sub.write.publish", "成稿 · 排版与导出", "LaTeX 10 项检查、引文样式与多格式导出", "子视图", "", "navigate", "write", "publish", "latex lint export docx style 排版 导出 引文 格式"),
+            new("sub.review.deliverables", "复核 · 交付物与运维", "交付物包、隐私扫描、数据库健康备份与只读分享", "子视图", "", "navigate", "review", "deliverables", "deliverable privacy backup health share 交付物 隐私 备份 健康 分享"),
 
             // Tools & interactive onboarding
             new("tool.models", "模型与隐私", "配置 TokenDance / BYOK / 本地 CLI / ONNX 与预算", "工具", "Ctrl+Shift+M", "action", "models", null, "models privacy byok cli tokendance key budget 模型 隐私 密钥 预算"),
