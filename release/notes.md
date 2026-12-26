@@ -1,12 +1,8 @@
-SciArk 0.32.0 — Phase 8 跨模型对抗审稿与本地工作流检查点
+SciArk 0.33.0 — Phase 9 计划日历、可回放时间线与可复现图表包
 
-- 版本统一 0.32.0（core / Windows / Android，Android versionCode 21）。native-core contract 保持 1，新增迁移 `010_workflow_runs`。
-- **Phase 8.1 跨模型对抗审稿**：
-  · `models.profiles.*` 新增可选非机密字段 `role`（`executor` / `reviewer`，默认 `executor`）；禁止将 `local-cli` 设为 `reviewer`。
-  · 新增 AI 任务 `paper.adversarialReview` 与 `ai.verify` 校验：要求中立 JSON（`summary`、`verdict: pass|revise|major`、`findings<=12`），校验 `sectionKey` 存在、`quote` 为原段连续子串，并拒绝「造假/伪造/篡改/抄袭/学术不端/欺诈」等指控性结论词。
-  · 双端新增 `AdversarialReviewRules` / `Phase8Rules` 独立性检查：拒绝执行者与评审者使用同一 transport + baseUrl + model。
-- **Phase 8.2 本地工作流检查点与单步重跑**：
-  · 迁移 `010_workflow_runs` 与 5 个内置确定性模板（`review-draft`、`evidence-table`、`figure-plan`、`response-letter`、`submission-pack`）。
-  · 新增 RPC：`workflow.templates / create / list / get / updateCheckpoint / rerunStep / cancel / stepArtifact`；支持检查点暂停、选项框锁定、按步覆盖模型 `profileId`、要求核对卡与单步重跑保留历史产物版本。
-- 延续 `0.31.0` Meridian 2.0 信息架构、交互式引导、上下文估算、三层记忆、澄清回合、本地 Skill 库与 CI/CD 优化。
+- 版本统一 0.33.0（core / Windows / Android，Android versionCode 22）。native-core contract 保持 1，新增迁移 `011_plan_items` 与 `012_figure_revisions`。
+- **Phase 9.1 研究计划与日历**：新增 `plan.list / create / update / complete / delete / upcoming / exportIcs`；`upcoming` 自动聚合待确认断言、过期证据与待审建议；`exportIcs` 输出本地 RFC 5545 VCALENDAR 文本，不联网。
+- **Phase 9.2 统一过程回放与导出**：新增只读 `trace.replay`（按修订号升序返回文稿快照，无写副作用）与 `trace.export`（JSON / Markdown）。
+- **Phase 9.3 可复现图表包**：新增 `figure_revisions` 与 `figure_pack_meta` 表，新增 `figure.revision.add / list / resolve` 与 `figure.exportPack`（返回含 SHA-256 的 JSON 包，`executable: false`，脚本仅存储绝不执行）。
+- `scripts/release-phase.ps1` 新增 `-UseSsh443` 参数，支持在 22 端口受限网络下走官方 `ssh.github.com:443` 推送发布。
 - 未配置签名时产物保持未签名。

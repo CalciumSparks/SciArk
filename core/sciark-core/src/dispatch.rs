@@ -47,6 +47,7 @@ use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CON
 use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
+use crate::plan;
 use crate::reference;
 use crate::references;
 use crate::researchmap;
@@ -61,6 +62,7 @@ use crate::storage::attach_storage_data;
 use crate::store::Store;
 use crate::synthesis;
 use crate::templates;
+use crate::trace_v2;
 use crate::update;
 use crate::vcs;
 use crate::versions::{self, ListVersionsParams, RestoreParams, SnapshotParams};
@@ -519,6 +521,125 @@ impl Core {
                 require_project(self, &conn, &input.project_id)?;
                 let result = figure::delete(&conn, input)?;
                 to_value(&result, "figure deletion")
+            }
+            "figure.revision.add" => {
+                let input: figure::RevisionAddParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid figure.revision.add params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                figure::revision_add(&conn, input)
+            }
+            "figure.revision.list" => {
+                let input: figure::RevisionListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid figure.revision.list params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                figure::revision_list(&conn, input)
+            }
+            "figure.revision.resolve" => {
+                let input: figure::RevisionResolveParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid figure.revision.resolve params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                figure::revision_resolve(&conn, input)
+            }
+            "figure.exportPack" => {
+                let input: figure::ExportPackParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid figure.exportPack params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                figure::export_pack(&conn, input)
+            }
+            "plan.list" => {
+                let input: plan::ListParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid plan.list params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::list(&conn, input)
+            }
+            "plan.create" => {
+                let input: plan::CreateParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid plan.create params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::create(&conn, input)
+            }
+            "plan.update" => {
+                let input: plan::UpdateParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid plan.update params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::update(&conn, input)
+            }
+            "plan.complete" => {
+                let input: plan::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid plan.complete params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::complete(&conn, input)
+            }
+            "plan.delete" => {
+                let input: plan::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid plan.delete params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::delete(&conn, input)
+            }
+            "plan.upcoming" => {
+                let input: plan::UpcomingParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid plan.upcoming params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::upcoming(&conn, input)
+            }
+            "plan.exportIcs" => {
+                let input: plan::ProjectParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid plan.exportIcs params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                plan::export_ics(&conn, input)
+            }
+            "trace.replay" => {
+                let input: trace_v2::ReplayParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid trace.replay params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                trace_v2::replay(&conn, input)
+            }
+            "trace.export" => {
+                let input: trace_v2::ExportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid trace.export params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                trace_v2::export(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

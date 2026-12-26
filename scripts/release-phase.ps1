@@ -2,7 +2,8 @@
 # creates an annotated v<version> tag, and pushes the current branch + tag to origin.
 param(
     [switch]$DryRun,
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    [switch]$UseSsh443
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,10 +68,16 @@ if (-not $existingTag) {
     Write-Host "Tag $tag already exists locally."
 }
 
-git push origin $branch
-if ($LASTEXITCODE -ne 0) { throw "Failed to push branch $branch" }
-
-git push origin $tag
-if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tag" }
+if ($UseSsh443) {
+    $sshCmd = 'ssh -p 443 -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new'
+    $remoteUrl = 'ssh://git@ssh.github.com:443/CalciumSparks/SciArk.git'
+    git -c "core.sshCommand=$sshCmd" push $remoteUrl $branch $tag
+    if ($LASTEXITCODE -ne 0) { throw "Failed to push $branch and $tag via SSH:443" }
+} else {
+    git push origin $branch
+    if ($LASTEXITCODE -ne 0) { throw "Failed to push branch $branch (try -UseSsh443 if port 22 is blocked)" }
+    git push origin $tag
+    if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tag (try -UseSsh443 if port 22 is blocked)" }
+}
 
 Write-Host "Pushed $branch and $tag. GitHub Actions CI/CD will build and publish Release $tag."

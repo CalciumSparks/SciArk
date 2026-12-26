@@ -550,6 +550,8 @@ fn migration_004_is_additive_backed_up_and_idempotent_on_legacy_database() {
                 "008_review_reports",
                 "009_memory",
                 "010_workflow_runs",
+                "011_plan_items",
+                "012_figure_revisions",
             ]
         );
 

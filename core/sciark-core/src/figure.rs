@@ -767,6 +767,208 @@ pub fn delete(conn: &Connection, params: IdParams) -> Result<FigureDeleteResult,
     Ok(FigureDeleteResult { deleted: true })
 }
 
+// ---------------------------------------------------------------------------
+// Phase 9.3: reproducible figure pack metadata and revision items
+// (migration `012_figure_revisions`; scripts are stored only, never executed)
+// ---------------------------------------------------------------------------
+use chrono::Utc;
+use serde_json::json;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RevisionAddParams {
+    pub project_id: String,
+    pub figure_id: String,
+    pub item: String,
+    #[serde(default)]
+    pub anchor: Option<String>,
+    #[serde(default)]
+    pub script: Option<String>,
+    #[serde(default)]
+    pub environment: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RevisionListParams {
+    pub project_id: String,
+    pub figure_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RevisionResolveParams {
+    pub project_id: String,
+    pub figure_id: String,
+    pub revision_id: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportPackParams {
+    pub project_id: String,
+    pub figure_id: String,
+}
+
+pub fn revision_add(conn: &Connection, input: RevisionAddParams) -> Result<Value, CoreError> {
+    let project_id = input.project_id.trim();
+    let figure_id = input.figure_id.trim();
+    let fig = load_figure(conn, project_id, figure_id)?
+        .ok_or_else(|| CoreError::not_found("figure not found in this project"))?;
+    let item = validate_text("item", Some(&input.item), "", 1000)?;
+    if item.is_empty() {
+        return Err(CoreError::invalid_params("item is required"));
+    }
+    let anchor = validate_text("anchor", input.anchor.as_deref(), "", 300)?;
+    let now = Utc::now().to_rfc3339();
+
+    if input.script.is_some() || input.environment.is_some() {
+        let script = validate_text("script", input.script.as_deref(), "", 20_000)?;
+        let env = validate_text("environment", input.environment.as_deref(), "", 2_000)?;
+        conn.execute(
+            "INSERT INTO figure_pack_meta (figure_id, project_id, script, environment, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(figure_id) DO UPDATE SET script=excluded.script, environment=excluded.environment, updated_at=excluded.updated_at",
+            params![fig.id, project_id, script, env, now],
+        )
+        .map_err(|err| CoreError::storage(format!("cannot save figure pack meta: {err}")))?;
+    }
+
+    let max_ver: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM figure_revisions WHERE project_id=?1 AND figure_id=?2",
+            params![project_id, figure_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    let version = max_ver + 1;
+    let rev_id = format!("frv-{}", uuid::Uuid::new_v4().simple());
+    conn.execute(
+        "INSERT INTO figure_revisions (id, project_id, figure_id, version, item, anchor, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, ?7)",
+        params![rev_id, project_id, figure_id, version, item, anchor, now],
+    )
+    .map_err(|err| CoreError::storage(format!("cannot insert figure revision: {err}")))?;
+
+    Ok(json!({
+        "revision": {
+            "id": rev_id,
+            "projectId": project_id,
+            "figureId": figure_id,
+            "version": version,
+            "item": item,
+            "anchor": anchor,
+            "status": "open",
+            "createdAt": now,
+            "updatedAt": now,
+        }
+    }))
+}
+
+pub fn revision_list(conn: &Connection, input: RevisionListParams) -> Result<Value, CoreError> {
+    let project_id = input.project_id.trim();
+    let figure_id = input.figure_id.trim();
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, figure_id, version, item, anchor, status, created_at, updated_at
+             FROM figure_revisions WHERE project_id=?1 AND figure_id=?2
+             ORDER BY version DESC, id DESC",
+        )
+        .map_err(|err| CoreError::storage(format!("cannot list figure revisions: {err}")))?;
+    let revisions: Vec<Value> = stmt
+        .query_map(params![project_id, figure_id], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "projectId": row.get::<_, String>(1)?,
+                "figureId": row.get::<_, String>(2)?,
+                "version": row.get::<_, i64>(3)?,
+                "item": row.get::<_, String>(4)?,
+                "anchor": row.get::<_, String>(5)?,
+                "status": row.get::<_, String>(6)?,
+                "createdAt": row.get::<_, String>(7)?,
+                "updatedAt": row.get::<_, String>(8)?,
+            }))
+        })
+        .map_err(|err| CoreError::storage(format!("cannot query figure revisions: {err}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| CoreError::storage(format!("cannot decode figure revision: {err}")))?;
+    Ok(json!({ "revisions": revisions, "count": revisions.len() }))
+}
+
+pub fn revision_resolve(
+    conn: &Connection,
+    input: RevisionResolveParams,
+) -> Result<Value, CoreError> {
+    let status = input.status.trim().to_ascii_lowercase();
+    if !matches!(status.as_str(), "open" | "done" | "dismissed") {
+        return Err(CoreError::invalid_params(
+            "status must be open, done or dismissed",
+        ));
+    }
+    let now = Utc::now().to_rfc3339();
+    let changed = conn
+        .execute(
+            "UPDATE figure_revisions SET status=?1, updated_at=?2 WHERE project_id=?3 AND figure_id=?4 AND id=?5",
+            params![
+                status,
+                now,
+                input.project_id.trim(),
+                input.figure_id.trim(),
+                input.revision_id.trim()
+            ],
+        )
+        .map_err(|err| CoreError::storage(format!("cannot resolve figure revision: {err}")))?;
+    if changed == 0 {
+        return Err(CoreError::not_found("figure revision not found"));
+    }
+    Ok(json!({ "updated": true, "id": input.revision_id.trim(), "status": status }))
+}
+
+pub fn export_pack(conn: &Connection, input: ExportPackParams) -> Result<Value, CoreError> {
+    use sha2::{Digest, Sha256};
+    let project_id = input.project_id.trim();
+    let figure_id = input.figure_id.trim();
+    let fig = load_figure(conn, project_id, figure_id)?
+        .ok_or_else(|| CoreError::not_found("figure not found in this project"))?;
+    let (script, environment): (String, String) = conn
+        .query_row(
+            "SELECT script, environment FROM figure_pack_meta WHERE project_id=?1 AND figure_id=?2",
+            params![project_id, figure_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap_or_default();
+    let revs = revision_list(
+        conn,
+        RevisionListParams {
+            project_id: project_id.to_string(),
+            figure_id: figure_id.to_string(),
+        },
+    )?;
+    let pack = json!({
+        "schema": "sciark-figure-pack@1",
+        "executable": false,
+        "figure": fig,
+        "script": script,
+        "environment": environment,
+        "revisions": revs["revisions"],
+    });
+    let canonical = serde_json::to_string(&pack).unwrap_or_default();
+    let mut hasher = Sha256::new();
+    hasher.update(canonical.as_bytes());
+    let sha256: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok(json!({
+        "schema": "sciark-figure-pack@1",
+        "sha256": sha256,
+        "bytes": canonical.len(),
+        "pack": pack,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

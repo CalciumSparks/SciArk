@@ -378,6 +378,46 @@ CREATE INDEX IF NOT EXISTS idx_memory_links_project_from ON memory_links(project
 CREATE INDEX IF NOT EXISTS idx_checkpoint_workflow_runs_project_updated ON checkpoint_workflow_runs(project_id, updated_at DESC, id DESC);
 ",
     ),
+    (
+        "011_plan_items",
+        "CREATE TABLE IF NOT EXISTS plan_items (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    due_at TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    linked_target TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_items_project_status_due ON plan_items(project_id, status, due_at);
+",
+    ),
+    (
+        "012_figure_revisions",
+        "CREATE TABLE IF NOT EXISTS figure_revisions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    figure_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    item TEXT NOT NULL,
+    anchor TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_figure_revisions_project_fig ON figure_revisions(project_id, figure_id, version DESC);
+CREATE TABLE IF NOT EXISTS figure_pack_meta (
+    figure_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    script TEXT NOT NULL DEFAULT '',
+    environment TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

@@ -2703,3 +2703,16 @@ user input.
   `workflow.rerunStep` (increments `attempt`, preserves artifact history), `workflow.cancel`, and
   `workflow.stepArtifact`. 5 built-in templates: `review-draft`, `evidence-table`, `figure-plan`,
   `response-letter`, `submission-pack`.
+
+## Phase 9 — Plan calendar, trace replay & reproducible figure pack (`0.33.0`)
+
+- **Migration `011_plan_items`**: adds `plan_items` table.
+- **Plan RPCs**: `plan.list`, `plan.create`, `plan.update`, `plan.complete`, `plan.delete`,
+  `plan.upcoming` (merges real pending claims/stale evidence/pending suggestions), and
+  `plan.exportIcs` (local RFC 5545 VCALENDAR text).
+- **Trace RPCs**: `trace.replay { projectId, draftId, revisionId? }` (read-only ordered revision
+  snapshots) and `trace.export { projectId, format?: "json" | "markdown" }`.
+- **Migration `012_figure_revisions`**: adds `figure_revisions` and `figure_pack_meta` tables.
+- **Figure pack RPCs**: `figure.revision.add`, `figure.revision.list`, `figure.revision.resolve`,
+  and `figure.exportPack` (returns deterministic JSON pack + SHA-256; scripts are stored only,
+  never executed).
