@@ -15,8 +15,8 @@ android {
         applicationId = "com.sciark.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.42.0"
+        versionCode = 32
+        versionName = "0.43.0"
         // 0.29 Phase 6：真机/模拟器仪器化验收入口。
         // 运行：./gradlew connectedDebugAndroidTest（需要已连接的设备/模拟器与 androidTest 依赖）。
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

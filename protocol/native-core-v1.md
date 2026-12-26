@@ -2807,3 +2807,11 @@ user input.
   BFS traversal and project-scoped claim ratio meter).
 - **Rerank RPCs**: `rerank.status` (honestly reports `pending-pin` for `bge-reranker-v2-m3`) and
   `rerank.score` (deterministic lexical fallback).
+
+## Phase 19 — CSL 1.0, Zotero/NoteExpress migration, Typst, DOCX & Obsidian (`0.43.0`)
+
+- **CSL 1.0 RPCs**: `csl.styles`, `csl.validate` (rejects `<script>`/`<!ENTITY>`/`<!DOCTYPE>`), and
+  `csl.render` (6 built-in styles including `gb-t-7714-2015-numeric` and `gb-t-7714-2015-author-date`).
+- **Migration RPCs**: `migrate.zotero` (read-only CSL-JSON import, idempotent) and `migrate.noteexpress`.
+- **Export & mirror RPCs**: `drafts.exportTypst`, `drafts.exportDocx` (pure-Rust standard ZIP OOXML
+  `.docx`), `obsidian.exportVault`, and `obsidian.diffImport` (never overwrites silently).

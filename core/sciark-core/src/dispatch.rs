@@ -54,6 +54,7 @@ use crate::phase15;
 use crate::phase16;
 use crate::phase17;
 use crate::phase18;
+use crate::phase19;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -1216,6 +1217,87 @@ impl Core {
                         CoreError::invalid_params(format!("invalid rerank.score params: {err}"))
                     })?;
                 phase18::rerank_score(input)
+            }
+            "csl.styles" => Ok(phase19::csl_styles()),
+            "csl.validate" => {
+                let input: phase19::CslValidateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid csl.validate params: {err}"))
+                    })?;
+                phase19::csl_validate(input)
+            }
+            "csl.render" => {
+                let input: phase19::CslRenderParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid csl.render params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase19::csl_render(&conn, input)
+            }
+            "migrate.zotero" => {
+                let input: phase19::MigrateZoteroParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid migrate.zotero params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase19::migrate_zotero(&conn, input)
+            }
+            "migrate.noteexpress" => {
+                let input: phase19::MigrateNoteExpressParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid migrate.noteexpress params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase19::migrate_noteexpress(&conn, input)
+            }
+            "drafts.exportTypst" => {
+                let input: phase19::DraftExportIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid drafts.exportTypst params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase19::export_typst(&conn, input)
+            }
+            "drafts.exportDocx" => {
+                let input: phase19::DraftExportIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid drafts.exportDocx params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let ws_dir = self.project_directory_for(&conn, &input.project_id)?;
+                phase19::export_docx_zip(&conn, &ws_dir, input)
+            }
+            "obsidian.exportVault" => {
+                let input: phase19::ObsidianExportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid obsidian.exportVault params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let ws_dir = self.project_directory_for(&conn, &input.project_id)?;
+                phase19::obsidian_export_vault(&conn, &ws_dir, input)
+            }
+            "obsidian.diffImport" => {
+                let input: phase19::ObsidianDiffParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid obsidian.diffImport params: {err}"
+                        ))
+                    })?;
+                phase19::obsidian_diff_import(input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

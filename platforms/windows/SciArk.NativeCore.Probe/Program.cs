@@ -9017,6 +9017,11 @@ Check("Phase18Rules validates verifiable extraction cell statuses",
         && Phase18Rules.IsValidCellStatus("not_reported")
         && !Phase18Rules.IsValidCellStatus("invented"));
 
+Check("Phase19Rules validates CSL 1.0 style identifiers including GB/T 7714-2015",
+    Phase19Rules.IsValidCslStyle("gb-t-7714-2015-numeric")
+        && Phase19Rules.IsValidCslStyle("nature")
+        && !Phase19Rules.IsValidCslStyle("invalid"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 
