@@ -9012,6 +9012,11 @@ Check("Phase17Rules validates PDF parser IDs and normalized bbox coordinates",
         && Phase17Rules.IsValidNormalizedBbox(0.1, 0.2, 0.9, 0.8)
         && !Phase17Rules.IsValidNormalizedBbox(0.2, 0.2, 1.2, 0.8));
 
+Check("Phase18Rules validates verifiable extraction cell statuses",
+    Phase18Rules.IsValidCellStatus("extracted")
+        && Phase18Rules.IsValidCellStatus("not_reported")
+        && !Phase18Rules.IsValidCellStatus("invented"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

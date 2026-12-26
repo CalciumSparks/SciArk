@@ -560,6 +560,42 @@ CREATE TABLE IF NOT EXISTS clipper_tokens (
 );
 ",
     ),
+    (
+        "018_extraction_tables",
+        "CREATE TABLE IF NOT EXISTS extraction_tables (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    columns_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS extraction_cells (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    table_id TEXT NOT NULL,
+    paper_id TEXT NOT NULL,
+    column_name TEXT NOT NULL,
+    value TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'extracted',
+    passage_id TEXT NOT NULL DEFAULT '',
+    exact_quote TEXT NOT NULL DEFAULT '',
+    verified INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(table_id, paper_id, column_name)
+);
+CREATE TABLE IF NOT EXISTS citation_edges (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    from_paper_key TEXT NOT NULL,
+    to_paper_key TEXT NOT NULL,
+    relation TEXT NOT NULL DEFAULT 'cites',
+    created_at TEXT NOT NULL,
+    UNIQUE(project_id, from_paper_key, to_paper_key)
+);
+CREATE INDEX IF NOT EXISTS idx_citation_edges_project ON citation_edges(project_id, from_paper_key);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

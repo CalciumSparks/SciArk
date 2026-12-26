@@ -53,6 +53,7 @@ use crate::phase14;
 use crate::phase15;
 use crate::phase16;
 use crate::phase17;
+use crate::phase18;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -1108,6 +1109,113 @@ impl Core {
                     })?;
                 let conn = self.open_store_with_index()?;
                 phase17::clipper_ingest(&conn, input)
+            }
+            "extract.table.create" => {
+                let input: phase18::CreateTableParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid extract.table.create params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::create_table(&conn, input)
+            }
+            "extract.table.list" => {
+                let input: phase18::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid extract.table.list params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::list_tables(&conn, input)
+            }
+            "extract.table.get" => {
+                let input: phase18::TableIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid extract.table.get params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::get_table(&conn, input)
+            }
+            "extract.table.setCell" => {
+                let input: phase18::SetCellParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid extract.table.setCell params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::set_cell(&conn, input)
+            }
+            "extract.table.verify" => {
+                let input: phase18::TableIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid extract.table.verify params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::verify_table(&conn, input)
+            }
+            "extract.table.exportCsv" => {
+                let input: phase18::TableIdParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid extract.table.exportCsv params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::export_table_csv(&conn, input)
+            }
+            "citations.graph.upsert" => {
+                let input: phase18::UpsertEdgeParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid citations.graph.upsert params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::upsert_citation_edge(&conn, input)
+            }
+            "citations.graph.traverse" => {
+                let input: phase18::TraverseParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid citations.graph.traverse params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::traverse_citations(&conn, input)
+            }
+            "citations.graph.consensus" => {
+                let input: phase18::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid citations.graph.consensus params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase18::consensus_meter(&conn, input)
+            }
+            "rerank.status" => Ok(phase18::rerank_status()),
+            "rerank.score" => {
+                let input: phase18::RerankScoreParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid rerank.score params: {err}"))
+                    })?;
+                phase18::rerank_score(input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

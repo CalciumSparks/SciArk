@@ -2797,3 +2797,13 @@ user input.
   `pdf.ingestStructured`, and `evidence.locateBbox`.
 - **Clipper RPCs**: `clipper.pair` (loopback-only token) and `clipper.ingest` (metadata-only, zero
   Cookie access or paywall bypass). MV3 extension lives in `extensions/browser-clipper/`.
+
+## Phase 18 — Verifiable extraction tables, citation graph & local rerank (`0.42.0`)
+
+- **Migration `018_extraction_tables`**: adds `extraction_tables`, `extraction_cells`, and `citation_edges`.
+- **Extraction RPCs**: `extract.table.create / list / get / setCell / verify / exportCsv`
+  (cells marked `extracted` require non-empty `exactQuote` + `passageId`; `not_reported` is valid).
+- **Citation & consensus RPCs**: `citations.graph.upsert / traverse / consensus` (1–3 hop local
+  BFS traversal and project-scoped claim ratio meter).
+- **Rerank RPCs**: `rerank.status` (honestly reports `pending-pin` for `bge-reranker-v2-m3`) and
+  `rerank.score` (deterministic lexical fallback).
