@@ -9005,6 +9005,13 @@ Check("Phase16Rules confirms all four Meridian V2 UI hub slots are registered",
         && CommandPaletteRules.Filter("prisma").Any(item => item.SubTab == "screening")
         && CommandPaletteRules.Filter("备份").Any(item => item.SubTab == "deliverables"));
 
+Check("Phase17Rules validates PDF parser IDs and normalized bbox coordinates",
+    Phase17Rules.IsValidParserId("docling-local")
+        && Phase17Rules.IsValidParserId("mineru-local")
+        && !Phase17Rules.IsValidParserId("unknown")
+        && Phase17Rules.IsValidNormalizedBbox(0.1, 0.2, 0.9, 0.8)
+        && !Phase17Rules.IsValidNormalizedBbox(0.2, 0.2, 1.2, 0.8));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

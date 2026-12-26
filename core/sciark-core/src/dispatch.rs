@@ -52,6 +52,7 @@ use crate::phase13;
 use crate::phase14;
 use crate::phase15;
 use crate::phase16;
+use crate::phase17;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -1067,6 +1068,46 @@ impl Core {
                 };
                 let conn = self.open_store_with_index()?;
                 phase16::seed_demo(&conn, input)
+            }
+            "pdf.parsers" => Ok(phase17::list_parsers()),
+            "pdf.ingestStructured" => {
+                let input: phase17::IngestStructuredParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid pdf.ingestStructured params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase17::ingest_structured(&conn, input)
+            }
+            "evidence.locateBbox" => {
+                let input: phase17::LocateBboxParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid evidence.locateBbox params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase17::locate_bbox(&conn, input)
+            }
+            "clipper.pair" => {
+                let input: phase17::ClipperPairParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid clipper.pair params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase17::clipper_pair(&conn, input)
+            }
+            "clipper.ingest" => {
+                let input: phase17::ClipperIngestParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid clipper.ingest params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase17::clipper_ingest(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

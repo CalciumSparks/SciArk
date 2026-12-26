@@ -2788,3 +2788,12 @@ user input.
   items so users can explore the six-station workflow without any network or model key.
 - Windows `ResearchDeskPage` exposes four new focused sub-tabs wired directly to core RPCs:
   `desk:plan`, `discover:screening`, `write:publish`, and `review:deliverables`.
+
+## Phase 17 — Pluggable PDF parsers, bbox anchors & loopback Web Clipper (`0.41.0`)
+
+- **Migration `017_bbox_anchors`**: adds `passage_bboxes` (normalized `[x0,y0,x1,y1]` per
+  `(project_id, passage_id)`) and `clipper_tokens` (SHA-256 token hashes only).
+- **PDF RPCs**: `pdf.parsers` (`lopdf-builtin`, `docling-local`, `mineru-local`, `paddleocr-local`),
+  `pdf.ingestStructured`, and `evidence.locateBbox`.
+- **Clipper RPCs**: `clipper.pair` (loopback-only token) and `clipper.ingest` (metadata-only, zero
+  Cookie access or paywall bypass). MV3 extension lives in `extensions/browser-clipper/`.

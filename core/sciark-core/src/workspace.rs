@@ -534,6 +534,32 @@ CREATE TABLE IF NOT EXISTS share_audit_log (
 CREATE INDEX IF NOT EXISTS idx_share_audit_share ON share_audit_log(share_id, read_at DESC);
 ",
     ),
+    (
+        "017_bbox_anchors",
+        "CREATE TABLE IF NOT EXISTS passage_bboxes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    paper_id TEXT NOT NULL,
+    passage_id TEXT NOT NULL,
+    parser_id TEXT NOT NULL,
+    block_kind TEXT NOT NULL DEFAULT 'paragraph',
+    page INTEGER NOT NULL,
+    bbox_json TEXT NOT NULL,
+    text_preview TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(project_id, passage_id)
+);
+CREATE INDEX IF NOT EXISTS idx_passage_bboxes_paper ON passage_bboxes(project_id, paper_id, page);
+CREATE TABLE IF NOT EXISTS clipper_tokens (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

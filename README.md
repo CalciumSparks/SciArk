@@ -69,9 +69,9 @@
 
 | 阶段 | 版本 | 战略主题 | 核心交付 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Phase 16** | `0.40.0` | 体验兑现（还 UI 债） | Windows V2 全槽位原生 UI 接线（计划/复习/筛选/LaTeX/引文/交付物/隐私备份/分享）+ 离线示范课题 `sandbox.seedDemo` | ✅ 当前版本 |
-| **Phase 17** | `0.41.0` | 深度 PDF 与极速采集 | 可插拔 PDF 解析适配器（Docling / MinerU / PaddleOCR + `lopdf` 回退）、坐标级高亮锚点（`017_bbox_anchors`）、浏览器剪藏扩展 (MV3) | 🚧 开发中 |
-| **Phase 18** | `0.42.0` | 智能研究引擎 | 本地可验证证据抽取表（`018_extraction_tables`）、2 跳引文图谱与共识仪表盘、本地重排状态与评分契约 | ⏳ 规划中 |
+| **Phase 16** | `0.40.0` | 体验兑现（还 UI 债） | Windows V2 全槽位原生 UI 接线（计划/复习/筛选/LaTeX/引文/交付物/隐私备份/分享）+ 离线示范课题 `sandbox.seedDemo` | ✅ 已发布 |
+| **Phase 17** | `0.41.0` | 深度 PDF 与极速采集 | 可插拔 PDF 解析适配器（Docling / MinerU / PaddleOCR + `lopdf` 回退）、坐标级高亮锚点（`017_bbox_anchors`）、浏览器剪藏扩展 (MV3) | ✅ 当前版本 |
+| **Phase 18** | `0.42.0` | 智能研究引擎 | 本地可验证证据抽取表（`018_extraction_tables`）、2 跳引文图谱与共识仪表盘、本地重排状态与评分契约 | 🚧 开发中 |
 | **Phase 19** | `0.43.0` | 开放生态互通 | CSL 1.0 引文引擎（含 GB/T 7714-2015）、Zotero/NoteExpress 只读迁移、Typst / 标准 ZIP `.docx` / Obsidian 双向桥 | ⏳ 规划中 |
 | **Phase 20** | `0.44.0` | E2EE 同步与活数据溯源 | BYO-Storage 零知识增量同步账本（`019_sync_ledger`）+ CSV/Marimo/Quarto 活数据绑定与过期检测（`020_data_bindings`） | ⏳ 规划中 |
 | **Phase 21** | `1.0.0` GA | AI 合规护照与正式发布 | Nature/Elsevier/IEEE/Wiley/NeurIPS/中文模板审计包、受审批双向 MCP 客户端枢纽、性能基准与 1.0 GA 冻结 | ⏳ 规划中 |

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>SciArk Clipper</title>
+  <style>
+    body { font-family: system-ui, sans-serif; width: 280px; margin: 12px; color: #1f2937; }
+    label { display: block; font-size: 12px; margin-top: 8px; color: #4b5563; }
+    input { width: 100%; box-sizing: border-box; padding: 6px; margin-top: 4px; }
+    button { margin-top: 12px; width: 100%; padding: 8px; background: #2f6f62; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+    #status { font-size: 12px; margin-top: 8px; color: #374151; }
+  </style>
+</head>
+<body>
+  <strong>SciArk 本地剪藏</strong>
+  <label>本机回环端点</label>
+  <input id="endpoint" value="http://127.0.0.1:8765/clipper/ingest">
+  <label>一次性配对令牌</label>
+  <input id="token" placeholder="sciark_clip_...">
+  <button id="clip">收藏当前页面题录</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
