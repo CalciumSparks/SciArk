@@ -72,6 +72,19 @@
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="LaunchTourButton"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Click="OnLaunchTourClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:IconView Kind="compass"
+                                                           IconSize="15"
+                                                           Tint="{StaticResource PrimaryBrush}"
+                                                           VerticalAlignment="Center" />
+                                        <TextBlock Text="新手 60 秒速览"
+                                                   Foreground="{StaticResource PrimaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                                 <Button x:Name="RetryButton"
                                         Style="{StaticResource GhostButtonStyle}"
                                         Click="OnRetryClick">
@@ -138,177 +151,6 @@
                             </StackPanel>
                         </Border>
                     </Grid>
-
-                    <!-- ====================================================== update -->
-                    <Border x:Name="UpdateCard" Style="{StaticResource CardBorderStyle}">
-                        <StackPanel Spacing="14">
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="更新 · GitHub Release"
-                                               Style="{StaticResource SectionTitleTextStyle}" />
-                                    <TextBlock x:Name="UpdateHeadlineText"
-                                               Style="{StaticResource BodyTextStyle}"
-                                               Text="正在准备更新检查…" />
-                                </StackPanel>
-                                <Border Grid.Column="1"
-                                        Style="{StaticResource NeutralPillBorderStyle}"
-                                        VerticalAlignment="Top">
-                                    <TextBlock Text="SHA-256 校验"
-                                               Style="{StaticResource NeutralPillTextStyle}" />
-                                </Border>
-                            </Grid>
-
-                            <Grid ColumnSpacing="14" RowSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="GitHub 仓库（owner/repo）"
-                                               Style="{StaticResource FormLabelTextStyle}" />
-                                    <TextBox x:Name="UpdateGithubRepoBox"
-                                             Style="{StaticResource FieldTextBoxStyle}"
-                                             PlaceholderText="CalciumSparks/SciArk"
-                                             MaxLength="100" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Spacing="6">
-                                    <TextBlock Text="自定义清单地址（可选）"
-                                               Style="{StaticResource FormLabelTextStyle}" />
-                                    <TextBox x:Name="UpdateManifestBox"
-                                             Style="{StaticResource FieldTextBoxStyle}"
-                                             PlaceholderText="可选：自定义 sciark-release@1 清单地址（留空使用 GitHub Release）"
-                                             MaxLength="500" />
-                                </StackPanel>
-                            </Grid>
-
-                            <StackPanel Orientation="Horizontal" Spacing="18">
-                                <CheckBox x:Name="UpdateAutoCheckBox"
-                                          Content="启动时自动检查更新"
-                                          IsChecked="True" />
-                                <CheckBox x:Name="UpdateAutoUpdateBox"
-                                          Content="发现新版本后自动下载并校验"
-                                          IsChecked="True" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Name="UpdateSaveSettingsButton"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Content="保存设置"
-                                        Click="OnUpdateSaveSettingsClick" />
-                                <Button x:Name="UpdateCheckButton"
-                                        Style="{StaticResource PrimaryButtonStyle}"
-                                        Click="OnUpdateCheckClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <controls:IconView Kind="refresh"
-                                                           IconSize="15"
-                                                           Tint="{StaticResource PaperWhiteBrush}"
-                                                           VerticalAlignment="Center" />
-                                        <TextBlock Text="检查更新"
-                                                   Foreground="{StaticResource PaperWhiteBrush}"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="UpdateDownloadButton"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Content="下载更新包"
-                                        Visibility="Collapsed"
-                                        Click="OnUpdateDownloadClick" />
-                                <Button x:Name="UpdateInstallButton"
-                                        Style="{StaticResource PrimaryButtonStyle}"
-                                        Content="安装更新并重启"
-                                        Visibility="Collapsed"
-                                        Click="OnUpdateInstallClick" />
-                                <Button x:Name="UpdateOpenReleaseButton"
-                                        Style="{StaticResource GhostButtonStyle}"
-                                        Content="打开发布页"
-                                        Visibility="Collapsed"
-                                        Click="OnUpdateOpenReleaseClick" />
-                            </StackPanel>
-
-                            <ProgressBar x:Name="UpdateProgressBar"
-                                         Minimum="0"
-                                         Maximum="100"
-                                         Value="0"
-                                         Height="4"
-                                         Visibility="Collapsed" />
-
-                            <TextBlock x:Name="UpdateMetaText"
-                                       Style="{StaticResource CaptionTextStyle}"
-                                       Visibility="Collapsed" />
-                            <TextBlock x:Name="UpdateAssetText"
-                                       Style="{StaticResource MonoTextStyle}"
-                                       Visibility="Collapsed" />
-
-                            <Border x:Name="UpdateNotesBorder"
-                                    Visibility="Collapsed"
-                                    Style="{StaticResource SunkCardBorderStyle}"
-                                    Padding="12">
-                                <ScrollViewer MaxHeight="140"
-                                              VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled">
-                                    <TextBlock x:Name="UpdateNotesText"
-                                               Style="{StaticResource BodyTextStyle}" />
-                                </ScrollViewer>
-                            </Border>
-
-                            <TextBlock x:Name="UpdateStatusText"
-                                       Style="{StaticResource CaptionTextStyle}"
-                                       Visibility="Collapsed" />
-                            <TextBlock x:Name="UpdateErrorText"
-                                       Style="{StaticResource CaptionTextStyle}"
-                                       Foreground="{StaticResource EmberDeepBrush}"
-                                       Visibility="Collapsed" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- ==================================================== quick start -->
-                    <Border Style="{StaticResource CardBorderStyle}">
-                        <StackPanel Spacing="12">
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <controls:IconView Kind="compass"
-                                                   IconSize="17"
-                                                   Tint="{StaticResource PrimaryBrush}"
-                                                   VerticalAlignment="Center" />
-                                <TextBlock Text="第一次使用 SciArk？三步上手"
-                                           Style="{StaticResource SectionTitleTextStyle}"
-                                           VerticalAlignment="Center" />
-                            </StackPanel>
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="01 · 建课题、收文献" Style="{StaticResource FormLabelTextStyle}" />
-                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
-                                                   Text="点「新建课题」；进入后在左侧「02 发现」检索并收入文献，在「03 研读」摘录证据卡。" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Grid.Column="1" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="02 · 连接 TokenDance 账户" Style="{StaticResource FormLabelTextStyle}" />
-                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
-                                                   Text="打开「模型与隐私」→ 直接点「连接 TokenDance 账户」（会自动保存聊天配置）→ 在浏览器授权。无需手动填写 API Key。" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Grid.Column="2" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="03 · 使用证据 Copilot" Style="{StaticResource FormLabelTextStyle}" />
-                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
-                                                   Text="回到课题，在右侧「证据 Copilot」选择聊天配置，即可检索证据并回答、审阅当前段或逐句精讲；发送前会确认范围并本地脱敏。" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                            <TextBlock Style="{StaticResource CaptionTextStyle}"
-                                       Text="进入课题后，可随时点击左下角「使用指南」查看完整步骤。" />
-                        </StackPanel>
-                    </Border>
 
                     <!-- ============================================ core missing banner -->
                     <Border x:Name="CoreBanner"
@@ -504,7 +346,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- ================================================= recents -->
+                    <!-- ================================================= recents (elevated) -->
                     <StackPanel Spacing="16">
                         <Grid>
                             <StackPanel Spacing="4">
@@ -645,6 +487,195 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
+
+                    <!-- ==================================================== quick start -->
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel Spacing="12">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <controls:IconView Kind="compass"
+                                                       IconSize="17"
+                                                       Tint="{StaticResource PrimaryBrush}"
+                                                       VerticalAlignment="Center" />
+                                    <TextBlock Text="第一次使用 SciArk？三步上手"
+                                               Style="{StaticResource SectionTitleTextStyle}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button HorizontalAlignment="Right"
+                                        Content="打开 4 页交互式概念速览"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Click="OnLaunchTourClick" />
+                            </Grid>
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="01 · 建课题、收文献" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   Text="点「新建课题」；进入后在「02 发现」检索并收入文献，在「03 研读」摘录字面一致的证据卡。" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="02 · 可选模型连接" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   Text="支持 TokenDance 账户、BYOK（自带 API Key）或本地 CLI（Claude Code / Codex）；离线也能检索、摘录与复核。" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="03 · 伴随引导与 Ctrl+K" Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                                   Text="进入课题后按 F1 随时开启跨站伴随引导条，按 Ctrl+K 快速跳转六站、子视图与工具。" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ====================================================== update (collapsed by default) -->
+                    <Border x:Name="UpdateCard" Style="{StaticResource CardBorderStyle}" Padding="16,14">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="更新 · GitHub Release"
+                                                   Style="{StaticResource SectionTitleTextStyle}"
+                                                   FontSize="14" />
+                                        <Border Style="{StaticResource NeutralPillBorderStyle}" Padding="7,1">
+                                            <TextBlock Text="SHA-256 校验"
+                                                       Style="{StaticResource NeutralPillTextStyle}"
+                                                       FontSize="10" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="UpdateHeadlineText"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               Text="正在准备更新检查…" />
+                                </StackPanel>
+                                <Button x:Name="UpdateCheckButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="14,7"
+                                        Click="OnUpdateCheckClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <controls:IconView Kind="refresh"
+                                                           IconSize="14"
+                                                           Tint="{StaticResource InkSoftBrush}"
+                                                           VerticalAlignment="Center" />
+                                        <TextBlock Text="检查更新"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="UpdateDownloadButton"
+                                        Grid.Column="2"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="下载更新包"
+                                        Visibility="Collapsed"
+                                        Click="OnUpdateDownloadClick" />
+                                <Button x:Name="UpdateSettingsToggleButton"
+                                        Grid.Column="3"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="更新设置 ▾"
+                                        Click="OnUpdateSettingsToggleClick" />
+                            </Grid>
+
+                            <StackPanel x:Name="UpdateSettingsExpanderPanel" Spacing="10" Visibility="Collapsed">
+                                <Border Style="{StaticResource DividerBorderStyle}" />
+                                <Grid ColumnSpacing="14" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="GitHub 仓库（owner/repo）"
+                                                   Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBox x:Name="UpdateGithubRepoBox"
+                                                 Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="CalciumSparks/SciArk"
+                                                 MaxLength="100" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6">
+                                        <TextBlock Text="自定义清单地址（可选）"
+                                                   Style="{StaticResource FormLabelTextStyle}" />
+                                        <TextBox x:Name="UpdateManifestBox"
+                                                 Style="{StaticResource FieldTextBoxStyle}"
+                                                 PlaceholderText="可选：自定义 sciark-release@1 清单地址（留空使用 GitHub Release）"
+                                                 MaxLength="500" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Spacing="18">
+                                    <CheckBox x:Name="UpdateAutoCheckBox"
+                                              Content="启动时自动检查更新"
+                                              IsChecked="True" />
+                                    <CheckBox x:Name="UpdateAutoUpdateBox"
+                                              Content="发现新版本后自动下载并校验"
+                                              IsChecked="True" />
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="UpdateSaveSettingsButton"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Content="保存设置"
+                                            Click="OnUpdateSaveSettingsClick" />
+                                    <Button x:Name="UpdateInstallButton"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Content="安装更新并重启"
+                                            Visibility="Collapsed"
+                                            Click="OnUpdateInstallClick" />
+                                    <Button x:Name="UpdateOpenReleaseButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Content="打开发布页"
+                                            Visibility="Collapsed"
+                                            Click="OnUpdateOpenReleaseClick" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <ProgressBar x:Name="UpdateProgressBar"
+                                         Minimum="0"
+                                         Maximum="100"
+                                         Value="0"
+                                         Height="4"
+                                         Visibility="Collapsed" />
+
+                            <TextBlock x:Name="UpdateMetaText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Visibility="Collapsed" />
+                            <TextBlock x:Name="UpdateAssetText"
+                                       Style="{StaticResource MonoTextStyle}"
+                                       Visibility="Collapsed" />
+
+                            <Border x:Name="UpdateNotesBorder"
+                                    Visibility="Collapsed"
+                                    Style="{StaticResource SunkCardBorderStyle}"
+                                    Padding="12">
+                                <ScrollViewer MaxHeight="140"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <TextBlock x:Name="UpdateNotesText"
+                                               Style="{StaticResource BodyTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
+
+                            <TextBlock x:Name="UpdateStatusText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Visibility="Collapsed" />
+                            <TextBlock x:Name="UpdateErrorText"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Foreground="{StaticResource EmberDeepBrush}"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
 
                     <!-- ================================================== footer -->
                     <Grid Margin="0,4,0,0" ColumnSpacing="12">

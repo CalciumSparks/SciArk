@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -667,4 +669,46 @@ fun RowOfModules(content: @Composable RowScope.() -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
+}
+
+/**
+ * Meridian 2.0 segmented pill bar used to break dense companion screens into focused sub-views
+ * without long vertical scrolling.
+ */
+@Composable
+fun SegmentedSubTabBar(
+    tabs: List<Pair<String, String>>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { (id, label) ->
+            val selected = id == selectedId
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) PrimaryDeep else InkFaint,
+                maxLines = 1,
+                modifier = Modifier
+                    .background(
+                        color = if (selected) PrimarySoft else SurfaceAlt,
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) Primary.copy(alpha = 0.28f) else LineSoft,
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                    .clickable { onSelect(id) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+        }
+    }
 }

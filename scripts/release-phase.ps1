@@ -1,0 +1,76 @@
+# SciArk local phase release helper: validates version parity and release notes,
+# creates an annotated v<version> tag, and pushes the current branch + tag to origin.
+param(
+    [switch]$DryRun,
+    [switch]$AllowDirty
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$cargo = Get-Content 'core\Cargo.toml' -Raw
+$coreMatch = [regex]::Match($cargo, '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')
+if (-not $coreMatch.Success) { throw 'Cannot parse [workspace.package].version from core/Cargo.toml' }
+$coreVer = $coreMatch.Groups[1].Value
+
+$csproj = Get-Content 'platforms\windows\SciArk.WinUI\SciArk.WinUI.csproj' -Raw
+$winMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
+if (-not $winMatch.Success) { throw 'Cannot parse <Version> from SciArk.WinUI.csproj' }
+$winVer = $winMatch.Groups[1].Value
+
+$gradle = Get-Content 'platforms\android\app\build.gradle.kts' -Raw
+$andMatch = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"')
+if (-not $andMatch.Success) { throw 'Cannot parse versionName from app/build.gradle.kts' }
+$andVer = $andMatch.Groups[1].Value
+
+if ($coreVer -ne $winVer -or $coreVer -ne $andVer) {
+    throw "Version mismatch: core=$coreVer windows=$winVer android=$andVer"
+}
+
+if (-not (Test-Path 'release\notes.md')) {
+    throw 'release/notes.md is missing'
+}
+$notes = Get-Content 'release\notes.md' -Raw -Encoding UTF8
+if ([string]::IsNullOrWhiteSpace($notes)) {
+    throw 'release/notes.md is empty'
+}
+if ($notes.Length -gt 2000) {
+    throw "release/notes.md exceeds 2000 chars ($($notes.Length))"
+}
+
+if (-not $AllowDirty) {
+    $dirty = git status --porcelain --untracked-files=no
+    if ($dirty) {
+        throw "Tracked working tree changes exist; commit them first or pass -AllowDirty:`n$dirty"
+    }
+}
+
+$tag = "v$coreVer"
+$branch = (git branch --show-current).Trim()
+if ([string]::IsNullOrWhiteSpace($branch)) {
+    throw 'Detached HEAD; checkout a branch before releasing.'
+}
+
+Write-Host "Release check OK: version=$coreVer tag=$tag branch=$branch notes=$($notes.Length) chars"
+
+if ($DryRun) {
+    Write-Host 'DryRun mode: skipping git tag and git push.'
+    exit 0
+}
+
+$existingTag = git tag --list $tag
+if (-not $existingTag) {
+    git tag -a $tag -m "SciArk $coreVer"
+    if ($LASTEXITCODE -ne 0) { throw "Failed to create tag $tag" }
+} else {
+    Write-Host "Tag $tag already exists locally."
+}
+
+git push origin $branch
+if ($LASTEXITCODE -ne 0) { throw "Failed to push branch $branch" }
+
+git push origin $tag
+if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tag" }
+
+Write-Host "Pushed $branch and $tag. GitHub Actions CI/CD will build and publish Release $tag."

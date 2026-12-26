@@ -2647,3 +2647,44 @@ agents call this contract. It is a transport adapter over the same JSON core met
 - `--read-only` hides and refuses every write tool. The adapter performs no model calls, stores
   no keys, and exposes no `ai.usage.*`, `ai.budget.*`, `models.profiles.*`, `lan.*` or `vcs.*`
   methods. See `docs/MCP.md`.
+
+## Phase 7.1 — Context usage estimate (`ai.context.estimate`)
+
+`ai.context.estimate` provides a deterministic, offline token estimate for outbound AI prompts so
+clients can display a transparent context usage chip without calling a model or silently truncating
+user input.
+
+- **Request** (all fields optional; defaults `outputBudget = 1024`, `modelContextWindow = 8192`):
+  `{ systemPromptChars?, taskPromptChars?, evidenceChars?, historyChars?, queryChars?, outputBudget?, modelContextWindow?, messages?: [{ role, content }] }`.
+- **Response**:
+  `{ schema: "sciark-context@1", isEstimate: true, breakdown: { system, taskPrompt, evidence, history, query, outputBudget }, estimatedTokens, contextWindow, usagePercent, status: "ok" | "near_limit" | "over_limit", advice: string[] }`.
+- **Heuristic**: CJK characters are weighted ~1.1 tokens/char, whitespace ~0.15, other ASCII/Unicode
+  ~0.25; raw char-count buckets use `ceil(chars * 0.5)`. Output is explicitly marked `isEstimate: true`
+  and must not be presented as an exact provider tokenizer count.
+- **Validation**: rejects non-object params, unknown fields, `modelContextWindow == 0`, more than 64
+  messages, or message content exceeding 50,000 characters with `invalid_params`.
+
+## Phase 7.2–7.4 — Memory, clarify and local skills (`0.31.0`)
+
+- **Migration `009_memory`**: adds `memory_entries` (unique L1 row per `(project_id, surface)`) and
+  `memory_links`.
+- **Memory RPCs**:
+  - `memory.refresh { projectId }`: deterministically updates L1 (`LIVE`) mirror entries without
+    calling a model (`changed: 0` when unchanged).
+  - `memory.list { projectId, layer?, surface? }`: returns entries sorted by `pinned DESC, layer ASC`.
+  - `memory.update { projectId, id?, layer?, surface?, title?, content?, pinned?, sourceRefs? }`:
+    updates existing entries (L1 only allows `pinned`) or explicitly creates L2/L3 entries.
+  - `memory.delete { projectId, id }`: deletes the entry and its edges.
+  - `memory.graph { projectId }`: returns deterministic `{ schema: "sciark-memory-graph@1", nodes, edges }`.
+  - `memory.export { projectId, format?: "json" | "markdown" }`: exports local memory without upload.
+- **AI tasks**:
+  - `copilot.clarify`: prepares bounded prompt returning `{"needClarification":bool,"questions"?}`
+    (1–3 questions, optional 2–5 options each), verified by `ai.verify`.
+  - `memory.summarize`: prepares L2 summary suggestion requiring real `sourceRefs` present in the
+    input entity list, verified by `ai.verify`.
+- **Skill RPCs** (pure Markdown, zero script execution):
+  - `skills.list`, `skills.get { name }`, `skills.save { name, description, tags?, allowedTools?, body }`,
+    `skills.delete { name }`, `skills.validate { markdown | fields }`.
+  - 7 built-in read-only skills bundled from `resources/skills/`; user skills stored at
+    `<dataDir>/skills/<name>/SKILL.md` with strict frontmatter allow-list (`name`, `description`,
+    `tags`, `allowed-tools`).

@@ -1,5 +1,6 @@
 package com.sciark.android.ui.companion
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,7 +8,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +103,31 @@ fun CopilotDialog(
                         )
                     }
                 }
+                val inputText = if (isExplain) "${state.sentence}\n${state.context}\n${state.background}" else state.question
+                val estInputTokens = kotlin.math.ceil(inputText.sumOf { ch ->
+                    if (ch in '\u4E00'..'\u9FFF') 1.1 else if (ch.isWhitespace()) 0.15 else 0.25
+                }).toInt()
+                val estTotalTokens = estInputTokens + 500 + 1024 // system/task + output budget heuristic
+                val estPct = ((estTotalTokens * 100.0) / 8192.0)
+                val chipText = "上下文 ≈ $estTotalTokens / 8,192 tok (${"%.1f".format(estPct)}%)"
+                val chipBg = when {
+                    estPct >= 100.0 -> RustSoft
+                    estPct >= 80.0 -> GoldSoft
+                    else -> PineSoft
+                }
+                val chipFg = when {
+                    estPct >= 100.0 -> Rust
+                    estPct >= 80.0 -> InkSoft
+                    else -> PineDeep
+                }
+                Text(
+                    text = "$chipText · 离线估算",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chipFg,
+                    modifier = Modifier
+                        .background(chipBg, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
                 Spacer(Modifier.height(4.dp))
 
                 if (isExplain) {

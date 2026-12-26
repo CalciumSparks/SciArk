@@ -44,7 +44,9 @@ fn tasks_list_exposes_versioned_contracts_and_guards() {
             "copilot.explain",
             "review.paragraph",
             "literature.expand",
-            "literature.rank"
+            "literature.rank",
+            "copilot.clarify",
+            "memory.summarize",
         ]
     );
     assert!(tasks
@@ -777,4 +779,103 @@ fn verify_literature_search_json_contracts() {
         }),
     );
     assert_eq!(malformed["ok"], false);
+}
+
+#[test]
+fn ai_context_estimate_reports_buckets_statuses_and_validates_window() {
+    let tc = TestCore::new();
+
+    // Deterministic baseline (ok)
+    let first = tc.ok(
+        "ai.context.estimate",
+        json!({
+            "systemPromptChars": 200,
+            "taskPromptChars": 100,
+            "evidenceChars": 400,
+            "historyChars": 0,
+            "queryChars": 60,
+            "outputBudget": 1024,
+            "modelContextWindow": 8192
+        }),
+    );
+    let second = tc.ok(
+        "ai.context.estimate",
+        json!({
+            "systemPromptChars": 200,
+            "taskPromptChars": 100,
+            "evidenceChars": 400,
+            "historyChars": 0,
+            "queryChars": 60,
+            "outputBudget": 1024,
+            "modelContextWindow": 8192
+        }),
+    );
+    assert_eq!(first, second);
+    assert_eq!(first["schema"], "sciark-context@1");
+    assert_eq!(first["isEstimate"], true);
+    assert_eq!(first["status"], "ok");
+    assert_eq!(first["breakdown"]["system"], 100);
+    assert_eq!(first["breakdown"]["taskPrompt"], 50);
+    assert_eq!(first["breakdown"]["evidence"], 200);
+    assert_eq!(first["breakdown"]["query"], 30);
+    assert_eq!(first["breakdown"]["outputBudget"], 1024);
+    assert_eq!(first["estimatedTokens"], 1404);
+
+    // Near limit (>= 80% and < 100%)
+    let near = tc.ok(
+        "ai.context.estimate",
+        json!({
+            "evidenceChars": 1400,
+            "outputBudget": 200,
+            "modelContextWindow": 1000
+        }),
+    );
+    assert_eq!(near["status"], "near_limit");
+
+    // Over limit (>= 100%)
+    let over = tc.ok(
+        "ai.context.estimate",
+        json!({
+            "evidenceChars": 2000,
+            "outputBudget": 200,
+            "modelContextWindow": 1000
+        }),
+    );
+    assert_eq!(over["status"], "over_limit");
+
+    // CJK vs ASCII messages weighting
+    let cjk = tc.ok(
+        "ai.context.estimate",
+        json!({
+            "messages": [
+                { "role": "system", "content": "系统提示词" },
+                { "role": "user", "content": "微塑料沉降通量与降雨事件的关系是什么？" }
+            ],
+            "outputBudget": 0
+        }),
+    );
+    let ascii = tc.ok(
+        "ai.context.estimate",
+        json!({
+            "messages": [
+                { "role": "system", "content": "hello" },
+                { "role": "user", "content": "microplastics flux" }
+            ],
+            "outputBudget": 0
+        }),
+    );
+    assert!(
+        cjk["estimatedTokens"].as_u64().unwrap() > ascii["estimatedTokens"].as_u64().unwrap(),
+        "CJK should estimate more tokens per character than ASCII"
+    );
+
+    // Invalid modelContextWindow rejected
+    let invalid = tc.call(
+        "ai.context.estimate",
+        json!({
+            "modelContextWindow": 0
+        }),
+    );
+    assert_eq!(invalid.1["ok"], false);
+    assert_eq!(invalid.1["error"]["code"], "invalid_params");
 }

@@ -168,7 +168,7 @@ fn migration_008_tables_indexes_ledger_and_idempotent() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(ledger_after, 8);
+    assert!(ledger_after >= 8);
 }
 
 // ---------------------------------------------------------------------------

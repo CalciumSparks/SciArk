@@ -20,6 +20,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -36,6 +40,7 @@ import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
+import com.sciark.android.ui.components.SegmentedSubTabBar
 import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Line
@@ -73,6 +78,8 @@ fun ReadingScreen(
     papers: List<StoredPaper> = emptyList(),
 ) {
     val archive = state.archive
+    var activeSubTab by remember { mutableStateOf("search") }
+    val showAll = activeSubTab == "all"
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -87,6 +94,18 @@ fun ReadingScreen(
             description = "在本项目已索引的摘要、全文与导入材料中检索段落；命中后可保存为证据卡并精讲。资料库保存学习材料、快照、笔记、术语表与精讲历史。",
         )
 
+        SegmentedSubTabBar(
+            tabs = listOf(
+                "search" to "检索与证据",
+                "archive" to "资料与笔记",
+                "glossary" to "术语与精讲",
+                "all" to "全部",
+            ),
+            selectedId = activeSubTab,
+            onSelect = { activeSubTab = it },
+        )
+
+        if (showAll || activeSubTab == "search") {
         SectionCard {
             Text("下一步", style = MaterialTheme.typography.titleSmall, color = Ink)
             Spacer(Modifier.height(4.dp))
@@ -96,11 +115,15 @@ fun ReadingScreen(
                 color = InkFaint,
             )
         }
+        }
 
+        if (showAll || activeSubTab == "archive") {
         MaterialImportSection(archive = archive, callbacks = archiveCallbacks)
 
         MaterialLibrarySection(archive = archive, callbacks = archiveCallbacks)
+        }
 
+        if (showAll || activeSubTab == "search") {
         SectionCard {
             Text("索引状态", style = MaterialTheme.typography.titleSmall, color = Ink)
             Spacer(Modifier.height(6.dp))
@@ -326,16 +349,22 @@ fun ReadingScreen(
             }
         }
 
+        }
+
+        if (showAll || activeSubTab == "archive") {
         NotesSection(
             archive = archive,
             evidence = state.evidence,
             papers = papers,
             callbacks = archiveCallbacks,
         )
+        }
 
+        if (showAll || activeSubTab == "glossary") {
         GlossarySection(archive = archive, callbacks = archiveCallbacks)
 
         ExplainHistorySection(archive = archive, callbacks = archiveCallbacks)
+        }
     }
 
     state.evidenceComposer?.let { composer ->

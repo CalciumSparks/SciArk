@@ -20,13 +20,18 @@ on:
       - 'deliverables/**'
       - '参考资料/**'
   workflow_dispatch:
+    inputs:
+      run_full_build:
+        description: 'Run full Windows and Android builds even on non-tag refs'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
   group: sciark-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -38,8 +43,37 @@ jobs:
   core:
     name: Core checks and Windows DLL
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify version parity and tag/notes (fail fast)
+        shell: bash
+        run: |
+          set -euo pipefail
+          core_ver=$(awk -F'"' '/^\[workspace\.package\]/{flag=1;next}/^\[/{flag=0}flag && /^version *=/{print $2;exit}' core/Cargo.toml)
+          win_ver=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' platforms/windows/SciArk.WinUI/SciArk.WinUI.csproj | head -1)
+          and_ver=$(sed -n 's:.*versionName *= *"\([^"]*\)".*:\1:p' platforms/android/app/build.gradle.kts | head -1)
+          echo "Versions -> core=${core_ver}, windows=${win_ver}, android=${and_ver}"
+          test -n "$core_ver"
+          if [ "$core_ver" != "$win_ver" ] || [ "$core_ver" != "$and_ver" ]; then
+            echo "::error::Version mismatch across core ($core_ver), windows ($win_ver), android ($and_ver)"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+            if [ "$tag" != "v${core_ver}" ]; then
+              echo "::error::Release tag ${tag} does not match unified version v${core_ver}."
+              exit 1
+            fi
+            test -s release/notes.md
+            notes_len=$(wc -m < release/notes.md)
+            echo "release/notes.md length: ${notes_len} chars"
+            if [ "$notes_len" -gt 2000 ]; then
+              echo "::error::release/notes.md exceeds 2000 characters (${notes_len})."
+              exit 1
+            fi
+          fi
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -130,8 +164,9 @@ jobs:
 
   native-android:
     name: Android native libraries
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.run_full_build)
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -248,9 +283,10 @@ jobs:
 
   windows:
     name: Windows build and probe
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.run_full_build)
     needs: core
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -262,6 +298,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '9.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('platforms/windows/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
 
       - name: Build Windows solution
         run: dotnet build platforms/windows/SciArk.Windows.sln -c Release -p:Platform=x64 --nologo -v:minimal
@@ -325,9 +369,10 @@ jobs:
 
   android:
     name: Android tests and release APK
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.run_full_build)
     needs: native-android
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -442,6 +487,7 @@ jobs:
     needs: [windows, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -497,7 +543,7 @@ jobs:
           )
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber
-            gh release edit "$tag" --title "SciArk $version" --notes-file release/notes.md
+            gh release edit "$tag" --title "SciArk $version" --notes-file release/notes.md --verify-tag
           else
-            gh release create "$tag" "${assets[@]}" --title "SciArk $version" --notes-file release/notes.md
+            gh release create "$tag" "${assets[@]}" --title "SciArk $version" --notes-file release/notes.md --verify-tag
           fi

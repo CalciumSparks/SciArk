@@ -42,6 +42,7 @@ use crate::lan;
 use crate::latex::{self, LatexParams};
 use crate::literature::{self, parse_search_params};
 use crate::longform;
+use crate::memory;
 use crate::model::{Bootstrap, CreateProjectParams, ProjectSummary, Settings, CONTRACT_VERSION};
 use crate::model_profiles;
 use crate::papers::{self, ImportPapersParams};
@@ -54,6 +55,7 @@ use crate::settings::{
     load_ai_settings, load_campus_school, load_settings, save_ai_settings, save_campus_selection,
     validate_save_ai_settings, SaveAiSettingsParams,
 };
+use crate::skills;
 use crate::statcheck;
 use crate::storage::attach_storage_data;
 use crate::store::Store;
@@ -659,6 +661,80 @@ impl Core {
                 Ok(json!({ "settings": saved }))
             }
             "ai.tasks.list" => Ok(ai::list_tasks()),
+            "ai.context.estimate" => ai::estimate_context(params),
+            "memory.list" => {
+                let input: memory::ListParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid memory.list params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                memory::list(&conn, input)
+            }
+            "memory.refresh" => {
+                let input: memory::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid memory.refresh params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                memory::refresh(&conn, input)
+            }
+            "memory.update" => {
+                let input: memory::UpdateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid memory.update params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                memory::update(&conn, input)
+            }
+            "memory.delete" => {
+                let input: memory::DeleteParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid memory.delete params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                memory::delete(&conn, input)
+            }
+            "memory.graph" => {
+                let input: memory::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid memory.graph params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                memory::graph(&conn, input)
+            }
+            "memory.export" => {
+                let input: memory::ExportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid memory.export params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                memory::export(&conn, input)
+            }
+            "skills.list" => skills::list(&self.paths.data_dir),
+            "skills.get" => {
+                let input: skills::NameParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid skills.get params: {err}"))
+                })?;
+                skills::get(&self.paths.data_dir, input)
+            }
+            "skills.save" => {
+                let input: skills::SaveParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid skills.save params: {err}"))
+                })?;
+                skills::save(&self.paths.data_dir, input)
+            }
+            "skills.delete" => {
+                let input: skills::NameParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid skills.delete params: {err}"))
+                })?;
+                skills::delete(&self.paths.data_dir, input)
+            }
+            "skills.validate" => skills::validate(params),
             "ai.tasks.prepare" => {
                 let input: ai::PrepareParams = serde_json::from_value(params).map_err(|err| {
                     CoreError::invalid_params(format!("invalid ai.tasks.prepare params: {err}"))

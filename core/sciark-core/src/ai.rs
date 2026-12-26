@@ -79,6 +79,24 @@ pub fn tasks() -> Vec<AiTaskInfo> {
             max_tokens: 2400,
             output: "json",
         },
+        AiTaskInfo {
+            id: "copilot.clarify",
+            version: "1",
+            description:
+                "当研究问题信息不足时生成最多 3 个结构化澄清问题（JSON）；否则返回 needClarification=false。",
+            temperature: 0.1,
+            max_tokens: 800,
+            output: "json",
+        },
+        AiTaskInfo {
+            id: "memory.summarize",
+            version: "1",
+            description:
+                "将指定表面的 L1 实体镜像压缩为可审阅的 L2 摘要建议，必须引用真实 sourceRefs。",
+            temperature: 0.2,
+            max_tokens: 1000,
+            output: "json",
+        },
     ]
 }
 
@@ -207,10 +225,129 @@ pub fn prepare(params: PrepareParams) -> Result<Value, CoreError> {
         "review.paragraph" => prepare_review(&params.inputs),
         "literature.expand" => prepare_literature_expand(&params.inputs),
         "literature.rank" => prepare_literature_rank(&params.inputs),
+        "copilot.clarify" => prepare_copilot_clarify(&params.inputs),
+        "memory.summarize" => prepare_memory_summarize(&params.inputs),
         _ => Err(CoreError::invalid_params(format!(
-            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank"
+            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank, copilot.clarify, memory.summarize"
         ))),
     }
+}
+
+fn prepare_copilot_clarify(inputs: &Value) -> Result<Value, CoreError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ClarifyInputs {
+        #[serde(default)]
+        question: String,
+        #[serde(default)]
+        evidence_summary: String,
+        #[serde(default)]
+        context: String,
+    }
+    let parsed: ClarifyInputs = serde_json::from_value(inputs.clone()).map_err(|err| {
+        CoreError::invalid_params(format!("invalid copilot.clarify inputs: {err}"))
+    })?;
+    let question = parsed.question.trim();
+    if question.is_empty() || question.chars().count() > 2000 {
+        return Err(CoreError::invalid_params(
+            "inputs.question must be 1..=2000 characters",
+        ));
+    }
+    let system = "你是严谨的科研助手。判断用户问题是否需要澄清；如果需要，最多提出 3 个简洁问题，每题可选 2-5 个选项。只输出 JSON：{\"needClarification\":true,\"questions\":[{\"id\":\"q1\",\"question\":\"...\",\"options\":[\"...\"]}]} 或 {\"needClarification\":false}。不要替用户做决定，不要 Markdown 围栏。".to_string();
+    let mut user = format!("研究问题：{question}");
+    if !parsed.context.trim().is_empty() {
+        user.push_str(&format!("\n上下文：{}", parsed.context.trim()));
+    }
+    if !parsed.evidence_summary.trim().is_empty() {
+        user.push_str(&format!(
+            "\n已有证据概要：{}",
+            parsed.evidence_summary.trim()
+        ));
+    }
+    let total_chars = system.chars().count() + user.chars().count();
+    Ok(json!({
+        "schema": TASKS_SCHEMA,
+        "taskId": "copilot.clarify",
+        "version": "1",
+        "temperature": 0.1,
+        "maxTokens": 800,
+        "output": "json",
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
+        ],
+        "egress": {
+            "totalChars": total_chars,
+            "questionChars": question.chars().count(),
+            "evidenceChars": parsed.evidence_summary.trim().chars().count(),
+            "contextChars": parsed.context.trim().chars().count(),
+        },
+    }))
+}
+
+fn prepare_memory_summarize(inputs: &Value) -> Result<Value, CoreError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MemItem {
+        id: String,
+        title: String,
+        #[serde(default)]
+        summary: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MemSummarizeInputs {
+        surface: String,
+        #[serde(default)]
+        items: Vec<MemItem>,
+    }
+    let parsed: MemSummarizeInputs = serde_json::from_value(inputs.clone()).map_err(|err| {
+        CoreError::invalid_params(format!("invalid memory.summarize inputs: {err}"))
+    })?;
+    let surface = parsed.surface.trim();
+    if surface.is_empty() || surface.chars().count() > 64 {
+        return Err(CoreError::invalid_params(
+            "inputs.surface must be 1..=64 characters",
+        ));
+    }
+    if parsed.items.is_empty() {
+        return Err(CoreError::invalid_params(
+            "inputs.items must contain at least one entity",
+        ));
+    }
+    let system = "你是严谨的研究记忆整理助手。根据提供的 L1 实体镜像生成一条可审阅的 L2 摘要建议，只输出 JSON：{\"title\":\"...\",\"content\":\"...\",\"sourceRefs\":[\"...\"]}。sourceRefs 必须只使用输入中出现的真实 id，不得虚构；content 不超过 2000 字符。不要 Markdown 围栏。".to_string();
+    let mut user = format!("表面：{surface}\n实体列表：\n");
+    let mut allowed_ids = Vec::new();
+    for item in parsed.items.iter().take(40) {
+        let id = item.id.trim();
+        if !id.is_empty() {
+            allowed_ids.push(id.to_string());
+        }
+        user.push_str(&format!(
+            "- [{}] {}: {}\n",
+            id,
+            item.title.trim(),
+            item.summary.trim()
+        ));
+    }
+    let total_chars = system.chars().count() + user.chars().count();
+    Ok(json!({
+        "schema": TASKS_SCHEMA,
+        "taskId": "memory.summarize",
+        "version": "1",
+        "temperature": 0.2,
+        "maxTokens": 1000,
+        "output": "json",
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
+        ],
+        "egress": {
+            "totalChars": total_chars,
+            "itemCount": allowed_ids.len(),
+            "allowedSourceRefs": allowed_ids,
+        },
+    }))
 }
 
 /// Maximum characters for a smart-search research question.
@@ -1425,10 +1562,353 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
                 "violations": violations,
             }))
         }
+        "copilot.clarify" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct ClarifyVerify {
+                #[serde(default)]
+                reply: String,
+            }
+            let parsed: ClarifyVerify =
+                serde_json::from_value(params.get("payload").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid copilot.clarify payload: {err}"
+                        ))
+                    })?;
+            let mut violations: Vec<FidelityViolation> = Vec::new();
+            match extract_json_object_slice(&parsed.reply) {
+                None => push_violation(&mut violations, "invalid_json", "reply has no JSON object"),
+                Some(slice) => match serde_json::from_str::<Value>(slice) {
+                    Err(_) => push_violation(&mut violations, "invalid_json", "reply JSON is malformed"),
+                    Ok(value) => match value.get("needClarification").and_then(Value::as_bool) {
+                        None => push_violation(
+                            &mut violations,
+                            "missing_need_clarification",
+                            "needClarification must be a boolean",
+                        ),
+                        Some(false) => {}
+                        Some(true) => match value.get("questions").and_then(Value::as_array) {
+                            None => push_violation(
+                                &mut violations,
+                                "missing_questions",
+                                "questions array is required when needClarification=true",
+                            ),
+                            Some(qs) if qs.is_empty() || qs.len() > 3 => push_violation(
+                                &mut violations,
+                                "invalid_question_count",
+                                "questions must contain 1..=3 items",
+                            ),
+                            Some(qs) => {
+                                for q in qs {
+                                    let id_ok = q
+                                        .get("id")
+                                        .and_then(Value::as_str)
+                                        .map(|s| !s.trim().is_empty())
+                                        .unwrap_or(false);
+                                    let q_ok = q
+                                        .get("question")
+                                        .and_then(Value::as_str)
+                                        .map(|s| !s.trim().is_empty())
+                                        .unwrap_or(false);
+                                    if !id_ok || !q_ok {
+                                        push_violation(
+                                            &mut violations,
+                                            "invalid_question",
+                                            "each question needs non-empty id and question",
+                                        );
+                                    }
+                                    if let Some(opts) = q.get("options") {
+                                        match opts.as_array() {
+                                            None => push_violation(
+                                                &mut violations,
+                                                "invalid_options",
+                                                "options must be an array of 2..=5 strings",
+                                            ),
+                                            Some(arr)
+                                                if !(2..=5).contains(&arr.len())
+                                                    || arr.iter().any(|o| {
+                                                        o.as_str()
+                                                            .map(|s| s.trim().is_empty())
+                                                            .unwrap_or(true)
+                                                    }) =>
+                                            {
+                                                push_violation(
+                                                    &mut violations,
+                                                    "invalid_options",
+                                                    "options must contain 2..=5 non-empty strings",
+                                                );
+                                            }
+                                            Some(_) => {}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    },
+                },
+            }
+            Ok(json!({
+                "taskId": "copilot.clarify",
+                "ok": violations.is_empty(),
+                "violations": violations,
+            }))
+        }
+        "memory.summarize" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct MemVerify {
+                #[serde(default)]
+                reply: String,
+                #[serde(default)]
+                allowed_source_refs: Vec<String>,
+            }
+            let parsed: MemVerify =
+                serde_json::from_value(params.get("payload").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid memory.summarize payload: {err}"
+                        ))
+                    })?;
+            let mut violations: Vec<FidelityViolation> = Vec::new();
+            match extract_json_object_slice(&parsed.reply) {
+                None => push_violation(&mut violations, "invalid_json", "reply has no JSON object"),
+                Some(slice) => match serde_json::from_str::<Value>(slice) {
+                    Err(_) => push_violation(&mut violations, "invalid_json", "reply JSON is malformed"),
+                    Ok(value) => {
+                        let content = value
+                            .get("content")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim();
+                        if content.is_empty() {
+                            push_violation(&mut violations, "missing_content", "content is empty");
+                        } else if content.chars().count() > 2000 {
+                            push_violation(&mut violations, "content_too_long", "content > 2000 chars");
+                        }
+                        let refs = value.get("sourceRefs").and_then(Value::as_array);
+                        match refs {
+                            None => {
+                                push_violation(
+                                    &mut violations,
+                                    "missing_source_refs",
+                                    "sourceRefs must contain at least one citation",
+                                );
+                            }
+                            Some(arr) if arr.is_empty() => {
+                                push_violation(
+                                    &mut violations,
+                                    "missing_source_refs",
+                                    "sourceRefs must contain at least one citation",
+                                );
+                            }
+                            Some(arr) => {
+                                for r in arr {
+                                    let id = r.as_str().map(str::trim).unwrap_or("");
+                                    if id.is_empty() {
+                                        push_violation(
+                                            &mut violations,
+                                            "invalid_source_ref",
+                                            "sourceRef must be non-empty string",
+                                        );
+                                    } else if !parsed.allowed_source_refs.is_empty()
+                                        && !parsed.allowed_source_refs.iter().any(|a| a == id)
+                                    {
+                                        push_violation(
+                                            &mut violations,
+                                            "unknown_source_ref",
+                                            id.to_string(),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+            Ok(json!({
+                "taskId": "memory.summarize",
+                "ok": violations.is_empty(),
+                "violations": violations,
+            }))
+        }
         _ => Err(CoreError::invalid_params(format!(
-            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank"
+            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank, copilot.clarify, memory.summarize"
         ))),
     }
+}
+
+const DEFAULT_CONTEXT_WINDOW: u64 = 8_192;
+const DEFAULT_OUTPUT_BUDGET: u64 = 1_024;
+const MAX_ESTIMATE_MESSAGES: usize = 64;
+const MAX_ESTIMATE_MESSAGE_CHARS: usize = 50_000;
+
+fn is_cjk_char(ch: char) -> bool {
+    ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+        || ('\u{3400}'..='\u{4DBF}').contains(&ch)
+        || ('\u{3000}'..='\u{303F}').contains(&ch)
+        || ('\u{FF00}'..='\u{FFEF}').contains(&ch)
+}
+
+fn estimate_text_tokens(text: &str) -> u64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let total: f64 = text
+        .chars()
+        .map(|ch| {
+            if is_cjk_char(ch) {
+                1.1
+            } else if ch.is_whitespace() {
+                0.15
+            } else {
+                0.25
+            }
+        })
+        .sum();
+    (total.ceil() as u64).max(1)
+}
+
+fn estimate_chars_tokens(chars: u64) -> u64 {
+    if chars == 0 {
+        return 0;
+    }
+    ((chars as f64) * 0.5).ceil() as u64
+}
+
+/// `ai.context.estimate`: deterministic offline context window token estimate.
+/// Uses a conservative CJK/ASCII heuristic, never calls a model and never truncates input.
+pub fn estimate_context(params: Value) -> Result<Value, CoreError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ContextMessage {
+        #[serde(default)]
+        role: String,
+        #[serde(default)]
+        content: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ContextEstimateParams {
+        #[serde(default)]
+        system_prompt_chars: u64,
+        #[serde(default)]
+        task_prompt_chars: u64,
+        #[serde(default)]
+        evidence_chars: u64,
+        #[serde(default)]
+        history_chars: u64,
+        #[serde(default)]
+        query_chars: u64,
+        #[serde(default)]
+        output_budget: Option<u64>,
+        #[serde(default)]
+        model_context_window: Option<u64>,
+        #[serde(default)]
+        messages: Vec<ContextMessage>,
+    }
+
+    let parsed: ContextEstimateParams = if params.is_null() {
+        serde_json::from_value(json!({})).unwrap()
+    } else if !params.is_object() {
+        return Err(CoreError::invalid_params(
+            "ai.context.estimate params must be an object",
+        ));
+    } else {
+        serde_json::from_value(params).map_err(|err| {
+            CoreError::invalid_params(format!("invalid ai.context.estimate params: {err}"))
+        })?
+    };
+
+    let context_window = match parsed.model_context_window {
+        Some(0) => {
+            return Err(CoreError::invalid_params(
+                "modelContextWindow must be a positive integer",
+            ));
+        }
+        Some(value) => value,
+        None => DEFAULT_CONTEXT_WINDOW,
+    };
+
+    if parsed.messages.len() > MAX_ESTIMATE_MESSAGES {
+        return Err(CoreError::invalid_params(format!(
+            "messages must contain at most {MAX_ESTIMATE_MESSAGES} items"
+        )));
+    }
+
+    let mut system_tokens = estimate_chars_tokens(parsed.system_prompt_chars);
+    let task_tokens = estimate_chars_tokens(parsed.task_prompt_chars);
+    let evidence_tokens = estimate_chars_tokens(parsed.evidence_chars);
+    let mut history_tokens = estimate_chars_tokens(parsed.history_chars);
+    let mut query_tokens = estimate_chars_tokens(parsed.query_chars);
+
+    let last_user_idx = parsed
+        .messages
+        .iter()
+        .rposition(|msg| msg.role.trim().eq_ignore_ascii_case("user"));
+
+    for (idx, msg) in parsed.messages.iter().enumerate() {
+        if msg.content.chars().count() > MAX_ESTIMATE_MESSAGE_CHARS {
+            return Err(CoreError::invalid_params(format!(
+                "message content must be at most {MAX_ESTIMATE_MESSAGE_CHARS} characters"
+            )));
+        }
+        let tokens = estimate_text_tokens(&msg.content);
+        let role = msg.role.trim().to_ascii_lowercase();
+        if role == "system" {
+            system_tokens = system_tokens.saturating_add(tokens);
+        } else if role == "user" && last_user_idx == Some(idx) {
+            query_tokens = query_tokens.saturating_add(tokens);
+        } else {
+            history_tokens = history_tokens.saturating_add(tokens);
+        }
+    }
+
+    let output_budget = parsed.output_budget.unwrap_or(DEFAULT_OUTPUT_BUDGET);
+    let estimated_tokens = system_tokens
+        .saturating_add(task_tokens)
+        .saturating_add(evidence_tokens)
+        .saturating_add(history_tokens)
+        .saturating_add(query_tokens)
+        .saturating_add(output_budget);
+
+    let usage_percent =
+        ((estimated_tokens as f64) / (context_window as f64) * 1000.0).round() / 10.0;
+    let (status, advice) = if usage_percent >= 100.0 {
+        (
+            "over_limit",
+            vec!["估算总 tokens 已超出当前上下文窗口，请减少附加证据或拆分问题；系统不会自动截断你的内容。"],
+        )
+    } else if usage_percent >= 80.0 {
+        (
+            "near_limit",
+            vec!["估算用量已接近上下文窗口（≥80%），建议精简选区或证据条数以保留充足回答空间。"],
+        )
+    } else {
+        (
+            "ok",
+            vec!["估算用量在安全范围内（估算值与服务商实际分词器可能存在偏差）。"],
+        )
+    };
+
+    Ok(json!({
+        "schema": "sciark-context@1",
+        "isEstimate": true,
+        "breakdown": {
+            "system": system_tokens,
+            "taskPrompt": task_tokens,
+            "evidence": evidence_tokens,
+            "history": history_tokens,
+            "query": query_tokens,
+            "outputBudget": output_budget,
+        },
+        "estimatedTokens": estimated_tokens,
+        "contextWindow": context_window,
+        "usagePercent": usage_percent,
+        "status": status,
+        "advice": advice,
+    }))
 }
 
 #[cfg(test)]

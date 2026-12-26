@@ -119,7 +119,7 @@ public sealed partial class ResearchDeskPage : Page
             (Windows.System.VirtualKey.C, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => OnCopilotToggleClick(this, new RoutedEventArgs())),
             (Windows.System.VirtualKey.K, Windows.System.VirtualKeyModifiers.Control, () =>
             {
-                _ = NavigateFromShortcutAsync("desk", focusPrimary: true);
+                OpenCommandPalette();
             }),
             (Windows.System.VirtualKey.F1, Windows.System.VirtualKeyModifiers.None, () => _ = ToggleOnboardingAsync()),
             (Windows.System.VirtualKey.H, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => _ = ToggleOnboardingAsync()),
@@ -127,6 +127,11 @@ public sealed partial class ResearchDeskPage : Page
             (Windows.System.VirtualKey.R, Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift, () => _ = RefreshCurrentTabAsync()),
             (Windows.System.VirtualKey.Escape, Windows.System.VirtualKeyModifiers.None, () =>
             {
+                if (CommandPaletteOverlay.Visibility == Visibility.Visible)
+                {
+                    CloseCommandPalette();
+                    return;
+                }
                 if (_copilotCts is not null && !_copilotCts.IsCancellationRequested) OnCopilotStopClick(this, new RoutedEventArgs());
             }),
         };
@@ -235,6 +240,7 @@ public sealed partial class ResearchDeskPage : Page
         {
             number.Visibility = labelVisibility;
         }
+        UpdateRailBadges();
         foreach (var label in new[] { GuideButtonLabel, RailModelsLabel, ToolsButtonLabel, BackButtonLabel })
         {
             label.Visibility = labelVisibility;
@@ -285,6 +291,9 @@ public sealed partial class ResearchDeskPage : Page
             : "desk";
         await SwitchToAsync(initialTab, flush: false, reload: true);
         await LoadSynthesisAsync();
+        EnsureSubTabsInitialized();
+        UpdateRailBadges();
+        UpdateCopilotContextChip();
         UpdateOnboarding(force: true);
         ApplyResponsiveLayout(RootGrid.ActualWidth);
     }
@@ -488,6 +497,8 @@ public sealed partial class ResearchDeskPage : Page
             var selected = key == tab;
             button.Background = selected ? Br("PrimarySoftBrush") : Br("TransparentBrush");
             button.Foreground = selected ? Br("PrimaryDeepBrush") : Br("InkSoftBrush");
+            button.BorderBrush = selected ? Br("PrimaryBrush") : Br("TransparentBrush");
+            button.BorderThickness = selected ? new Thickness(3, 0, 0, 0) : new Thickness(0);
             button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         }
     }
@@ -524,6 +535,9 @@ public sealed partial class ResearchDeskPage : Page
             _ => "案头 · 今天推进哪一步"
         };
         SelectNav(tab);
+        EnsureSubTabsInitialized();
+        ApplySubTabVisibility(tab);
+        UpdateCoachBar();
         ContentScroll.ChangeView(null, 0, null, true);
         if (!reload) return;
 
@@ -568,6 +582,8 @@ public sealed partial class ResearchDeskPage : Page
                 await LoadReviewAsync();
                 break;
         }
+        UpdateRailBadges();
+        UpdateCopilotContextChip();
         UpdateOnboarding();
     }
 
@@ -1018,6 +1034,8 @@ public sealed partial class ResearchDeskPage : Page
             CopilotInputBox.Text = "请基于课题中的证据，总结已有共识、相互矛盾之处与仍然缺少的证据。每条结论必须标注来源。";
             CopilotInputBox.Focus(FocusState.Programmatic);
         });
+        UpdateRailBadges();
+        UpdateCopilotContextChip();
         UpdateOnboarding();
     }
 
@@ -3386,6 +3404,8 @@ public sealed partial class ResearchDeskPage : Page
             return;
         }
         RenderSuggestions();
+        UpdateRailBadges();
+        UpdateCopilotContextChip();
         UpdateOnboarding();
     }
 

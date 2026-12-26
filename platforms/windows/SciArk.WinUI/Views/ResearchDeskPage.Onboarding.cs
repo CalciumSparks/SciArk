@@ -19,6 +19,7 @@ public sealed partial class ResearchDeskPage
     private bool _onboardingForceShown;
     private bool _onboardingForceHidden;
     private string _onboardingSignature = string.Empty;
+    private int _coachStepIndex = -1;
 
     private bool _onboardingProfilesKnown;
     private bool _onboardingPapersKnown;
@@ -80,6 +81,7 @@ public sealed partial class ResearchDeskPage
         var progress = OnboardingRules.ComputeProgress(facts);
         var visible = IsOnboardingVisible;
         OnboardingPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCoachBar(facts, progress);
         if (!visible)
         {
             _onboardingSignature = string.Empty;
@@ -351,6 +353,267 @@ public sealed partial class ResearchDeskPage
         if (IsOnboardingVisible)
         {
             ContentScroll.ChangeView(null, 0, null, true);
+        }
+    }
+
+    // -------------------------------------------------------------------------------------
+    // Meridian 2.0: cross-station interactive coach bar & 4-slide concept walkthrough
+    // -------------------------------------------------------------------------------------
+
+    private void UpdateCoachBar(OnboardingFacts? facts = null, OnboardingProgress? progress = null)
+    {
+        if (OnboardingCoachBar is null || CoachDotsPanel is null || CoachTitleText is null || CoachTipText is null)
+        {
+            return;
+        }
+
+        facts ??= BuildOnboardingFacts();
+        progress ??= OnboardingRules.ComputeProgress(facts);
+
+        // Hide the coach bar when user dismissed the guide or when everything is already complete
+        // (unless explicitly forced open by F1 / header button).
+        var show = _onboardingForceShown || (!_onboardingDismissed && !_onboardingForceHidden && !progress.AllComplete);
+        OnboardingCoachBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            return;
+        }
+
+        var steps = OnboardingRules.Steps;
+        if (_coachStepIndex < 0 || _coachStepIndex >= steps.Count)
+        {
+            _coachStepIndex = Math.Clamp(progress.NextStepIndex, 0, steps.Count - 1);
+        }
+
+        var step = steps[_coachStepIndex];
+        var done = progress.StepCompletion[_coachStepIndex];
+        var onTarget = string.Equals(_activeTab, step.Target, StringComparison.Ordinal);
+
+        CoachTitleText.Text = $"{step.Number} {step.Title} · {step.ConceptTitle}";
+        CoachStatusChipText.Text = done ? "已完成" : $"{progress.Completed}/{progress.Total}";
+        CoachStatusChip.Background = done ? Br("MossSoftBrush") : Br("SurfaceRaisedBrush");
+        CoachStatusChipText.Foreground = done ? Br("MossDeepBrush") : Br("PrimaryDeepBrush");
+        CoachTipText.Text = onTarget && !string.IsNullOrWhiteSpace(step.CoachTip)
+            ? "本页提示：" + step.CoachTip
+            : step.ConceptSummary;
+
+        CoachPrevButton.IsEnabled = _coachStepIndex > 0;
+        CoachNextButton.IsEnabled = _coachStepIndex < steps.Count - 1;
+        CoachGoButton.Content = onTarget ? "本页已就绪" : step.ActionLabel;
+        CoachGoButton.IsEnabled = !onTarget || step.Target == "models";
+
+        CoachDotsPanel.Children.Clear();
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var captured = i;
+            var isCurrent = i == _coachStepIndex;
+            var isDone = progress.StepCompletion[i];
+            var dot = new Button
+            {
+                Content = isDone ? "✓" : steps[i].Number,
+                Padding = new Thickness(7, 2, 7, 2),
+                MinHeight = 22,
+                CornerRadius = new CornerRadius(999),
+                FontSize = 10.5,
+                FontWeight = isCurrent ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                Background = isCurrent
+                    ? Br("PrimaryBrush")
+                    : isDone
+                        ? Br("MossSoftBrush")
+                        : Br("SurfaceRaisedBrush"),
+                Foreground = isCurrent
+                    ? Br("SurfaceRaisedBrush")
+                    : isDone
+                        ? Br("MossDeepBrush")
+                        : Br("InkFaintBrush"),
+                BorderBrush = isCurrent ? Br("PrimaryDeepBrush") : Br("LineSoftBrush"),
+                BorderThickness = new Thickness(1),
+            };
+            ToolTipService.SetToolTip(dot, $"{steps[i].Number} {steps[i].Title}");
+            dot.Click += (_, _) =>
+            {
+                _coachStepIndex = captured;
+                UpdateCoachBar();
+            };
+            CoachDotsPanel.Children.Add(dot);
+        }
+    }
+
+    private void OnCoachPrevClick(object sender, RoutedEventArgs e)
+    {
+        if (_coachStepIndex > 0)
+        {
+            _coachStepIndex--;
+            UpdateCoachBar();
+        }
+    }
+
+    private void OnCoachNextClick(object sender, RoutedEventArgs e)
+    {
+        if (_coachStepIndex < OnboardingRules.Steps.Count - 1)
+        {
+            _coachStepIndex++;
+            UpdateCoachBar();
+        }
+    }
+
+    private async void OnCoachGoClick(object sender, RoutedEventArgs e)
+    {
+        if (_coachStepIndex < 0 || _coachStepIndex >= OnboardingRules.Steps.Count)
+        {
+            return;
+        }
+        var step = OnboardingRules.Steps[_coachStepIndex];
+        await GoToOnboardingTargetAsync(step.Target);
+        if (step.Target != "models" && !string.IsNullOrWhiteSpace(step.SubTabHint))
+        {
+            SelectSubTab(step.Target, step.SubTabHint);
+        }
+        UpdateCoachBar();
+    }
+
+    private void OnCoachHideClick(object sender, RoutedEventArgs e)
+    {
+        _onboardingForceShown = false;
+        _onboardingForceHidden = true;
+        UpdateOnboarding(force: true);
+    }
+
+    private async void OnConceptTourClick(object sender, RoutedEventArgs e)
+    {
+        await ShowConceptWalkthroughDialogAsync();
+    }
+
+    private async Task ShowConceptWalkthroughDialogAsync()
+    {
+        var slides = OnboardingRules.ConceptSlides;
+        if (slides.Count == 0)
+        {
+            return;
+        }
+
+        var index = 0;
+        string? pendingTarget = null;
+        string? pendingSubTab = null;
+
+        var container = new StackPanel { Spacing = 12, MinWidth = 480 };
+        var dotsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var eyebrow = new TextBlock { Style = St("EyebrowTextStyle") };
+        var title = new TextBlock
+        {
+            FontSize = 18,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Br("InkBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var summary = new TextBlock { Style = St("BodyTextStyle"), TextWrapping = TextWrapping.Wrap };
+        var bullets = new StackPanel { Spacing = 7 };
+        var navRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
+        var prevBtn = new Button { Content = "← 上一页", Style = St("SecondaryButtonStyle") };
+        var nextBtn = new Button { Content = "下一页 →", Style = St("PrimaryButtonStyle") };
+        var jumpBtn = new Button { Content = "前往体验", Style = St("GhostButtonStyle") };
+        var counter = new TextBlock { Style = St("CaptionTextStyle"), VerticalAlignment = VerticalAlignment.Center };
+
+        navRow.Children.Add(prevBtn);
+        navRow.Children.Add(nextBtn);
+        navRow.Children.Add(jumpBtn);
+        navRow.Children.Add(counter);
+
+        container.Children.Add(dotsPanel);
+        container.Children.Add(eyebrow);
+        container.Children.Add(title);
+        container.Children.Add(summary);
+        container.Children.Add(new Border
+        {
+            Background = Br("SurfaceAltBrush"),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 12, 14, 12),
+            Child = bullets,
+        });
+        container.Children.Add(navRow);
+
+        ContentDialog? dialog = null;
+
+        void Render()
+        {
+            var slide = slides[index];
+            eyebrow.Text = $"{slide.Number} · {slide.Badge}";
+            title.Text = slide.Title;
+            summary.Text = slide.Summary;
+            counter.Text = $"{index + 1} / {slides.Count}";
+            prevBtn.IsEnabled = index > 0;
+            nextBtn.IsEnabled = index < slides.Count - 1;
+            nextBtn.Content = index < slides.Count - 1 ? "下一页 →" : "已到最后";
+            jumpBtn.Content = slide.ActionLabel;
+            jumpBtn.Visibility = string.IsNullOrWhiteSpace(slide.Target) ? Visibility.Collapsed : Visibility.Visible;
+
+            dotsPanel.Children.Clear();
+            for (var i = 0; i < slides.Count; i++)
+            {
+                var captured = i;
+                var active = i == index;
+                var dot = new Button
+                {
+                    Content = $"{slides[i].Number} {slides[i].Badge}",
+                    Padding = new Thickness(10, 4, 10, 4),
+                    CornerRadius = new CornerRadius(999),
+                    FontSize = 11,
+                    Background = active ? Br("PrimarySoftBrush") : Br("SurfaceAltBrush"),
+                    Foreground = active ? Br("PrimaryDeepBrush") : Br("MutedBrush"),
+                    BorderBrush = active ? Br("PrimarySoftStrongBrush") : Br("LineSoftBrush"),
+                    BorderThickness = new Thickness(1),
+                };
+                dot.Click += (_, _) => { index = captured; Render(); };
+                dotsPanel.Children.Add(dot);
+            }
+
+            bullets.Children.Clear();
+            foreach (var line in slide.Highlights)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                row.Children.Add(new TextBlock
+                {
+                    Text = "•",
+                    Foreground = Br("PrimaryBrush"),
+                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                });
+                row.Children.Add(new TextBlock
+                {
+                    Text = line,
+                    Style = St("BodyTextStyle"),
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 440,
+                });
+                bullets.Children.Add(row);
+            }
+        }
+
+        prevBtn.Click += (_, _) => { if (index > 0) { index--; Render(); } };
+        nextBtn.Click += (_, _) => { if (index < slides.Count - 1) { index++; Render(); } };
+        jumpBtn.Click += (_, _) =>
+        {
+            pendingTarget = slides[index].Target;
+            pendingSubTab = slides[index].SubTab;
+            dialog?.Hide();
+        };
+        Render();
+
+        dialog = new ContentDialog
+        {
+            Title = "SciArk · 4 页概念速览",
+            Content = container,
+            CloseButtonText = "关闭",
+            XamlRoot = XamlRoot,
+        };
+        await dialog.ShowAsync();
+
+        if (!string.IsNullOrWhiteSpace(pendingTarget))
+        {
+            await GoToOnboardingTargetAsync(pendingTarget);
+            if (pendingTarget != "models" && !string.IsNullOrWhiteSpace(pendingSubTab))
+            {
+                SelectSubTab(pendingTarget, pendingSubTab);
+            }
         }
     }
 }

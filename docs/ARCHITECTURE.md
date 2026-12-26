@@ -115,3 +115,8 @@ SQLite (+ backups/)
 - **Windows 界面**：模型与隐私对话框支持传输选择（TokenDance 网关 / BYOK / 本地 CLI / 本地 ONNX），BYOK 有接口地址、模型预设（OpenAI/DeepSeek/自定义）、API Key 输入与「保存并测试连接」；本地 CLI 有 Claude Code / Codex 选择、本机安装与登录状态、可选模型覆盖与「测试本地 CLI 连接」；配置列表与 Copilot 选择按传输区分就绪条件（TokenDance/BYOK 需密钥，本地 CLI 需登录）。
 - **Android**：仅 `openai` 与 `byok` 可在设备上调用 Copilot；`local-cli` 配置可同步/编辑并标注「仅 Windows 运行」，不进行网络或进程调用。BYOK 复用 `AiClient` 与 Android Keystore 绑定密钥，新增接口地址/模型/预设/API Key 输入、「保存 API Key」与「测试连接」，OAuth 仍仅限 TokenDance 网关。
 - **模型列表拉取（0.30.1）**：TokenDance 网关与 BYOK 的模型 ID 输入框旁提供「拉取模型列表」/「拉取模型列表」按钮，客户端以已保存或当前输入的 API Key 请求 OpenAI 兼容 `GET {baseUrl}/models`（同一 HTTPS/回环策略、拒绝重定向、1 MiB 响应上限、20 秒超时、不发送提示词或证据、不附带 BYOK 的 TokenDance 归因头）；解析 `data[].id` 并容忍 `models[]` 与顶层数组，去重、截断至 500 个，由用户点选填入模型 ID，不静默覆盖手填值。`local-cli`（模型覆盖由 Agent 决定）与 `local-onnx`（固定本地包）不显示该按钮；Windows `ModelGateway.ListModelsAsync` 与 Android `AiClient.listModels` 实现相同语义，Pull 失败时如实显示原因（未保存密钥、401/403、超时、空列表等）。
+
+## Meridian 2.0 与 Phase 7（0.31.0）
+
+- **UI / 信息架构**：Windows 与 Android 六站统一引入分段子标签条、跨站伴随引导条（Coach Bar）与 4 页交互式概念速览；Windows 启动页将最近课题置顶并折叠更新配置，研究工作台新增左栏实时计数徽标与 `Ctrl+K` 全局命令面板。
+- **核心模块**：新增 `core/sciark-core/src/memory.rs`（迁移 `009_memory`，L1/L2/L3 可审阅记忆与图谱/导出）、`core/sciark-core/src/skills.rs`（7 个内置只读 Markdown 技能与用户技能 CRUD/白名单校验），`ai.rs` 新增 `ai.context.estimate`、`copilot.clarify` 与 `memory.summarize`。

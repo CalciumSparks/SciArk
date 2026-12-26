@@ -4,9 +4,11 @@
 
 ## 触发
 
-- push 到任意分支、手动 `workflow_dispatch`：执行全部测试、构建并上传未签名构建产物。
-- pull request：只运行 `core` job（核心检查、校园夹具、Rust fmt/clippy/test、Windows DLL 交叉编译），跳过完整的原生库、Windows 打包与 Android 包构建，避免同一分支更新同时触发两遍全套 CI；`windows`、`android`、`native-android` 均带 `if: github.event_name != 'pull_request'`。
-- 推送 `v*` 标签：执行全部 job 并额外执行 `release` job；工作流会核对标签与 `core/Cargo.toml` 的 `[workspace.package].version` 一致，再生成 `release/manifest.json` 与 `release/CHECKSUMS.txt` 并创建/更新 GitHub Release。
+- push 到任意分支、手动 `workflow_dispatch`：执行全部测试、构建并上传未签名构建产物。`workflow_dispatch` 支持 `run_full_build` 输入开关，按需仅跑 `core` 或跑全量构建。
+- pull request：只运行 `core` job（版本一致性校验、校园夹具、Rust fmt/clippy/test、Windows DLL 交叉编译），跳过完整的原生库、Windows 打包与 Android 包构建，避免同一分支更新同时触发两遍全套 CI；`windows`、`android`、`native-android` 均带 `if: github.event_name != 'pull_request'`。
+- 推送 `v*` 标签：执行全部 job 并额外执行 `release` job；`core` job 首步即 **fail-fast** 核对 core/Windows/Android 三端版本一致、`v*` 标签与 `core/Cargo.toml` 一致、且 `release/notes.md` 非空且 ≤ 2000 字符；通过后构建并上传 4 项资产创建/更新 GitHub Release（`--verify-tag`）。
+- 并发与超时控制：分支与 PR 推送自动取消过时运行（`cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}`），`v*` 标签发布永不取消；各 job 均配置 `timeout-minutes` 防止卡死；`windows` job 增加 NuGet 包缓存。
+- 一键发版脚本：`scripts/release-phase.ps1` 校验三端版本与 `release/notes.md`、确认工作区干净后创建 annotated tag `v<version>` 并推送当前分支与 tag。
 - `push` 与 `pull_request` 都忽略纯文档/交付类路径（`**.md`、`docs/**`、`.claude/**`、`deliverables/**`、`参考资料/**`）；GitHub 不对标签推送应用 `paths-ignore`，所以 `v*` 标签发布不受影响。
 
 ## 产物保留期

@@ -332,6 +332,36 @@ CREATE TABLE IF NOT EXISTS figure_provenance (
 );
 ",
     ),
+    (
+        "009_memory",
+        "CREATE TABLE IF NOT EXISTS memory_entries (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    layer TEXT NOT NULL,
+    surface TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source_refs_json TEXT NOT NULL DEFAULT '[]',
+    fingerprint TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_project_layer ON memory_entries(project_id, layer, surface);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_entries_l1_unique ON memory_entries(project_id, surface) WHERE layer = 'L1';
+CREATE TABLE IF NOT EXISTS memory_links (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    from_memory_id TEXT NOT NULL,
+    to_memory_id TEXT NOT NULL DEFAULT '',
+    relation TEXT NOT NULL DEFAULT 'references',
+    target_type TEXT NOT NULL DEFAULT '',
+    target_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_links_project_from ON memory_links(project_id, from_memory_id);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

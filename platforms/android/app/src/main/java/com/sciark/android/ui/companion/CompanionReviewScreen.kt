@@ -45,6 +45,7 @@ import com.sciark.android.ui.components.MetricTile
 import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
+import com.sciark.android.ui.components.SegmentedSubTabBar
 import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.BeaconDeep
 import com.sciark.android.ui.theme.BeaconSoft
@@ -96,6 +97,8 @@ fun ReviewScreen(
 ) {
     var prompt by remember { mutableStateOf<ReviewDecisionPrompt?>(null) }
     var filter by remember { mutableStateOf("all") }
+    var activeSubTab by remember { mutableStateOf("findings") }
+    val showAll = activeSubTab == "all"
     val review = state.review
 
     Column(
@@ -111,6 +114,19 @@ fun ReviewScreen(
             title = "提交前核查",
             description = "本地确定性规则复核当前文稿：不上传正文、不调用模型。每条问题给出可核验的观察、可能的合理解释与建议核查。",
         )
+
+        SegmentedSubTabBar(
+            tabs = listOf(
+                "findings" to "复核发现",
+                "integrity" to "统计与完整",
+                "figures" to "图表与预检",
+                "reports" to "历史报告",
+                "all" to "全部",
+            ),
+            selectedId = activeSubTab,
+            onSelect = { activeSubTab = it },
+        )
+
         TintedNote(
             "本地规则 · 不上传正文 · 不指控作者。未检出问题也不能证明稿件没有问题；复核不能替代同行评审与作者判断。",
             PrimarySoft,
@@ -128,6 +144,7 @@ fun ReviewScreen(
             TintedNote(state.reviewNotice, MossSoft, Moss)
         }
 
+        if (showAll || activeSubTab == "findings") {
         when {
             review == null && state.reviewLoading -> SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,19 +239,26 @@ fun ReviewScreen(
                 )
             }
         }
+        }
 
         // 0.28 复核审计：报告导出/历史、统计重算、完整性报告、图表溯源、配色检查与 PDF 预检。
         // 这些区块始终展示（即使尚未运行复核），旧内核不支持时各自如实说明。
+        if (showAll || activeSubTab == "reports") {
         ReviewReportSection(
             reviewDraftTitle = review?.draftTitle,
             canExport = review != null,
             audit = state.audit,
             callbacks = auditCallbacks,
         )
+        }
+        if (showAll || activeSubTab == "integrity") {
         StatcheckSection(audit = state.audit, callbacks = auditCallbacks)
         IntegritySection(audit = state.audit, callbacks = auditCallbacks)
+        }
+        if (showAll || activeSubTab == "figures") {
         FigureAuditSection(audit = state.audit, callbacks = auditCallbacks)
         PdfPreflightSection(audit = state.audit, papers = papers, callbacks = auditCallbacks)
+        }
     }
 
     ReportViewerDialog(viewer = state.audit.reportViewer, onClose = auditCallbacks.onCloseReportViewer)

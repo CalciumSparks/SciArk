@@ -40,6 +40,7 @@ import com.sciark.android.ui.components.PrimaryActionButton
 import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
+import com.sciark.android.ui.components.SegmentedSubTabBar
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.Gold
@@ -79,6 +80,8 @@ fun DraftScreen(
 ) {
     var pendingRestore by remember { mutableStateOf<DocumentRevisionSummary?>(null) }
     var pendingRevert by remember { mutableStateOf<EditorSuggestion?>(null) }
+    var activeSubTab by remember { mutableStateOf("compose") }
+    val showAll = activeSubTab == "all"
     val doc = state.document
     Column(
         modifier = Modifier
@@ -94,6 +97,19 @@ fun DraftScreen(
             description = "逐节编辑，停止输入约 1 秒后自动保存；保存带修订号校验，冲突时保留本地输入并提示重新载入，不覆盖内核版本。",
         )
 
+        SegmentedSubTabBar(
+            tabs = listOf(
+                "compose" to "章节与建议",
+                "quality" to "诊断与蓝图",
+                "bilingual" to "双语与引文",
+                "history" to "断言与修订",
+                "all" to "全部",
+            ),
+            selectedId = activeSubTab,
+            onSelect = { activeSubTab = it },
+        )
+
+        if (showAll || activeSubTab == "compose") {
         SectionCard {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -119,6 +135,7 @@ fun DraftScreen(
                 Text("开始复核", color = Pine)
             }
         }
+        }
 
         when {
             state.documentLoading -> SectionCard { Text("正在读取结构化文稿…", color = InkSoft) }
@@ -129,6 +146,7 @@ fun DraftScreen(
             )
             !state.documentLoaded -> TintedNote("尚未载入文稿。", GoldSoft, InkSoft)
             else -> {
+                if (showAll || activeSubTab == "compose") {
                 if (doc.id.isBlank()) {
                     TintedNote(
                         "此项目还没有结构化文稿。首次编辑并保存时会通过 document.apply 创建文稿与第一条修订。",
@@ -271,8 +289,10 @@ fun DraftScreen(
                         )
                     }
                 }
+                }
 
                 // ── 断言关联 (claims.list / claims.decide) ────────────────────────────
+                if (showAll || activeSubTab == "history") {
                 SectionHeader(index = "断言", title = "断言与证据关联")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onLoadClaims, enabled = !state.claimsLoading) {
@@ -339,6 +359,8 @@ fun DraftScreen(
                 }
 
                 // ── 0.27 写作扩展：诊断、长文审计、双语对照、参考文献线索 ─────────────
+                }
+                if (showAll || activeSubTab == "quality") {
                 WritingDiagnosticsSection(
                     writing = state.writingExtras,
                     callbacks = writingCallbacks,
@@ -347,6 +369,8 @@ fun DraftScreen(
                     state = state,
                     callbacks = writingCallbacks,
                 )
+                }
+                if (showAll || activeSubTab == "bilingual") {
                 BilingualSection(
                     state = state,
                     callbacks = writingCallbacks,
@@ -355,6 +379,7 @@ fun DraftScreen(
                     writing = state.writingExtras,
                     callbacks = writingCallbacks,
                 )
+                }
             }
         }
     }

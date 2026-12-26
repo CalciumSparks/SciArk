@@ -8916,6 +8916,50 @@ if (demoMode && status.IsReady)
     }
 }
 
+// Meridian 2.0 navigation taxonomy, command palette, concept slides & Phase 7.1 context estimate:
+Console.WriteLine("Meridian 2.0 navigation, palette, concept slides & context estimate");
+
+Check("WorkspaceNavigationRules exposes all six stations with non-empty sub-tabs",
+    WorkspaceNavigationRules.Stations.Count == 6
+        && WorkspaceNavigationRules.Stations.All(station =>
+            WorkspaceNavigationRules.SubTabsFor(station).Count >= 2
+                && WorkspaceNavigationRules.IsValidSubTab(station, WorkspaceNavigationRules.DefaultSubTabFor(station))
+                && WorkspaceNavigationRules.IsValidSubTab(station, WorkspaceNavigationRules.AllSubTabId)
+                && !WorkspaceNavigationRules.IsValidSubTab(station, "nonexistent")));
+
+Check("CommandPaletteRules returns full catalog when query is empty and filters accurately",
+    CommandPaletteRules.Filter(null, 50).Count == CommandPaletteRules.Catalog.Count
+        && CommandPaletteRules.Filter("复核").Any(item => item.Target == "review")
+        && CommandPaletteRules.Filter("BYOK").Any(item => item.Target == "models")
+        && CommandPaletteRules.Filter("概念").Any(item => item.Target == "tour")
+        && CommandPaletteRules.Filter("zzznonexistentquery").Count == 0);
+
+Check("OnboardingRules.ConceptSlides has 4 complete interactive walkthrough slides",
+    OnboardingRules.ConceptSlides.Count == 4
+        && OnboardingRules.ConceptSlides.Select(s => s.Id).Distinct(StringComparer.Ordinal).Count() == 4
+        && OnboardingRules.ConceptSlides.All(s =>
+            s.Number.Length == 2
+                && s.Title.Length > 0
+                && s.Summary.Length > 0
+                && s.Highlights.Count >= 3
+                && s.ActionLabel.Length > 0)
+        && OnboardingRules.Steps.All(step =>
+            step.ConceptTitle.Length > 0
+                && step.ConceptSummary.Length > 0
+                && step.CoachTip.Length > 0));
+
+var ctxOk = ContextEstimateRules.Estimate(systemPromptChars: 200, evidenceChars: 400, queryText: "microplastics", outputBudget: 1024, contextWindow: 8192);
+var ctxNear = ContextEstimateRules.Estimate(evidenceChars: 1400, outputBudget: 200, contextWindow: 1000);
+var ctxOver = ContextEstimateRules.Estimate(evidenceChars: 2000, outputBudget: 200, contextWindow: 1000);
+var ctxCjk = ContextEstimateRules.Estimate(queryText: "微塑料沉降通量与降雨的关系", outputBudget: 0, contextWindow: 8192);
+var ctxAscii = ContextEstimateRules.Estimate(queryText: "microplastics", outputBudget: 0, contextWindow: 8192);
+Check("ContextEstimateRules computes deterministic buckets, statuses and CJK weighting",
+    ctxOk is { Schema: "sciark-context@1", IsEstimate: true, Status: "ok" }
+        && ctxNear.Status == "near_limit"
+        && ctxOver.Status == "over_limit"
+        && ctxCjk.EstimatedTokens > ctxAscii.EstimatedTokens
+        && ContextEstimateRules.FormatChipLabel(ctxOk).Contains("tok", StringComparison.Ordinal));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

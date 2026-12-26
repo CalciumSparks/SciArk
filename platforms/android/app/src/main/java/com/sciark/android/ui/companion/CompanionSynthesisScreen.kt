@@ -23,6 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,6 +39,7 @@ import com.sciark.android.ui.components.MetricTile
 import com.sciark.android.ui.components.ScreenGutter
 import com.sciark.android.ui.components.SectionCard
 import com.sciark.android.ui.components.SectionHeader
+import com.sciark.android.ui.components.SegmentedSubTabBar
 import com.sciark.android.ui.components.TintedNote
 import com.sciark.android.ui.theme.BeaconDeep
 import com.sciark.android.ui.theme.BeaconSoft
@@ -75,6 +80,8 @@ fun SynthesisScreen(
     val ordered = claims.sortedWith(
         compareBy<ClaimLinkDto>({ claimStatusRank(it.status) }, { it.sectionKey }, { it.blockIndex }),
     )
+    var activeSubTab by remember { mutableStateOf("claims") }
+    val showAll = activeSubTab == "all"
 
     Column(
         modifier = Modifier
@@ -90,6 +97,18 @@ fun SynthesisScreen(
             description = "逐条对照来源段落，确认或拒绝断言—证据连接。待确认、已拒绝与已过期的连接会在复核中以问题的形式再次提醒。",
         )
 
+        SegmentedSubTabBar(
+            tabs = listOf(
+                "claims" to "矩阵与断言",
+                "recompute" to "确定性重算",
+                "map" to "研究地图",
+                "all" to "全部",
+            ),
+            selectedId = activeSubTab,
+            onSelect = { activeSubTab = it },
+        )
+
+        if (showAll || activeSubTab == "claims") {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile(
                 label = "待确认",
@@ -176,8 +195,13 @@ fun SynthesisScreen(
 
         // 0.26 综合工作台：证据矩阵与冲突提示、确定性重算、研究地图快照
         SynthesisMatrixSection(synthesis = state.synthesis, callbacks = callbacks)
+        }
+        if (showAll || activeSubTab == "recompute") {
         SynthesisRecomputeSection(synthesis = state.synthesis, callbacks = callbacks)
+        }
+        if (showAll || activeSubTab == "map") {
         SynthesisResearchMapSection(synthesis = state.synthesis, callbacks = callbacks)
+        }
     }
 }
 

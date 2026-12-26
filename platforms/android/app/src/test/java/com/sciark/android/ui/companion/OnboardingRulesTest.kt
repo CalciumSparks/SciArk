@@ -206,4 +206,23 @@ class OnboardingRulesTest {
         assertEquals(0, stale.evidence)
         assertFalse(stale.reviewOrDecisions)
     }
+
+    @Test
+    fun `concept slides and coach tips support interactive onboarding`() {
+        assertEquals(4, OnboardingRules.conceptSlides.size)
+        assertEquals(4, OnboardingRules.conceptSlides.map { it.id }.distinct().size)
+        OnboardingRules.conceptSlides.forEach { slide ->
+            assertTrue(slide.number.length == 2)
+            assertTrue(slide.badge.isNotBlank())
+            assertTrue(slide.title.isNotBlank())
+            assertTrue(slide.summary.isNotBlank())
+            assertTrue(slide.highlights.size >= 3)
+            assertTrue(slide.actionLabel.isNotBlank())
+            assertNotNull(slide.targetSpace)
+        }
+        OnboardingRules.steps.forEach { step ->
+            assertTrue(step.conceptTitle.isNotBlank())
+            assertTrue(step.coachTip.isNotBlank())
+        }
+    }
 }

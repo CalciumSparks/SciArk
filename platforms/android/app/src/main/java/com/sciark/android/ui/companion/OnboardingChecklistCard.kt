@@ -21,19 +21,27 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.sciark.android.ui.theme.BeaconDeep
 import com.sciark.android.ui.theme.Ink
 import com.sciark.android.ui.theme.InkFaint
 import com.sciark.android.ui.theme.InkSoft
 import com.sciark.android.ui.theme.LineSoft
 import com.sciark.android.ui.theme.Moss
+import com.sciark.android.ui.theme.MossSoft
 import com.sciark.android.ui.theme.Muted
 import com.sciark.android.ui.theme.Primary
+import com.sciark.android.ui.theme.PrimaryDeep
+import com.sciark.android.ui.theme.PrimarySoft
 import com.sciark.android.ui.theme.Surface
+import com.sciark.android.ui.theme.SurfaceAlt
 import com.sciark.android.ui.theme.SurfaceRaised
 
 /**
@@ -276,4 +284,204 @@ fun LaunchOnboardingCard(
             Text("查看入门步骤", style = MaterialTheme.typography.labelLarge, color = Primary)
         }
     }
+}
+
+/**
+ * Meridian 2.0 cross-space onboarding coach bar displayed below the top bar so newcomers keep
+ * actionable context as they move between spaces.
+ */
+@Composable
+fun CrossSpaceOnboardingCoachBar(
+    facts: OnboardingFacts,
+    currentSpace: CompanionSpace,
+    onOpenSpace: (CompanionSpace) -> Unit,
+    onOpenTour: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember(facts) { OnboardingRules.progress(facts) }
+    val steps = OnboardingRules.steps
+    val initialIndex = remember(progress.nextStep?.id) {
+        val idx = steps.indexOfFirst { it.id == progress.nextStep?.id }
+        if (idx >= 0) idx else 0
+    }
+    var stepIndex by remember(initialIndex) { mutableIntStateOf(initialIndex) }
+    val step = steps[stepIndex.coerceIn(0, steps.lastIndex)]
+    val targetSpace = OnboardingRules.targetSpace(step)
+    val onTarget = currentSpace == targetSpace
+    val done = step.id in progress.completedStepIds
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(PrimarySoft)
+            .border(width = 1.dp, color = Primary.copy(alpha = 0.2f))
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            steps.forEachIndexed { index, s ->
+                val isCurrent = index == stepIndex
+                val isDone = s.id in progress.completedStepIds
+                Text(
+                    text = if (isDone) "✓" else "${index + 1}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when {
+                        isCurrent -> SurfaceRaised
+                        isDone -> Moss
+                        else -> InkFaint
+                    },
+                    modifier = Modifier
+                        .background(
+                            color = when {
+                                isCurrent -> Primary
+                                isDone -> MossSoft
+                                else -> SurfaceRaised
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                        .clickable { stepIndex = index }
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${progress.completed}/${progress.total}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (progress.allComplete) Moss else PrimaryDeep,
+            )
+            Text(
+                text = "速览",
+                style = MaterialTheme.typography.labelSmall,
+                color = Primary,
+                modifier = Modifier
+                    .clickable(onClick = onOpenTour)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            Text(
+                text = "收起",
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+                modifier = Modifier
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${stepIndex + 1}. ${step.title}" + if (done) "（已完成）" else "",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PrimaryDeep,
+                )
+                Text(
+                    text = if (onTarget && step.coachTip.isNotBlank()) "本页提示：${step.coachTip}" else step.conceptTitle.ifBlank { step.detail },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft,
+                )
+            }
+            if (!onTarget) {
+                TextButton(
+                    onClick = { onOpenSpace(targetSpace) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("去${step.targetLabel}", style = MaterialTheme.typography.labelLarge, color = Primary)
+                }
+            }
+        }
+    }
+}
+
+/** 4-page interactive concept tour dialog matching the Windows concept walkthrough. */
+@Composable
+fun InteractiveConceptTourDialog(
+    onDismiss: () -> Unit,
+    onJumpSpace: ((CompanionSpace) -> Unit)? = null,
+) {
+    val slides = OnboardingRules.conceptSlides
+    var index by remember { mutableIntStateOf(0) }
+    val slide = slides[index.coerceIn(0, slides.lastIndex)]
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("SciArk · 概念速览（${index + 1}/${slides.size}）") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    slides.forEachIndexed { i, item ->
+                        val active = i == index
+                        Text(
+                            text = item.number,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) PrimaryDeep else Muted,
+                            modifier = Modifier
+                                .background(
+                                    if (active) PrimarySoft else SurfaceAlt,
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .clickable { index = i }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "${slide.number} · ${slide.badge}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BeaconDeep,
+                )
+                Text(slide.title, style = MaterialTheme.typography.titleMedium, color = Ink)
+                Text(slide.summary, style = MaterialTheme.typography.bodySmall, color = InkSoft)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceAlt, MaterialTheme.shapes.medium)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    slide.highlights.forEach { bullet ->
+                        Text("• $bullet", style = MaterialTheme.typography.bodySmall, color = InkSoft)
+                    }
+                }
+                if (onJumpSpace != null && slide.targetSpace != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onJumpSpace(slide.targetSpace)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(slide.actionLabel, color = Primary)
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = { if (index > 0) index-- },
+                    enabled = index > 0,
+                ) { Text("上一页") }
+                TextButton(
+                    onClick = { if (index < slides.lastIndex) index++ },
+                    enabled = index < slides.lastIndex,
+                ) { Text("下一页") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
+    )
 }

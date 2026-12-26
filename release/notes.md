@@ -1,13 +1,13 @@
-SciArk 0.30.1 — 模型 ID 支持拉取模型列表
+SciArk 0.31.0 — Meridian 2.0 信息架构、交互式新手引导与 Phase 7（上下文透明、记忆、澄清与技能）
 
-- 版本统一 0.30.1（core / Windows / Android，Android versionCode 19）。native-core contract 保持 1，无迁移。
-- TokenDance 网关与 BYOK 的模型 ID 输入框旁新增「拉取模型列表」：
-  · 客户端向 OpenAI 兼容 `GET {baseUrl}/models` 发送一次请求（沿用同一 HTTPS/回环地址策略、拒绝重定向、1 MiB 响应上限、20 秒超时、不发送提示词/正文/证据；仅 TokenDance 主机附带 X-App-URL 归因头，BYOK 不附带）。
-  · 解析 `data[].id`，同时容忍 `models[]`（对象或字符串）与顶层数组；去重、跳过空白/控制字符、单条 ≤200 字符、最多 500 个。
-  · 结果显示为可筛选的模型列表，由用户点选填入模型 ID，不静默覆盖手填值；空列表、未保存密钥、401/403、超时、非 JSON 等均如实显示原因。
-  · TokenDance 使用已保存的 TokenDance 网关密钥；BYOK 优先使用编辑器中新填写的 API Key（保存配置时可同时用本机凭据存储加密保存），否则使用该配置已保存的同源密钥。
-  · 本地 CLI（模型覆盖由 Agent 决定）与本地 ONNX（固定本地包）不显示该按钮。
-- Windows：`ModelGateway.ListModelsAsync` / `TryParseModelListJson` / `TryBuildModelListEndpoint`；模型与隐私对话框内嵌可筛选的模型选择面板，「使用所选模型」确认后才写入。
-- Android：`AiClient.listModels` 与 `ModelListRules`；编辑器新增「拉取模型列表」按钮、筛选框与可点选模型列表，BYOK 编辑器新增只写不显示的 API Key 草稿框（保存时同步写入 Android Keystore）。
-- 文档：README、`docs/ARCHITECTURE.md`、`docs/PRIVACY.md` 补充模型列表拉取的网络边界说明。
-- 验证：Rust fmt/clippy/test 全通过（626 项）；Windows 构建 0 警告 0 错误，NativeCore Probe 665/665；Android JUnit 650 项通过；`campus-fixtures` 31/31 适配器 + 9/9 行为用例通过。未配置签名时产物保持未签名。
+- 版本统一 0.31.0（core / Windows / Android，Android versionCode 20）。native-core contract 保持 1，新增迁移 `009_memory`。
+- **Meridian 2.0 UI 与工作流重构（双端）**：
+  · 六站引入分段子标签条（保留「全部」展开开关），避免长页卡片堆叠，并为 Phase 8–15 预留清晰槽位。
+  · Windows 启动页将「最近课题」置顶，GitHub Release 更新配置默认折叠；左栏增加 3px 激活条与实时待办计数徽标；顶栏新增 `Ctrl+K` 全局命令面板。
+  · 升级跨站伴随引导条（Coach Bar，6 个可点击步骤圆点与本页操作提示）与 4 页交互式概念速览向导。
+- **Phase 7.1 上下文透明**：核心新增 `ai.context.estimate` 确定性离线估算 RPC（CJK/ASCII 加权、`ok / near_limit / over_limit` 与建议，不自动截断），Windows/Android Copilot 顶栏实时显示上下文用量 Chip。
+- **Phase 7.2 三层可审阅记忆**：迁移 `009_memory` 与 `memory.refresh / list / update / delete / graph / export`；L1 镜像仅从本机课题库确定性生成且幂等（只允许固定），L2 摘要与 L3 综合/偏好仅经显式确认写入；新增 `memory.summarize` 任务与 `sourceRefs` 校验。
+- **Phase 7.3 澄清回合**：新增 `copilot.clarify` 任务与校验（`needClarification` 布尔、1–3 问、可选 2–5 项）。
+- **Phase 7.4 本地 Markdown Skill 库**：新增 `skills.list / get / save / delete / validate` 与 7 个内置只读科研技能；严格限制 frontmatter 白名单，严禁执行脚本或外部进程。
+- **CI/CD 优化**：`core` job 首步 fail-fast 校验三端版本与 tag/release notes，分支/PR 自动取消过时运行，增加 NuGet 缓存与 job 超时保护，新增 `scripts/release-phase.ps1`。
+- 未配置签名时产物保持未签名。

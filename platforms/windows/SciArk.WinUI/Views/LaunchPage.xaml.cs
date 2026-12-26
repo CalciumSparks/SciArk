@@ -1662,4 +1662,139 @@ public sealed partial class LaunchPage : Page
     {
         return (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[key];
     }
+
+    private void OnUpdateSettingsToggleClick(object sender, RoutedEventArgs e)
+    {
+        var expanded = UpdateSettingsExpanderPanel.Visibility == Visibility.Visible;
+        UpdateSettingsExpanderPanel.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSettingsToggleButton.Content = expanded ? "更新设置 ▾" : "收起设置 ▴";
+    }
+
+    private async void OnLaunchTourClick(object sender, RoutedEventArgs e)
+    {
+        await ShowConceptTourDialogAsync();
+    }
+
+    private async Task ShowConceptTourDialogAsync()
+    {
+        var slides = OnboardingRules.ConceptSlides;
+        if (slides.Count == 0)
+        {
+            return;
+        }
+
+        var index = 0;
+        var container = new StackPanel { Spacing = 12, MinWidth = 460 };
+        var dotsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var eyebrow = new TextBlock
+        {
+            Style = (Style)Application.Current.Resources["EyebrowTextStyle"],
+        };
+        var title = new TextBlock
+        {
+            FontSize = 18,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = ResourceBrush("InkBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var summary = new TextBlock
+        {
+            Style = (Style)Application.Current.Resources["BodyTextStyle"],
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var bullets = new StackPanel { Spacing = 6 };
+        var navRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 6, 0, 0) };
+        var prevBtn = new Button { Content = "← 上一页", Style = (Style)Application.Current.Resources["SecondaryButtonStyle"] };
+        var nextBtn = new Button { Content = "下一页 →", Style = (Style)Application.Current.Resources["PrimaryButtonStyle"] };
+        var counter = new TextBlock
+        {
+            Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        navRow.Children.Add(prevBtn);
+        navRow.Children.Add(nextBtn);
+        navRow.Children.Add(counter);
+
+        container.Children.Add(dotsPanel);
+        container.Children.Add(eyebrow);
+        container.Children.Add(title);
+        container.Children.Add(summary);
+        container.Children.Add(new Border
+        {
+            Background = ResourceBrush("SurfaceAltBrush"),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 12, 14, 12),
+            Child = bullets,
+        });
+        container.Children.Add(navRow);
+
+        void Render()
+        {
+            var slide = slides[index];
+            eyebrow.Text = $"{slide.Number} · {slide.Badge}";
+            title.Text = slide.Title;
+            summary.Text = slide.Summary;
+            counter.Text = $"{index + 1} / {slides.Count}";
+            prevBtn.IsEnabled = index > 0;
+            nextBtn.IsEnabled = index < slides.Count - 1;
+            nextBtn.Content = index < slides.Count - 1 ? "下一页 →" : "已到最后";
+
+            dotsPanel.Children.Clear();
+            for (var i = 0; i < slides.Count; i++)
+            {
+                var captured = i;
+                var active = i == index;
+                var dot = new Button
+                {
+                    Content = slides[i].Number,
+                    Padding = new Thickness(10, 4, 10, 4),
+                    CornerRadius = new CornerRadius(999),
+                    FontSize = 11,
+                    Background = active ? ResourceBrush("PrimarySoftBrush") : ResourceBrush("SurfaceAltBrush"),
+                    Foreground = active ? ResourceBrush("PrimaryDeepBrush") : ResourceBrush("MutedBrush"),
+                    BorderBrush = active ? ResourceBrush("PrimarySoftStrongBrush") : ResourceBrush("LineSoftBrush"),
+                    BorderThickness = new Thickness(1),
+                };
+                dot.Click += (_, _) =>
+                {
+                    index = captured;
+                    Render();
+                };
+                dotsPanel.Children.Add(dot);
+            }
+
+            bullets.Children.Clear();
+            foreach (var line in slide.Highlights)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                row.Children.Add(new TextBlock
+                {
+                    Text = "•",
+                    Foreground = ResourceBrush("PrimaryBrush"),
+                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                });
+                row.Children.Add(new TextBlock
+                {
+                    Text = line,
+                    Style = (Style)Application.Current.Resources["BodyTextStyle"],
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 420,
+                });
+                bullets.Children.Add(row);
+            }
+        }
+
+        prevBtn.Click += (_, _) => { if (index > 0) { index--; Render(); } };
+        nextBtn.Click += (_, _) => { if (index < slides.Count - 1) { index++; Render(); } };
+        Render();
+
+        var dialog = new ContentDialog
+        {
+            Title = "SciArk · 新手 60 秒概念速览",
+            Content = container,
+            CloseButtonText = "知道了",
+            XamlRoot = XamlRoot,
+        };
+        await dialog.ShowAsync();
+    }
 }

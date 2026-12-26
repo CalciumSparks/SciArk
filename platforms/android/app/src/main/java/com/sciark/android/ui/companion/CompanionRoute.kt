@@ -30,7 +30,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -354,6 +356,27 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                 }
             },
         )
+        val onboardingDismissed = rememberOnboardingDismissedState()
+        val onboardingFacts = onboardingFactsFor(appState, state, workspace.project)
+        val onboardingProgress = remember(onboardingFacts) { OnboardingRules.progress(onboardingFacts) }
+        var showConceptTour by remember { mutableStateOf(false) }
+
+        if (!onboardingDismissed.dismissed && !onboardingProgress.allComplete) {
+            CrossSpaceOnboardingCoachBar(
+                facts = onboardingFacts,
+                currentSpace = state.space,
+                onOpenSpace = companion::selectSpace,
+                onOpenTour = { showConceptTour = true },
+                onDismiss = onboardingDismissed::dismiss,
+            )
+        }
+        if (showConceptTour) {
+            InteractiveConceptTourDialog(
+                onDismiss = { showConceptTour = false },
+                onJumpSpace = companion::selectSpace,
+            )
+        }
+
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (state.space) {
                 CompanionSpace.DESK -> DeskScreen(

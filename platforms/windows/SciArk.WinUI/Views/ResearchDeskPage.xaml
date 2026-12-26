@@ -15,7 +15,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- Left rail: the six-step research route plus utilities. -->
-        <Border x:Name="RailPanel" Grid.Column="0" Background="{StaticResource SurfaceColor}"
+        <Border x:Name="RailPanel" Grid.Column="0" Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="0,0,1,0">
             <Grid RowSpacing="8" Padding="12,16,12,12">
                 <Grid.RowDefinitions>
@@ -62,67 +62,127 @@
                     <Button x:Name="NavDeskButton" Tag="desk" Click="OnNavClick" TabIndex="10"
                             ToolTipService.ToolTip="案头 · 定题与进度（Ctrl+1）"
                             Style="{StaticResource NavButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <controls:IconView Kind="compass" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavDeskLabel" Text="案头" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavDeskNumber" Text="01" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </StackPanel>
+                            <TextBlock x:Name="NavDeskLabel" Grid.Column="1" Text="案头" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border x:Name="NavDeskBadge" Style="{StaticResource NavBadgeBorderStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NavDeskBadgeText" Style="{StaticResource NavBadgeTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="NavDeskNumber" Text="01" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </Button>
                     <Button x:Name="NavDiscoverButton" Tag="discover" Click="OnNavClick" TabIndex="11"
                             ToolTipService.ToolTip="发现 · 检索与收入（Ctrl+2）"
                             Style="{StaticResource NavButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <controls:IconView Kind="search" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavDiscoverLabel" Text="发现" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavDiscoverNumber" Text="02" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </StackPanel>
+                            <TextBlock x:Name="NavDiscoverLabel" Grid.Column="1" Text="发现" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border x:Name="NavDiscoverBadge" Style="{StaticResource NavBadgeBorderStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NavDiscoverBadgeText" Style="{StaticResource NavBadgeTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="NavDiscoverNumber" Text="02" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </Button>
                     <Button x:Name="NavReadButton" Tag="read" Click="OnNavClick" TabIndex="12"
                             ToolTipService.ToolTip="研读 · 段落与证据（Ctrl+3）"
                             Style="{StaticResource NavButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <controls:IconView Kind="book" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavReadLabel" Text="研读" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavReadNumber" Text="03" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </StackPanel>
+                            <TextBlock x:Name="NavReadLabel" Grid.Column="1" Text="研读" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border x:Name="NavReadBadge" Style="{StaticResource NavBadgeBorderStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NavReadBadgeText" Style="{StaticResource NavBadgeTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="NavReadNumber" Text="03" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </Button>
                     <Button x:Name="NavSynthesizeButton" Tag="synthesize" Click="OnNavClick" TabIndex="13"
                             ToolTipService.ToolTip="综合 · 论证与裁决（Ctrl+4）"
                             Style="{StaticResource NavButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <controls:IconView Kind="network" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavSynthesizeLabel" Text="综合" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavSynthesizeNumber" Text="04" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </StackPanel>
+                            <TextBlock x:Name="NavSynthesizeLabel" Grid.Column="1" Text="综合" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border x:Name="NavSynthesizeBadge" Style="{StaticResource NavBadgeBorderStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NavSynthesizeBadgeText" Style="{StaticResource NavBadgeTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="NavSynthesizeNumber" Text="04" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </Button>
                     <Button x:Name="NavWriteButton" Tag="write" Click="OnNavClick" TabIndex="14"
                             ToolTipService.ToolTip="成稿 · 写作与修订（Ctrl+5）"
                             Style="{StaticResource NavButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <controls:IconView Kind="pen" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavWriteLabel" Text="成稿" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavWriteNumber" Text="05" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </StackPanel>
+                            <TextBlock x:Name="NavWriteLabel" Grid.Column="1" Text="成稿" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border x:Name="NavWriteBadge" Style="{StaticResource NavBadgeBorderStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NavWriteBadgeText" Style="{StaticResource NavBadgeTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="NavWriteNumber" Text="05" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </Button>
                     <Button x:Name="NavReviewButton" Tag="review" Click="OnNavClick" TabIndex="15"
                             ToolTipService.ToolTip="复核 · 提交前核查（Ctrl+6）"
                             Style="{StaticResource NavButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <controls:IconView Kind="review" IconSize="16" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavReviewLabel" Text="复核" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavReviewNumber" Text="06" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </StackPanel>
+                            <TextBlock x:Name="NavReviewLabel" Grid.Column="1" Text="复核" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border x:Name="NavReviewBadge" Style="{StaticResource NavBadgeBorderStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NavReviewBadgeText" Style="{StaticResource NavBadgeTextStyle}" />
+                                </Border>
+                                <TextBlock x:Name="NavReviewNumber" Text="06" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </Button>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Spacing="4">
                     <Border Style="{StaticResource DividerBorderStyle}" Margin="4,0,4,8" />
-                    <Button x:Name="GuideButton" Click="OnGuideClick" Style="{StaticResource GhostButtonStyle}"
-                            TabIndex="16" ToolTipService.ToolTip="使用指南"
+                    <Button x:Name="GuideButton" Click="OnConceptTourClick" Style="{StaticResource GhostButtonStyle}"
+                            TabIndex="16" ToolTipService.ToolTip="概念速览（4 页交互式向导）"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Orientation="Horizontal" Spacing="10">
-                            <controls:IconView Kind="compass" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="GuideButtonLabel" Text="使用指南" VerticalAlignment="Center" />
+                            <controls:IconView Kind="compass" IconSize="15" Tint="{StaticResource PrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="GuideButtonLabel" Text="概念速览" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="RailModelsButton" Click="OnModelsClick" Style="{StaticResource GhostButtonStyle}"
@@ -159,10 +219,11 @@
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="68" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Border Background="{StaticResource SurfaceColor}" BorderBrush="{StaticResource LineSoftBrush}"
+            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineSoftBrush}"
                     BorderThickness="0,0,0,1" Padding="24,0">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -176,8 +237,19 @@
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="CommandPaletteButton" Click="OnCommandPaletteOpenClick"
+                                Style="{StaticResource SecondaryButtonStyle}" Padding="12,6"
+                                ToolTipService.ToolTip="快速跳转与命令面板（Ctrl+K）">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <controls:IconView Kind="search" IconSize="14" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="快速跳转" FontSize="12.5" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource NeutralPillBorderStyle}" Padding="6,1" CornerRadius="4">
+                                    <TextBlock Text="Ctrl+K" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                                </Border>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="OnboardingButton" Click="OnOnboardingToggleClick" Style="{StaticResource GhostButtonStyle}"
-                                ToolTipService.ToolTip="新手引导（F1 / Ctrl+Shift+H）">
+                                ToolTipService.ToolTip="跨站新手引导条（F1 / Ctrl+Shift+H）">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <controls:IconView Kind="compass" IconSize="15" Tint="{StaticResource InkFaintBrush}" VerticalAlignment="Center" />
                                 <TextBlock Text="新手引导" VerticalAlignment="Center" />
@@ -197,7 +269,42 @@
                 </Grid>
             </Border>
 
-            <ScrollViewer x:Name="ContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+            <!-- Meridian 2.0: cross-station interactive onboarding coach bar -->
+            <Border x:Name="OnboardingCoachBar" Grid.Row="1" Style="{StaticResource CoachBarBorderStyle}" Visibility="Collapsed">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <StackPanel x:Name="CoachDotsPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
+                            <TextBlock x:Name="CoachTitleText" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{StaticResource PrimaryDeepBrush}" VerticalAlignment="Center" />
+                            <Border x:Name="CoachStatusChip" Style="{StaticResource NeutralPillBorderStyle}" Padding="7,1">
+                                <TextBlock x:Name="CoachStatusChipText" FontSize="10.5" FontWeight="SemiBold"
+                                           Foreground="{StaticResource PrimaryDeepBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="CoachTipText" FontSize="12" Foreground="{StaticResource InkSoftBrush}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="CoachPrevButton" Content="上一步" Click="OnCoachPrevClick"
+                                Style="{StaticResource GhostButtonStyle}" Padding="8,5" />
+                        <Button x:Name="CoachGoButton" Content="去执行" Click="OnCoachGoClick"
+                                Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" FontSize="12" />
+                        <Button x:Name="CoachNextButton" Content="下一步" Click="OnCoachNextClick"
+                                Style="{StaticResource SecondaryButtonStyle}" Padding="10,5" FontSize="12" />
+                        <Button x:Name="CoachTourButton" Content="概念速览" Click="OnConceptTourClick"
+                                Style="{StaticResource GhostButtonStyle}" Padding="8,5" />
+                        <Button x:Name="CoachHideButton" Content="收起" Click="OnCoachHideClick"
+                                Style="{StaticResource GhostButtonStyle}" Padding="8,5" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer x:Name="ContentScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <Grid Margin="20,20,20,28" MaxWidth="1080">
                     <StackPanel Spacing="20">
@@ -205,11 +312,14 @@
                         <!-- DESK -->
                         <StackPanel x:Name="DeskPanel" Spacing="16">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="01 / 案头" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="案头 · 定题与进度" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="把研究推进到下一步" Style="{StaticResource PageTitleTextStyle}" />
                                 <TextBlock Text="先从一句话开始，再沿着研究路线往下走。所有 AI 结论都从这里的证据链出发。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="DeskSubTabsPanel" Orientation="Horizontal" Spacing="6" />
+                            </ScrollViewer>
 
                             <!-- Phase 6 (0.29.0): embedded first-run guide, derived from loaded data -->
                             <Border x:Name="OnboardingPanel" Visibility="Collapsed"
@@ -243,7 +353,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="DeskTaskCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="今天想推进什么？" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="用一句话描述任务；本地关键词规则会把你送到对应的研究步骤，不调用任何模型。"
@@ -271,7 +381,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="14">
+                            <Border x:Name="DeskRouteCard" Style="{StaticResource SunkCardBorderStyle}" Padding="14">
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <TextBlock Text="研究路线" Style="{StaticResource FormLabelTextStyle}" />
@@ -284,7 +394,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="DeskProfileCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="12">
                                     <TextBlock Text="研究问题与范围" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="研究问题" Style="{StaticResource FormLabelTextStyle}" />
@@ -310,7 +420,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="DeskWorkspaceCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="项目文件夹" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="此文件夹用于本课题的导出文件、附件与任务产物；旧文件不会自动搬移。"
@@ -331,7 +441,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Grid ColumnSpacing="10">
+                            <Grid x:Name="DeskMetricsGrid" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
@@ -364,14 +474,14 @@
                                 </Border>
                             </Grid>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="DeskNextActionsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="接下来可以做什么" Style="{StaticResource SectionTitleTextStyle}" />
                                     <StackPanel x:Name="NextActionsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="DeskEvidenceSummaryCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="证据读数" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock x:Name="DeskEvidenceSummaryText" Style="{StaticResource BodyTextStyle}"
@@ -385,14 +495,17 @@
                         <!-- DISCOVER -->
                         <StackPanel x:Name="DiscoverPanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="02 / 发现" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="发现 · 检索与收入" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="找到值得读的文献" Style="{StaticResource PageTitleTextStyle}" />
                                 <TextBlock Text="聚合检索 Crossref、Europe PMC、arXiv、PubMed、OpenAlex、DOAJ、Semantic Scholar、Google Scholar 与 Google Research；勾选校园数据库后，在隔离校园窗口登录并自动检索。AI 智能检索会改写出多组检索式，并按研究问题筛选排序，只把选中的记录收入当前课题。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="DiscoverSubTabsPanel" Orientation="Horizontal" Spacing="6" />
+                            </ScrollViewer>
+                            <Border x:Name="DiscoverSearchCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
-                                    <Grid ColumnSpacing="8">
+                                    <Grid x:Name="DiscoverSearchInputGrid" ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
@@ -410,6 +523,7 @@
                                                   VerticalScrollBarVisibility="Disabled">
                                         <StackPanel x:Name="DiscoverFreeSourcesPanel" Orientation="Horizontal" Spacing="14" />
                                     </ScrollViewer>
+                                    <StackPanel x:Name="DiscoverCampusBlock" Spacing="8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <TextBox x:Name="DiscoverSchoolQueryBox" Style="{StaticResource FieldTextBoxStyle}"
                                                  Width="240" PlaceholderText="搜索学校（名称、简称或域名）" />
@@ -457,6 +571,7 @@
                                         </StackPanel>
                                     </Border>
                                     <TextBlock x:Name="DiscoverCampusSessionText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    </StackPanel>
                                     <TextBlock x:Name="DiscoverStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                                     <Button x:Name="DiscoverResumeButton" Content="继续自动检索"
                                             Click="OnDiscoverResumeClick" Style="{StaticResource PrimaryButtonStyle}"
@@ -489,7 +604,7 @@
                                     <StackPanel x:Name="DiscoverResultsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="DiscoverLibraryCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <TextBlock Text="当前课题文献库" Style="{StaticResource SectionTitleTextStyle}" />
@@ -505,12 +620,15 @@
                         <!-- READ -->
                         <StackPanel x:Name="ReadPanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="03 / 研读" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="研读 · 段落与证据" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="从原文里取回证据" Style="{StaticResource PageTitleTextStyle}" />
                                 <TextBlock Text="检索课题里的摘要与已存全文；摘录必须与来源字面一致。旧证据随来源变化自动过期。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="ReadSubTabsPanel" Orientation="Horizontal" Spacing="6" />
+                            </ScrollViewer>
+                            <Border x:Name="ReadSearchCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -532,7 +650,7 @@
                                     <StackPanel x:Name="ReadResultsPanel" Spacing="10" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReadMaterialImportCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid>
                                         <TextBlock Text="资料库 · 材料导入" Style="{StaticResource SectionTitleTextStyle}" />
@@ -552,7 +670,7 @@
                                                Style="{StaticResource CaptionTextStyle}" Foreground="{StaticResource InkFaintBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReadMaterialsListCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -578,7 +696,7 @@
                                     <StackPanel x:Name="ReadMaterialsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
+                            <Border x:Name="ReadNextStepCard" Style="{StaticResource SunkCardBorderStyle}" Padding="12">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="下一步" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="摘录并保存需要的证据后，去「综合」确认论点与来源；再把论证带进成稿。"
@@ -587,7 +705,7 @@
                                             Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReadEvidenceCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -608,7 +726,7 @@
                                     <StackPanel x:Name="ReadEvidencePanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReadNotesCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid>
                                         <TextBlock Text="资料库 · 笔记 / 截图 / 归档" Style="{StaticResource SectionTitleTextStyle}" />
@@ -635,7 +753,7 @@
                                     <StackPanel x:Name="ReadNotesPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReadGlossaryCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -654,7 +772,7 @@
                                     <StackPanel x:Name="ReadGlossaryPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReadExplainHistoryCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid>
                                         <TextBlock Text="精讲历史" Style="{StaticResource SectionTitleTextStyle}" />
@@ -669,12 +787,15 @@
                         <!-- SYNTHESIZE -->
                         <StackPanel x:Name="SynthesizePanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="04 / 综合" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="综合 · 论证与裁决" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="把证据收束成论证" Style="{StaticResource PageTitleTextStyle}" />
                                 <TextBlock Text="按论文梳理证据矩阵，逐条确认或拒绝断言连接；有争议的状态不会被隐藏。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Border Style="{StaticResource SunkCardBorderStyle}" Padding="12">
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="SynthesizeSubTabsPanel" Orientation="Horizontal" Spacing="6" />
+                            </ScrollViewer>
+                            <Border x:Name="SynthNextStepCard" Style="{StaticResource SunkCardBorderStyle}" Padding="12">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="下一步" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="逐条检查断言与证据后，进入成稿，把论证写进章节并保留修订。"
@@ -683,14 +804,14 @@
                                             Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="SynthMatrixCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="证据矩阵" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock x:Name="SynthesizeSummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                                     <StackPanel x:Name="SynthesizeMatrixPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="SynthClaimsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="断言—证据连接" Style="{StaticResource SectionTitleTextStyle}" />
                                     <StackPanel x:Name="SynthesizeClaimsPanel" Spacing="8" />
@@ -698,7 +819,7 @@
                             </Border>
 
                             <!-- Phase 3 (core 0.26.0): synthesis workbench -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="SynthConflictsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="证据矩阵与断言图" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="按当前文稿列出断言、锚点、来源状态与冲突线索；只呈现已有证据，不代替人工判断。"
@@ -720,7 +841,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="SynthRecomputeCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="确定性重算" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="重算只对照段落文本与证据摘录给出线索；不一致不代表主观问题，无法核验时请人工核对。"
@@ -738,7 +859,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="SynthMapCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="研究工作台 · 地图快照" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="生成只读研究地图（主题、方法、人群、争议、证据缺口），或保存不可变快照并比较两次快照的差异。"
@@ -763,7 +884,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="SynthMapListCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -803,12 +924,15 @@
                         <!-- WRITE -->
                         <StackPanel x:Name="WritePanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="05 / 成稿" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="成稿 · 写作与修订" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="在每个段落旁看见证据" Style="{StaticResource PageTitleTextStyle}" />
                                 <TextBlock Text="结构化章节是唯一真源；每次保存都带修订前置条件，冲突时先展示差异而不是覆盖。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="WriteSubTabsPanel" Orientation="Horizontal" Spacing="6" />
+                            </ScrollViewer>
+                            <Border x:Name="WriteEditorCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -853,7 +977,7 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteSuggestionsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="AI 建议收件箱" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="只显示当前文稿的建议。采纳前会重新校验段落是否已变化；每一次采纳、拒绝都记入账本。已采纳的建议可预览差异、部分采纳，或撤回恢复原段落。"
@@ -863,7 +987,7 @@
                             </Border>
 
                             <!-- Phase 4 (core 0.27.0): writing diagnostics -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteDiagnosticsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="写作诊断" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="按段落检查长句、限定词堆叠、套语、三段式罗列、模板化表达、重复句、重复词组与段落过长；只提示写法线索，不会自动改写正文。"
@@ -881,7 +1005,7 @@
                             </Border>
 
                             <!-- Phase 4 (core 0.27.0): long-form blueprint & chapter audit -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteLongformCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="长文蓝图与章节审计" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="蓝图把当前文稿的章节组织成长文计划，并对照预算与实际核对文献、引用、图表数量。蓝图与摘要检查点只记录计划，不生成正文。"
@@ -905,7 +1029,7 @@
                             </Border>
 
                             <!-- Phase 4 (core 0.27.0): bilingual paragraph comparison -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteBilingualCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="双语写作 · 段落对照与术语" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="为每个段落保存译文，并与原段落核对数字、引用、链接、术语与语气线索。对照只提示差异，不自动改写译文。"
@@ -930,7 +1054,7 @@
                             </Border>
 
                             <!-- Phase 4 (core 0.27.0): reference clue check (network only on explicit click) -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteReferenceCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="参考文献线索核查" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="把 DOI、标题或检索词发送到 Crossref 与 arXiv 公开接口查询题录线索；不会上传正文或密钥，也不会自动写入参考文献。核查只在你点击并确认后联网。"
@@ -949,13 +1073,13 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteClaimsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="当前文稿的断言连接" Style="{StaticResource SectionTitleTextStyle}" />
                                     <StackPanel x:Name="WriteClaimsPanel" Spacing="8" />
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="WriteHistoryCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="修订时间线" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="恢复旧版本会追加一条新修订，历史永不删除。"
@@ -968,13 +1092,16 @@
                         <!-- REVIEW -->
                         <StackPanel x:Name="ReviewPanel" Spacing="16" Visibility="Collapsed">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="06 / 复核" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="复核 · 提交前核查" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="提交前，把论证再核一遍" Style="{StaticResource PageTitleTextStyle}" />
                                 <TextBlock Text="本地确定性检查，不调用模型：逐段核对引用、数字、中立表述、结构与证据状态。每条发现只陈述观察、可能的合理解释和建议核查的问题，是否采纳由你决定。"
                                            Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="ReviewSubTabsPanel" Orientation="Horizontal" Spacing="6" />
+                            </ScrollViewer>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewActionCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="12">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -1007,7 +1134,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Grid ColumnSpacing="10">
+                            <Grid x:Name="ReviewMetricsGrid" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
@@ -1040,7 +1167,7 @@
                                 </Border>
                             </Grid>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewFindingsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid>
                                         <TextBlock Text="复核发现" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
@@ -1064,7 +1191,7 @@
                             </Border>
 
                             <!-- Phase 5 (core 0.28.0): saved review reports (JSON / HTML / Markdown) -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewReportsCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="复核报告导出与历史" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="把当前文稿的确定性复核结果导出为 JSON、HTML 审计报告或 Markdown。保存后可在本机历史中再次查看或删除；报告只汇总本机规则，不替代同行评审或出版方检查。"
@@ -1091,7 +1218,7 @@
                             </Border>
 
                             <!-- Phase 5 (core 0.28.0): deterministic local statcheck -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewStatcheckCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="统计一致性重算（本地）" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="本地规则检查分组样本量、百分比、算式、GRIM/GRIMMER 与 p 值边界；结果只分「相容 / 不相容 / 无法核验」，仅是线索不替代统计复核。"
@@ -1113,7 +1240,7 @@
                             </Border>
 
                             <!-- Phase 5 (core 0.28.0): integrity report -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewIntegrityCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -1140,7 +1267,7 @@
                             </Border>
 
                             <!-- Phase 5 (core 0.28.0): figure provenance, color accessibility and PDF preflight -->
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewFiguresCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="图表溯源与配色可访问性" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="记录每张图/表/图的来源数据、证据卡、材料与配色，并检查配色对比度；只记录在本机，不生成图片或修改正文。"
@@ -1198,7 +1325,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
+                            <Border x:Name="ReviewPreflightCard" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="PDF 预检" Style="{StaticResource SectionTitleTextStyle}" />
                                     <TextBlock Text="对课题中带本地 PDF 副本的文献做结构性预检（文件大小、页数、元数据与可解析性）。只在点击后本机检查，不联网。"
@@ -1221,7 +1348,7 @@
         </Grid>
 
         <!-- Evidence copilot -->
-        <Border Grid.Column="2" Background="{StaticResource SurfaceColor}"
+        <Border Grid.Column="2" Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource LineSoftBrush}" BorderThickness="1,0,0,0">
             <Grid RowSpacing="0">
                 <Grid.RowDefinitions>
@@ -1240,6 +1367,15 @@
                                            Foreground="{StaticResource IrisDeepBrush}" />
                             </Border>
                         </StackPanel>
+                        <Border x:Name="CopilotContextChipBorder"
+                                Background="{StaticResource MossSoftBrush}"
+                                CornerRadius="6" Padding="8,4" HorizontalAlignment="Left"
+                                ToolTipService.ToolTip="离线确定性估算（ai.context.estimate），非精确分词器">
+                            <TextBlock x:Name="CopilotContextChipText"
+                                       FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{StaticResource MossDeepBrush}"
+                                       Text="上下文 ≈ 1,024 / 8,192 tok (12.5%)" />
+                        </Border>
                         <TextBlock x:Name="CopilotScopeText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                         <ComboBox x:Name="CopilotProfileBox" Style="{StaticResource FieldComboBoxStyle}"
                                   DisplayMemberPath="Label" PlaceholderText="选择聊天模型配置" />
@@ -1267,6 +1403,7 @@
                     <StackPanel Spacing="8">
                         <TextBox x:Name="CopilotInputBox" Style="{StaticResource FieldTextBoxStyle}" TabIndex="80"
                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
+                                 TextChanged="OnCopilotInputChanged"
                                  PlaceholderText="问这些文献的共同方法、矛盾或证据缺口…" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -1302,5 +1439,38 @@
                                  CloseRequested="OnDiscoverCampusCloseRequested"
                                  SessionChanged="OnDiscoverCampusSessionChanged"
                                  PapersImported="OnDiscoverCampusPapersImported" />
+
+        <!-- Meridian 2.0: Ctrl+K Global Command Palette -->
+        <Grid x:Name="CommandPaletteOverlay" Grid.ColumnSpan="3" Visibility="Collapsed"
+              Background="{StaticResource ScrimBrush}" Tapped="OnCommandPaletteBackdropTapped">
+            <Border Style="{StaticResource DialogBorderStyle}"
+                    Width="560" MaxHeight="520" Padding="16"
+                    HorizontalAlignment="Center" VerticalAlignment="Top"
+                    Margin="0,76,0,0" Tapped="OnCommandPaletteCardTapped">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <controls:IconView Kind="search" IconSize="16" Tint="{StaticResource PrimaryBrush}" VerticalAlignment="Center" />
+                        <TextBox x:Name="CommandPaletteSearchBox" Grid.Column="1"
+                                 Style="{StaticResource FieldTextBoxStyle}"
+                                 PlaceholderText="输入站点、子视图、工具或任务关键词…（回车执行，Esc 关闭）"
+                                 TextChanged="OnCommandPaletteSearchChanged"
+                                 KeyDown="OnCommandPaletteSearchKeyDown" />
+                        <Button Grid.Column="2" Content="Esc" Click="OnCommandPaletteCloseClick"
+                                Style="{StaticResource GhostButtonStyle}" Padding="8,5" />
+                    </Grid>
+                    <Border Style="{StaticResource DividerBorderStyle}" />
+                    <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="CommandPaletteResultsPanel" Spacing="2" />
+                    </ScrollViewer>
+                    <TextBlock x:Name="CommandPaletteHintText" Style="{StaticResource CaptionTextStyle}"
+                               Text="↑↓ 选择 · 回车跳转 · 也支持输入自然语言任务（如「查微塑料文献」「复核引用」）" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Page>
