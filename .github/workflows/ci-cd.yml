@@ -67,7 +67,7 @@ jobs:
               exit 1
             fi
             test -s release/notes.md
-            notes_len=$(wc -m < release/notes.md)
+            notes_len=$(python3 -c "print(len(open('release/notes.md', encoding='utf-8').read()))")
             echo "release/notes.md length: ${notes_len} chars"
             if [ "$notes_len" -gt 2000 ]; then
               echo "::error::release/notes.md exceeds 2000 characters (${notes_len})."
@@ -311,6 +311,7 @@ jobs:
         run: dotnet build platforms/windows/SciArk.Windows.sln -c Release -p:Platform=x64 --nologo -v:minimal
 
       - name: Run NativeCore probe
+        shell: pwsh
         env:
           SCIARK_CORE_DLL: ${{ github.workspace }}\platforms\windows\SciArk.WinUI\sciark_core.dll
           SCIARK_DATA_DIR: ${{ runner.temp }}\sciark-probe
@@ -318,10 +319,36 @@ jobs:
           SCIARK_PROBE_DEMO: '1'
           DOTNET_ROLL_FORWARD: Major
         run: |
+          $ErrorActionPreference = 'Continue'
+          if (Test-Path $env:SCIARK_DATA_DIR) {
+            Remove-Item -Recurse -Force $env:SCIARK_DATA_DIR
+          }
+          New-Item -ItemType Directory -Force -Path $env:SCIARK_DATA_DIR | Out-Null
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           dotnet build platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug --nologo -v:minimal
-          dotnet run --no-build --project platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $logPath = Join-Path $env:RUNNER_TEMP 'nativecore-probe.log'
+          & dotnet run --no-build --project platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug 2>&1 |
+            Tee-Object -FilePath $logPath
+          $probeCode = $LASTEXITCODE
+          if ($probeCode -ne 0) {
+            $failLines = Get-Content $logPath | Where-Object { $_ -match '^\s*FAIL\b|Unhandled exception|checks passed' } | Select-Object -Last 20
+            foreach ($line in $failLines) {
+              $safe = $line.Replace('%', '%25')
+              Write-Output "::error title=NativeCore Probe failed::$safe"
+            }
+            exit $probeCode
+          }
+
+      - name: Upload NativeCore probe log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nativecore-probe-log
+          path: ${{ runner.temp }}/nativecore-probe.log
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+          if-no-files-found: ignore
 
       - name: Prepare optional Windows signing
         id: signing
@@ -543,7 +570,7 @@ jobs:
           )
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber
-            gh release edit "$tag" --title "SciArk $version" --notes-file release/notes.md --verify-tag
+            gh release edit "$tag" --title "SciArk $version" --notes-file release/notes.md
           else
             gh release create "$tag" "${assets[@]}" --title "SciArk $version" --notes-file release/notes.md --verify-tag
           fi

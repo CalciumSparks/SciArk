@@ -8965,6 +8965,15 @@ Check("AdversarialReviewRules enforces model independence and forbids local-cli 
         && AdversarialReviewRules.AreIndependent("byok", "https://api.example.com/v1", "m1", "byok", "https://api.example.com/v1", "m2")
         && !AdversarialReviewRules.AreIndependent("openai", "https://api.tokendance.ai/v1", "m1", "local-cli", "", "claude"));
 
+Check("Phase10Rules validates screening stages, decisions and deliverable kinds",
+    Phase10Rules.IsValidStage("title_abstract")
+        && Phase10Rules.IsValidStage("fulltext")
+        && !Phase10Rules.IsValidStage("other")
+        && Phase10Rules.IsValidDecision("include")
+        && !Phase10Rules.IsValidDecision("delete")
+        && Phase10Rules.IsValidDeliverableKind("submission-pack")
+        && !Phase10Rules.IsValidDeliverableKind("unknown"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

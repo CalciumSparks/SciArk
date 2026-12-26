@@ -418,6 +418,28 @@ CREATE TABLE IF NOT EXISTS figure_pack_meta (
 );
 ",
     ),
+    (
+        "013_screening",
+        "CREATE TABLE IF NOT EXISTS screening_decisions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    paper_key TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    authors TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL DEFAULT '',
+    doi TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(project_id, paper_key, stage)
+);
+CREATE INDEX IF NOT EXISTS idx_screening_project_stage ON screening_decisions(project_id, stage, decision);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

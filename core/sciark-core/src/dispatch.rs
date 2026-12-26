@@ -25,6 +25,7 @@ use crate::citations::{
     SaveCitationParams,
 };
 use crate::connectors;
+use crate::deliverables;
 use crate::drafts::{self, GetDraftParams, ListDraftsParams, SaveDraftParams};
 use crate::editor;
 use crate::error::{CoreError, ErrorCode};
@@ -52,6 +53,7 @@ use crate::reference;
 use crate::references;
 use crate::researchmap;
 use crate::review;
+use crate::screening;
 use crate::settings::{
     load_ai_settings, load_campus_school, load_settings, save_ai_settings, save_campus_selection,
     validate_save_ai_settings, SaveAiSettingsParams,
@@ -640,6 +642,84 @@ impl Core {
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &input.project_id)?;
                 trace_v2::export(&conn, input)
+            }
+            "screening.set" => {
+                let input: screening::SetParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid screening.set params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                screening::set(&conn, input)
+            }
+            "screening.get" => {
+                let input: screening::GetParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid screening.get params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                screening::get(&conn, input)
+            }
+            "screening.list" => {
+                let input: screening::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid screening.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                screening::list(&conn, input)
+            }
+            "screening.prisma" => {
+                let input: screening::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid screening.prisma params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                screening::prisma(&conn, input)
+            }
+            "screening.exportCsv" => {
+                let input: screening::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid screening.exportCsv params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                screening::export_csv(&conn, input)
+            }
+            "deliverable.list" => Ok(deliverables::list_templates()),
+            "deliverable.build" => {
+                let input: deliverables::BuildParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid deliverable.build params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                deliverables::build(&conn, input)
+            }
+            "deliverable.export" => {
+                let input: deliverables::ExportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid deliverable.export params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let ws_dir = self.project_directory_for(&conn, &input.project_id)?;
+                deliverables::export_to_workspace(&conn, &ws_dir, input)
+            }
+            "latex.lint" => {
+                let input: deliverables::LintParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid latex.lint params: {err}"))
+                    })?;
+                deliverables::latex_lint(input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

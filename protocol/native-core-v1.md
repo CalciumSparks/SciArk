@@ -2716,3 +2716,16 @@ user input.
 - **Figure pack RPCs**: `figure.revision.add`, `figure.revision.list`, `figure.revision.resolve`,
   and `figure.exportPack` (returns deterministic JSON pack + SHA-256; scripts are stored only,
   never executed).
+
+## Phase 10 — Screening, PRISMA, deliverables export & LaTeX lint (`0.34.0`)
+
+- **Migration `013_screening`**: adds `screening_decisions` table keyed by `(project_id, paper_key, stage)`.
+- **Screening RPCs**: `screening.set`, `screening.get`, `screening.list`, `screening.prisma`
+  (deterministic counts + XML-escaped, script-free SVG flow diagram), and `screening.exportCsv`.
+- **Deliverable RPCs**: `deliverable.list` (6 templates: `research-report`, `policy-brief`,
+  `systematic-review`, `response-letter`, `evidence-table`, `submission-pack`), `deliverable.build`
+  (structured preview + missing items + AI/data truthfulness disclosure checklist), and
+  `deliverable.export` (writes inside `<workspaceDir>/exports/<kind>-<timestamp>/` with
+  `manifest.json` SHA-256 hashes; never overwrites existing folders).
+- **LaTeX lint RPC**: `latex.lint { source, bibKeys? }` runs 10 deterministic syntax/structure checks
+  without invoking TeX or external commands.
