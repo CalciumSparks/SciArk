@@ -2688,3 +2688,18 @@ user input.
   - 7 built-in read-only skills bundled from `resources/skills/`; user skills stored at
     `<dataDir>/skills/<name>/SKILL.md` with strict frontmatter allow-list (`name`, `description`,
     `tags`, `allowed-tools`).
+
+## Phase 8 — Cross-model adversarial review & workflow checkpoints (`0.32.0`)
+
+- **Model profile `role`**: optional non-secret `"executor"` (default) | `"reviewer"`; `local-cli`
+  profiles cannot be assigned `"reviewer"`.
+- **AI task `paper.adversarialReview`**: requires neutral JSON `{ summary, verdict: "pass"|"revise"|"major", findings[<=12] }`;
+  `ai.verify` validates `sectionKey` existence, exact substring `quote`, and rejects accusatory
+  terms (`造假`/`伪造`/`篡改`/`抄袭`/`学术不端`/`欺诈`).
+- **Migration `010_workflow_runs`**: adds `checkpoint_workflow_runs` table (distinct from the legacy
+  `run.start` `workflow_runs` trace table).
+- **Workflow RPCs**: `workflow.templates`, `workflow.create`, `workflow.list`, `workflow.get`,
+  `workflow.updateCheckpoint` (`confirm|revise|skip`, optional `selectedOption` & `profileId`),
+  `workflow.rerunStep` (increments `attempt`, preserves artifact history), `workflow.cancel`, and
+  `workflow.stepArtifact`. 5 built-in templates: `review-draft`, `evidence-table`, `figure-plan`,
+  `response-letter`, `submission-pack`.

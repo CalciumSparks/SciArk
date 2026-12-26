@@ -1,13 +1,12 @@
-SciArk 0.31.0 — Meridian 2.0 信息架构、交互式新手引导与 Phase 7（上下文透明、记忆、澄清与技能）
+SciArk 0.32.0 — Phase 8 跨模型对抗审稿与本地工作流检查点
 
-- 版本统一 0.31.0（core / Windows / Android，Android versionCode 20）。native-core contract 保持 1，新增迁移 `009_memory`。
-- **Meridian 2.0 UI 与工作流重构（双端）**：
-  · 六站引入分段子标签条（保留「全部」展开开关），避免长页卡片堆叠，并为 Phase 8–15 预留清晰槽位。
-  · Windows 启动页将「最近课题」置顶，GitHub Release 更新配置默认折叠；左栏增加 3px 激活条与实时待办计数徽标；顶栏新增 `Ctrl+K` 全局命令面板。
-  · 升级跨站伴随引导条（Coach Bar，6 个可点击步骤圆点与本页操作提示）与 4 页交互式概念速览向导。
-- **Phase 7.1 上下文透明**：核心新增 `ai.context.estimate` 确定性离线估算 RPC（CJK/ASCII 加权、`ok / near_limit / over_limit` 与建议，不自动截断），Windows/Android Copilot 顶栏实时显示上下文用量 Chip。
-- **Phase 7.2 三层可审阅记忆**：迁移 `009_memory` 与 `memory.refresh / list / update / delete / graph / export`；L1 镜像仅从本机课题库确定性生成且幂等（只允许固定），L2 摘要与 L3 综合/偏好仅经显式确认写入；新增 `memory.summarize` 任务与 `sourceRefs` 校验。
-- **Phase 7.3 澄清回合**：新增 `copilot.clarify` 任务与校验（`needClarification` 布尔、1–3 问、可选 2–5 项）。
-- **Phase 7.4 本地 Markdown Skill 库**：新增 `skills.list / get / save / delete / validate` 与 7 个内置只读科研技能；严格限制 frontmatter 白名单，严禁执行脚本或外部进程。
-- **CI/CD 优化**：`core` job 首步 fail-fast 校验三端版本与 tag/release notes，分支/PR 自动取消过时运行，增加 NuGet 缓存与 job 超时保护，新增 `scripts/release-phase.ps1`。
+- 版本统一 0.32.0（core / Windows / Android，Android versionCode 21）。native-core contract 保持 1，新增迁移 `010_workflow_runs`。
+- **Phase 8.1 跨模型对抗审稿**：
+  · `models.profiles.*` 新增可选非机密字段 `role`（`executor` / `reviewer`，默认 `executor`）；禁止将 `local-cli` 设为 `reviewer`。
+  · 新增 AI 任务 `paper.adversarialReview` 与 `ai.verify` 校验：要求中立 JSON（`summary`、`verdict: pass|revise|major`、`findings<=12`），校验 `sectionKey` 存在、`quote` 为原段连续子串，并拒绝「造假/伪造/篡改/抄袭/学术不端/欺诈」等指控性结论词。
+  · 双端新增 `AdversarialReviewRules` / `Phase8Rules` 独立性检查：拒绝执行者与评审者使用同一 transport + baseUrl + model。
+- **Phase 8.2 本地工作流检查点与单步重跑**：
+  · 迁移 `010_workflow_runs` 与 5 个内置确定性模板（`review-draft`、`evidence-table`、`figure-plan`、`response-letter`、`submission-pack`）。
+  · 新增 RPC：`workflow.templates / create / list / get / updateCheckpoint / rerunStep / cancel / stepArtifact`；支持检查点暂停、选项框锁定、按步覆盖模型 `profileId`、要求核对卡与单步重跑保留历史产物版本。
+- 延续 `0.31.0` Meridian 2.0 信息架构、交互式引导、上下文估算、三层记忆、澄清回合、本地 Skill 库与 CI/CD 优化。
 - 未配置签名时产物保持未签名。

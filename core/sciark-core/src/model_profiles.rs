@@ -104,6 +104,9 @@ pub struct ModelProfile {
     pub dimensions: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_agent: Option<String>,
+    /// Optional Phase 8.1 role: "executor" (default) or "reviewer" (disallowed for local-cli).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 fn default_enabled() -> bool {
@@ -128,6 +131,8 @@ pub struct SaveProfileParams {
     pub dimensions: Option<u32>,
     #[serde(default)]
     pub cli_agent: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -217,6 +222,22 @@ fn validate_profile(
             "cliAgent is only valid for local-cli profiles",
         ));
     }
+    let role = params
+        .role
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty());
+    if let Some(ref r) = role {
+        if !matches!(r.as_str(), "executor" | "reviewer") {
+            return Err(CoreError::invalid_params(
+                "role must be executor or reviewer",
+            ));
+        }
+        if r == "reviewer" && transport == "local-cli" {
+            return Err(CoreError::invalid_params(
+                "local-cli profiles cannot be assigned the reviewer role",
+            ));
+        }
+    }
     let base_url = params.base_url.unwrap_or_default().trim().to_string();
     let base_url = match transport.as_str() {
         "openai" | "byok" => validate_endpoint_url(&base_url, "baseUrl")?,
@@ -283,6 +304,7 @@ fn validate_profile(
         enabled: params.enabled.unwrap_or(true),
         dimensions: params.dimensions,
         cli_agent,
+        role,
     })
 }
 

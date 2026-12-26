@@ -97,6 +97,15 @@ pub fn tasks() -> Vec<AiTaskInfo> {
             max_tokens: 1000,
             output: "json",
         },
+        AiTaskInfo {
+            id: "paper.adversarialReview",
+            version: "1",
+            description:
+                "由独立评审模型以中立、可核查方式提出对抗式审稿线索，quote 必须逐字来自原段，绝不使用指控性结论词。",
+            temperature: 0.2,
+            max_tokens: 2400,
+            output: "json",
+        },
     ]
 }
 
@@ -227,10 +236,85 @@ pub fn prepare(params: PrepareParams) -> Result<Value, CoreError> {
         "literature.rank" => prepare_literature_rank(&params.inputs),
         "copilot.clarify" => prepare_copilot_clarify(&params.inputs),
         "memory.summarize" => prepare_memory_summarize(&params.inputs),
+        "paper.adversarialReview" => prepare_adversarial_review(&params.inputs),
         _ => Err(CoreError::invalid_params(format!(
-            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank, copilot.clarify, memory.summarize"
+            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank, copilot.clarify, memory.summarize, paper.adversarialReview"
         ))),
     }
+}
+
+fn prepare_adversarial_review(inputs: &Value) -> Result<Value, CoreError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SectionIn {
+        key: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        content: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct AdvInputs {
+        #[serde(default)]
+        draft_title: String,
+        #[serde(default)]
+        sections: Vec<SectionIn>,
+        #[serde(default)]
+        evidence_summary: String,
+        #[serde(default)]
+        focus: String,
+    }
+    let parsed: AdvInputs = serde_json::from_value(inputs.clone()).map_err(|err| {
+        CoreError::invalid_params(format!("invalid paper.adversarialReview inputs: {err}"))
+    })?;
+    if parsed.sections.is_empty() {
+        return Err(CoreError::invalid_params(
+            "inputs.sections must contain at least one section",
+        ));
+    }
+    let system = "你是严谨、客观、中立的辅助审稿人。只输出 JSON：{\"summary\":\"...\",\"verdict\":\"pass|revise|major\",\"findings\":[{\"severity\":\"high|clarify|note\",\"category\":\"citation|statistics|logic|language|structure\",\"title\":\"...\",\"sectionKey\":\"...\",\"paragraphIndex\":0,\"quote\":\"原文连续子串\",\"observation\":\"...\",\"alternative\":\"可能的合理解释\",\"question\":\"建议核查问题\"}]}。最多 12 条。严禁使用「造假」「伪造」「篡改」「抄袭」「学术不端」「欺诈」等指控性结论词。不要声称代替同行评审。不要 Markdown 围栏。".to_string();
+    let mut user = format!("文稿标题：{}\n", parsed.draft_title.trim());
+    if !parsed.focus.trim().is_empty() {
+        user.push_str(&format!("审阅重点：{}\n", parsed.focus.trim()));
+    }
+    for sec in parsed.sections.iter().take(12) {
+        let excerpt: String = sec.content.chars().take(2000).collect();
+        user.push_str(&format!(
+            "\n[sectionKey={}] {}\n{}\n",
+            sec.key.trim(),
+            sec.title.trim(),
+            excerpt
+        ));
+    }
+    if !parsed.evidence_summary.trim().is_empty() {
+        user.push_str(&format!(
+            "\n已有证据概要：{}\n",
+            parsed
+                .evidence_summary
+                .trim()
+                .chars()
+                .take(1200)
+                .collect::<String>()
+        ));
+    }
+    let total_chars = system.chars().count() + user.chars().count();
+    Ok(json!({
+        "schema": TASKS_SCHEMA,
+        "taskId": "paper.adversarialReview",
+        "version": "1",
+        "temperature": 0.2,
+        "maxTokens": 2400,
+        "output": "json",
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
+        ],
+        "egress": {
+            "totalChars": total_chars,
+            "sectionCount": parsed.sections.len().min(12),
+        },
+    }))
 }
 
 fn prepare_copilot_clarify(inputs: &Value) -> Result<Value, CoreError> {
@@ -1732,8 +1816,143 @@ pub fn verify(params: Value) -> Result<Value, CoreError> {
                 "violations": violations,
             }))
         }
+        "paper.adversarialReview" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct SectionRef {
+                key: String,
+                #[serde(default)]
+                content: String,
+            }
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct AdvVerify {
+                #[serde(default)]
+                reply: String,
+                #[serde(default)]
+                sections: Vec<SectionRef>,
+            }
+            let parsed: AdvVerify =
+                serde_json::from_value(params.get("payload").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid paper.adversarialReview payload: {err}"
+                        ))
+                    })?;
+            let accusatory = ["造假", "伪造", "篡改", "抄袭", "学术不端", "欺诈"];
+            let mut violations: Vec<FidelityViolation> = Vec::new();
+            match extract_json_object_slice(&parsed.reply) {
+                None => push_violation(&mut violations, "invalid_json", "reply has no JSON object"),
+                Some(slice) => match serde_json::from_str::<Value>(slice) {
+                    Err(_) => {
+                        push_violation(&mut violations, "invalid_json", "reply JSON is malformed")
+                    }
+                    Ok(value) => {
+                        let verdict = value.get("verdict").and_then(Value::as_str).unwrap_or("");
+                        if !matches!(verdict, "pass" | "revise" | "major") {
+                            push_violation(
+                                &mut violations,
+                                "invalid_verdict",
+                                "verdict must be pass, revise or major",
+                            );
+                        }
+                        if value
+                            .get("summary")
+                            .and_then(Value::as_str)
+                            .map(|s| s.trim().is_empty())
+                            .unwrap_or(true)
+                        {
+                            push_violation(
+                                &mut violations,
+                                "missing_summary",
+                                "summary is required",
+                            );
+                        }
+                        if let Some(arr) = value.get("findings").and_then(Value::as_array) {
+                            if arr.len() > 12 {
+                                push_violation(
+                                    &mut violations,
+                                    "too_many_findings",
+                                    "findings must contain at most 12 items",
+                                );
+                            }
+                            for item in arr {
+                                let cat = item
+                                    .get("category")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                if !matches!(
+                                    cat,
+                                    "citation" | "statistics" | "logic" | "language" | "structure"
+                                ) {
+                                    push_violation(
+                                        &mut violations,
+                                        "invalid_category",
+                                        cat.to_string(),
+                                    );
+                                }
+                                let sec_key = item
+                                    .get("sectionKey")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                let quote =
+                                    item.get("quote").and_then(Value::as_str).unwrap_or("");
+                                if !parsed.sections.is_empty() {
+                                    match parsed.sections.iter().find(|s| s.key == sec_key) {
+                                        None => push_violation(
+                                            &mut violations,
+                                            "unknown_section",
+                                            sec_key.to_string(),
+                                        ),
+                                        Some(sec) => {
+                                            if quote.trim().is_empty()
+                                                || !sec.content.contains(quote)
+                                            {
+                                                push_violation(
+                                                    &mut violations,
+                                                    "quote_not_found",
+                                                    quote.chars().take(60).collect::<String>(),
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                                let text_blob = format!(
+                                    "{} {} {}",
+                                    item.get("title").and_then(Value::as_str).unwrap_or(""),
+                                    item.get("observation")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or(""),
+                                    item.get("question").and_then(Value::as_str).unwrap_or(""),
+                                );
+                                for term in accusatory {
+                                    if text_blob.contains(term) {
+                                        push_violation(
+                                            &mut violations,
+                                            "accusatory_language",
+                                            term.to_string(),
+                                        );
+                                    }
+                                }
+                            }
+                        } else {
+                            push_violation(
+                                &mut violations,
+                                "missing_findings",
+                                "findings array is required",
+                            );
+                        }
+                    }
+                },
+            }
+            Ok(json!({
+                "taskId": "paper.adversarialReview",
+                "ok": violations.is_empty(),
+                "violations": violations,
+            }))
+        }
         _ => Err(CoreError::invalid_params(format!(
-            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank, copilot.clarify, memory.summarize"
+            "unknown ai taskId '{task_id}'; expected one of copilot.answer, copilot.explain, review.paragraph, literature.expand, literature.rank, copilot.clarify, memory.summarize, paper.adversarialReview"
         ))),
     }
 }

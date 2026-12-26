@@ -63,6 +63,7 @@ pub mod templates;
 pub mod update;
 pub mod vcs;
 pub mod versions;
+pub mod workflow;
 pub mod workspace;
 
 pub use annotated_pdf::{

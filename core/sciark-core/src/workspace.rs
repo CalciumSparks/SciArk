@@ -362,6 +362,22 @@ CREATE TABLE IF NOT EXISTS memory_links (
 CREATE INDEX IF NOT EXISTS idx_memory_links_project_from ON memory_links(project_id, from_memory_id);
 ",
     ),
+    (
+        "010_workflow_runs",
+        "CREATE TABLE IF NOT EXISTS checkpoint_workflow_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    template_id TEXT NOT NULL,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL,
+    current_step INTEGER NOT NULL DEFAULT 0,
+    steps_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkpoint_workflow_runs_project_updated ON checkpoint_workflow_runs(project_id, updated_at DESC, id DESC);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

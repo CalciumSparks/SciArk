@@ -47,6 +47,7 @@ fn tasks_list_exposes_versioned_contracts_and_guards() {
             "literature.rank",
             "copilot.clarify",
             "memory.summarize",
+            "paper.adversarialReview",
         ]
     );
     assert!(tasks

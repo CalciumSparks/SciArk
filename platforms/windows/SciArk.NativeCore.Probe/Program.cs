@@ -8960,6 +8960,11 @@ Check("ContextEstimateRules computes deterministic buckets, statuses and CJK wei
         && ctxCjk.EstimatedTokens > ctxAscii.EstimatedTokens
         && ContextEstimateRules.FormatChipLabel(ctxOk).Contains("tok", StringComparison.Ordinal));
 
+Check("AdversarialReviewRules enforces model independence and forbids local-cli reviewer",
+    !AdversarialReviewRules.AreIndependent("byok", "https://api.example.com/v1", "m1", "byok", "https://api.example.com/v1", "m1")
+        && AdversarialReviewRules.AreIndependent("byok", "https://api.example.com/v1", "m1", "byok", "https://api.example.com/v1", "m2")
+        && !AdversarialReviewRules.AreIndependent("openai", "https://api.tokendance.ai/v1", "m1", "local-cli", "", "claude"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

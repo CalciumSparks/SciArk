@@ -64,6 +64,7 @@ use crate::templates;
 use crate::update;
 use crate::vcs;
 use crate::versions::{self, ListVersionsParams, RestoreParams, SnapshotParams};
+use crate::workflow;
 use crate::workspace;
 
 /// Crate version reported by `core.version` and `sciark_core_version()`.
@@ -735,6 +736,74 @@ impl Core {
                 skills::delete(&self.paths.data_dir, input)
             }
             "skills.validate" => skills::validate(params),
+            "workflow.templates" => Ok(workflow::templates()),
+            "workflow.create" => {
+                let input: workflow::CreateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid workflow.create params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::create(&conn, input)
+            }
+            "workflow.list" => {
+                let input: workflow::ListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid workflow.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::list(&conn, input)
+            }
+            "workflow.get" => {
+                let input: workflow::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid workflow.get params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::get(&conn, input)
+            }
+            "workflow.updateCheckpoint" => {
+                let input: workflow::CheckpointParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid workflow.updateCheckpoint params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::update_checkpoint(&conn, input)
+            }
+            "workflow.rerunStep" => {
+                let input: workflow::StepParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid workflow.rerunStep params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::rerun_step(&conn, input)
+            }
+            "workflow.cancel" => {
+                let input: workflow::IdParams = serde_json::from_value(params).map_err(|err| {
+                    CoreError::invalid_params(format!("invalid workflow.cancel params: {err}"))
+                })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::cancel(&conn, input)
+            }
+            "workflow.stepArtifact" => {
+                let input: workflow::StepParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid workflow.stepArtifact params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                workflow::step_artifact(&conn, input)
+            }
             "ai.tasks.prepare" => {
                 let input: ai::PrepareParams = serde_json::from_value(params).map_err(|err| {
                     CoreError::invalid_params(format!("invalid ai.tasks.prepare params: {err}"))
