@@ -1,7 +1,6 @@
-SciArk 0.43.0 — Phase 19 CSL 1.0 引文引擎、Zotero/NoteExpress 迁移与 Typst/DOCX/Obsidian 生态桥
+SciArk 0.44.0 — Phase 20 零知识 E2EE 增量同步账本与活数据溯源
 
-- 版本统一 0.43.0（core / Windows / Android，Android versionCode 32）。native-core contract 保持 1。
-- **CSL 1.0 引擎**：新增 `csl.styles / csl.validate / csl.render`，内置 GB/T 7714-2015（顺序编码与著者-出版年）、APA 7、IEEE、Nature 与 MLA 9；拒绝脚本与 DTD 实体。
-- **只读迁移器**：新增 `migrate.zotero`（CSL-JSON 幂等导入，绝不改写原库）与 `migrate.noteexpress`。
-- **多生态桥接**：新增 `drafts.exportTypst`、`drafts.exportDocx`（纯 Rust 生成标准 ZIP OOXML `.docx`）、`obsidian.exportVault` 与 `obsidian.diffImport`（差异预览不静默覆盖）。
+- 版本统一 0.44.0（core / Windows / Android，Android versionCode 33）。native-core contract 保持 1，新增迁移 `019_sync_ledger` 与 `020_data_bindings`（至此累计 20 个增量迁移）。
+- **零知识同步账本**：新增 `sync.exportDelta / applyDelta / conflicts / resolveConflict`；只交换密文与 SHA-256 哈希，逻辑时钟并发冲突保留记录等待人工裁决，绝不静默 Last-Write-Wins 覆盖。
+- **活数据溯源（Live Artifact Grounding）**：新增 `data.bind / list / check / reconcile`；监测 CSV/JSON/Marimo/Quarto 产出哈希，上游文件变动即标记 `stale` 并支持确认对齐。
 - 未配置签名时产物保持未签名。

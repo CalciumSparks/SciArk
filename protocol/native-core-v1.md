@@ -2815,3 +2815,13 @@ user input.
 - **Migration RPCs**: `migrate.zotero` (read-only CSL-JSON import, idempotent) and `migrate.noteexpress`.
 - **Export & mirror RPCs**: `drafts.exportTypst`, `drafts.exportDocx` (pure-Rust standard ZIP OOXML
   `.docx`), `obsidian.exportVault`, and `obsidian.diffImport` (never overwrites silently).
+
+## Phase 20 — Zero-knowledge E2EE sync ledger & live data grounding (`0.44.0`)
+
+- **Migrations `019_sync_ledger` & `020_data_bindings`**: adds `sync_oplog`, `sync_peers`,
+  `sync_conflicts`, and `data_bindings`.
+- **Sync RPCs**: `sync.exportDelta` (ciphertext only, `containsPlaintext: false`), `sync.applyDelta`
+  (verifies SHA-256 and records conflicts instead of overwriting), `sync.conflicts`, and
+  `sync.resolveConflict` (`keep_local|accept_remote|keep_both`).
+- **Live data RPCs**: `data.bind`, `data.list`, `data.check` (flags upstream CSV/JSON/Marimo/Quarto
+  changes as `stale` or `missing`), and `data.reconcile`.

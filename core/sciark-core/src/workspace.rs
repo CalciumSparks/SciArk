@@ -596,6 +596,55 @@ CREATE TABLE IF NOT EXISTS citation_edges (
 CREATE INDEX IF NOT EXISTS idx_citation_edges_project ON citation_edges(project_id, from_paper_key);
 ",
     ),
+    (
+        "019_sync_ledger",
+        "CREATE TABLE IF NOT EXISTS sync_oplog (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    hlc INTEGER NOT NULL,
+    payload_hash TEXT NOT NULL,
+    ciphertext_b64 TEXT NOT NULL,
+    peer_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_oplog_project_hlc ON sync_oplog(project_id, hlc);
+CREATE TABLE IF NOT EXISTS sync_peers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    last_sync_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    local_hash TEXT NOT NULL,
+    remote_hash TEXT NOT NULL,
+    peer_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL
+);
+",
+    ),
+    (
+        "020_data_bindings",
+        "CREATE TABLE IF NOT EXISTS data_bindings (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    target_anchor TEXT NOT NULL,
+    artifact_path TEXT NOT NULL,
+    artifact_kind TEXT NOT NULL DEFAULT 'csv',
+    bound_hash TEXT NOT NULL,
+    bound_value TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'fresh',
+    created_at TEXT NOT NULL,
+    checked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_data_bindings_project ON data_bindings(project_id, status);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

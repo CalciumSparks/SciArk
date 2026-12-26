@@ -55,6 +55,7 @@ use crate::phase16;
 use crate::phase17;
 use crate::phase18;
 use crate::phase19;
+use crate::phase20;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -1298,6 +1299,80 @@ impl Core {
                         ))
                     })?;
                 phase19::obsidian_diff_import(input)
+            }
+            "sync.exportDelta" => {
+                let input: phase20::ExportDeltaParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid sync.exportDelta params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::export_delta(&conn, input)
+            }
+            "sync.applyDelta" => {
+                let input: phase20::ApplyDeltaParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid sync.applyDelta params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::apply_delta(&conn, input)
+            }
+            "sync.conflicts" => {
+                let input: phase20::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid sync.conflicts params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::list_conflicts(&conn, input)
+            }
+            "sync.resolveConflict" => {
+                let input: phase20::ResolveConflictParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid sync.resolveConflict params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::resolve_conflict(&conn, input)
+            }
+            "data.bind" => {
+                let input: phase20::DataBindParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid data.bind params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::data_bind(&conn, input)
+            }
+            "data.list" => {
+                let input: phase20::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid data.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::data_list(&conn, input)
+            }
+            "data.check" => {
+                let input: phase20::ProjectParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid data.check params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::data_check(&conn, input)
+            }
+            "data.reconcile" => {
+                let input: phase20::ReconcileParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid data.reconcile params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase20::data_reconcile(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

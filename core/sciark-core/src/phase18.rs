@@ -182,7 +182,8 @@ pub fn set_cell(conn: &Connection, input: SetCellParams) -> Result<Value, CoreEr
     let quote = input.exact_quote.unwrap_or_default().trim().to_string();
     let passage_id = input.passage_id.unwrap_or_default().trim().to_string();
     // Deterministic honesty check: cells claiming "extracted" require a non-empty exact quote.
-    let verified = i64::from(status == "not_reported" || (!quote.is_empty() && !passage_id.is_empty()));
+    let verified =
+        i64::from(status == "not_reported" || (!quote.is_empty() && !passage_id.is_empty()));
     let id = Uuid::new_v4().to_string();
     let now = now_iso();
     conn.execute(

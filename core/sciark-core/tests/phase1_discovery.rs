@@ -558,6 +558,8 @@ fn migration_004_is_additive_backed_up_and_idempotent_on_legacy_database() {
                 "016_shares",
                 "017_bbox_anchors",
                 "018_extraction_tables",
+                "019_sync_ledger",
+                "020_data_bindings",
             ]
         );
 

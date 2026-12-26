@@ -9022,6 +9022,11 @@ Check("Phase19Rules validates CSL 1.0 style identifiers including GB/T 7714-2015
         && Phase19Rules.IsValidCslStyle("nature")
         && !Phase19Rules.IsValidCslStyle("invalid"));
 
+Check("Phase20Rules validates E2EE sync conflict resolution choices",
+    Phase20Rules.IsValidConflictChoice("keep_both")
+        && Phase20Rules.IsValidConflictChoice("keep_local")
+        && !Phase20Rules.IsValidConflictChoice("overwrite"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 
