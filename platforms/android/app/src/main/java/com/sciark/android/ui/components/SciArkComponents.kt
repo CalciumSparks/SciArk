@@ -133,8 +133,9 @@ fun MetricTile(
 ) {
     Column(
         modifier = modifier
-            .background(SurfaceAlt, MaterialTheme.shapes.medium)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .background(SurfaceRaised, RoundedCornerShape(12.dp))
+            .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1)
         Spacer(Modifier.height(4.dp))

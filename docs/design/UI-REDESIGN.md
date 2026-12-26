@@ -1,6 +1,11 @@
 # SciArk 视觉与交互重设计：Meridian（子午线）
 
-> 状态：0.23 设计基线。适用于 Windows（WinUI 3）与 Android（Jetpack Compose）两个客户端。
+> **1.0.0 升级：Meridian Studio 3.0（Prism-Ark 品牌标记 + 清爽科研工作室色板 + 三阶段模块分组）**
+> - **全新品牌标记**：由 `platforms/shared/sciark-logo.svg`、`platforms/shared/icons.json`、Windows `Controls/BrandMark.xaml` + 多尺寸 `Assets/SciArk.ico`（16/32/48/256）以及 Android `ic_launcher_foreground.xml` 统一承载 **Prism-Ark + 四芒星北极星** 标志（深空午夜蓝 `#0F172A` 渐变圆角底 + 冰白/科研青双棱镜翼 + 精密子午弧线 + 暖金 `#F59E0B` 四芒星）。
+> - **现代科研工作室色板**：Canvas `#F8FAFC` / Surface `#F1F5F9` / Raised `#FFFFFF` / Ink `#0F172A` / Primary (Scientific Teal) `#0D9488` / Iris (AI Indigo) `#6366F1` / Beacon (Amber) `#D97706` / Moss (Emerald) `#059669` / Ember (Crimson) `#DC2626`。保留全部历史别名以兼容旧视图。
+> - **三阶段语义分组导航与结构化 Hub**：左侧 6 站按科研心智分为「一 · 选题与文献（01–03）」「二 · 综合与成稿（04–05）」「三 · 复核与交付（06）」，顶栏精简去重并突出搜索式 `Ctrl+K` 面板与 Indigo AI Copilot 按钮；启动页新增「一键体验示范课题」与三栏工作流导览条；各站 Hub 卡片采用 KPI 指标瓷砖与结构化摘要替代原始 JSON 堆砌。
+
+> 状态：0.23 设计基线（1.0.0 升级为 Meridian Studio 3.0）。适用于 Windows（WinUI 3）与 Android（Jetpack Compose）两个客户端。
 > 本文是色彩、字体、图标、导航与窗口规格的单一事实来源；实现改动必须与本文一致，改设计先改本文。
 
 ## 1. 设计目标

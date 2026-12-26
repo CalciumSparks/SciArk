@@ -56,6 +56,7 @@ use crate::phase17;
 use crate::phase18;
 use crate::phase19;
 use crate::phase20;
+use crate::phase21;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -1373,6 +1374,46 @@ impl Core {
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &input.project_id)?;
                 phase20::data_reconcile(&conn, input)
+            }
+            "compliance.templates" => Ok(phase21::compliance_templates()),
+            "compliance.passport" => {
+                let input: phase21::PassportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid compliance.passport params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase21::compliance_passport(&conn, input)
+            }
+            "mcp.client.approve" => {
+                let input: phase21::ApproveClientParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid mcp.client.approve params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase21::mcp_client_approve(&conn, input)
+            }
+            "mcp.client.list" => {
+                let conn = self.open_store_with_index()?;
+                phase21::mcp_client_list(&conn)
+            }
+            "mcp.client.revoke" => {
+                let input: phase21::RevokeClientParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!(
+                            "invalid mcp.client.revoke params: {err}"
+                        ))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase21::mcp_client_revoke(&conn, input)
+            }
+            "perf.benchmark" => {
+                let conn = self.open_store_with_index()?;
+                phase21::perf_benchmark(&conn)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

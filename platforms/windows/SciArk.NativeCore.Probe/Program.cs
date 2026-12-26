@@ -9027,6 +9027,14 @@ Check("Phase20Rules validates E2EE sync conflict resolution choices",
         && Phase20Rules.IsValidConflictChoice("keep_local")
         && !Phase20Rules.IsValidConflictChoice("overwrite"));
 
+Check("Phase21Rules validates compliance templates and loopback MCP endpoints",
+    Phase21Rules.IsValidComplianceTemplate("nature")
+        && Phase21Rules.IsValidComplianceTemplate("nsfc")
+        && !Phase21Rules.IsValidComplianceTemplate("unknown")
+        && Phase21Rules.IsAllowedMcpEndpoint("stdio://sciark-mcp")
+        && Phase21Rules.IsAllowedMcpEndpoint("http://127.0.0.1:8787/mcp")
+        && !Phase21Rules.IsAllowedMcpEndpoint("https://evil.example/mcp"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

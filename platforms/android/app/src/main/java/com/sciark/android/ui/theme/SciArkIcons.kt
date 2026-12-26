@@ -229,22 +229,16 @@ val SciArkMarkVector: ImageVector by lazy {
         viewportWidth = 24f,
         viewportHeight = 24f,
     ).apply {
-        addPath(pathData = PathParser().parsePathString("M 6,1.5 H 18 A 4.5,4.5 0 0 1 22.5,6 V 18 A 4.5,4.5 0 0 1 18,22.5 H 6 A 4.5,4.5 0 0 1 1.5,18 V 6 A 4.5,4.5 0 0 1 6,1.5 Z").toNodes(), fill = SolidColor(Color(0xFF1B4D63)))
-        addPath(pathData = PathParser().parsePathString("M 10.6,6.2 L 10.6,14.4 L 6.4,14.4 Z").toNodes(), fill = SolidColor(Color(0xFFFAF9F5)))
-        addPath(pathData = PathParser().parsePathString("M 13.4,4.4 L 13.4,14.4 L 18.6,14.4 Z").toNodes(), fill = SolidColor(Color(0xFFE8B23C)))
+        addPath(pathData = PathParser().parsePathString("M 6,1.5 H 18 A 4.5,4.5 0 0 1 22.5,6 V 18 A 4.5,4.5 0 0 1 18,22.5 H 6 A 4.5,4.5 0 0 1 1.5,18 V 6 A 4.5,4.5 0 0 1 6,1.5 Z").toNodes(), fill = SolidColor(Color(0xFF0F172A)))
+        addPath(pathData = PathParser().parsePathString("M 11.2,5.6 L 11.2,15.2 L 5.6,15.2 Z").toNodes(), fill = SolidColor(Color(0xFFF8FAFC)))
+        addPath(pathData = PathParser().parsePathString("M 12.8,8.0 L 18.4,15.2 L 12.8,15.2 Z").toNodes(), fill = SolidColor(Color(0xFF14B8A6)))
         addPath(
-            pathData = PathParser().parsePathString("M 4.6,17.2 Q 12,20.8 19.4,17.2").toNodes(),
-            stroke = SolidColor(Color(0xFFFAF9F5)),
-            strokeLineWidth = 1.5f,
+            pathData = PathParser().parsePathString("M 5.0,17.2 Q 12,20.4 19.0,17.2").toNodes(),
+            stroke = SolidColor(Color(0xFFE2E8F0)),
+            strokeLineWidth = 1.4f,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
         )
-        addPath(
-            pathData = PathParser().parsePathString("M 7.6,19.6 Q 12,21.8 16.4,19.6").toNodes(),
-            stroke = SolidColor(Color(0xFFFAF9F5)),
-            strokeLineWidth = 1.1f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
+        addPath(pathData = PathParser().parsePathString("M 16.8,3.6 C 17.0,5.4 17.6,6.0 19.4,6.2 C 17.6,6.4 17.0,7.0 16.8,8.8 C 16.6,7.0 16.0,6.4 14.2,6.2 C 16.0,6.0 16.6,5.4 16.8,3.6 Z").toNodes(), fill = SolidColor(Color(0xFFF59E0B)))
     }.build()
 }

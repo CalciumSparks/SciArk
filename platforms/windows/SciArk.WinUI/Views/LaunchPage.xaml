@@ -20,19 +20,19 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Spacing="16">
-                            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                                <controls:BrandMark MarkSize="52" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                                <controls:BrandMark MarkSize="56" VerticalAlignment="Center" />
                                 <StackPanel Spacing="3" VerticalAlignment="Center">
-                                    <TextBlock Text="SCIARK · 桌面研究工作台"
+                                    <TextBlock Text="SCIARK 1.0 · MERIDIAN STUDIO"
                                                Style="{StaticResource EyebrowTextStyle}" />
-                                    <TextBlock Text="Windows 桌面端 · 本地优先"
+                                    <TextBlock Text="智研方舟 · 可验证的本地科研工作台"
                                                Style="{StaticResource CaptionTextStyle}" />
                                 </StackPanel>
                             </StackPanel>
 
                             <TextBlock Text="把研究，安放在一处。"
                                        FontFamily="{StaticResource SerifFontFamily}"
-                                       FontSize="38"
+                                       FontSize="40"
                                        LineHeight="54"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource InkBrush}"
@@ -43,7 +43,7 @@
                             <TextBlock MaxWidth="540"
                                        HorizontalAlignment="Left"
                                        Style="{StaticResource BodyTextStyle}"
-                                       Text="从案头、发现、研读，到综合、成稿与复核，都在同一处安静完成。课题与资料保存在你的电脑上，离线也能打开；核心尚未就绪时会说明原因，而不是把窗口关掉。" />
+                                       Text="从选题文献、深度研读，到证据综合、出版成稿与合规复核，全部在本地安静完成。每一个数字、引用与修改都能回到原文的一句证据。" />
 
                             <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
                                 <Button x:Name="NewProjectButton"
@@ -59,6 +59,19 @@
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="SeedSandboxButton"
+                                        Style="{StaticResource AiAccentButtonStyle}"
+                                        Click="OnSeedAndOpenSandboxClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:IconView Kind="sparkle"
+                                                           IconSize="15"
+                                                           Tint="{StaticResource IrisDeepBrush}"
+                                                           VerticalAlignment="Center" />
+                                        <TextBlock Text="一键体验示范课题"
+                                                   Foreground="{StaticResource IrisDeepBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                                 <Button x:Name="OpenProjectButton"
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Click="OnOpenProjectFileClick">
@@ -67,7 +80,7 @@
                                                            IconSize="16"
                                                            Tint="{StaticResource InkSoftBrush}"
                                                            VerticalAlignment="Center" />
-                                        <TextBlock Text="打开 .sciarkproj 文件"
+                                        <TextBlock Text="打开课题文件"
                                                    Foreground="{StaticResource InkSoftBrush}"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
@@ -75,12 +88,12 @@
                                 <Button x:Name="LaunchTourButton"
                                         Style="{StaticResource GhostButtonStyle}"
                                         Click="OnLaunchTourClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
                                         <controls:IconView Kind="compass"
                                                            IconSize="15"
                                                            Tint="{StaticResource PrimaryBrush}"
                                                            VerticalAlignment="Center" />
-                                        <TextBlock Text="新手 60 秒速览"
+                                        <TextBlock Text="60 秒速览"
                                                    Foreground="{StaticResource PrimaryBrush}"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
@@ -88,12 +101,12 @@
                                 <Button x:Name="RetryButton"
                                         Style="{StaticResource GhostButtonStyle}"
                                         Click="OnRetryClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
                                         <controls:IconView Kind="refresh"
                                                            IconSize="15"
                                                            Tint="{StaticResource InkFaintBrush}"
                                                            VerticalAlignment="Center" />
-                                        <TextBlock Text="重新检测核心"
+                                        <TextBlock Text="检测核心"
                                                    Foreground="{StaticResource InkFaintBrush}"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
@@ -148,6 +161,54 @@
 
                                 <TextBlock Style="{StaticResource CaptionTextStyle}"
                                            Text="数据只保存在这台电脑上，不会上传云端。若核心缺失或本地数据无法打开，页面会说明原因并给出处理方式。" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- ============================================ 3-pillar workflow map -->
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource KpiTileBorderStyle}">
+                            <StackPanel Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border Background="{StaticResource PrimarySoftBrush}" CornerRadius="6" Padding="7,3">
+                                        <TextBlock Text="一" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PrimaryDeepBrush}" />
+                                    </Border>
+                                    <TextBlock Text="选题与文献" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                </StackPanel>
+                                <TextBlock Text="01 案头计划/复习 · 02 发现与 PRISMA 筛选 · 03 精读与坐标证据卡"
+                                           Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Style="{StaticResource KpiTileBorderStyle}">
+                            <StackPanel Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border Background="{StaticResource IrisSoftBrush}" CornerRadius="6" Padding="7,3">
+                                        <TextBlock Text="二" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource IrisDeepBrush}" />
+                                    </Border>
+                                    <TextBlock Text="综合与成稿" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                </StackPanel>
+                                <TextBlock Text="04 抽取表/引文图/重算 · 05 写作/AI 修订/LaTeX·Typst·CSL 排版"
+                                           Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource KpiTileBorderStyle}">
+                            <StackPanel Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border Background="{StaticResource MossSoftBrush}" CornerRadius="6" Padding="7,3">
+                                        <TextBlock Text="三" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MossDeepBrush}" />
+                                    </Border>
+                                    <TextBlock Text="复核与交付" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                </StackPanel>
+                                <TextBlock Text="06 统计核查/对抗审稿 · AI 合规护照 · 隐私审计/备份/E2EE 同步"
+                                           Style="{StaticResource CaptionTextStyle}" />
                             </StackPanel>
                         </Border>
                     </Grid>

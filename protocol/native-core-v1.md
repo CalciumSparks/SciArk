@@ -2825,3 +2825,13 @@ user input.
   `sync.resolveConflict` (`keep_local|accept_remote|keep_both`).
 - **Live data RPCs**: `data.bind`, `data.list`, `data.check` (flags upstream CSV/JSON/Marimo/Quarto
   changes as `stale` or `missing`), and `data.reconcile`.
+
+## Phase 21 — AI Compliance Passport, MCP client registry & perf benchmark (`1.0.0` GA)
+
+- **Migration `021_mcp_clients`**: adds `mcp_clients` (loopback HTTP / `stdio://` approved registry).
+- **Compliance RPCs**: `compliance.templates` (6 publisher/funding templates: `nature`, `elsevier`,
+  `ieee`, `acm`, `nsfc`, `cn-thesis`) and `compliance.passport` (deterministic SHA-256 hash,
+  project evidence/AI stats, checklist, and Markdown disclosure statement; zero secrets).
+- **MCP client RPCs**: `mcp.client.approve` (rejects non-loopback HTTP/HTTPS), `mcp.client.list`,
+  and `mcp.client.revoke`.
+- **Perf RPC**: `perf.benchmark` (local SQLite catalog + SHA-256 micro-benchmark against 250ms budget).

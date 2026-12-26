@@ -645,6 +645,20 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
 CREATE INDEX IF NOT EXISTS idx_data_bindings_project ON data_bindings(project_id, status);
 ",
     ),
+    (
+        "021_mcp_clients",
+        "CREATE TABLE IF NOT EXISTS mcp_clients (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    scopes_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'approved',
+    approved_at TEXT NOT NULL,
+    revoked_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_clients_status ON mcp_clients(status);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

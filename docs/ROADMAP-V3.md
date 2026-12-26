@@ -1,5 +1,6 @@
 # 新一代 SciArk 开发路线图 V3（0.40.0 → 1.0.0）
 
+> 状态：**全部完成（`1.0.0` GA 已达成）** · 2026-12-26
 > 战略依据：[`docs/research/MARKET-AND-COMPETITORS-2026.md`](research/MARKET-AND-COMPETITORS-2026.md)（2026-12-26 市场与竞品调研）
 > 基线版本：SciArk `0.39.0` · native-core contract `1` · 迁移 `001`–`016` · Windows WinUI 3 + Android Compose + Rust 核心 + `sciark-mcp`
 > 历史归档：V1（[`ROADMAP-VNEXT.md`](ROADMAP-VNEXT.md)，Phase 0–6） · V2（[`ROADMAP-V2.md`](ROADMAP-V2.md)，Phase 7–15）

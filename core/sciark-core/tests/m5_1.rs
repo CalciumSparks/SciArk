@@ -319,7 +319,7 @@ fn check_update_compares_versions_against_the_running_core() {
         (NEWER_VERSION, true),
         ("0.19.0", false),
         ("0.19.0-rc1", false),
-        ("1.0.0", true),
+        ("2.0.0", true),
     ] {
         let path = write_manifest(&tc, &manifest(version));
         let result = tc.ok("app.checkUpdate", json!({ "manifestUrl": path }));

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- SciArk Meridian palette; mirrors ui/theme/Color.kt and docs/design/UI-REDESIGN.md. -->
-    <color name="sciark_paper">#F1F0EA</color>
-    <color name="sciark_ink">#111C24</color>
-    <color name="sciark_primary">#1B4D63</color>
-    <color name="ic_launcher_background">#1B4D63</color>
+    <!-- SciArk Meridian Studio 3.0 palette; mirrors ui/theme/Color.kt and docs/design/UI-REDESIGN.md. -->
+    <color name="sciark_paper">#F8FAFC</color>
+    <color name="sciark_ink">#0F172A</color>
+    <color name="sciark_primary">#0D9488</color>
+    <color name="ic_launcher_background">#0F172A</color>
 </resources>

@@ -13,41 +13,104 @@
         HorizontalAlignment="Center"
         VerticalAlignment="Center">
         <Canvas Width="24" Height="24">
+            <!-- Rounded midnight slate tile with subtle gradient and hairline rim -->
             <Path
                 Canvas.Left="0"
                 Canvas.Top="0"
-                Data="M 6,1.5 H 18 A 4.5,4.5 0 0 1 22.5,6 V 18 A 4.5,4.5 0 0 1 18,22.5 H 6 A 4.5,4.5 0 0 1 1.5,18 V 6 A 4.5,4.5 0 0 1 6,1.5 Z"
-                Fill="#1B4D63" />
+                Data="M 6,1.2 H 18 A 4.8,4.8 0 0 1 22.8,6 V 18 A 4.8,4.8 0 0 1 18,22.8 H 6 A 4.8,4.8 0 0 1 1.2,18 V 6 A 4.8,4.8 0 0 1 6,1.2 Z"
+                StrokeThickness="0.45">
+                <Path.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#0F172A" Offset="0" />
+                        <GradientStop Color="#162840" Offset="0.6" />
+                        <GradientStop Color="#0B1324" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+                <Path.Stroke>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#475569" Offset="0" />
+                        <GradientStop Color="#1E293B" Offset="0.55" />
+                        <GradientStop Color="#14B8A6" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Stroke>
+            </Path>
+
+            <!-- Prism-Ark left wing (crisp ice-white folio) -->
             <Path
                 Canvas.Left="0"
                 Canvas.Top="0"
-                Data="M 10.6,6.2 L 10.6,14.4 L 6.4,14.4 Z"
-                Fill="#FAF9F5" />
+                Data="M 11.2,5.6 L 11.2,15.2 L 5.6,15.2 Z">
+                <Path.Fill>
+                    <LinearGradientBrush StartPoint="0.2,0" EndPoint="0.8,1">
+                        <GradientStop Color="#FFFFFF" Offset="0" />
+                        <GradientStop Color="#CBD5E1" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+            </Path>
+
+            <!-- Prism-Ark right wing (scientific teal facet) -->
             <Path
                 Canvas.Left="0"
                 Canvas.Top="0"
-                Data="M 13.4,4.4 L 13.4,14.4 L 18.6,14.4 Z"
-                Fill="#E8B23C" />
+                Data="M 12.8,8.0 L 18.4,15.2 L 12.8,15.2 Z">
+                <Path.Fill>
+                    <LinearGradientBrush StartPoint="0.1,0" EndPoint="0.9,1">
+                        <GradientStop Color="#2DD4BF" Offset="0" />
+                        <GradientStop Color="#14B8A6" Offset="0.55" />
+                        <GradientStop Color="#0D9488" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+            </Path>
+
+            <!-- Subtle highlight edge on right prism -->
             <Path
                 Canvas.Left="0"
                 Canvas.Top="0"
-                Data="M 4.6,17.2 Q 12,20.8 19.4,17.2"
+                Data="M 12.8,8.0 L 15.6,15.2 L 12.8,15.2 Z"
+                Fill="#3899F6E4" />
+
+            <!-- Precision meridian keel arc -->
+            <Path
+                Canvas.Left="0"
+                Canvas.Top="0"
+                Data="M 4.9,17.1 Q 12,20.3 19.1,17.1"
                 Fill="Transparent"
-                Stroke="#FAF9F5"
-                StrokeThickness="1.5"
+                StrokeThickness="1.35"
+                StrokeStartLineCap="Round"
+                StrokeEndLineCap="Round"
+                StrokeLineJoin="Round">
+                <Path.Stroke>
+                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                        <GradientStop Color="#B0E2E8F0" Offset="0" />
+                        <GradientStop Color="#F8FAFC" Offset="0.5" />
+                        <GradientStop Color="#5EEAD4" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Stroke>
+            </Path>
+            <Path
+                Canvas.Left="0"
+                Canvas.Top="0"
+                Data="M 8.2,19.3 Q 12,20.8 15.8,19.3"
+                Fill="Transparent"
+                Stroke="#882DD4BF"
+                StrokeThickness="0.65"
                 StrokeStartLineCap="Round"
                 StrokeEndLineCap="Round"
                 StrokeLineJoin="Round" />
+
+            <!-- Four-point Meridian North Star (amber beacon) -->
             <Path
                 Canvas.Left="0"
                 Canvas.Top="0"
-                Data="M 7.6,19.6 Q 12,21.8 16.4,19.6"
-                Fill="Transparent"
-                Stroke="#FAF9F5"
-                StrokeThickness="1.1"
-                StrokeStartLineCap="Round"
-                StrokeEndLineCap="Round"
-                StrokeLineJoin="Round" />
+                Data="M 16.8,3.6 C 17.0,5.4 17.6,6.0 19.4,6.2 C 17.6,6.4 17.0,7.0 16.8,8.8 C 16.6,7.0 16.0,6.4 14.2,6.2 C 16.0,6.0 16.6,5.4 16.8,3.6 Z">
+                <Path.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#FDE68A" Offset="0" />
+                        <GradientStop Color="#F59E0B" Offset="0.55" />
+                        <GradientStop Color="#D97706" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+            </Path>
         </Canvas>
     </Viewbox>
 </UserControl>

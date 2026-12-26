@@ -1670,6 +1670,42 @@ public sealed partial class LaunchPage : Page
         UpdateSettingsToggleButton.Content = expanded ? "更新设置 ▾" : "收起设置 ▴";
     }
 
+    private async void OnSeedAndOpenSandboxClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+        {
+            return;
+        }
+        SetBusy(true);
+        HideOperationError();
+        try
+        {
+            var result = await Task.Run(() =>
+                App.Core.Invoke<System.Text.Json.JsonElement>("sandbox.seedDemo", new Dictionary<string, object?>()));
+            var projectId = result.TryGetProperty("projectId", out var pidProp) ? pidProp.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(projectId))
+            {
+                var project = await Task.Run(() => App.Core.OpenProject(projectId));
+                NavigateToWorkspace(project);
+                return;
+            }
+            ShowOperationError("已创建离线示范课题，请从下方课题列表打开。");
+        }
+        catch (NativeCoreUnavailableException)
+        {
+            ApplyMissingCore();
+            ShowOperationError("找不到原生核心 sciark_core.dll，无法创建离线示范课题。");
+        }
+        catch (Exception ex)
+        {
+            ShowOperationError($"创建离线示范课题失败：{ex.Message}");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     private async void OnLaunchTourClick(object sender, RoutedEventArgs e)
     {
         await ShowConceptTourDialogAsync();

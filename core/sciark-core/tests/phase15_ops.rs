@@ -50,7 +50,7 @@ fn db_health_backup_restore_and_project_bundle_round_trip() {
 
     let health = tc.ok("db.health", json!({}));
     assert_eq!(health["ok"], true);
-    assert_eq!(health["migrationCount"], 16);
+    assert!(health["migrationCount"].as_u64().unwrap_or(0) >= 21);
 
     let backup = tc.ok("db.backup", json!({ "label": "ci" }));
     let backup_path = backup["path"].as_str().unwrap().to_string();

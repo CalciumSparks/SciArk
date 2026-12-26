@@ -1,24 +1,18 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using SciArk.NativeCore;
 
 namespace SciArk.WinUI.Views;
 
 /// <summary>
-/// Phase 16 (0.40.0) V2 Hub UI wiring: exposes Plan/SRS/Sandbox, Screening/PRISMA,
-/// LaTeX Lint/References/Export, and Deliverables/Privacy/DB Health/Backup/Local Shares
-/// directly inside Meridian 2.0 station sub-tabs.
+/// Meridian Studio 3.0 Hub UI wiring: exposes structured KPI summaries for Plan/SRS/Sandbox,
+/// Screening/PRISMA, LaTeX Lint/References/Export, Deliverables/AI Compliance Passport,
+/// Privacy/DB Health/Backup, Performance Self-Check, and Local Shares.
 /// </summary>
 public sealed partial class ResearchDeskPage
 {
     private string ActiveProjectId => _project?.Id ?? string.Empty;
-
-    private string InvokeV2Json(string method, Dictionary<string, object?>? args = null)
-    {
-        var element = App.Core.Invoke<JsonElement>(method, args ?? new Dictionary<string, object?>());
-        return JsonSerializer.Serialize(element, new JsonSerializerOptions { WriteIndented = true });
-    }
 
     private void OnSeedSandboxDemoClick(object sender, RoutedEventArgs e)
     {
@@ -27,7 +21,7 @@ public sealed partial class ResearchDeskPage
             var res = App.Core.Invoke<JsonElement>("sandbox.seedDemo", new Dictionary<string, object?>());
             var title = res.TryGetProperty("title", out var t) ? t.GetString() : "示范课题";
             var pid = res.TryGetProperty("projectId", out var p) ? p.GetString() : string.Empty;
-            DeskPlanStatusText.Text = $"已创建离线示范课题：{title}（ID: {pid}）。返回项目库即可打开体验。";
+            DeskPlanStatusText.Text = $"已创建离线示范课题：{title}（ID: {pid}）。返回启动页即可打开体验。";
         }
         catch (Exception ex)
         {
@@ -42,11 +36,33 @@ public sealed partial class ResearchDeskPage
         {
             var plan = App.Core.Invoke<JsonElement>("plan.list", new Dictionary<string, object?> { ["projectId"] = ActiveProjectId });
             var practice = App.Core.Invoke<JsonElement>("practice.stats", new Dictionary<string, object?> { ["projectId"] = ActiveProjectId });
-            var planCount = plan.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array ? items.GetArrayLength() : 0;
+            var items = plan.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array ? arr : default;
+            var planCount = items.ValueKind == JsonValueKind.Array ? items.GetArrayLength() : 0;
             var totalCards = practice.TryGetProperty("total", out var tot) ? tot.GetInt32() : 0;
             var dueCards = practice.TryGetProperty("due", out var due) ? due.GetInt32() : 0;
-            DeskPlanStatusText.Text = $"计划条目：{planCount} 条 · 复习卡：{totalCards} 张（到期 {dueCards} 张）。";
-            DeskPlanOutputText.Text = JsonSerializer.Serialize(new { plan, practice }, new JsonSerializerOptions { WriteIndented = true });
+
+            DeskPlanCountText.Text = planCount.ToString();
+            DeskCardsTotalText.Text = totalCards.ToString();
+            DeskCardsDueText.Text = dueCards.ToString();
+            DeskPlanStatusText.Text = $"已刷新：计划 {planCount} 条 · 复习卡 {totalCards} 张（到期 {dueCards} 张）。";
+
+            var sb = new StringBuilder();
+            if (items.ValueKind == JsonValueKind.Array && planCount > 0)
+            {
+                sb.AppendLine("【计划与里程碑】");
+                foreach (var it in items.EnumerateArray())
+                {
+                    var title = it.TryGetProperty("title", out var tv) ? tv.GetString() : "(未命名)";
+                    var status = it.TryGetProperty("status", out var sv) ? sv.GetString() : "todo";
+                    var kind = it.TryGetProperty("kind", out var kv) ? kv.GetString() : "task";
+                    sb.AppendLine($"• [{status}] ({kind}) {title}");
+                }
+            }
+            else
+            {
+                sb.AppendLine("暂无计划条目，请在上方输入标题新增。");
+            }
+            DeskPlanOutputText.Text = sb.ToString().TrimEnd();
         }
         catch (Exception ex)
         {
@@ -116,8 +132,30 @@ public sealed partial class ResearchDeskPage
         try
         {
             var prisma = App.Core.Invoke<JsonElement>("screening.prisma", new Dictionary<string, object?> { ["projectId"] = ActiveProjectId });
-            DiscoverScreeningStatusText.Text = "PRISMA 统计已刷新（无脚本转义 SVG 与 CSV 可直接导出）。";
-            DiscoverScreeningOutputText.Text = JsonSerializer.Serialize(prisma, new JsonSerializerOptions { WriteIndented = true });
+            var identified = ReadInt(prisma, "identified");
+            var maybeCount = ReadInt(prisma, "maybe");
+            var included = ReadInt(prisma, "included");
+            var excluded = ReadInt(prisma, "excluded");
+
+            PrismaIdentifiedText.Text = identified.ToString();
+            PrismaMaybeText.Text = maybeCount.ToString();
+            PrismaIncludedText.Text = included.ToString();
+            PrismaExcludedText.Text = excluded.ToString();
+
+            DiscoverScreeningStatusText.Text = $"PRISMA 统计已刷新：识别 {identified} · 待定 {maybeCount} · 纳入 {included} · 排除 {excluded}（支持无脚本转义 SVG 导出）。";
+            var sb = new StringBuilder();
+            sb.AppendLine("【PRISMA 筛选漏斗】");
+            sb.AppendLine($"• 识别记录 (Identified): {identified}");
+            sb.AppendLine($"• 筛选待定 (Maybe):      {maybeCount}");
+            sb.AppendLine($"• 最终纳入 (Included):   {included}");
+            sb.AppendLine($"• 筛选排除 (Excluded):   {excluded}");
+            if (prisma.TryGetProperty("svg", out var svg) && svg.ValueKind == JsonValueKind.String)
+            {
+                sb.AppendLine();
+                sb.AppendLine("【已生成无脚本 SVG 源码】");
+                sb.AppendLine(svg.GetString());
+            }
+            DiscoverScreeningOutputText.Text = sb.ToString().TrimEnd();
         }
         catch (Exception ex)
         {
@@ -158,9 +196,29 @@ public sealed partial class ResearchDeskPage
         {
             var source = WriteLatexSourceBox.Text ?? string.Empty;
             var res = App.Core.Invoke<JsonElement>("latex.lint", new Dictionary<string, object?> { ["source"] = source });
-            var count = res.TryGetProperty("findings", out var f) && f.ValueKind == JsonValueKind.Array ? f.GetArrayLength() : 0;
-            WritePublishStatusText.Text = $"LaTeX 确定性检查完成：共检查 10 项规则，发现 {count} 条提示。";
-            WritePublishOutputText.Text = JsonSerializer.Serialize(res, new JsonSerializerOptions { WriteIndented = true });
+            var findings = res.TryGetProperty("findings", out var f) && f.ValueKind == JsonValueKind.Array ? f : default;
+            var count = findings.ValueKind == JsonValueKind.Array ? findings.GetArrayLength() : 0;
+            WritePublishStatusText.Text = count == 0
+                ? "LaTeX 10 项确定性检查通过：未发现格式或引用问题。"
+                : $"LaTeX 检查完成：发现 {count} 条待核查提示。";
+
+            var sb = new StringBuilder();
+            if (findings.ValueKind == JsonValueKind.Array && count > 0)
+            {
+                foreach (var item in findings.EnumerateArray())
+                {
+                    var sev = item.TryGetProperty("severity", out var s) ? s.GetString() : "info";
+                    var rule = item.TryGetProperty("rule", out var r) ? r.GetString() : "rule";
+                    var msg = item.TryGetProperty("message", out var m) ? m.GetString() : string.Empty;
+                    var line = item.TryGetProperty("line", out var l) ? l.GetInt32() : 0;
+                    sb.AppendLine($"• [{sev}] L{line} ({rule}): {msg}");
+                }
+            }
+            else
+            {
+                sb.AppendLine("全部 10 项规则检查通过。");
+            }
+            WritePublishOutputText.Text = sb.ToString().TrimEnd();
         }
         catch (Exception ex)
         {
@@ -199,12 +257,53 @@ public sealed partial class ResearchDeskPage
                 ["projectId"] = ActiveProjectId,
                 ["kind"] = kind,
             });
-            ReviewDeliverableStatusText.Text = $"已生成「{kind}」结构化预览（含 AI 参与与数据真实性待确认清单）。";
-            ReviewDeliverableOutputText.Text = JsonSerializer.Serialize(res, new JsonSerializerOptions { WriteIndented = true });
+            ReviewDeliverableStatusText.Text = $"已生成「{kind}」结构化交付物预览（含 AI 参与与数据真实性待确认清单）。";
+            ReviewDeliverableOutputText.Text = res.TryGetProperty("markdown", out var md) && md.ValueKind == JsonValueKind.String
+                ? md.GetString() ?? string.Empty
+                : JsonSerializer.Serialize(res, new JsonSerializerOptions { WriteIndented = true });
         }
         catch (Exception ex)
         {
             ReviewDeliverableStatusText.Text = $"构建交付物预览失败：{ex.Message}";
+        }
+    }
+
+    private void OnGenerateCompliancePassportClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(ActiveProjectId)) return;
+        try
+        {
+            var res = App.Core.Invoke<JsonElement>("compliance.passport", new Dictionary<string, object?>
+            {
+                ["projectId"] = ActiveProjectId,
+                ["templateId"] = "nature",
+            });
+            ReviewDeliverableStatusText.Text = "已签发本地 AI 合规护照预览（附证据绑定率与人工核验提醒）。";
+            ReviewDeliverableOutputText.Text = res.TryGetProperty("markdown", out var md) && md.ValueKind == JsonValueKind.String
+                ? md.GetString() ?? string.Empty
+                : JsonSerializer.Serialize(res, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (Exception ex)
+        {
+            ReviewDeliverableStatusText.Text = $"生成合规护照失败：{ex.Message}";
+        }
+    }
+
+    private void OnRunPerfBenchmarkClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var res = App.Core.Invoke<JsonElement>("perf.benchmark", new Dictionary<string, object?>());
+            var withinBudget = res.TryGetProperty("withinBudget", out var wb) && wb.GetBoolean();
+            var totalMs = res.TryGetProperty("totalMs", out var tm) ? tm.GetDouble() : 0.0;
+            ReviewDeliverableStatusText.Text = withinBudget
+                ? $"性能自检达标：本地核心微基准总耗时 {totalMs:F1} ms。"
+                : $"性能自检完成：总耗时 {totalMs:F1} ms（超出目标预算，建议检查磁盘或索引）。";
+            ReviewDeliverableOutputText.Text = JsonSerializer.Serialize(res, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (Exception ex)
+        {
+            ReviewDeliverableStatusText.Text = $"性能自检失败：{ex.Message}";
         }
     }
 
@@ -214,8 +313,16 @@ public sealed partial class ResearchDeskPage
         {
             var audit = App.Core.Invoke<JsonElement>("privacy.audit", new Dictionary<string, object?> { ["projectId"] = ActiveProjectId });
             var health = App.Core.Invoke<JsonElement>("db.health", new Dictionary<string, object?>());
-            ReviewDeliverableStatusText.Text = "隐私审计与数据库健康检查已完成（核心不读取或输出任何密钥）。";
-            ReviewDeliverableOutputText.Text = JsonSerializer.Serialize(new { audit, health }, new JsonSerializerOptions { WriteIndented = true });
+            var ok = health.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
+            var schemaVer = health.TryGetProperty("schemaVersion", out var sv) ? sv.GetInt32() : 0;
+            ReviewDeliverableStatusText.Text = ok
+                ? $"隐私审计与数据库健康检查通过（Schema v{schemaVer} · 未输出任何密钥）。"
+                : $"隐私审计完成，请检查数据库健康报告（Schema v{schemaVer}）。";
+            var sb = new StringBuilder();
+            sb.AppendLine($"【数据库健康】 ok={ok} · schemaVersion={schemaVer}");
+            sb.AppendLine("【隐私审计摘要】");
+            sb.AppendLine(JsonSerializer.Serialize(audit, new JsonSerializerOptions { WriteIndented = true }));
+            ReviewDeliverableOutputText.Text = sb.ToString().TrimEnd();
         }
         catch (Exception ex)
         {
@@ -227,9 +334,11 @@ public sealed partial class ResearchDeskPage
     {
         try
         {
-            var res = InvokeV2Json("db.backup", new Dictionary<string, object?> { ["label"] = "ui" });
+            var res = App.Core.Invoke<JsonElement>("db.backup", new Dictionary<string, object?> { ["label"] = "ui" });
+            var path = res.TryGetProperty("path", out var p) ? p.GetString() : string.Empty;
+            var sha = res.TryGetProperty("sha256", out var s) ? s.GetString() : string.Empty;
             ReviewDeliverableStatusText.Text = "已通过 VACUUM INTO 创建本地数据库备份并计算 SHA-256。";
-            ReviewDeliverableOutputText.Text = res;
+            ReviewDeliverableOutputText.Text = $"备份文件：{path}\nSHA-256：{sha}";
         }
         catch (Exception ex)
         {
@@ -242,18 +351,34 @@ public sealed partial class ResearchDeskPage
         if (string.IsNullOrWhiteSpace(ActiveProjectId)) return;
         try
         {
-            var res = InvokeV2Json("share.create", new Dictionary<string, object?>
+            var res = App.Core.Invoke<JsonElement>("share.create", new Dictionary<string, object?>
             {
                 ["projectId"] = ActiveProjectId,
                 ["scope"] = "evidence",
                 ["expiresInHours"] = 24,
             });
+            var token = res.TryGetProperty("token", out var tok) ? tok.GetString() : string.Empty;
+            var exp = res.TryGetProperty("expiresAt", out var exAt) ? exAt.GetString() : string.Empty;
             ReviewDeliverableStatusText.Text = "已生成 24 小时有效的纯本地只读分享令牌（仅存哈希，不上传云端）。";
-            ReviewDeliverableOutputText.Text = res;
+            ReviewDeliverableOutputText.Text = $"作用域：evidence（只读）\n有效期至：{exp}\n令牌（请妥善保管）：{token}";
         }
         catch (Exception ex)
         {
             ReviewDeliverableStatusText.Text = $"生成本地分享令牌失败：{ex.Message}";
         }
+    }
+
+    private static int ReadInt(JsonElement obj, string prop)
+    {
+        if (obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var val))
+        {
+            return val;
+        }
+        if (obj.TryGetProperty("counts", out var counts) && counts.ValueKind == JsonValueKind.Object
+            && counts.TryGetProperty(prop, out var cel) && cel.ValueKind == JsonValueKind.Number && cel.TryGetInt32(out var cval))
+        {
+            return cval;
+        }
+        return 0;
     }
 }

@@ -1,8 +1,10 @@
 <div align="center">
 
+<img src="platforms/shared/sciark-logo.svg" width="96" height="96" alt="SciArk Logo" />
+
 # 智研方舟 · SciArk
 
-**可验证的个人科研操作系统与出版级证据中枢**
+**可验证的个人科研操作系统与出版级证据中枢（1.0.0 GA · Meridian Studio 3.0）**
 
 *从问题到成稿，让每一个数字、引用与修改都能回到原文的一句证据。*
 
@@ -46,7 +48,7 @@
 ## 四大核心支柱
 
 - **确定性 Rust 内核（唯一 SQLite 写入者）**：增量迁移（迁移前自动 `VACUUM INTO` 备份）、CAS 乐观锁修订、BM25 + 向量混合检索、字面子串证据校验、Token 级差异预览与保真守卫（数字、引用、URL、否定/限定语气）。
-- **Meridian 2.0 六站研究航线 + 交互式新手引导**：用分段子标签条、左栏实时计数徽标、`Ctrl+K` 全局命令面板、跨站伴随引导条（Coach Bar）、4 页概念速览和**零联网离线示范课题**（`sandbox.seedDemo`），让新用户 3 分钟走通从检索到复核的完整闭环。
+- **Meridian Studio 3.0 全新视觉与三阶段导航**：全新 **Prism-Ark + 四芒星** 品牌 Logo 与深空蓝/科研青/靛紫现代工作室色板，左侧栏按「一 · 选题与文献」「二 · 综合与成稿」「三 · 复核与交付」清晰组织六大研究站点，搭配 KPI 指标瓷砖、分段子标签、`Ctrl+K` 命令面板与启动页**一键体验离线示范课题**（`sandbox.seedDemo`）。
 - **自由可选 AI + 严格出站透明**：支持 **TokenDance 授权**、**BYOK**（自带 API Key 直连兼容服务商）、**本地 CLI**（Windows 直接调用本机已登录的 Claude Code / Codex，只读沙箱且禁用工具）与 **本地 ONNX 嵌入**（SHA-256 逐文件校验）。所有请求先脱敏、展示目标/模型/范围并逐次确认。
 - **开放 Agent Handoff（MCP）**：内置 `sciark-mcp`（stdio / 本机回环 HTTP、`--read-only`）与仓库根级 [`SKILL.md`](SKILL.md)，让 Claude Code、Cursor、Codex 等外部智能体安全读取课题库、计划、时间线、记忆与交付物模板。
 
@@ -73,8 +75,8 @@
 | **Phase 17** | `0.41.0` | 深度 PDF 与极速采集 | 可插拔 PDF 解析适配器（Docling / MinerU / PaddleOCR + `lopdf` 回退）、坐标级高亮锚点（`017_bbox_anchors`）、浏览器剪藏扩展 (MV3) | ✅ 已发布 |
 | **Phase 18** | `0.42.0` | 智能研究引擎 | 本地可验证证据抽取表（`018_extraction_tables`）、2 跳引文图谱与共识仪表盘、本地重排状态与评分契约 | ✅ 已发布 |
 | **Phase 19** | `0.43.0` | 开放生态互通 | CSL 1.0 引文引擎（含 GB/T 7714-2015）、Zotero/NoteExpress 只读迁移、Typst / 标准 ZIP `.docx` / Obsidian 双向桥 | ✅ 已发布 |
-| **Phase 20** | `0.44.0` | E2EE 同步与活数据溯源 | BYO-Storage 零知识增量同步账本（`019_sync_ledger`）+ CSV/Marimo/Quarto 活数据绑定与过期检测（`020_data_bindings`） | ✅ 当前版本 |
-| **Phase 21** | `1.0.0` GA | AI 合规护照与正式发布 | Nature/Elsevier/IEEE/Wiley/NeurIPS/中文模板审计包、受审批双向 MCP 客户端枢纽、性能基准与 1.0 GA 冻结 | 🚧 开发中 |
+| **Phase 20** | `0.44.0` | E2EE 同步与活数据溯源 | BYO-Storage 零知识增量同步账本（`019_sync_ledger`）+ CSV/Marimo/Quarto 活数据绑定与过期检测（`020_data_bindings`） | ✅ 已发布 |
+| **Phase 21** | `1.0.0` GA | AI 合规护照与 Meridian Studio 3.0 | 6 大出版/基金 AI 合规模板与护照、受审批回环 MCP 客户端注册表（`021_mcp_clients`）、性能自检、全新 Prism-Ark Logo 与 UI 3.0 | ✅ 当前版本 |
 
 ## 快速开始
 
