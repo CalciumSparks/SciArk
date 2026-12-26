@@ -1,5 +1,6 @@
 # SciArk 开发路线图 V2（0.31.0 → 0.39.0）
 
+> **✅ 已全部交付（2026-12-26）**：Phase 6.5 / 7A 至 Phase 15（`v0.31.0` → `v0.39.0`，迁移 `009_memory` → `016_shares`）已全部实现、验证并推送 Release。
 > 基线：SciArk `0.30.1` · native-core contract `1` · Windows WinUI 3 + Android Compose + Rust 核心
 > 上一轮路线图（Phase 0–6，v0.22.0–v0.29.0 以及 0.30.x 的 BYOK / 本地 CLI / 模型列表）已全部交付，归档于 [`ROADMAP-VNEXT.md`](ROADMAP-VNEXT.md)。
 > 本文基于 2026-12-24 对三个参考项目原站公开页面与文档的两轮抓取核对（第二轮重取结果与首轮逐字节一致），融合其「独特创意与用户价值」为 SciArk 下一阶段的工作项与验收门禁；更新实现前先更新本文。

@@ -555,6 +555,7 @@ fn migration_004_is_additive_backed_up_and_idempotent_on_legacy_database() {
                 "013_screening",
                 "014_practice",
                 "015_chat_sessions",
+                "016_shares",
             ]
         );
 

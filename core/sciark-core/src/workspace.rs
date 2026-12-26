@@ -512,6 +512,28 @@ CREATE TABLE IF NOT EXISTS redaction_rules (
 );
 ",
     ),
+    (
+        "016_shares",
+        "CREATE TABLE IF NOT EXISTS local_shares (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_local_shares_project ON local_shares(project_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS share_audit_log (
+    id TEXT PRIMARY KEY,
+    share_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    read_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_share_audit_share ON share_audit_log(share_id, read_at DESC);
+",
+    ),
 ];
 
 /// Ensure the migration ledger exists. Returns the ids already applied.

@@ -8995,6 +8995,11 @@ Check("Phase14Rules validates citation styles, export formats and letter kinds",
         && Phase14Rules.IsValidLetterKind("cover")
         && !Phase14Rules.IsValidLetterKind("other"));
 
+Check("Phase15Rules validates local read-only share scopes",
+    Phase15Rules.IsValidShareScope("evidence")
+        && Phase15Rules.IsValidShareScope("review")
+        && !Phase15Rules.IsValidShareScope("credentials"));
+
 Console.WriteLine();
 Console.WriteLine($"{checks - failures}/{checks} checks passed.");
 

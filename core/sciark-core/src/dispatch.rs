@@ -50,6 +50,7 @@ use crate::papers::{self, ImportPapersParams};
 use crate::paths::{display_path, CorePaths};
 use crate::phase13;
 use crate::phase14;
+use crate::phase15;
 use crate::plan;
 use crate::practice;
 use crate::reference;
@@ -957,6 +958,103 @@ impl Core {
                 let conn = self.open_store_with_index()?;
                 require_project(self, &conn, &input.project_id)?;
                 phase14::figure_evaluate(&conn, input)
+            }
+            "privacy.scan" => {
+                let input: phase15::PrivacyScanParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid privacy.scan params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::privacy_scan(&conn, input)
+            }
+            "privacy.audit" => {
+                let input: phase15::OptionalProjectParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid privacy.audit params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::privacy_audit(&conn, input)
+            }
+            "db.health" => {
+                let conn = self.open_store_with_index()?;
+                phase15::db_health(&conn, &self.paths.db_path)
+            }
+            "db.backup" => {
+                let input: phase15::BackupParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid db.backup params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::db_backup(&conn, &self.paths.data_dir, input)
+            }
+            "db.restore" => {
+                let input: phase15::RestoreParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid db.restore params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::db_restore(&conn, &self.paths.data_dir, input)
+            }
+            "project.export" => {
+                let input: phase15::ProjectExportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid project.export params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                let ws_dir = self.project_directory_for(&conn, &input.project_id)?;
+                phase15::project_export(&conn, &ws_dir, input)
+            }
+            "project.import" => {
+                let input: phase15::ProjectImportParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid project.import params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::project_import(&conn, input)
+            }
+            "project.relocate" => {
+                let input: phase15::ProjectRelocateParams = serde_json::from_value(params)
+                    .map_err(|err| {
+                        CoreError::invalid_params(format!("invalid project.relocate params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::project_relocate(&conn, input)
+            }
+            "share.create" => {
+                let input: phase15::ShareCreateParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid share.create params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase15::share_create(&conn, input)
+            }
+            "share.list" => {
+                let input: phase15::ShareListParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid share.list params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase15::share_list(&conn, input)
+            }
+            "share.revoke" => {
+                let input: phase15::ShareRevokeParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid share.revoke params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                require_project(self, &conn, &input.project_id)?;
+                phase15::share_revoke(&conn, input)
+            }
+            "share.read" => {
+                let input: phase15::ShareReadParams =
+                    serde_json::from_value(params).map_err(|err| {
+                        CoreError::invalid_params(format!("invalid share.read params: {err}"))
+                    })?;
+                let conn = self.open_store_with_index()?;
+                phase15::share_read(&conn, input)
             }
             "figure.colorCheck" => {
                 let input: figure::ColorCheckParams =

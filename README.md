@@ -49,8 +49,8 @@
 | **Phase 11** | `0.35.0` | 复习卡间隔重复 SRS（`014_practice`）与块级笔记编辑建议 | ✅ 已发布 |
 | **Phase 12** | `0.36.0` | Agent Handoff 根级 `SKILL.md` 与 `sciark-mcp` V2 只读资源/工具扩展 | ✅ 已发布 |
 | **Phase 13** | `0.37.0` | 多轮对话历史（`015_chat_sessions`）、文献合并、批量 PDF 导入、自定义脱敏词库、打印就绪 HTML | ✅ 已发布 |
-| **Phase 14** | `0.38.0` | 多引文格式（APA/GB/IEEE/MLA）、批量建议应用、多格式导出（DOCX/MD/HTML/LaTeX）、投稿信与图表评审 | ✅ 当前版本 |
-| **Phase 15** | `0.39.0` | 隐私扫描/审计、数据库健康/备份/恢复、课题迁移包、本地只读令牌分享（`016_shares`） | 🚧 开发中 |
+| **Phase 14** | `0.38.0` | 多引文格式（APA/GB/IEEE/MLA）、批量建议应用、多格式导出（DOCX/MD/HTML/LaTeX）、投稿信与图表评审 | ✅ 已发布 |
+| **Phase 15** | `0.39.0` | 隐私扫描/审计、数据库健康/备份/恢复、课题迁移包、本地只读令牌分享（`016_shares`） | ✅ 已发布 |
 
 ## 快速开始
 
@@ -125,7 +125,7 @@ Windows (WinUI 3) / Android (Jetpack Compose)
   ModelGateway（TokenDance / BYOK / 本地 CLI / 本地 ONNX 嵌入）
                     │  JSON over C ABI / JNI
 Rust 核心（core/sciark-core）
-  SQLite 唯一写入者（迁移 001–013）· CAS 文档与修订 · BM25 + 向量混合检索
+  SQLite 唯一写入者（迁移 001–016）· CAS 文档与修订 · BM25 + 向量混合检索
   证据/断言/复核/统计账本 · 记忆/技能/工作流/计划/筛选/交付物/LaTeX Lint
                     │
              本地 SQLite + backups/ + workspaceDir/exports/

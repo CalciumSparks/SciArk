@@ -2767,3 +2767,16 @@ user input.
   `<workspaceDir>/exports/` with SHA-256; `letter.draft` (`cover`, `rebuttal`) skeleton requiring
   explicit author confirmation.
 - **Figures**: `figure.library` and `figure.evaluate` (read-only provenance/evidence/revision checks).
+
+## Phase 15 — Privacy audit, DB health/backup, project bundle & local shares (`0.39.0`)
+
+- **Migration `016_shares`**: adds `local_shares` (stores SHA-256 token hashes only) and `share_audit_log`.
+- **Privacy RPCs**: `privacy.scan` (email, CN phone, IPv4, `sk-`/`Bearer `, URL tokens, custom
+  redaction words; never mutates source) and `privacy.audit` (never reads or prints secrets).
+- **Database ops**: `db.health` (`integrity_check`, `foreign_key_check`, migrations, row counts),
+  `db.backup` (`VACUUM INTO` inside `<dataDir>/backups/`), and `db.restore` (validates target and
+  takes a pre-restore safety backup).
+- **Project migration**: `project.export` (secret-free JSON bundle + SHA-256), `project.import`
+  (creates a new project), and `project.relocate`.
+- **Local-only shares**: `share.create`, `share.list`, `share.revoke`, `share.read` (enforces
+  expiry, revocation, scope isolation, and logs every read).
