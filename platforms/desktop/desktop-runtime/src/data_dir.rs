@@ -152,7 +152,12 @@ pub fn clear_preference() -> Result<(), String> {
 }
 
 /// Apply saved preference to process environment before `Core::from_env()`.
+/// Explicit `SCIARK_DB_PATH` or `SCIARK_DATA_DIR` overrides take precedence and
+/// are never clobbered by the persisted preference file.
 pub fn apply_saved() {
+    if env_non_empty(DB_PATH_VAR).is_some() || env_non_empty(DATA_DIR_VAR).is_some() {
+        return;
+    }
     if let Some(saved) = load_saved() {
         apply_directory(Some(&saved));
     }
@@ -287,6 +292,51 @@ mod tests {
         match prev_user {
             Some(v) => std::env::set_var(USER_DATA_VAR, v),
             None => std::env::remove_var(USER_DATA_VAR),
+        }
+    }
+
+    #[test]
+    fn apply_saved_respects_explicit_env_override() {
+        let _guard = env_lock();
+        let tmp = TempDir::new("data-dir-apply-saved");
+        let prev_pref = std::env::var_os(PREFERENCE_DIR_VAR);
+        let prev_data = std::env::var_os(DATA_DIR_VAR);
+        let prev_db = std::env::var_os(DB_PATH_VAR);
+
+        let pref_dir = tmp.path().join("prefs");
+        let pref_file = pref_dir.join(PREFERENCE_FILE_NAME);
+        let saved_dir = tmp.path().join("saved");
+        let explicit_dir = tmp.path().join("explicit");
+        save_to(&pref_file, &saved_dir.to_string_lossy()).expect("save pref");
+
+        std::env::set_var(PREFERENCE_DIR_VAR, &pref_dir);
+        std::env::remove_var(DB_PATH_VAR);
+        std::env::set_var(DATA_DIR_VAR, &explicit_dir);
+
+        apply_saved();
+        assert_eq!(
+            std::env::var_os(DATA_DIR_VAR),
+            Some(explicit_dir.as_os_str().to_os_string())
+        );
+
+        std::env::remove_var(DATA_DIR_VAR);
+        apply_saved();
+        assert_eq!(
+            std::env::var_os(DATA_DIR_VAR),
+            Some(saved_dir.as_os_str().to_os_string())
+        );
+
+        match prev_pref {
+            Some(v) => std::env::set_var(PREFERENCE_DIR_VAR, v),
+            None => std::env::remove_var(PREFERENCE_DIR_VAR),
+        }
+        match prev_data {
+            Some(v) => std::env::set_var(DATA_DIR_VAR, v),
+            None => std::env::remove_var(DATA_DIR_VAR),
+        }
+        match prev_db {
+            Some(v) => std::env::set_var(DB_PATH_VAR, v),
+            None => std::env::remove_var(DB_PATH_VAR),
         }
     }
 }

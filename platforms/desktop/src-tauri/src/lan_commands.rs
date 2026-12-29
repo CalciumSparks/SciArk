@@ -386,7 +386,7 @@ pub async fn lan_host_start(
                     ver_val
                         .get("version")
                         .and_then(Value::as_str)
-                        .unwrap_or("1.0.0")
+                        .unwrap_or(env!("CARGO_PKG_VERSION"))
                         .to_string(),
                     boot.get("projects")
                         .and_then(Value::as_array)

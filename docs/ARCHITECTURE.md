@@ -1,14 +1,14 @@
-# SciArk 0.22 架构
+# SciArk 架构（Tauri 2 + Android KMP）
 
 ## 形态
 
 Windows（Tauri 2，`platforms/desktop`）与 Android（KMP + Compose Multiplatform，`platforms/android`）共享 Rust 核心（`core/`）和课题 SQLite 数据库。Linux/GTK 客户端与旧 C#/WinUI 3 客户端（`platforms/windows`）均已移除。核心是唯一 SQLite 写入者、JSON 契约宿主和确定性算法层；客户端负责 UI、网络、模型调用、密钥保管与同意。
 
 ```text
-WinUI 3 / Compose
-  五空间 UI · CAS 会话/修订 · 证据/断言界面 · 模型与隐私
+Tauri 2 (React/TS) / Compose Multiplatform
+  七站 / 五空间 UI · CAS 会话/修订 · 证据/断言界面 · 模型与隐私
   ModelGateway (HTTP) / ModelKeyVault (DPAPI/Keystore) / 同意对话框
-                │ JSON / C ABI / JNI
+                │ JSON-RPC (core_invoke) / JNI
 Rust Core
   迁移+备份 · 文档/修订(CAS) · 段落/向量/BM25 混合检索 · 证据/断言账本
   长文合并 · 建议账本(事务) · 规则分析 · 模型配置(非密钥)

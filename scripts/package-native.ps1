@@ -169,7 +169,7 @@ function Invoke-DesktopWindowsPackage([string]$Version) {
     try {
       & npm run build
       if ($LASTEXITCODE -ne 0) { throw "桌面前端构建失败（exit $LASTEXITCODE）。" }
-      & cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+      & cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       if ($LASTEXITCODE -ne 0) { throw "Tauri 2 桌面端编译失败（exit $LASTEXITCODE）。" }
     }
     finally {

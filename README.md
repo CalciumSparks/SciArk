@@ -4,7 +4,7 @@
 
 # 智研方舟 · SciArk
 
-**可验证的个人科研操作系统与出版级证据中枢（1.0.0 · Tauri 2 + KMP 双轨重构版）**
+**可验证的个人科研操作系统与出版级证据中枢（1.1.0 · 零 C# · Tauri 2 + KMP 双轨重构正式版）**
 
 *从问题到成稿，让每一个数字、引用与修改都能回到原文的一句证据。*
 
@@ -84,11 +84,11 @@
 | --- | --- | --- | --- |
 | **01 案头** | 定题、计划与复习 | 课题编辑、计划待办、SRS 翻转复习卡、一键创建离线示范课题 | 新手清单、研究航线、任务路由、课题档案 |
 | **02 发现** | 检索、校园网与筛选 | 9 免费学术源聚合、**Zero-IPC 隔离校园控制面板**、**可视化 PRISMA SVG 漏斗** | 文献雷达、免费源与校园 WebView、PDF/RIS 导入 |
-| **03 研读** | 原文段落与证据卡 | 混合段落检索、文献库、证据卡列表与批量重验 | 段落检索、证据卡、材料/笔记/术语/逐句精讲 |
+| **03 研读** | 原文段落与证据卡 | 混合段落检索、文献库、**PDF 阅读/归一化标注/压平导出、RIS 导入**、证据卡与批量重验 | 段落检索、证据卡、材料/笔记/术语/逐句精讲 |
 | **04 综合** | 矩阵、冲突与重算 | **证据矩阵（内联接受/拒绝）**、中性多源冲突、确定性重算表、抽取表与共识仪表 | 矩阵与断言裁决、冲突、重算与研究地图 |
-| **05 成稿** | 编辑、检查与引文 | **CAS 分节编辑（`document.patchSection`）**、10 项 LaTeX 检查、CSL/GB/T 7714 渲染 | 章节编辑、自动保存、建议审阅/Diff/撤回、双语对照 |
+| **05 成稿** | 编辑、检查与引文 | **CAS 分节编辑（`document.patchSection`）**、**LaTeX 编译预览**、模板与版本快照、10 项 LaTeX 检查、CSL/GB/T 7714 渲染、**本地 Git（GV-1）** | 章节编辑、自动保存、建议审阅/Diff/撤回、双语对照 |
 | **06 复核** | 核查、护照与运维 | **复核发现 KPI + 处置**、统计一致性、**6 大模板 AI 合规护照**、隐私/健康/备份/分享/性能基准 | 确定性复核、统计重算、报告导出、图表审计与 PDF 预检 |
-| **工具** | 模型、技能与 MCP | **非密钥模型配置**、三层记忆、只读 Markdown 技能、工作流模板、受控 MCP 注册表 | 模型与隐私、Token 预算、BYOK、TokenDance 授权 |
+| **工具** | 模型、技能与 MCP | **DPAPI 密钥库与模型网关/SSE、Local CLI、计算任务、局域网协作（Host/Guest + UDP + HMAC）**、数据目录与更新校验、三层记忆、Markdown 技能、工作流与受控 MCP 注册表 | 模型与隐私、Token 预算、BYOK、TokenDance 授权 |
 
 ---
 
@@ -126,7 +126,7 @@ cargo test --locked -p sciark-campus-core -p sciark-desktop-runtime
 # 使用 cargo-xwin 交叉编译 Windows x64 MSVC（需预先安装 clang/lld/llvm/nasm 与 x86_64-pc-windows-msvc）
 XWIN_CACHE_DIR=/home/blueice/.xwin-cache \
 CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target \
-cargo xwin build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+cargo xwin build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --features custom-protocol
 ```
 
 ### 3. Android KMP + Compose Multiplatform（`platforms/android/`）
@@ -160,7 +160,7 @@ cargo build --release -p sciark-mcp
 | `resources/` | 编译期内嵌高校入口库、数据库目录与 7 个内置科研 Markdown Skills |
 | `protocol/` | [`native-core-v1.md`](protocol/native-core-v1.md) 规范线协议 |
 | `scripts/` | 图标生成（`gen-icons.mjs`）、校园夹具回归（`campus-fixtures.mjs`）、打包与发版脚本 |
-| `.github/workflows/` | GitHub Actions 自动校验、双桌面端 + Android KMP 构建与自动 Release |
+| `.github/workflows/` | GitHub Actions 自动校验、Windows Tauri 2 + Android KMP 构建与自动 Release |
 
 ---
 

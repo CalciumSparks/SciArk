@@ -461,7 +461,7 @@ jobs:
 
       - name: Build Tauri 2 Windows executable (release)
         working-directory: platforms/desktop
-        run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+        run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
       - name: Prepare optional Windows signing
         id: signing

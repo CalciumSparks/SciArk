@@ -7,14 +7,13 @@
 | 组件 | 位置 / 版本 | 用途 |
 | --- | --- | --- |
 | Git Bash / PowerShell 5.1 | 系统自带 | Windows 侧命令与打包脚本 |
-| Node.js | `v26.14.0`（npm `12.2.3`） | `scripts/gen-icons.mjs`、`scripts/release-manifest.mjs` |
-| .NET SDK | 系统 `11.0.100`；用户目录另装 `9.0.321`（`C:\Users\wenyu\.dotnet\sdk9`） | 构建 / 运行 WinUI 3 客户端（目标框架 `net9.0-windows10.0.19041.0`） |
+| Node.js | `v26.14.0`（npm `12.2.3`） | `platforms/desktop` 前端构建、`scripts/gen-icons.mjs`、`scripts/release-manifest.mjs` |
 | JDK | Temurin 21 `C:\Android\tools\jdk21`（另有 Temurin 17 在 `C:\Users\wenyu\.jdks\temurin17`） | Gradle 8.10.2 / AGP 8.7 构建 Android |
 | Android SDK | `C:\Android\sdk`（platforms;android-35、build-tools;35.0.0、platform-tools、cmdline-tools） | Android 构建 |
-| WSL 发行版 | `FedoraLinux-45`（用户 `blueice`） | Rust 核心测试、交叉编译 |
-| rustup / Rust | rustup 1.29.4，stable `rustc 1.100.1`，组件 `rustfmt`、`clippy` | 核心开发 |
-| Rust 目标 | `x86_64-unknown-linux-gnu`、`x86_64-pc-windows-gnu`、`aarch64-linux-android`、`x86_64-linux-android` | 核心测试 / Windows DLL / Android JNI |
-| MinGW | `x86_64-w64-mingw32-gcc`（Fedora 包） | 链接 `sciark_core.dll` |
+| WSL 发行版 | `FedoraLinux-45`（用户 `blueice`） | Rust 核心测试、`cargo-xwin` 交叉编译、Android NDK 编译 |
+| rustup / Rust | rustup 1.29.4，stable `rustc 1.100.1`，组件 `rustfmt`、`clippy` | 核心与桌面端 Rust 开发 |
+| Rust 目标 | `x86_64-unknown-linux-gnu`、`x86_64-pc-windows-msvc`、`aarch64-linux-android`、`x86_64-linux-android` | 核心测试 / Tauri 2 Windows exe / Android JNI |
+| `cargo-xwin` | `clang` / `lld` / `llvm` / `nasm`（缓存 `/home/blueice/.xwin-cache`） | 在 Linux WSL 中交叉编译 Tauri 2 `x86_64-pc-windows-msvc` |
 | Android NDK | r27（27.0.12077973）`/home/blueice/android-ndk-r27`（Linux 版） | 交叉编译 `libsciark_jni.so` / `libsciark_env.so` |
 
 ## 2. Windows 用户环境变量
@@ -26,8 +25,6 @@
 | `JAVA_HOME` | `C:\Android\tools\jdk21` |
 | `SCIARK_JAVA_HOME` | `C:\Android\tools\jdk21`（`scripts/package-native.ps1` 使用） |
 | `ANDROID_HOME` / `ANDROID_SDK_ROOT` | `C:\Android\sdk` |
-| `DOTNET_ROLL_FORWARD` | `Major`（系统仅装 .NET 8/10/11 运行时；让 `net9.0` 应用可运行） |
-| `Path`（用户） | 前置 `C:\Users\wenyu\.dotnet\sdk9` |
 
 `platforms/android/local.properties` 已写入 `sdk.dir=C:/Android/sdk`（被 `.gitignore` 忽略）。
 
@@ -39,7 +36,7 @@
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 source "$HOME/.cargo/env"
 rustup component add rustfmt clippy
-rustup target add x86_64-pc-windows-gnu aarch64-linux-android x86_64-linux-android
+rustup target add x86_64-pc-windows-msvc aarch64-linux-android x86_64-linux-android
 ```
 
 `~/.bashrc` 与 `~/.profile` 已包含 `. "$HOME/.cargo/env"`。
@@ -76,18 +73,15 @@ unzip -q android-ndk-r27-linux.zip   # 解压为 ~/android-ndk-r27
 Windows（Git Bash）：
 
 ```bash
-# Windows 客户端
-dotnet build platforms/windows/SciArk.Windows.sln -p:Platform=x64
-"/c/Users/wenyu/.dotnet/sdk9/dotnet.exe" build platforms/windows/SciArk.Windows.sln -p:Platform=x64
+# 桌面端前端构建（Windows）
+cd platforms/desktop
+npm ci && npm run build
 
-# NativeCore Probe（真实 DLL；DOTNET_ROLL_FORWARD=Major 已持久化）
-SCIARK_DATA_DIR="$(pwd -W)/.research/probe-data" dotnet run --project platforms/windows/SciArk.NativeCore.Probe -c Debug
-
-# Android（新开终端已自动带 JAVA_HOME/ANDROID_HOME；也可显式指定）
+# Android KMP + CMP（新开终端已自动带 JAVA_HOME/ANDROID_HOME；也可显式指定）
 cd platforms/android
-JAVA_HOME='C:\Android\tools\jdk21' ./gradlew.bat --no-daemon testDebugUnitTest assembleDebug
+JAVA_HOME='C:\Android\tools\jdk21' ./gradlew.bat --no-daemon :shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease
 
-# 打包（Windows zip + Android apk + manifest）
+# 打包（Windows Tauri 2 zip + Android apk + manifest）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1 -Platform all
 node scripts/release-manifest.mjs
 node scripts/release-manifest.mjs --check
@@ -96,24 +90,27 @@ node scripts/release-manifest.mjs --check
 WSL Fedora（`wsl -d FedoraLinux-45 -- bash -lc '…'`）：
 
 ```bash
-# 核心检查（fmt / test / clippy）
-cd /mnt/c/Users/wenyu/Documents/Dev/SciArk
-scripts/run-core-checks-fedora.sh
+# 核心检查（fmt / clippy / test）
+cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/core
+CARGO_TARGET_DIR=/home/blueice/sciark-target cargo fmt --all -- --check
+CARGO_TARGET_DIR=/home/blueice/sciark-target cargo clippy --workspace --locked --all-targets -- -D warnings
+CARGO_TARGET_DIR=/home/blueice/sciark-target cargo test --workspace --locked
 
-# Windows DLL（输出到 ~/sciark-target/x86_64-pc-windows-gnu/release/sciark_core.dll）
-cd core
-CARGO_TARGET_DIR=/home/blueice/sciark-target cargo build --release --target x86_64-pc-windows-gnu -p sciark-core --offline
+# 桌面端策略/运行时与 core_probe_e2e + Windows MSVC 交叉编译
+cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/desktop
+CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target cargo test --locked -p sciark-campus-core -p sciark-desktop-runtime
+XWIN_CACHE_DIR=/home/blueice/.xwin-cache CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target \
+  cargo xwin build --release --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --features custom-protocol
 
 # Android JNI（输出到 ~/sciark-target/<abi>/release/libsciark_jni.so）
+cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/core
 CARGO_TARGET_DIR=/home/blueice/sciark-target cargo build --release -p sciark-jni --target aarch64-linux-android --offline
 CARGO_TARGET_DIR=/home/blueice/sciark-target cargo build --release -p sciark-jni --target x86_64-linux-android --offline
 ```
 
-部署交叉编译产物：
+部署 Android JNI 交叉编译产物：
 
 ```bash
-cp /home/blueice/sciark-target/x86_64-pc-windows-gnu/release/sciark_core.dll \
-   /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/windows/SciArk.WinUI/sciark_core.dll
 cp /home/blueice/sciark-target/aarch64-linux-android/release/libsciark_jni.so \
    /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/android/app/src/main/jniLibs/arm64-v8a/
 cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
@@ -166,7 +163,7 @@ CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target cargo test -p sciark-campus
 # 交叉编译 Windows x64 MSVC 可执行文件（产物在 WSL ext4，不提交到仓库）
 XWIN_CACHE_DIR=/home/blueice/.xwin-cache \
 CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target \
-cargo xwin build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+cargo xwin build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --features custom-protocol
 ```
 
 ### 7.2 Android KMP + Compose Multiplatform（`platforms/android/`）
