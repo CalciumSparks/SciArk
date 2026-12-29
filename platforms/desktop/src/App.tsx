@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invokeCore, isTauriRuntime, type BootstrapResult, type ProjectSummary } from './lib/core';
 import { Sidebar, type StationId } from './components/Sidebar';
+import { WindowTitleBar } from './components/WindowTitleBar';
 import { CommandPalette } from './components/CommandPalette';
 import { DeskStation } from './stations/DeskStation';
 import { DiscoverStation } from './stations/DiscoverStation';
@@ -68,36 +69,44 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#F8FAFC]">
-      <Sidebar
-        active={station}
-        onSelect={setStation}
-        projects={projects}
-        activeProject={activeProject}
-        onProjectChange={setActiveId}
-        onSeedDemo={handleSeedDemo}
+    <div className="flex flex-col h-screen overflow-hidden bg-[#F8FAFC]">
+      <WindowTitleBar
+        station={station}
+        projectTitle={activeProject?.title ?? ''}
         coreVersion={coreVersion}
-        onOpenPalette={() => setPaletteOpen(true)}
       />
 
-      <main className="flex-1 overflow-y-auto">
-        {banner && (
-          <div className="mx-6 mt-4 px-3 py-2 rounded-lg bg-[#E0E7FF] text-[#4338CA] text-xs flex justify-between items-center">
-            <span>{banner}</span>
-            <button type="button" className="font-semibold cursor-pointer" onClick={() => setBanner('')}>×</button>
-          </div>
-        )}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <Sidebar
+          active={station}
+          onSelect={setStation}
+          projects={projects}
+          activeProject={activeProject}
+          onProjectChange={setActiveId}
+          onSeedDemo={handleSeedDemo}
+          coreVersion={coreVersion}
+          onOpenPalette={() => setPaletteOpen(true)}
+        />
 
-        {station === 'desk' && (
-          <DeskStation project={activeProject} onProjectUpdated={bootstrap} onSeedDemo={handleSeedDemo} />
-        )}
-        {station === 'discover' && <DiscoverStation project={activeProject} />}
-        {station === 'reading' && <ReadingStation project={activeProject} />}
-        {station === 'synthesis' && <SynthesisStation project={activeProject} />}
-        {station === 'draft' && <DraftStation project={activeProject} />}
-        {station === 'review' && <ReviewStation project={activeProject} />}
-        {station === 'tools' && <ToolsStation project={activeProject} />}
-      </main>
+        <main className="flex-1 overflow-y-auto">
+          {banner && (
+            <div className="mx-6 mt-4 px-3 py-2 rounded-lg bg-[#E0E7FF] text-[#4338CA] text-xs flex justify-between items-center">
+              <span>{banner}</span>
+              <button type="button" className="font-semibold cursor-pointer" onClick={() => setBanner('')}>×</button>
+            </div>
+          )}
+
+          {station === 'desk' && (
+            <DeskStation project={activeProject} onProjectUpdated={bootstrap} onSeedDemo={handleSeedDemo} />
+          )}
+          {station === 'discover' && <DiscoverStation project={activeProject} />}
+          {station === 'reading' && <ReadingStation project={activeProject} />}
+          {station === 'synthesis' && <SynthesisStation project={activeProject} />}
+          {station === 'draft' && <DraftStation project={activeProject} />}
+          {station === 'review' && <ReviewStation project={activeProject} />}
+          {station === 'tools' && <ToolsStation project={activeProject} />}
+        </main>
+      </div>
 
       <CommandPalette
         open={paletteOpen}

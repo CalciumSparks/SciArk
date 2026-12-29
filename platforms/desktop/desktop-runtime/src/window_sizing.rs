@@ -28,7 +28,7 @@ impl WindowSizingSpec {
             min_logical_height: 680.0,
             max_aspect_ratio: 1.85,
             work_margin_x_logical: 24.0,
-            work_margin_y_logical: 48.0,
+            work_margin_y_logical: 24.0,
             fallback_logical_width: 1360.0,
             fallback_logical_height: 860.0,
         }
@@ -200,7 +200,7 @@ mod tests {
             WindowSizingSpec::main_window(),
         );
         assert!(w <= 1920 - 36, "width {w} exceeded work area");
-        assert!(h <= 936, "height {h} exceeded work area minus margin");
+        assert!(h <= 1008 - 36, "height {h} exceeded work area minus margin");
     }
 
     #[test]

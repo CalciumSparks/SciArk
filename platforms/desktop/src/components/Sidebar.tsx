@@ -1,4 +1,3 @@
-import logoUrl from '../sciark-logo.svg';
 import { SciArkIcon } from './SciArkIcon';
 import type { ProjectSummary } from '../lib/core';
 
@@ -54,15 +53,7 @@ export function Sidebar({
   onOpenPalette: () => void;
 }) {
   return (
-    <aside className="w-60 shrink-0 bg-[#F1F5F9] border-r border-[#E2E8F0] flex flex-col h-screen select-none">
-      <div className="px-4 py-4 flex items-center gap-3 border-b border-[#E2E8F0]">
-        <img src={logoUrl} alt="SciArk" className="w-8 h-8 rounded-lg" />
-        <div className="min-w-0">
-          <div className="text-sm font-bold text-[#0F172A] leading-tight">智研方舟 · SciArk</div>
-          <div className="text-[11px] text-[#64748B] truncate">Meridian 3.0 · Tauri 2</div>
-        </div>
-      </div>
-
+    <aside className="w-60 shrink-0 bg-[#F1F5F9] border-r border-[#E2E8F0] flex flex-col h-full select-none">
       <div className="px-3 pt-3 pb-2 space-y-2 border-b border-[#E2E8F0]">
         <label className="block text-[11px] font-semibold tracking-wider text-[#64748B] px-1">
           当前课题
