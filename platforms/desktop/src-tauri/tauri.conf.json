@@ -16,8 +16,10 @@
         "title": "智研方舟 · SciArk",
         "width": 1360,
         "height": 860,
-        "minWidth": 1024,
-        "minHeight": 680,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
+        "visible": false,
         "resizable": true
       }
     ],

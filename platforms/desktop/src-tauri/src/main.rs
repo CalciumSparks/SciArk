@@ -23,6 +23,9 @@ use runtime_commands::{
     model_chat, model_chat_stream, model_key_clear, model_key_has, model_key_save,
     model_list_remote, RuntimeState,
 };
+use sciark_desktop_runtime::window_sizing::{
+    compute_adaptive_window_size, compute_centered_position, WindowSizingSpec,
+};
 use serde_json::json;
 use tauri::Manager;
 
@@ -47,6 +50,43 @@ fn main() {
     }
 
     tauri::Builder::default()
+        .setup(|app| {
+            if let Some(win) = app.get_webview_window("main") {
+                let monitor = win
+                    .current_monitor()
+                    .ok()
+                    .flatten()
+                    .or_else(|| win.primary_monitor().ok().flatten());
+                if let Some(mon) = monitor {
+                    let size = mon.size();
+                    let wa = mon.work_area();
+                    let scale = mon.scale_factor();
+                    let (w, h) = compute_adaptive_window_size(
+                        size.width,
+                        size.height,
+                        wa.size.width,
+                        wa.size.height,
+                        scale,
+                        WindowSizingSpec::main_window(),
+                    );
+                    let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(w, h)));
+                    let (x, y) = compute_centered_position(
+                        wa.position.x,
+                        wa.position.y,
+                        wa.size.width,
+                        wa.size.height,
+                        w,
+                        h,
+                    );
+                    let _ = win.set_position(tauri::Position::Physical(
+                        tauri::PhysicalPosition::new(x, y),
+                    ));
+                }
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            Ok(())
+        })
         .manage(core_state)
         .manage(CampusManager::new())
         .manage(RuntimeState::new())

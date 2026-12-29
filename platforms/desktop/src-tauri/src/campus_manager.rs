@@ -23,6 +23,7 @@ use sciark_campus_core::campus_profile::{
     profile_candidates, request_reset, save_session, select_writable_profile_dir,
     try_apply_pending_reset,
 };
+use sciark_desktop_runtime::window_sizing::{compute_adaptive_logical_size, WindowSizingSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
@@ -234,6 +235,24 @@ fn ensure_campus_window(
     let mgr_for_load = mgr.clone();
     let app_for_load = app.clone();
 
+    let (campus_w, campus_h) = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .map(|mon| {
+            let size = mon.size();
+            let wa = mon.work_area();
+            compute_adaptive_logical_size(
+                size.width,
+                size.height,
+                wa.size.width,
+                wa.size.height,
+                mon.scale_factor(),
+                WindowSizingSpec::campus_browser(),
+            )
+        })
+        .unwrap_or((1160.0, 780.0));
+
     // IMPORTANT: `campus-browser` is NOT listed in any capability file, so it has zero IPC.
     let window = WebviewWindowBuilder::new(
         app,
@@ -241,8 +260,9 @@ fn ensure_campus_window(
         WebviewUrl::External(initial_url.clone()),
     )
     .title(title)
-    .inner_size(1160.0, 780.0)
+    .inner_size(campus_w, campus_h)
     .min_inner_size(720.0, 500.0)
+    .center()
     .data_directory(profile_dir)
     .on_navigation(move |target| {
         let allowed = allow_nav

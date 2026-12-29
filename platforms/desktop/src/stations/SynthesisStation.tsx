@@ -94,7 +94,7 @@ export function SynthesisStation({ project }: { project: ProjectSummary | null }
   const totalVotes = Math.max(support + contradict + mention, 0);
 
   return (
-    <div className="p-6 space-y-5 max-w-5xl">
+    <div className="p-6 space-y-5 max-w-6xl mx-auto">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold tracking-wider text-[#D97706]">04 综合 · 证据矩阵、冲突与重算</div>

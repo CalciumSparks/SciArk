@@ -97,7 +97,7 @@ export function DeskStation({
 
   if (!project) {
     return (
-      <div className="p-8 max-w-2xl">
+      <div className="p-8 max-w-2xl mx-auto">
         <div className="card-raised p-8 space-y-4">
           <div className="text-xs font-semibold tracking-wider text-[#D97706]">01 · 案头</div>
           <h1 className="text-2xl font-bold text-[#0F172A]">欢迎使用智研方舟 · SciArk</h1>
@@ -113,7 +113,7 @@ export function DeskStation({
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="p-6 space-y-6 max-w-6xl mx-auto">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold tracking-wider text-[#D97706]">01 案头 · 定题、计划与复习</div>

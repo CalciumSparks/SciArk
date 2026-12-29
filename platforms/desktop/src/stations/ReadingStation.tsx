@@ -250,7 +250,7 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
   }
 
   return (
-    <div className="p-6 space-y-5 max-w-6xl">
+    <div className="p-6 space-y-5 max-w-7xl mx-auto">
       <div>
         <div className="text-[11px] font-semibold tracking-wider text-[#D97706]">
           03 研读 · PDF 阅读/标注、RIS 导入与证据溯源

@@ -93,7 +93,7 @@ export function DiscoverStation({ project }: { project: ProjectSummary | null })
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="p-6 space-y-6 max-w-6xl mx-auto">
       <div>
         <div className="text-[11px] font-semibold tracking-wider text-[#D97706]">02 发现 · 检索、校园隔离窗与筛选</div>
         <h1 className="text-2xl font-bold text-[#0F172A] mt-1">文献发现与 PRISMA 筛选</h1>

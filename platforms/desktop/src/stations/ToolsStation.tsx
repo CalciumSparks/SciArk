@@ -457,7 +457,7 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
   }
 
   return (
-    <div className="p-6 space-y-5 max-w-5xl">
+    <div className="p-6 space-y-5 max-w-6xl mx-auto">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold tracking-wider text-[#6366F1]">

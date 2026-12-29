@@ -11,6 +11,7 @@ pub mod model_gateway;
 pub mod model_policy;
 pub mod model_vault;
 pub mod update_rules;
+pub mod window_sizing;
 
 use std::sync::atomic::{compiler_fence, Ordering};
 

@@ -74,7 +74,7 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
   const summary = review?.summary;
 
   return (
-    <div className="p-6 space-y-5 max-w-5xl">
+    <div className="p-6 space-y-5 max-w-6xl mx-auto">
       <div>
         <div className="text-[11px] font-semibold tracking-wider text-[#D97706]">06 复核 · 合规护照、隐私审计与运维</div>
         <h1 className="text-2xl font-bold text-[#0F172A] mt-1">出版级复核与本地运维</h1>
