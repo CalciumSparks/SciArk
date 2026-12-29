@@ -2943,6 +2943,7 @@ dependencies = [
 name = "sciark-desktop"
 version = "1.0.0"
 dependencies = [
+ "base64 0.21.7",
  "chrono",
  "sciark-campus-core",
  "sciark-core",
@@ -2961,7 +2962,9 @@ dependencies = [
 name = "sciark-desktop-runtime"
 version = "1.0.0"
 dependencies = [
+ "base64 0.21.7",
  "chrono",
+ "getrandom 0.2.17",
  "reqwest 0.11.27",
  "serde",
  "serde_json",

@@ -5,6 +5,7 @@
 
 pub mod compute_jobs;
 pub mod data_dir;
+pub mod lan;
 pub mod local_cli;
 pub mod model_gateway;
 pub mod model_policy;

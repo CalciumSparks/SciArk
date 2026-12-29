@@ -393,3 +393,131 @@ pub async fn desktop_update_download(
     )
     .await
 }
+
+// -----------------------------------------------------------------------------
+// Safe PDF reading (only paths returned by sciark-core), RIS file import, reveal
+// -----------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperPdfBytesResponse {
+    pub base64: String,
+    pub file_name: String,
+    pub bytes: usize,
+    pub path: String,
+}
+
+#[tauri::command]
+pub async fn desktop_read_paper_pdf(
+    core_state: State<'_, CoreState>,
+    project_id: String,
+    paper_id: String,
+) -> Result<PaperPdfBytesResponse, String> {
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use base64::Engine;
+
+    const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
+    let core = Arc::clone(&core_state.core);
+    tokio::task::spawn_blocking(move || {
+        let res = call_core_sync(
+            &core,
+            "papers.pdf",
+            json!({ "projectId": project_id, "paperId": paper_id }),
+        )?;
+        let path_str = res
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "核心未返回 PDF 路径。".to_string())?
+            .to_string();
+        let file_path = std::path::PathBuf::from(&path_str);
+        let meta = std::fs::metadata(&file_path).map_err(|e| format!("无法读取 PDF：{e}"))?;
+        if meta.len() > MAX_PDF_BYTES {
+            return Err("PDF 文件超过 50 MiB 预览上限。".to_string());
+        }
+        let bytes = std::fs::read(&file_path).map_err(|e| format!("读取 PDF 失败：{e}"))?;
+        let file_name = file_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("paper.pdf")
+            .to_string();
+        Ok(PaperPdfBytesResponse {
+            base64: BASE64.encode(&bytes),
+            file_name,
+            bytes: bytes.len(),
+            path: path_str,
+        })
+    })
+    .await
+    .map_err(|e| format!("读取 PDF 任务失败：{e}"))?
+}
+
+#[tauri::command]
+pub async fn desktop_import_ris_file(
+    core_state: State<'_, CoreState>,
+    project_id: String,
+    file_path: String,
+) -> Result<Value, String> {
+    const MAX_RIS_BYTES: u64 = 10 * 1024 * 1024;
+    let core = Arc::clone(&core_state.core);
+    tokio::task::spawn_blocking(move || {
+        let p = std::path::PathBuf::from(file_path.trim());
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext != "ris" {
+            return Err("仅支持导入 .ris 文件。".to_string());
+        }
+        let meta = std::fs::metadata(&p).map_err(|e| format!("无法读取 RIS 文件：{e}"))?;
+        if meta.len() > MAX_RIS_BYTES {
+            return Err("RIS 文件超过 10 MiB 上限。".to_string());
+        }
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("读取 RIS 文本失败：{e}"))?;
+        call_core_sync(
+            &core,
+            "papers.importRis",
+            json!({
+                "projectId": project_id,
+                "ris": text,
+                "source": "campus",
+                "tags": ["Campus"],
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("导入 RIS 任务失败：{e}"))?
+}
+
+#[tauri::command]
+pub fn desktop_reveal_file(path: String) -> Result<(), String> {
+    let target = std::path::PathBuf::from(path.trim());
+    if !target.exists() {
+        return Err("目标文件不存在。".to_string());
+    }
+    let data_root = std::path::PathBuf::from(data_dir::describe_current_target().data_dir);
+    let updates_root = data_dir::local_app_data_dir()
+        .join("SciArk")
+        .join("updates");
+    let inside_allowed = sciark_desktop_runtime::compute_jobs::is_inside(&data_root, &target)
+        || sciark_desktop_runtime::compute_jobs::is_inside(&updates_root, &target);
+    if !inside_allowed {
+        return Err(
+            "出于安全考虑，仅允许在资源管理器中定位 SciArk 数据目录或更新目录内的文件。"
+                .to_string(),
+        );
+    }
+
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", target.to_string_lossy()))
+            .spawn()
+            .map_err(|e| format!("无法打开资源管理器：{e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("当前平台不支持资源管理器定位，请手动查看导出路径。".to_string())
+    }
+}

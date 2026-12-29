@@ -321,4 +321,77 @@ export const desktopApi = {
     expectedBytes?: number;
     version: string;
   }) => invoke<UpdateDownloadResult>('desktop_update_download', params),
+
+  readPaperPdf: (projectId: string, paperId: string) =>
+    invoke<{ base64: string; fileName: string; bytes: number; path: string }>(
+      'desktop_read_paper_pdf',
+      { projectId, paperId },
+    ),
+
+  importRisFile: (projectId: string, filePath: string) =>
+    invoke<Record<string, unknown>>('desktop_import_ris_file', { projectId, filePath }),
+
+  revealFile: (path: string) => invoke<void>('desktop_reveal_file', { path }),
 };
+
+export interface LanPeerSnapshot {
+  deviceId: string;
+  name: string;
+  account?: string | null;
+  address: string;
+  host: string;
+  pairPort: number;
+  projectCount: number;
+  version: string;
+  lastSeenUnix: number;
+}
+
+export interface LanHostStatus {
+  running: boolean;
+  port?: number | null;
+  discoveryRunning: boolean;
+  peers: LanPeerSnapshot[];
+  lastError?: string | null;
+}
+
+export interface LanSummaryResponse {
+  project: { id: string; title: string; updatedAt: string };
+  counts: { papers: number; drafts: number; annotations: number; jobs: number };
+  recentDrafts: Array<{ title: string; updatedAt: string }>;
+}
+
+export const lanApi = {
+  setActiveProject: (projectId: string | null) =>
+    invoke<void>('lan_set_active_project', { projectId }),
+
+  hostStart: (port?: number) => invoke<LanHostStatus>('lan_host_start', { port }),
+
+  hostStop: () => invoke<LanHostStatus>('lan_host_stop'),
+
+  hostStatus: () => invoke<LanHostStatus>('lan_host_status'),
+
+  createInvite: (projectId: string, role = 'participant', ttlMinutes = 10) =>
+    invoke<{
+      invite?: { inviteId: string; code: string; expiresAt: string; role: string };
+      formattedCode?: string;
+    }>('lan_create_invite', { projectId, role, ttlMinutes }),
+
+  guestPair: (host: string, port: number, code: string) =>
+    invoke<Record<string, unknown>>('lan_guest_pair', { host, port, code }),
+
+  guestSummary: (host: string, port: number, grantId: string, projectId: string) =>
+    invoke<LanSummaryResponse>('lan_guest_summary', { host, port, grantId, projectId }),
+
+  revokeGrant: (projectId: string, grantId: string) =>
+    invoke<Record<string, unknown>>('lan_revoke_grant', { projectId, grantId }),
+};
+
+export function base64ToBlobUrl(base64: string, mimeType = 'application/pdf'): string {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType });
+  return URL.createObjectURL(blob);
+}

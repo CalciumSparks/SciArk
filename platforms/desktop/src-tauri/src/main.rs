@@ -3,6 +3,7 @@
 mod campus_bridge;
 mod campus_manager;
 mod core_bridge;
+mod lan_commands;
 mod runtime_commands;
 
 use campus_manager::{
@@ -11,11 +12,16 @@ use campus_manager::{
     campus_open_external, campus_probe, campus_session_status, CampusManager,
 };
 use core_bridge::{call_core_sync, core_invoke, CoreState};
+use lan_commands::{
+    lan_create_invite, lan_guest_pair, lan_guest_summary, lan_host_start, lan_host_status,
+    lan_host_stop, lan_revoke_grant, lan_set_active_project, LanState,
+};
 use runtime_commands::{
-    desktop_data_dir_reset, desktop_data_dir_set, desktop_data_dir_status, desktop_update_download,
-    desktop_update_validate, jobs_cancel, jobs_detect_runtimes, jobs_save_runtimes, jobs_start,
-    local_cli_detect_all, model_chat, model_chat_stream, model_key_clear, model_key_has,
-    model_key_save, model_list_remote, RuntimeState,
+    desktop_data_dir_reset, desktop_data_dir_set, desktop_data_dir_status, desktop_import_ris_file,
+    desktop_read_paper_pdf, desktop_reveal_file, desktop_update_download, desktop_update_validate,
+    jobs_cancel, jobs_detect_runtimes, jobs_save_runtimes, jobs_start, local_cli_detect_all,
+    model_chat, model_chat_stream, model_key_clear, model_key_has, model_key_save,
+    model_list_remote, RuntimeState,
 };
 use serde_json::json;
 use tauri::Manager;
@@ -44,6 +50,7 @@ fn main() {
         .manage(core_state)
         .manage(CampusManager::new())
         .manage(RuntimeState::new())
+        .manage(LanState::new())
         .invoke_handler(tauri::generate_handler![
             core_invoke,
             campus_open,
@@ -74,6 +81,17 @@ fn main() {
             jobs_cancel,
             desktop_update_validate,
             desktop_update_download,
+            desktop_read_paper_pdf,
+            desktop_import_ris_file,
+            desktop_reveal_file,
+            lan_set_active_project,
+            lan_host_start,
+            lan_host_stop,
+            lan_host_status,
+            lan_create_invite,
+            lan_guest_pair,
+            lan_guest_summary,
+            lan_revoke_grant,
         ])
         .on_window_event(|window, event| {
             if window.label() == "campus-browser" {

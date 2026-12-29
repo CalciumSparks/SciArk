@@ -3,14 +3,17 @@ import {
   desktopApi,
   invokeCore,
   isTauriRuntime,
+  lanApi,
   type DataDirStatus,
   type JobRuntimesResponse,
+  type LanHostStatus,
+  type LanSummaryResponse,
   type LocalCliStatus,
   type ModelProfileRecord,
   type ProjectSummary,
 } from '../lib/core';
 
-type TabId = 'models' | 'jobs' | 'storage' | 'ecosystem';
+type TabId = 'models' | 'jobs' | 'lan' | 'storage' | 'ecosystem';
 
 interface ComputeJobRow {
   id: string;
@@ -60,6 +63,19 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
   const [jobArgs, setJobArgs] = useState('');
   const [jobTimeout, setJobTimeout] = useState('300');
 
+  // LAN collaboration
+  const [lanStatus, setLanStatus] = useState<LanHostStatus | null>(null);
+  const [lanDeviceName, setLanDeviceName] = useState('');
+  const [lanEmail, setLanEmail] = useState('');
+  const [inviteTtl, setInviteTtl] = useState('10');
+  const [inviteCodeOut, setInviteCodeOut] = useState('');
+  const [pairHost, setPairHost] = useState('127.0.0.1');
+  const [pairPort, setPairPort] = useState('47900');
+  const [pairCode, setPairCode] = useState('');
+  const [lanGrants, setLanGrants] = useState<Array<Record<string, unknown>>>([]);
+  const [lanAudit, setLanAudit] = useState<Array<Record<string, unknown>>>([]);
+  const [lanSummary, setLanSummary] = useState<LanSummaryResponse | null>(null);
+
   // Storage & Updates
   const [dataDirInfo, setDataDirInfo] = useState<DataDirStatus | null>(null);
   const [customDataDir, setCustomDataDir] = useState('');
@@ -76,6 +92,9 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
   useEffect(() => {
     void loadAll();
+    if (isTauriRuntime()) {
+      void lanApi.setActiveProject(project?.id ?? null).catch(() => {});
+    }
   }, [project?.id]);
 
   useEffect(() => {
@@ -147,6 +166,7 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
       if (project?.id) {
         await loadJobs(project.id);
       }
+      await loadLan();
       setStatus('已同步 Rust 桌面运行时状态（DPAPI 密钥库、模型网关、计算任务与存储偏好）。');
     } catch (e) {
       setStatus(`加载工具配置失败：${String(e)}`);
@@ -340,6 +360,92 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
     }
   }
 
+  async function loadLan() {
+    if (!isTauriRuntime()) return;
+    try {
+      const [idRes, hostSt, gRes, aRes] = await Promise.all([
+        invokeCore<{ device?: { name?: string }; account?: { email?: string } | null }>('lan.identity').catch(() => ({})),
+        lanApi.hostStatus().catch(() => null),
+        invokeCore<{ grants?: Array<Record<string, unknown>> }>('lan.grants').catch(() => ({ grants: [] })),
+        invokeCore<{ events?: Array<Record<string, unknown>> }>('lan.audit', { limit: 30 }).catch(() => ({ events: [] })),
+      ]);
+      const idData = idRes as { device?: { name?: string }; account?: { email?: string } | null };
+      setLanDeviceName(idData.device?.name ?? '');
+      setLanEmail(idData.account?.email ?? '');
+      setLanStatus(hostSt);
+      setLanGrants(gRes.grants ?? []);
+      setLanAudit(aRes.events ?? []);
+    } catch {
+      // keep existing state
+    }
+  }
+
+  async function saveLanIdentity() {
+    try {
+      await invokeCore('lan.saveIdentity', { name: lanDeviceName.trim() || 'SciArk' });
+      if (lanEmail.trim()) {
+        await invokeCore('lan.saveAccount', { email: lanEmail.trim(), displayName: lanDeviceName.trim() });
+      }
+      setStatus('已保存本机局域网设备身份。');
+      await loadLan();
+    } catch (e) {
+      setStatus(`保存身份失败：${String(e)}`);
+    }
+  }
+
+  async function toggleLanHost() {
+    try {
+      const next = lanStatus?.running ? await lanApi.hostStop() : await lanApi.hostStart();
+      setLanStatus(next);
+      setStatus(next.running ? `局域网协作主机已启动（端口 ${next.port ?? ''}）。` : '局域网协作主机已停止。');
+    } catch (e) {
+      setStatus(`切换局域网主机失败：${String(e)}`);
+    }
+  }
+
+  async function createLanInvite() {
+    if (!project) return;
+    try {
+      const res = await lanApi.createInvite(project.id, 'participant', Number(inviteTtl) || 10);
+      setInviteCodeOut(res.formattedCode ?? res.invite?.code ?? '');
+      setStatus('已生成一次性 8 位配对码（核心仅存 SHA-256 哈希）。');
+      await loadLan();
+    } catch (e) {
+      setStatus(`生成配对码失败：${String(e)}`);
+    }
+  }
+
+  async function pairLanGuest() {
+    try {
+      await lanApi.guestPair(pairHost.trim(), Number(pairPort) || 47900, pairCode.trim());
+      setPairCode('');
+      setStatus('配对成功，密钥已通过 OS DPAPI 加密保存并导入授权。');
+      await loadLan();
+    } catch (e) {
+      setStatus(`配对失败：${String(e)}`);
+    }
+  }
+
+  async function readLanSummary(grantId: string, projectId: string) {
+    try {
+      const res = await lanApi.guestSummary(pairHost.trim(), Number(pairPort) || 47900, grantId, projectId);
+      setLanSummary(res);
+      setStatus(`已通过 HMAC-SHA256 签名读取项目「${res.project.title}」的只读摘要。`);
+    } catch (e) {
+      setStatus(`读取摘要失败：${String(e)}`);
+    }
+  }
+
+  async function revokeLanGrant(projectId: string, grantId: string) {
+    try {
+      await lanApi.revokeGrant(projectId, grantId);
+      setStatus('已撤销授权并清除本机 DPAPI 配对密钥。');
+      await loadLan();
+    } catch (e) {
+      setStatus(`撤销失败：${String(e)}`);
+    }
+  }
+
   async function checkUpdates() {
     try {
       const res = await invokeCore<Record<string, unknown>>('app.checkUpdate', {});
@@ -370,6 +476,7 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
         {[
           { id: 'models' as const, label: '模型与 DPAPI 密钥' },
           { id: 'jobs' as const, label: `计算任务 (${jobs.length})` },
+          { id: 'lan' as const, label: `局域网协作 (${lanGrants.length})` },
           { id: 'storage' as const, label: '存储与更新' },
           { id: 'ecosystem' as const, label: '技能、记忆与 MCP' },
         ].map((t) => (
@@ -716,6 +823,149 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
                 )}
               </div>
             )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'lan' && (
+        <div className="space-y-4 text-xs">
+          <section className="card-raised p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[#0F172A]">本机身份与局域网发现</h2>
+                <div className="text-[#64748B] font-mono-code mt-0.5">
+                  {lanStatus?.running
+                    ? `Host 运行中 · TCP ${lanStatus.port} · UDP 发现${lanStatus.discoveryRunning ? '开启' : '未开启'}`
+                    : 'Host 已停止'}
+                </div>
+              </div>
+              <button type="button" className="btn-primary text-xs" onClick={toggleLanHost}>
+                {lanStatus?.running ? '停止协作服务' : '启动协作服务'}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <input
+                className="input-field text-xs"
+                value={lanDeviceName}
+                onChange={(e) => setLanDeviceName(e.target.value)}
+                placeholder="设备名称"
+              />
+              <input
+                className="input-field text-xs"
+                value={lanEmail}
+                onChange={(e) => setLanEmail(e.target.value)}
+                placeholder="可选账号邮箱"
+              />
+              <button type="button" className="btn-secondary text-xs" onClick={saveLanIdentity}>
+                保存设备身份
+              </button>
+            </div>
+            {(lanStatus?.peers ?? []).length > 0 && (
+              <div className="pt-2 border-t border-[#E2E8F0] space-y-1">
+                <div className="font-semibold text-[#0F172A]">附近设备</div>
+                {(lanStatus?.peers ?? []).map((peer) => (
+                  <div key={peer.deviceId} className="flex justify-between font-mono-code text-[#334155]">
+                    <span>{peer.name} ({peer.host}:{peer.pairPort})</span>
+                    <button
+                      type="button"
+                      className="text-[#0F766E] cursor-pointer"
+                      onClick={() => {
+                        setPairHost(peer.host);
+                        setPairPort(String(peer.pairPort));
+                      }}
+                    >
+                      填入地址
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="card-raised p-4 space-y-2.5">
+              <h2 className="text-sm font-semibold text-[#0F172A]">主机：生成一次性配对码</h2>
+              <div className="flex gap-2">
+                <select className="input-field text-xs max-w-[140px]" value={inviteTtl} onChange={(e) => setInviteTtl(e.target.value)}>
+                  <option value="5">5 分钟</option>
+                  <option value="10">10 分钟</option>
+                  <option value="30">30 分钟</option>
+                  <option value="60">60 分钟</option>
+                </select>
+                <button type="button" className="btn-primary text-xs" disabled={!project} onClick={createLanInvite}>
+                  生成配对码
+                </button>
+              </div>
+              {inviteCodeOut && (
+                <div className="p-3 rounded bg-[#F0FDFA] border border-[#0D9488] text-center font-mono-code text-lg font-bold tracking-widest text-[#0F766E]">
+                  {inviteCodeOut}
+                </div>
+              )}
+            </section>
+
+            <section className="card-raised p-4 space-y-2.5">
+              <h2 className="text-sm font-semibold text-[#0F172A]">访客：配对主机（DPAPI 加密存钥）</h2>
+              <div className="grid grid-cols-3 gap-2">
+                <input className="input-field text-xs col-span-2 font-mono-code" value={pairHost} onChange={(e) => setPairHost(e.target.value)} placeholder="主机 IP" />
+                <input className="input-field text-xs font-mono-code" value={pairPort} onChange={(e) => setPairPort(e.target.value)} placeholder="端口" />
+              </div>
+              <div className="flex gap-2">
+                <input className="input-field text-xs font-mono-code" value={pairCode} onChange={(e) => setPairCode(e.target.value)} placeholder="8 位配对码（如 ABCD-2345）" />
+                <button type="button" className="btn-primary text-xs shrink-0" onClick={pairLanGuest}>
+                  配对
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <section className="card-raised p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">已配对授权与只读摘要（HMAC-SHA256）</h2>
+            <ul className="divide-y divide-[#E2E8F0]">
+              {lanGrants.map((g) => {
+                const gid = String(g.grantId ?? '');
+                const pid = String(g.projectId ?? '');
+                const revoked = Boolean(g.revokedAt);
+                return (
+                  <li key={gid} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-mono-code">
+                      <span className="font-semibold text-[#0F172A]">{String(g.projectTitle || pid)}</span> · {String(g.deviceName || g.deviceId)} · {String(g.role)}
+                      {revoked && <span className="ml-2 text-[#DC2626]">已撤销</span>}
+                    </div>
+                    <div className="flex gap-1.5">
+                      {!revoked && (
+                        <>
+                          <button type="button" className="btn-secondary text-[11px] py-0.5 px-2" onClick={() => readLanSummary(gid, pid)}>
+                            签名读取摘要
+                          </button>
+                          <button type="button" className="btn-secondary text-[11px] py-0.5 px-2 text-[#DC2626]" onClick={() => revokeLanGrant(pid, gid)}>
+                            撤销
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+              {lanGrants.length === 0 && <li className="py-3 text-[#64748B]">暂无授权记录。</li>}
+            </ul>
+            {lanSummary && (
+              <div className="p-3 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono-code">
+                {lanSummary.project.title} · 文献 {lanSummary.counts.papers} · 稿件 {lanSummary.counts.drafts} · 批注 {lanSummary.counts.annotations} · 任务 {lanSummary.counts.jobs}
+              </div>
+            )}
+          </section>
+
+          <section className="card-raised p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">审计日志（{lanAudit.length}）</h2>
+            <ul className="divide-y divide-[#E2E8F0] max-h-40 overflow-y-auto font-mono-code text-[11px]">
+              {lanAudit.map((ev, i) => (
+                <li key={String(ev.eventId ?? i)} className="py-1 flex justify-between gap-2">
+                  <span>{String(ev.event ?? '')} · {String(ev.detail ?? '')}</span>
+                  <span className="text-[#64748B]">{String(ev.at ?? '')}</span>
+                </li>
+              ))}
+              {lanAudit.length === 0 && <li className="py-2 text-[#64748B]">暂无审计事件。</li>}
+            </ul>
           </section>
         </div>
       )}
