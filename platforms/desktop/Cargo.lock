@@ -2966,6 +2966,8 @@ dependencies = [
  "chrono",
  "getrandom 0.2.17",
  "reqwest 0.11.27",
+ "sciark-campus-core",
+ "sciark-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
