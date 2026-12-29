@@ -3,19 +3,47 @@
 mod campus_bridge;
 mod campus_manager;
 mod core_bridge;
+mod runtime_commands;
 
 use campus_manager::{
     campus_batch_cancel, campus_batch_resume, campus_batch_start, campus_confirm_signed_in,
     campus_extract, campus_logout_and_wipe, campus_nav_action, campus_navigate, campus_open,
     campus_open_external, campus_probe, campus_session_status, CampusManager,
 };
-use core_bridge::{core_invoke, CoreState};
+use core_bridge::{call_core_sync, core_invoke, CoreState};
+use runtime_commands::{
+    desktop_data_dir_reset, desktop_data_dir_set, desktop_data_dir_status, desktop_update_download,
+    desktop_update_validate, jobs_cancel, jobs_detect_runtimes, jobs_save_runtimes, jobs_start,
+    local_cli_detect_all, model_chat, model_chat_stream, model_key_clear, model_key_has,
+    model_key_save, model_list_remote, RuntimeState,
+};
+use serde_json::json;
 use tauri::Manager;
 
 fn main() {
+    // Apply persisted data directory preference before initializing the Rust core.
+    sciark_desktop_runtime::data_dir::apply_saved();
+
+    let core_state = CoreState::from_env();
+    // Best-effort reconcile of any compute jobs left running after an abrupt exit.
+    if let Ok(boot) = call_core_sync(&core_state.core, "app.bootstrap", json!({})) {
+        if let Some(projects) = boot.get("projects").and_then(serde_json::Value::as_array) {
+            for p in projects {
+                if let Some(id) = p.get("id").and_then(serde_json::Value::as_str) {
+                    let _ = call_core_sync(
+                        &core_state.core,
+                        "jobs.reconcileInterrupted",
+                        json!({ "projectId": id }),
+                    );
+                }
+            }
+        }
+    }
+
     tauri::Builder::default()
-        .manage(CoreState::from_env())
+        .manage(core_state)
         .manage(CampusManager::new())
+        .manage(RuntimeState::new())
         .invoke_handler(tauri::generate_handler![
             core_invoke,
             campus_open,
@@ -30,6 +58,22 @@ fn main() {
             campus_batch_start,
             campus_batch_resume,
             campus_batch_cancel,
+            desktop_data_dir_status,
+            desktop_data_dir_set,
+            desktop_data_dir_reset,
+            model_key_save,
+            model_key_has,
+            model_key_clear,
+            model_list_remote,
+            model_chat,
+            model_chat_stream,
+            local_cli_detect_all,
+            jobs_detect_runtimes,
+            jobs_save_runtimes,
+            jobs_start,
+            jobs_cancel,
+            desktop_update_validate,
+            desktop_update_download,
         ])
         .on_window_event(|window, event| {
             if window.label() == "campus-browser" {

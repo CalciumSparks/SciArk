@@ -164,3 +164,161 @@ export const campusApi = {
   onBlocked: (handler: (e: CampusBlockedEvent) => void): Promise<UnlistenFn> =>
     listen<CampusBlockedEvent>('campus:blocked', (event) => handler(event.payload)),
 };
+
+export interface DataDirStatus {
+  dataDir: string;
+  dbPath: string;
+  savedPreference?: string | null;
+  hasSavedPreference: boolean;
+  preferenceFile: string;
+}
+
+export interface ModelProfileRecord {
+  id: string;
+  label: string;
+  kind: string;
+  transport: string;
+  baseUrl: string;
+  model: string;
+  enabled?: boolean;
+  dimensions?: number | null;
+  cliAgent?: string | null;
+  role?: string | null;
+}
+
+export interface ModelChatMessage {
+  role: string;
+  content: string;
+}
+
+export interface ModelChatResult {
+  success: boolean;
+  content: string;
+  model: string;
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number } | null;
+  finishReason?: string | null;
+  statusCode?: number | null;
+  elapsedMilliseconds: number;
+  error?: string | null;
+}
+
+export interface ModelListResult {
+  success: boolean;
+  models: string[];
+  statusCode?: number | null;
+  elapsedMilliseconds: number;
+  error?: string | null;
+}
+
+export interface LocalCliStatus {
+  agent: string;
+  displayName: string;
+  installed: boolean;
+  loggedIn: boolean;
+  ready: boolean;
+  version: string;
+  executablePath: string;
+  detail: string;
+}
+
+export interface JobRuntimeInfo {
+  kind: string;
+  displayName: string;
+  available: boolean;
+  executablePath: string;
+  prefixArguments: string[];
+  version: string;
+  hint: string;
+  isManual: boolean;
+}
+
+export interface JobRuntimesResponse {
+  settings: { pythonPath?: string | null; rPath?: string | null };
+  runtimes: JobRuntimeInfo[];
+}
+
+export interface UpdateDownloadResult {
+  path: string;
+  sha256: string;
+  bytes: number;
+  version: string;
+  fileName: string;
+}
+
+export const desktopApi = {
+  dataDirStatus: () => invoke<DataDirStatus>('desktop_data_dir_status'),
+
+  dataDirSet: (directory: string) =>
+    invoke<DataDirStatus>('desktop_data_dir_set', { directory }),
+
+  dataDirReset: () => invoke<DataDirStatus>('desktop_data_dir_reset'),
+
+  modelKeySave: (profileId: string, baseUrl: string, apiKey: string) =>
+    invoke<void>('model_key_save', { profileId, baseUrl, apiKey }),
+
+  modelKeyHas: (profileId: string, baseUrl: string) =>
+    invoke<boolean>('model_key_has', { profileId, baseUrl }),
+
+  modelKeyClear: (profileId: string, baseUrl: string) =>
+    invoke<void>('model_key_clear', { profileId, baseUrl }),
+
+  modelListRemote: (profile: ModelProfileRecord) =>
+    invoke<ModelListResult>('model_list_remote', { profile }),
+
+  modelChat: (
+    profile: ModelProfileRecord,
+    messages: ModelChatMessage[],
+    temperature?: number,
+    maxTokens?: number,
+  ) => invoke<ModelChatResult>('model_chat', { profile, messages, temperature, maxTokens }),
+
+  modelChatStream: (
+    requestId: string,
+    profile: ModelProfileRecord,
+    messages: ModelChatMessage[],
+    temperature?: number,
+    maxTokens?: number,
+  ) =>
+    invoke<ModelChatResult>('model_chat_stream', {
+      requestId,
+      profile,
+      messages,
+      temperature,
+      maxTokens,
+    }),
+
+  onModelDelta: (
+    handler: (payload: { requestId: string; delta: string }) => void,
+  ): Promise<UnlistenFn> =>
+    listen<{ requestId: string; delta: string }>('model:delta', (event) => handler(event.payload)),
+
+  localCliDetectAll: () => invoke<LocalCliStatus[]>('local_cli_detect_all'),
+
+  jobsDetectRuntimes: () => invoke<JobRuntimesResponse>('jobs_detect_runtimes'),
+
+  jobsSaveRuntimes: (pythonPath: string | null, rPath: string | null) =>
+    invoke<JobRuntimesResponse>('jobs_save_runtimes', { pythonPath, rPath }),
+
+  jobsStart: (params: {
+    projectId: string;
+    kind: string;
+    title: string;
+    scriptPath: string;
+    args?: string[];
+    timeoutSeconds?: number;
+    artifactsDir?: string | null;
+  }) => invoke<Record<string, unknown>>('jobs_start', { params }),
+
+  jobsCancel: (jobId: string) => invoke<boolean>('jobs_cancel', { jobId }),
+
+  onJobUpdated: (handler: (payload: Record<string, unknown>) => void): Promise<UnlistenFn> =>
+    listen<Record<string, unknown>>('jobs:updated', (event) => handler(event.payload)),
+
+  updateDownload: (params: {
+    url: string;
+    fileName: string;
+    expectedSha256: string;
+    expectedBytes?: number;
+    version: string;
+  }) => invoke<UpdateDownloadResult>('desktop_update_download', params),
+};

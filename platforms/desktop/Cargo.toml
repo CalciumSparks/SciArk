@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["campus-core", "src-tauri"]
+members = ["campus-core", "desktop-runtime", "src-tauri"]
 
 [workspace.package]
 version = "1.0.0"

@@ -1,111 +1,814 @@
 import { useEffect, useState } from 'react';
-import { invokeCore, type ProjectSummary } from '../lib/core';
+import {
+  desktopApi,
+  invokeCore,
+  isTauriRuntime,
+  type DataDirStatus,
+  type JobRuntimesResponse,
+  type LocalCliStatus,
+  type ModelProfileRecord,
+  type ProjectSummary,
+} from '../lib/core';
+
+type TabId = 'models' | 'jobs' | 'storage' | 'ecosystem';
+
+interface ComputeJobRow {
+  id: string;
+  title: string;
+  kind: string;
+  status: string;
+  scriptPath: string;
+  exitCode?: number | null;
+  message?: string;
+  logTail?: string;
+  artifacts?: Array<{ name: string; bytes: number }>;
+  createdAt?: string;
+}
 
 export function ToolsStation({ project }: { project: ProjectSummary | null }) {
-  const [profiles, setProfiles] = useState<Array<Record<string, unknown>>>([]);
+  const [tab, setTab] = useState<TabId>('models');
+  const [status, setStatus] = useState('');
+
+  // Models & DPAPI key vault
+  const [profiles, setProfiles] = useState<ModelProfileRecord[]>([]);
+  const [keyMap, setKeyMap] = useState<Record<string, boolean>>({});
+  const [selectedProfileId, setSelectedProfileId] = useState('');
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [remoteModels, setRemoteModels] = useState<string[]>([]);
+  const [cliStatuses, setCliStatuses] = useState<LocalCliStatus[]>([]);
+
+  const [newLabel, setNewLabel] = useState('');
+  const [newTransport, setNewTransport] = useState<'byok' | 'openai' | 'local-cli'>('byok');
+  const [newKind, setNewKind] = useState<'chat' | 'embedding'>('chat');
+  const [newBaseUrl, setNewBaseUrl] = useState('https://api.deepseek.com/v1');
+  const [newModel, setNewModel] = useState('deepseek-chat');
+  const [newCliAgent, setNewCliAgent] = useState('claude');
+
+  const [chatPrompt, setChatPrompt] = useState('用一句话说明 SciArk 为什么把 Rust 核心作为唯一 SQLite 写入者。');
+  const [chatOutput, setChatOutput] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+
+  // Compute jobs
+  const [runtimesResp, setRuntimesResp] = useState<JobRuntimesResponse | null>(null);
+  const [manualPy, setManualPy] = useState('');
+  const [manualR, setManualR] = useState('');
+  const [jobs, setJobs] = useState<ComputeJobRow[]>([]);
+  const [selectedJob, setSelectedJob] = useState<ComputeJobRow | null>(null);
+  const [jobKind, setJobKind] = useState<'python' | 'r' | 'shell'>('python');
+  const [jobTitle, setJobTitle] = useState('');
+  const [jobScript, setJobScript] = useState('scripts/analysis.py');
+  const [jobArgs, setJobArgs] = useState('');
+  const [jobTimeout, setJobTimeout] = useState('300');
+
+  // Storage & Updates
+  const [dataDirInfo, setDataDirInfo] = useState<DataDirStatus | null>(null);
+  const [customDataDir, setCustomDataDir] = useState('');
+  const [updateSettings, setUpdateSettings] = useState<Record<string, unknown> | null>(null);
+  const [updateResult, setUpdateResult] = useState<Record<string, unknown> | null>(null);
+
+  // Ecosystem
   const [memories, setMemories] = useState<Array<Record<string, unknown>>>([]);
   const [skills, setSkills] = useState<Array<Record<string, unknown>>>([]);
   const [workflows, setWorkflows] = useState<Array<Record<string, unknown>>>([]);
   const [mcpClients, setMcpClients] = useState<Array<Record<string, unknown>>>([]);
-  const [status, setStatus] = useState('');
+
+  const selectedProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
 
   useEffect(() => {
     void loadAll();
   }, [project?.id]);
 
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let unlistenDelta: (() => void) | undefined;
+    let unlistenJob: (() => void) | undefined;
+
+    void desktopApi.onJobUpdated(() => {
+      if (!disposed && project?.id) {
+        void loadJobs(project.id);
+      }
+    }).then((fn) => {
+      unlistenJob = fn;
+    });
+
+    return () => {
+      disposed = true;
+      unlistenDelta?.();
+      unlistenJob?.();
+    };
+  }, [project?.id]);
+
   async function loadAll() {
+    if (!isTauriRuntime()) {
+      setStatus('浏览器预览模式：桌面运行时能力（DPAPI / 流式模型 / 计算任务 / 更新下载）需在 Tauri 宿主中运行。');
+      return;
+    }
     try {
-      const [pRes, mRes, sRes, wRes, mcpRes] = await Promise.all([
-        invokeCore<{ profiles?: Array<Record<string, unknown>> }>('models.profiles.get').catch(() => ({ profiles: [] })),
+      const [pRes, ddRes, rtRes, mRes, sRes, wRes, mcpRes, updRes] = await Promise.all([
+        invokeCore<{ profiles?: ModelProfileRecord[] }>('models.profiles.get').catch(() => ({ profiles: [] })),
+        desktopApi.dataDirStatus().catch(() => null),
+        desktopApi.jobsDetectRuntimes().catch(() => null),
         project
           ? invokeCore<{ items?: Array<Record<string, unknown>> }>('memory.list', { projectId: project.id }).catch(() => ({ items: [] }))
           : Promise.resolve({ items: [] }),
         invokeCore<{ skills?: Array<Record<string, unknown>> }>('skills.list').catch(() => ({ skills: [] })),
         invokeCore<{ templates?: Array<Record<string, unknown>> }>('workflow.templates').catch(() => ({ templates: [] })),
         invokeCore<{ clients?: Array<Record<string, unknown>> }>('mcp.client.list').catch(() => ({ clients: [] })),
+        invokeCore<{ settings?: Record<string, unknown> }>('app.updateSettings').catch(() => ({ settings: undefined })),
       ]);
-      setProfiles(pRes.profiles ?? []);
+
+      const list = pRes.profiles ?? [];
+      setProfiles(list);
+      if (!selectedProfileId && list[0]?.id) {
+        setSelectedProfileId(list[0].id);
+      }
+      const nextKeys: Record<string, boolean> = {};
+      await Promise.all(
+        list.map(async (p) => {
+          if (p.transport !== 'local-cli' && p.baseUrl) {
+            nextKeys[p.id] = await desktopApi.modelKeyHas(p.id, p.baseUrl).catch(() => false);
+          }
+        }),
+      );
+      setKeyMap(nextKeys);
+
+      setDataDirInfo(ddRes);
+      setCustomDataDir(ddRes?.savedPreference ?? ddRes?.dataDir ?? '');
+      setRuntimesResp(rtRes);
+      setManualPy(rtRes?.settings.pythonPath ?? '');
+      setManualR(rtRes?.settings.rPath ?? '');
       setMemories(mRes.items ?? []);
       setSkills(sRes.skills ?? []);
       setWorkflows(wRes.templates ?? []);
       setMcpClients(mcpRes.clients ?? []);
-      setStatus('已读取非密钥配置、记忆、技能、工作流模板与受控 MCP 注册表。');
+      setUpdateSettings(updRes.settings ?? null);
+
+      if (project?.id) {
+        await loadJobs(project.id);
+      }
+      setStatus('已同步 Rust 桌面运行时状态（DPAPI 密钥库、模型网关、计算任务与存储偏好）。');
     } catch (e) {
       setStatus(`加载工具配置失败：${String(e)}`);
     }
   }
 
+  async function loadJobs(projectId: string) {
+    try {
+      const res = await invokeCore<{ jobs?: ComputeJobRow[] }>('jobs.list', { projectId, limit: 30 });
+      const rows = res.jobs ?? [];
+      setJobs(rows);
+      if (selectedJob) {
+        const refreshed = rows.find((r) => r.id === selectedJob.id);
+        if (refreshed) setSelectedJob(refreshed);
+      }
+    } catch {
+      // keep existing rows
+    }
+  }
+
+  async function saveProfile() {
+    if (!newLabel.trim()) {
+      setStatus('请填写配置名称（label）。');
+      return;
+    }
+    try {
+      await invokeCore('models.profiles.save', {
+        label: newLabel.trim(),
+        kind: newKind,
+        transport: newTransport,
+        baseUrl: newTransport === 'local-cli' ? '' : newBaseUrl.trim(),
+        model: newTransport === 'local-cli' ? newCliAgent : newModel.trim(),
+        cliAgent: newTransport === 'local-cli' ? newCliAgent : undefined,
+        enabled: true,
+      });
+      setNewLabel('');
+      setStatus('已保存非密钥模型配置到 Rust 核心 settings.json。');
+      await loadAll();
+    } catch (e) {
+      setStatus(`保存模型配置失败：${String(e)}`);
+    }
+  }
+
+  async function deleteProfile(id: string) {
+    try {
+      await invokeCore('models.profiles.delete', { id });
+      if (selectedProfileId === id) setSelectedProfileId('');
+      setStatus('已删除模型配置。');
+      await loadAll();
+    } catch (e) {
+      setStatus(`删除失败：${String(e)}`);
+    }
+  }
+
+  async function saveKey() {
+    if (!selectedProfile || !apiKeyInput.trim()) return;
+    try {
+      await desktopApi.modelKeySave(selectedProfile.id, selectedProfile.baseUrl, apiKeyInput.trim());
+      setApiKeyInput('');
+      setStatus('API 密钥已通过 OS DPAPI（CurrentUser · profileId + origin）加密写入本机，不会进入 SQLite 或日志。');
+      await loadAll();
+    } catch (e) {
+      setStatus(`保存密钥失败：${String(e)}`);
+    }
+  }
+
+  async function clearKey() {
+    if (!selectedProfile) return;
+    try {
+      await desktopApi.modelKeyClear(selectedProfile.id, selectedProfile.baseUrl);
+      setStatus('已清除该配置的 DPAPI 密钥。');
+      await loadAll();
+    } catch (e) {
+      setStatus(`清除密钥失败：${String(e)}`);
+    }
+  }
+
+  async function fetchRemoteModels() {
+    if (!selectedProfile) return;
+    try {
+      const res = await desktopApi.modelListRemote(selectedProfile);
+      if (res.success) {
+        setRemoteModels(res.models);
+        setStatus(`远端模型列表探测成功（${res.models.length} 个模型，${res.elapsedMilliseconds} ms）。`);
+      } else {
+        setStatus(`远端模型列表失败：${res.error ?? '未知错误'}`);
+      }
+    } catch (e) {
+      setStatus(`探测失败：${String(e)}`);
+    }
+  }
+
+  async function detectCli() {
+    try {
+      const res = await desktopApi.localCliDetectAll();
+      setCliStatuses(res);
+      setStatus('已完成本机 Claude Code / Codex CLI 探测。');
+    } catch (e) {
+      setStatus(`CLI 探测失败：${String(e)}`);
+    }
+  }
+
+  async function runStreamTest() {
+    if (!selectedProfile || !chatPrompt.trim()) return;
+    const reqId = `stream-${Date.now()}`;
+    setChatBusy(true);
+    setChatOutput('');
+    const unlisten = await desktopApi.onModelDelta((payload) => {
+      if (payload.requestId === reqId) {
+        setChatOutput((prev) => prev + payload.delta);
+      }
+    });
+    try {
+      const res = await desktopApi.modelChatStream(reqId, selectedProfile, [
+        { role: 'user', content: chatPrompt.trim() },
+      ]);
+      if (res.success) {
+        setChatOutput(res.content);
+        setStatus(`流式调用完成（${res.model} · ${res.elapsedMilliseconds} ms${res.usage ? ` · ${res.usage.totalTokens} tokens` : ''}）。`);
+      } else {
+        setStatus(`流式调用失败：${res.error ?? '未知错误'}`);
+      }
+    } catch (e) {
+      setStatus(`流式调用异常：${String(e)}`);
+    } finally {
+      unlisten();
+      setChatBusy(false);
+    }
+  }
+
+  async function saveRuntimes() {
+    try {
+      const res = await desktopApi.jobsSaveRuntimes(manualPy.trim() || null, manualR.trim() || null);
+      setRuntimesResp(res);
+      setStatus('已保存手动解释器路径并重新探测。');
+    } catch (e) {
+      setStatus(`保存运行时失败：${String(e)}`);
+    }
+  }
+
+  async function startJob() {
+    if (!project || !jobTitle.trim() || !jobScript.trim()) return;
+    try {
+      const args = jobArgs.trim() ? jobArgs.trim().split(/\s+/) : [];
+      const timeoutSeconds = Math.max(1, Math.min(86400, Number(jobTimeout) || 300));
+      await desktopApi.jobsStart({
+        projectId: project.id,
+        kind: jobKind,
+        title: jobTitle.trim(),
+        scriptPath: jobScript.trim(),
+        args,
+        timeoutSeconds,
+      });
+      setJobTitle('');
+      setStatus('已登记并启动计算任务（按项目串行执行，4 Hz 流式回传日志）。');
+      await loadJobs(project.id);
+    } catch (e) {
+      setStatus(`启动任务失败：${String(e)}`);
+    }
+  }
+
+  async function cancelJob(id: string) {
+    try {
+      const ok = await desktopApi.jobsCancel(id);
+      setStatus(ok ? '已发送取消信号。' : '任务已结束或不在当前运行队列中。');
+      if (project?.id) await loadJobs(project.id);
+    } catch (e) {
+      setStatus(`取消失败：${String(e)}`);
+    }
+  }
+
+  async function saveDataDir() {
+    if (!customDataDir.trim()) return;
+    try {
+      const next = await desktopApi.dataDirSet(customDataDir.trim());
+      setDataDirInfo(next);
+      setStatus('已验证可写并保存 dataDir 偏好（重启应用后切换 SQLite 库路径）。');
+    } catch (e) {
+      setStatus(`设置数据目录失败：${String(e)}`);
+    }
+  }
+
+  async function resetDataDir() {
+    try {
+      const next = await desktopApi.dataDirReset();
+      setDataDirInfo(next);
+      setCustomDataDir(next.dataDir);
+      setStatus('已清除自定义数据目录偏好，恢复默认路径。');
+    } catch (e) {
+      setStatus(`恢复默认目录失败：${String(e)}`);
+    }
+  }
+
+  async function checkUpdates() {
+    try {
+      const res = await invokeCore<Record<string, unknown>>('app.checkUpdate', {});
+      setUpdateResult(res);
+      setStatus('已完成发布清单检查（纯 Rust 核心校验）。');
+    } catch (e) {
+      setStatus(`检查更新失败：${String(e)}`);
+    }
+  }
+
   return (
     <div className="p-6 space-y-5 max-w-5xl">
-      <div className="flex items-start justify-between">
+      <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="text-[11px] font-semibold tracking-wider text-[#6366F1]">工具 · 模型、记忆、技能与 MCP 枢纽</div>
+          <div className="text-[11px] font-semibold tracking-wider text-[#6366F1]">
+            工具 · Rust 桌面运行时（DPAPI · 模型网关 · 计算任务 · 存储更新）
+          </div>
           <h1 className="text-2xl font-bold text-[#0F172A] mt-1">系统能力与隐私边界</h1>
         </div>
-        <button type="button" className="btn-secondary text-xs" onClick={loadAll}>刷新</button>
+        <button type="button" className="btn-secondary text-xs" onClick={loadAll}>
+          刷新
+        </button>
       </div>
 
       {status && <div className="px-3 py-2 rounded-lg bg-[#E0E7FF] text-[#4338CA] text-xs">{status}</div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="card-raised p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-[#0F172A]">模型配置（零密钥 · 仅元数据）</h2>
-          {profiles.length === 0 ? (
-            <div className="text-xs text-[#64748B]">尚未保存模型配置；密钥由 OS 凭据库按 profileId + origin 保管。</div>
-          ) : (
-            <ul className="divide-y divide-[#E2E8F0] text-xs">
-              {profiles.map((p, idx) => (
-                <li key={String(p.id ?? idx)} className="py-2 flex justify-between gap-2">
-                  <span className="font-medium text-[#0F172A]">{String(p.name ?? p.id ?? '未命名')}</span>
-                  <span className="font-mono-code text-[#64748B]">{String(p.transport ?? 'openai')} · {String(p.model ?? '')}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="card-raised p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-[#0F172A]">受控 MCP 客户端注册表（仅回环 / stdio）</h2>
-          {mcpClients.length === 0 ? (
-            <div className="text-xs text-[#64748B]">暂无已审批外部 MCP 客户端。</div>
-          ) : (
-            <ul className="divide-y divide-[#E2E8F0] text-xs">
-              {mcpClients.map((c, idx) => (
-                <li key={String(c.id ?? idx)} className="py-2 flex justify-between gap-2">
-                  <span className="font-medium text-[#0F172A]">{String(c.name ?? c.id)}</span>
-                  <span className="font-mono-code text-[#64748B] truncate max-w-[200px]">{String(c.endpoint ?? '')}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="card-raised p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-[#0F172A]">内置与用户 Markdown 技能（只读不执行脚本）</h2>
-          <ul className="divide-y divide-[#E2E8F0] text-xs max-h-56 overflow-y-auto">
-            {skills.map((s, idx) => (
-              <li key={String(s.name ?? idx)} className="py-1.5">
-                <div className="font-medium text-[#0F172A]">{String(s.name ?? 'skill')}</div>
-                <div className="text-[#64748B]">{String(s.description ?? '')}</div>
-              </li>
-            ))}
-            {skills.length === 0 && <li className="py-3 text-[#64748B]">暂无技能数据。</li>}
-          </ul>
-        </section>
-
-        <section className="card-raised p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-[#0F172A]">工作流检查点模板（{workflows.length}）与课题记忆（{memories.length}）</h2>
-          <ul className="divide-y divide-[#E2E8F0] text-xs max-h-56 overflow-y-auto">
-            {workflows.map((w, idx) => (
-              <li key={String(w.id ?? idx)} className="py-1.5 flex justify-between">
-                <span className="text-[#0F172A]">{String(w.title ?? w.name ?? w.id)}</span>
-                <span className="font-mono-code text-[#64748B]">{String(w.kind ?? 'workflow')}</span>
-              </li>
-            ))}
-            {workflows.length === 0 && <li className="py-3 text-[#64748B]">暂无工作流模板。</li>}
-          </ul>
-        </section>
+      <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-2">
+        {[
+          { id: 'models' as const, label: '模型与 DPAPI 密钥' },
+          { id: 'jobs' as const, label: `计算任务 (${jobs.length})` },
+          { id: 'storage' as const, label: '存储与更新' },
+          { id: 'ecosystem' as const, label: '技能、记忆与 MCP' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              tab === t.id ? 'bg-[#0D9488] text-white' : 'bg-[#F1F5F9] text-[#334155]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
+
+      {tab === 'models' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="card-raised p-4 space-y-3">
+              <h2 className="text-sm font-semibold text-[#0F172A]">已保存模型配置（零密钥 · SQLite/settings.json）</h2>
+              {profiles.length === 0 ? (
+                <div className="text-xs text-[#64748B]">尚未保存模型配置；请在右侧新增。</div>
+              ) : (
+                <ul className="divide-y divide-[#E2E8F0] text-xs">
+                  {profiles.map((p) => {
+                    const active = selectedProfile?.id === p.id;
+                    const hasKey = keyMap[p.id];
+                    return (
+                      <li
+                        key={p.id}
+                        className={`py-2 px-2 rounded flex items-center justify-between gap-2 cursor-pointer ${
+                          active ? 'bg-[#F0FDFA] border border-[#0D9488]/40' : ''
+                        }`}
+                        onClick={() => setSelectedProfileId(p.id)}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-[#0F172A] truncate">{p.label || p.id}</div>
+                          <div className="font-mono-code text-[11px] text-[#64748B] truncate">
+                            {p.transport} · {p.model}
+                            {p.transport !== 'local-cli' && (
+                              <span className={hasKey ? ' text-[#059669]' : ' text-[#D97706]'}>
+                                {' · '}
+                                {hasKey ? '已存密钥' : '未存密钥'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary text-[11px] py-0.5 px-2 text-[#DC2626] shrink-0"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void deleteProfile(p.id);
+                          }}
+                        >
+                          删除
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section className="card-raised p-4 space-y-2.5">
+              <h2 className="text-sm font-semibold text-[#0F172A]">新增模型配置</h2>
+              <input
+                className="input-field text-xs"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value)}
+                placeholder="名称，例如 DeepSeek Chat"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  className="input-field text-xs"
+                  value={newTransport}
+                  onChange={(e) => setNewTransport(e.target.value as 'byok' | 'openai' | 'local-cli')}
+                >
+                  <option value="byok">BYOK (HTTPS/回环)</option>
+                  <option value="openai">OpenAI 兼容</option>
+                  <option value="local-cli">Local CLI (免密钥)</option>
+                </select>
+                <select
+                  className="input-field text-xs"
+                  value={newKind}
+                  onChange={(e) => setNewKind(e.target.value as 'chat' | 'embedding')}
+                >
+                  <option value="chat">chat</option>
+                  <option value="embedding">embedding</option>
+                </select>
+              </div>
+              {newTransport === 'local-cli' ? (
+                <select
+                  className="input-field text-xs"
+                  value={newCliAgent}
+                  onChange={(e) => setNewCliAgent(e.target.value)}
+                >
+                  <option value="claude">Claude Code (claude)</option>
+                  <option value="codex">Codex CLI (codex)</option>
+                </select>
+              ) : (
+                <>
+                  <input
+                    className="input-field text-xs font-mono-code"
+                    value={newBaseUrl}
+                    onChange={(e) => setNewBaseUrl(e.target.value)}
+                    placeholder="https://api.deepseek.com/v1"
+                  />
+                  <input
+                    className="input-field text-xs font-mono-code"
+                    value={newModel}
+                    onChange={(e) => setNewModel(e.target.value)}
+                    placeholder="deepseek-chat"
+                  />
+                </>
+              )}
+              <div className="flex justify-end">
+                <button type="button" className="btn-primary text-xs" onClick={saveProfile}>
+                  保存配置
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {selectedProfile && selectedProfile.transport !== 'local-cli' && (
+            <section className="card-raised p-4 space-y-2.5">
+              <div className="text-sm font-semibold text-[#0F172A]">
+                OS DPAPI 密钥库 · {selectedProfile.label || selectedProfile.id}
+              </div>
+              <div className="text-[11px] text-[#64748B] font-mono-code">
+                绑定来源：{selectedProfile.baseUrl}（与 WinUI 3 DPAPI 文件格式 100% 字节兼容）
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="password"
+                  className="input-field text-xs max-w-sm"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="输入 API Key（只写不显）"
+                />
+                <button type="button" className="btn-primary text-xs" onClick={saveKey}>
+                  加密保存
+                </button>
+                <button type="button" className="btn-secondary text-xs text-[#DC2626]" onClick={clearKey}>
+                  清除密钥
+                </button>
+                <button type="button" className="btn-secondary text-xs" onClick={fetchRemoteModels}>
+                  拉取 /models
+                </button>
+              </div>
+              {remoteModels.length > 0 && (
+                <div className="text-[11px] font-mono-code text-[#334155] bg-[#F8FAFC] p-2 rounded border border-[#E2E8F0] max-h-24 overflow-y-auto">
+                  {remoteModels.slice(0, 30).join(', ')}
+                </div>
+              )}
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="card-raised p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#0F172A]">本地 Agent CLI 探测</h2>
+                <button type="button" className="btn-secondary text-xs py-1" onClick={detectCli}>
+                  重新探测
+                </button>
+              </div>
+              {cliStatuses.length === 0 ? (
+                <div className="text-xs text-[#64748B]">点击「重新探测」检查本机已安装的 claude / codex。</div>
+              ) : (
+                <ul className="space-y-2 text-xs">
+                  {cliStatuses.map((c) => (
+                    <li key={c.agent} className="p-2.5 rounded border border-[#E2E8F0] bg-[#F8FAFC]">
+                      <div className="flex justify-between font-medium text-[#0F172A]">
+                        <span>{c.displayName} {c.version ? `(${c.version})` : ''}</span>
+                        <span className={c.ready ? 'text-[#059669]' : 'text-[#D97706]'}>
+                          {c.ready ? '就绪' : c.installed ? '未登录' : '未安装'}
+                        </span>
+                      </div>
+                      <div className="text-[#64748B] mt-0.5">{c.detail}</div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="card-raised p-4 space-y-2.5">
+              <h2 className="text-sm font-semibold text-[#0F172A]">流式网关测试台（SSE）</h2>
+              <textarea
+                className="input-field text-xs min-h-[60px]"
+                value={chatPrompt}
+                onChange={(e) => setChatPrompt(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-primary text-xs"
+                disabled={!selectedProfile || chatBusy}
+                onClick={runStreamTest}
+              >
+                {chatBusy ? '流式响应中…' : '发送流式测试'}
+              </button>
+              {chatOutput && (
+                <pre className="p-2.5 rounded bg-[#0F172A] text-[#E2E8F0] text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
+                  {chatOutput}
+                </pre>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === 'jobs' && (
+        <div className="space-y-4">
+          <section className="card-raised p-4 space-y-3">
+            <h2 className="text-sm font-semibold text-[#0F172A]">Python / R 运行时探测与手动覆盖</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              {(runtimesResp?.runtimes ?? []).map((rt) => (
+                <div key={rt.kind} className="p-2.5 rounded border border-[#E2E8F0] bg-[#F8FAFC]">
+                  <div className="flex justify-between font-medium text-[#0F172A]">
+                    <span>{rt.displayName}</span>
+                    <span className={rt.available ? 'text-[#059669]' : 'text-[#DC2626]'}>
+                      {rt.available ? rt.version : '不可用'}
+                    </span>
+                  </div>
+                  <div className="text-[#64748B] font-mono-code truncate mt-0.5">
+                    {rt.available ? rt.executablePath : rt.hint}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <input
+                className="input-field text-xs font-mono-code"
+                value={manualPy}
+                onChange={(e) => setManualPy(e.target.value)}
+                placeholder="手动指定 python.exe 路径（可选）"
+              />
+              <input
+                className="input-field text-xs font-mono-code"
+                value={manualR}
+                onChange={(e) => setManualR(e.target.value)}
+                placeholder="手动指定 Rscript.exe 路径（可选）"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button type="button" className="btn-secondary text-xs" onClick={saveRuntimes}>
+                保存并重测
+              </button>
+            </div>
+          </section>
+
+          <section className="card-raised p-4 space-y-3">
+            <h2 className="text-sm font-semibold text-[#0F172A]">启动课题计算任务（路径受限于课题目录内）</h2>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+              <select
+                className="input-field text-xs"
+                value={jobKind}
+                onChange={(e) => setJobKind(e.target.value as 'python' | 'r' | 'shell')}
+              >
+                <option value="python">python</option>
+                <option value="r">r</option>
+                <option value="shell">shell</option>
+              </select>
+              <input
+                className="input-field text-xs md:col-span-2"
+                value={jobTitle}
+                onChange={(e) => setJobTitle(e.target.value)}
+                placeholder="任务标题"
+              />
+              <input
+                className="input-field text-xs"
+                value={jobTimeout}
+                onChange={(e) => setJobTimeout(e.target.value)}
+                placeholder="超时秒数"
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <input
+                className="input-field text-xs font-mono-code"
+                value={jobScript}
+                onChange={(e) => setJobScript(e.target.value)}
+                placeholder="项目内相对脚本路径，如 scripts/analysis.py"
+              />
+              <input
+                className="input-field text-xs font-mono-code"
+                value={jobArgs}
+                onChange={(e) => setJobArgs(e.target.value)}
+                placeholder="参数（空格分隔）"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className="btn-primary text-xs"
+                disabled={!project || !jobTitle.trim()}
+                onClick={startJob}
+              >
+                运行任务
+              </button>
+            </div>
+          </section>
+
+          <section className="card-raised p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">任务账本</h2>
+            {jobs.length === 0 ? (
+              <div className="text-xs text-[#64748B]">暂无计算任务记录。</div>
+            ) : (
+              <ul className="divide-y divide-[#E2E8F0] text-xs">
+                {jobs.map((j) => (
+                  <li key={j.id} className="py-2 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      className="text-left min-w-0 flex-1 cursor-pointer"
+                      onClick={() => setSelectedJob(j)}
+                    >
+                      <div className="font-medium text-[#0F172A] truncate">
+                        {j.title} <span className="font-mono-code text-[#64748B]">({j.kind})</span>
+                      </div>
+                      <div className="text-[#64748B] font-mono-code truncate">
+                        {j.status} · {j.scriptPath} {j.message ? `· ${j.message}` : ''}
+                      </div>
+                    </button>
+                    {(j.status === 'running' || j.status === 'queued') && (
+                      <button
+                        type="button"
+                        className="btn-secondary text-[11px] py-0.5 px-2 text-[#DC2626]"
+                        onClick={() => cancelJob(j.id)}
+                      >
+                        取消
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {selectedJob && (
+              <div className="mt-3 p-3 rounded bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono-code space-y-2">
+                <div>{selectedJob.title} · {selectedJob.status} · exit={String(selectedJob.exitCode ?? '-')}</div>
+                <pre className="whitespace-pre-wrap max-h-48 overflow-y-auto">{selectedJob.logTail || '（无日志输出）'}</pre>
+                {(selectedJob.artifacts ?? []).length > 0 && (
+                  <div className="text-[#94A3B8]">
+                    产物：{(selectedJob.artifacts ?? []).map((a) => `${a.name} (${a.bytes} B)`).join(', ')}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'storage' && (
+        <div className="space-y-4">
+          <section className="card-raised p-4 space-y-3 text-xs">
+            <h2 className="text-sm font-semibold text-[#0F172A]">数据目录偏好（native-data-dir.txt）</h2>
+            <div className="space-y-1 font-mono-code text-[#334155] bg-[#F8FAFC] p-3 rounded border border-[#E2E8F0]">
+              <div>dataDir: {dataDirInfo?.dataDir ?? '—'}</div>
+              <div>dbPath: {dataDirInfo?.dbPath ?? '—'}</div>
+              <div>savedPreference: {dataDirInfo?.savedPreference ?? '（默认）'}</div>
+              <div>preferenceFile: {dataDirInfo?.preferenceFile ?? '—'}</div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="input-field text-xs font-mono-code flex-1 min-w-[240px]"
+                value={customDataDir}
+                onChange={(e) => setCustomDataDir(e.target.value)}
+                placeholder="输入可写的数据目录路径"
+              />
+              <button type="button" className="btn-primary text-xs" onClick={saveDataDir}>
+                校验并保存
+              </button>
+              <button type="button" className="btn-secondary text-xs" onClick={resetDataDir}>
+                恢复默认目录
+              </button>
+            </div>
+          </section>
+
+          <section className="card-raised p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#0F172A]">更新校验与下载（HTTPS + SHA-256）</h2>
+              <button type="button" className="btn-secondary text-xs" onClick={checkUpdates}>
+                检查更新
+              </button>
+            </div>
+            <pre className="p-2.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono-code text-[11px] overflow-x-auto max-h-48 whitespace-pre-wrap">
+              {JSON.stringify({ settings: updateSettings, lastCheck: updateResult }, null, 2)}
+            </pre>
+          </section>
+        </div>
+      )}
+
+      {tab === 'ecosystem' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <section className="card-raised p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">受控 MCP 客户端注册表（仅回环 / stdio）</h2>
+            {mcpClients.length === 0 ? (
+              <div className="text-xs text-[#64748B]">暂无已审批外部 MCP 客户端。</div>
+            ) : (
+              <ul className="divide-y divide-[#E2E8F0] text-xs">
+                {mcpClients.map((c, idx) => (
+                  <li key={String(c.id ?? idx)} className="py-2 flex justify-between gap-2">
+                    <span className="font-medium text-[#0F172A]">{String(c.name ?? c.id)}</span>
+                    <span className="font-mono-code text-[#64748B] truncate max-w-[200px]">
+                      {String(c.endpoint ?? '')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card-raised p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">内置与用户 Markdown 技能（只读不执行脚本）</h2>
+            <ul className="divide-y divide-[#E2E8F0] text-xs max-h-56 overflow-y-auto">
+              {skills.map((s, idx) => (
+                <li key={String(s.name ?? idx)} className="py-1.5">
+                  <div className="font-medium text-[#0F172A]">{String(s.name ?? 'skill')}</div>
+                  <div className="text-[#64748B]">{String(s.description ?? '')}</div>
+                </li>
+              ))}
+              {skills.length === 0 && <li className="py-3 text-[#64748B]">暂无技能数据。</li>}
+            </ul>
+          </section>
+
+          <section className="card-raised p-4 space-y-2 lg:col-span-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">
+              工作流检查点模板（{workflows.length}）与课题记忆（{memories.length}）
+            </h2>
+            <ul className="divide-y divide-[#E2E8F0] text-xs max-h-56 overflow-y-auto">
+              {workflows.map((w, idx) => (
+                <li key={String(w.id ?? idx)} className="py-1.5 flex justify-between">
+                  <span className="text-[#0F172A]">{String(w.title ?? w.name ?? w.id)}</span>
+                  <span className="font-mono-code text-[#64748B]">{String(w.kind ?? 'workflow')}</span>
+                </li>
+              ))}
+              {workflows.length === 0 && <li className="py-3 text-[#64748B]">暂无工作流模板。</li>}
+            </ul>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
