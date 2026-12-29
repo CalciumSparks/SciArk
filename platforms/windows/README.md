@@ -1,10 +1,10 @@
-> **DEPRECATED — 正在分阶段移除 C# / .NET 9 客户端**
+> **DEPRECATED — 正在分阶段移除 C# / .NET 9 客户端（阶段 2 已完成，`SciArk.WinUI/` 已删除）**
 >
-> 自去 C# 重构 **阶段 1** 起，Windows 主线桌面端与 CI/CD Release 已切换为 [`platforms/desktop/`](../desktop/)（Tauri 2 + React + `sciark-campus-core` + `sciark-desktop-runtime`）：
+> 自去 C# 重构 **阶段 1 & 2** 起，Windows 唯一桌面端与 CI/CD Release 已为 [`platforms/desktop/`](../desktop/)（Tauri 2 + React + `sciark-campus-core` + `sciark-desktop-runtime`）：
 >
-> - **阶段 1（已完成）**：将 `SciArk.NativeCore` Tier-1 服务（DPAPI 密钥库、ModelGateway/SSE、Local CLI、ComputeJobs、DataDir 偏好、UpdateDownloader）迁入纯 Rust crate `sciark-desktop-runtime`（字节兼容 WinUI 3 DPAPI 文件）；默认 CI/CD 与 `scripts/package-native.ps1` 已脱离 C#/.NET 9，`legacy-winui` 仅在手动 `run_legacy_winui=true` 或 `-LegacyWinUI` 时执行；移除遗留脚本 `artifacts/capture-m6.ps1`。
-> - **阶段 2（待执行）**：迁入局域网协作 Host/Guest（`LanHostService` / `LanDiscovery` / `LanSecretStore`）与 PDF 阅读/标注 UI 至 Tauri 2，随后删除 `SciArk.WinUI/`。
-> - **阶段 3（待执行）**：将 `SciArk.NativeCore.Probe` 有效契约校验迁移至 Rust 集成测试，删除 `SciArk.NativeCore/`、`SciArk.NativeCore.Probe/` 与整个 `platforms/windows/`。
+> - **阶段 1（已完成）**：将 `SciArk.NativeCore` Tier-1 服务（DPAPI 密钥库、ModelGateway/SSE、Local CLI、ComputeJobs、DataDir 偏好、UpdateDownloader）迁入纯 Rust crate `sciark-desktop-runtime`；默认 CI/CD 与 `scripts/package-native.ps1` 已脱离 C#/.NET 9。
+> - **阶段 2（已完成）**：迁入局域网协作 Host/Guest（`lan.rs`）、PDF 阅读/标注导出、RIS 导入、LaTeX 编译预览、模板版本与本地 Git（GV-1）至 Tauri 2；**物理删除 `platforms/windows/SciArk.WinUI/`、`build.ps1`、`copy-core.ps1`**，并将 CI 中的手动任务收敛为无头 `legacy-probe`。
+> - **阶段 3（待执行）**：将 `SciArk.NativeCore.Probe` 有效契约校验迁移至 Rust 集成测试，最终删除 `SciArk.NativeCore/`、`SciArk.NativeCore.Probe/` 与整个 `platforms/windows/`。
 
 ---
 

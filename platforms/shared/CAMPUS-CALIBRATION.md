@@ -2,7 +2,7 @@
 
 本文记录 `platforms/shared/campus-page.js`（`sciark-campus-page@1`）的 31 个适配器、
 `platforms/shared/campus-fixtures/*.html` 夹具与 `scripts/campus-fixtures.mjs` 的检查方式。
-桥接脚本是唯一来源，**Windows** 通过 `SciArk.WinUI.csproj` 的 `EmbeddedResource` 内嵌，
+桥接脚本是唯一来源，**Windows (Tauri 2)** 通过 `sciark-campus-core` 的 `include_str!` 编译期内嵌，
 **Android** 使用 `platforms/android/app/src/main/assets/campus-page.js`；两份副本必须逐字节一致
 （CI 的 `diff -q` 与检查脚本都会校验）。
 

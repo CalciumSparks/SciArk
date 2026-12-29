@@ -1,24 +1,19 @@
 ﻿<#
-  SciArk 原生打包入口（Windows Tauri 2 + Android KMP；legacy WinUI 3 为可选过渡开关）。
+  SciArk 原生打包入口（Windows Tauri 2 + Android KMP；WinUI 3 已于去 C# 阶段 2 移除）。
 
-  版本唯一来源是 core/Cargo.toml 的 [workspace.package]；脚本先核对 5 处主线版本
-  （core、Android、desktop Cargo/package.json/tauri.conf.json），若存在旧 WinUI 项目则一并核对。
+  版本唯一来源是 core/Cargo.toml 的 [workspace.package]；脚本核对 5 处主线版本
+  （core、Android、desktop Cargo.toml / package.json / tauri.conf.json）。
 
   用法：
     pwsh -File scripts/package-native.ps1 -Platform all
     pwsh -File scripts/package-native.ps1 -Platform windows -Sign
     pwsh -File scripts/package-native.ps1 -Platform windows -DesktopExePath <path-to-exe>
-    pwsh -File scripts/package-native.ps1 -Platform windows -LegacyWinUI -Sign
     pwsh -File scripts/package-native.ps1 -Platform android
 
   产物：
-    release/SciArk-<version>-win-x64.zip            （默认：Tauri 2 主线）
-    release/SciArk-<version>-winui-legacy-x64.zip   （仅传 -LegacyWinUI 时生成）
-    release/SciArk-<version>-android.apk
-    release/stage/                                  中间目录，可随时删除
-
-  Windows 签名是可选钩子：设置 SCIARK_SIGNTOOL（signtool.exe 路径）与 SCIARK_SIGN_PFX
-  （PFX 路径），再传 -Sign 才会签名；否则包保持未签名。
+    release/SciArk-<version>-win-x64.zip    （Tauri 2 主线）
+    release/SciArk-<version>-android.apk    （Android KMP）
+    release/stage/                          中间目录，可随时删除
 #>
 [CmdletBinding()]
 param(
@@ -30,9 +25,6 @@ param(
 
   # 可选：指定已交叉编译好的 sciark-desktop.exe（例如 WSL cargo-xwin 产物）。
   [string]$DesktopExePath = '',
-
-  # 显式构建/打包已弃用的 C# WinUI 3 过渡线（输出 winui-legacy-x64.zip）。
-  [switch]$LegacyWinUI,
 
   # 请求 Windows 代码签名；缺少环境变量时保持未签名并打印原因。
   [switch]$Sign
@@ -48,8 +40,6 @@ $desktopDir = Join-Path $root 'platforms\desktop'
 $desktopCargoToml = Join-Path $desktopDir 'Cargo.toml'
 $desktopPkgJson = Join-Path $desktopDir 'package.json'
 $desktopTauriConf = Join-Path $desktopDir 'src-tauri\tauri.conf.json'
-$winuiProject = Join-Path $root 'platforms\windows\SciArk.WinUI\SciArk.WinUI.csproj'
-$winuiCoreDll = Join-Path $root 'platforms\windows\SciArk.WinUI\sciark_core.dll'
 $androidDir = Join-Path $root 'platforms\android'
 
 function Write-Step([string]$Message) {
@@ -108,17 +98,9 @@ function Assert-VersionsMatch([string]$Version) {
     [pscustomobject]@{ Name = 'platforms/desktop/src-tauri/tauri.conf.json version'; Value = (Get-JsonVersion $desktopTauriConf) }
   )
 
-  if (Test-Path -LiteralPath $winuiProject) {
-    $sources += [pscustomobject]@{
-      Name = 'platforms/windows/SciArk.WinUI/SciArk.WinUI.csproj <Version>'
-      Value = (Get-RegexVersion $winuiProject '<Version>\s*([^<]+?)\s*</Version>')
-    }
-  }
-
   $bad = @($sources | Where-Object { $_.Value -ne $Version })
   if ($bad.Count -eq 0) {
-    $label = if (Test-Path -LiteralPath $winuiProject) { 'core、Android、Desktop、legacy WinUI' } else { 'core、Android、Desktop' }
-    Write-Host "版本一致：$Version（$label）" -ForegroundColor Green
+    Write-Host "版本一致：$Version（core、Android、Desktop）" -ForegroundColor Green
     return
   }
 
@@ -224,73 +206,6 @@ function Invoke-DesktopWindowsPackage([string]$Version) {
   return (Get-ArtifactSummary $zip)
 }
 
-function Invoke-LegacyWinUIPackage([string]$Version) {
-  if (-not (Test-Path -LiteralPath $winuiProject)) {
-    throw "未找到已弃用的 WinUI 3 项目（$winuiProject）；可能已在后续阶段移除。"
-  }
-
-  Write-Step "Windows x64 (Legacy WinUI 3) - SciArk $Version"
-  $stage = Join-Path $stageRoot 'winui-legacy-x64'
-  $zip = Join-Path $releaseDir "SciArk-$Version-winui-legacy-x64.zip"
-
-  $running = Get-Process -Name 'SciArk.WinUI' -ErrorAction SilentlyContinue
-  if ($running) {
-    Write-Host "停止运行中的 SciArk.WinUI（$($running.Count) 个进程）以释放发布目录。"
-    foreach ($proc in $running) {
-      try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch {}
-    }
-    Start-Sleep -Milliseconds 800
-  }
-
-  if (-not $SkipBuild) {
-    New-CleanDirectory $stage
-    & dotnet publish $winuiProject -c Release -r win-x64 --self-contained true -p:Platform=x64 -o $stage
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（exit $LASTEXITCODE）。" }
-  }
-  else {
-    $exe = Join-Path $stage 'SciArk.WinUI.exe'
-    if (-not (Test-Path -LiteralPath $exe)) {
-      throw "-SkipBuild 需要已存在的发布目录：$stage\SciArk.WinUI.exe"
-    }
-  }
-
-  $exe = Join-Path $stage 'SciArk.WinUI.exe'
-  if (-not (Test-Path -LiteralPath $exe)) { throw "发布目录缺少 SciArk.WinUI.exe：$stage" }
-
-  $coreDll = Join-Path $stage 'sciark_core.dll'
-  if (-not (Test-Path -LiteralPath $coreDll) -and (Test-Path -LiteralPath $winuiCoreDll)) {
-    Copy-Item -LiteralPath $winuiCoreDll -Destination $coreDll -Force
-  }
-  if (-not (Test-Path -LiteralPath $coreDll)) {
-    throw "发布目录缺少 sciark_core.dll，且项目目录也没有：$winuiCoreDll"
-  }
-
-  $stagePri = Join-Path $stage 'SciArk.WinUI.pri'
-  if (-not (Test-Path -LiteralPath $stagePri)) {
-    $priCandidates = @(
-      (Join-Path $root 'platforms\windows\SciArk.WinUI\bin\x64\Release\net9.0-windows10.0.19041.0\win-x64\SciArk.WinUI.pri'),
-      (Join-Path $root 'platforms\windows\SciArk.WinUI\bin\x64\Debug\net9.0-windows10.0.19041.0\win-x64\SciArk.WinUI.pri')
-    )
-    $priSource = $priCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $priSource) { throw '发布目录缺少 SciArk.WinUI.pri。' }
-    Copy-Item -LiteralPath $priSource -Destination $stagePri -Force
-  }
-
-  $signed = Invoke-WindowsSigning -Files @($exe, $coreDll) -Requested:$Sign
-
-  if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-  Add-Type -AssemblyName System.IO.Compression.FileSystem
-  [System.IO.Compression.ZipFile]::CreateFromDirectory(
-    $stage,
-    $zip,
-    [System.IO.Compression.CompressionLevel]::Optimal,
-    $false
-  )
-  Write-Host "生成 $zip" -ForegroundColor Green
-  Write-Host ("签名状态：{0}" -f $(if ($signed) { '已签名' } else { '未签名' }))
-  return (Get-ArtifactSummary $zip)
-}
-
 function Invoke-AndroidPackage([string]$Version) {
   Write-Step "Android - SciArk $Version"
   $apkOut = Join-Path $releaseDir "SciArk-$Version-android.apk"
@@ -364,14 +279,10 @@ if (-not $SkipBuild) {
 
 $results = @()
 switch ($Platform) {
-  'windows' {
-    if ($LegacyWinUI) { $results += Invoke-LegacyWinUIPackage $version }
-    else { $results += Invoke-DesktopWindowsPackage $version }
-  }
+  'windows' { $results += Invoke-DesktopWindowsPackage $version }
   'android' { $results += Invoke-AndroidPackage $version }
   'all' {
-    if ($LegacyWinUI) { $results += Invoke-LegacyWinUIPackage $version }
-    else { $results += Invoke-DesktopWindowsPackage $version }
+    $results += Invoke-DesktopWindowsPackage $version
     $results += Invoke-AndroidPackage $version
   }
 }

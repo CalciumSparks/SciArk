@@ -35,17 +35,6 @@ if ($coreVer -ne $andVer -or $coreVer -ne $deskCargoVer -or $coreVer -ne $deskPk
     throw "Version mismatch: core=$coreVer android=$andVer desktopCargo=$deskCargoVer desktopPkg=$deskPkgVer desktopTauri=$deskTauriVer"
 }
 
-$winuiPath = 'platforms\windows\SciArk.WinUI\SciArk.WinUI.csproj'
-if (Test-Path -LiteralPath $winuiPath) {
-    $csproj = Get-Content $winuiPath -Raw
-    $winMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
-    if (-not $winMatch.Success) { throw 'Cannot parse <Version> from SciArk.WinUI.csproj' }
-    $winVer = $winMatch.Groups[1].Value
-    if ($coreVer -ne $winVer) {
-        throw "Version mismatch with deprecated WinUI 3: core=$coreVer windows=$winVer"
-    }
-}
-
 if (-not (Test-Path 'release\notes.md')) {
     throw 'release/notes.md is missing'
 }

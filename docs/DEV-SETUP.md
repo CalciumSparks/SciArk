@@ -142,7 +142,7 @@ cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
 
 ### 7.1 Tauri 2 桌面端（`platforms/desktop/`）
 
-- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core` + 桌面运行时 crate `sciark-desktop-runtime`（已承接 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、数据目录偏好与校验更新下载，取代旧 `SciArk.NativeCore` 的 Tier-1 能力）。
+- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core` + 桌面运行时 crate `sciark-desktop-runtime`（已承接 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、局域网协作 Host/Guest/UDP 发现/HMAC-SHA256、数据目录偏好与校验更新下载；`SciArk.WinUI/` 已在去 C# 阶段 2 移除）。
 - 隔离校园浏览器：采用 **Zero-IPC Pull** 模型——`campus-browser` 窗口不在任何 `capabilities/*.json` 中（零 Tauri IPC），使用三级回退独立 WebView2 `data_directory`，禁用密码自动保存与表单自动填充，顶层跳转与 `window.open` / `target="_blank"` 均由 `CampusOriginAllowlist` 在 Rust 侧 Fail-Closed 拦截；仅由宿主经 `ICoreWebView2::ExecuteScript` 按需单向拉取编译期内嵌的 `platforms/shared/campus-page.js`。
 - 前端构建与 PoC 夹具服务（Windows）：
 
