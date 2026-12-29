@@ -83,6 +83,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
+
     // Compose BOM keeps all Compose artifacts on one tested version set.
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

@@ -190,11 +190,11 @@ fun MaterialImportSection(
         }
         if (archive.materialImportError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = archive.materialImportError, title = "导入学习材料未完成")
+            ErrorNotice(message = archive.materialImportError.orEmpty(), title = "导入学习材料未完成")
         }
         if (archive.materialsNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(archive.materialsNotice, PineSoft, PineDeep)
+            TintedNote(archive.materialsNotice.orEmpty(), PineSoft, PineDeep)
         }
         if (archive.importingMaterial) {
             Spacer(Modifier.height(8.dp))
@@ -300,7 +300,7 @@ fun MaterialLibrarySection(
         if (archive.materialsError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = archive.materialsError,
+                message = archive.materialsError.orEmpty(),
                 title = "材料列表不可用",
                 onRetry = callbacks.onReloadMaterials,
             )
@@ -520,7 +520,7 @@ fun MaterialPreviewDialog(preview: MaterialPreviewState, onClose: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 when {
                     preview.loading -> Text("正在读取材料文本…", style = MaterialTheme.typography.bodySmall, color = Muted)
-                    preview.error != null -> ErrorNotice(message = preview.error, title = "无法读取材料文本")
+                    preview.error != null -> ErrorNotice(message = preview.error.orEmpty(), title = "无法读取材料文本")
                     preview.text.isBlank() -> TintedNote(
                         "内核没有返回可显示的文本（可能材料仍在处理、需人工整理或解析失败）。",
                         GoldSoft,
@@ -567,7 +567,7 @@ fun MaterialDiffDialog(state: MaterialDiffUiState, callbacks: ReadingArchiveCall
                     Text("正在计算材料差异…", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
                 if (state.error != null) {
-                    ErrorNotice(message = state.error, title = "材料差异不可用")
+                    ErrorNotice(message = state.error.orEmpty(), title = "材料差异不可用")
                 }
                 if (state.snapshots.isEmpty() && !state.loading && state.error == null) {
                     TintedNote(
@@ -776,11 +776,11 @@ fun NotesSection(
         }
         if (archive.notesError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = archive.notesError, title = "笔记不可用", onRetry = callbacks.onReloadNotes)
+            ErrorNotice(message = archive.notesError.orEmpty(), title = "笔记不可用", onRetry = callbacks.onReloadNotes)
         }
         if (archive.notesNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(archive.notesNotice, PineSoft, PineDeep)
+            TintedNote(archive.notesNotice.orEmpty(), PineSoft, PineDeep)
         }
         if (!archive.notesLoading && archive.notesLoaded && archive.notes.isEmpty() && archive.notesError == null) {
             Spacer(Modifier.height(8.dp))
@@ -1056,7 +1056,7 @@ private fun NoteEditorDialog(
                     Spacer(Modifier.height(4.dp))
                     if (editor.sourcePath != null) {
                         Text(
-                            "已选择：${editor.fileName ?: editor.sourcePath.substringAfterLast('/')}",
+                            "已选择：${editor.fileName ?: editor.sourcePath.orEmpty().substringAfterLast('/')}",
                             style = MaterialTheme.typography.bodySmall,
                             color = PineDeep,
                         )
@@ -1086,7 +1086,7 @@ private fun NoteEditorDialog(
                 }
                 if (editor.error != null) {
                     Spacer(Modifier.height(8.dp))
-                    ErrorNotice(message = editor.error, title = "资料未保存")
+                    ErrorNotice(message = editor.error.orEmpty(), title = "资料未保存")
                 }
             }
         },
@@ -1155,7 +1155,7 @@ private fun NoteLinkDialog(
                 }
                 if (editor.error != null) {
                     Spacer(Modifier.height(8.dp))
-                    ErrorNotice(message = editor.error, title = "关联未保存")
+                    ErrorNotice(message = editor.error.orEmpty(), title = "关联未保存")
                 }
             }
         },
@@ -1205,11 +1205,11 @@ fun GlossarySection(
         }
         if (archive.glossaryError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = archive.glossaryError, title = "术语表不可用", onRetry = callbacks.onReloadGlossary)
+            ErrorNotice(message = archive.glossaryError.orEmpty(), title = "术语表不可用", onRetry = callbacks.onReloadGlossary)
         }
         if (archive.glossaryNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(archive.glossaryNotice, PineSoft, PineDeep)
+            TintedNote(archive.glossaryNotice.orEmpty(), PineSoft, PineDeep)
         }
         if (!archive.glossaryLoading && archive.glossaryLoaded && archive.terms.isEmpty() && archive.glossaryError == null) {
             Spacer(Modifier.height(8.dp))
@@ -1312,7 +1312,7 @@ private fun GlossaryEditorDialog(
                 )
                 if (editor.error != null) {
                     Spacer(Modifier.height(8.dp))
-                    ErrorNotice(message = editor.error, title = "术语未保存")
+                    ErrorNotice(message = editor.error.orEmpty(), title = "术语未保存")
                 }
             }
         },
@@ -1349,7 +1349,7 @@ fun ExplainHistorySection(
         }
         if (archive.explainHistoryError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = archive.explainHistoryError, title = "精讲历史不可用", onRetry = callbacks.onReloadExplainHistory)
+            ErrorNotice(message = archive.explainHistoryError.orEmpty(), title = "精讲历史不可用", onRetry = callbacks.onReloadExplainHistory)
         }
         if (!archive.explainHistoryLoading && archive.explainHistoryLoaded && archive.explainHistory.isEmpty() && archive.explainHistoryError == null) {
             Spacer(Modifier.height(8.dp))
@@ -1549,11 +1549,12 @@ fun EvidenceDiffDialog(
                     Text(diff.cardQuote.take(600), style = MaterialTheme.typography.bodyMedium, color = Ink)
                     Spacer(Modifier.height(8.dp))
                 }
+                val diffError = diff.error
+                val exp = diff.explanation
                 when {
                     diff.loading -> Text("正在比对当前原文段落…", style = MaterialTheme.typography.bodySmall, color = Muted)
-                    diff.error != null -> ErrorNotice(message = diff.error, title = "差异说明不可用")
-                    diff.explanation != null -> {
-                        val exp = diff.explanation
+                    diffError != null -> ErrorNotice(message = diffError, title = "差异说明不可用")
+                    exp != null -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill(
                                 text = ArchiveLabels.evidenceStatusLabel(exp.status),
@@ -1583,10 +1584,11 @@ fun EvidenceDiffDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = InkFaint,
                         )
-                        if (!exp.currentSnippet.isNullOrBlank()) {
+                        val snippet = exp.currentSnippet
+                        if (!snippet.isNullOrBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text("当前原文片段", style = MaterialTheme.typography.labelMedium, color = Muted)
-                            Text(exp.currentSnippet, style = MaterialTheme.typography.bodySmall, color = InkSoft)
+                            Text(snippet, style = MaterialTheme.typography.bodySmall, color = InkSoft)
                         }
                     }
                     else -> Text("内核未返回差异说明。", style = MaterialTheme.typography.bodySmall, color = Muted)

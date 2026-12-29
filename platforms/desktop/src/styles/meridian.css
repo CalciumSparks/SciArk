@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+:root {
+  --canvas: #F8FAFC;
+  --surface: #F1F5F9;
+  --raised: #FFFFFF;
+  --sunk: #E2E8F0;
+  --ink: #0F172A;
+  --ink-soft: #334155;
+  --muted: #64748B;
+  --line: #E2E8F0;
+  --line-strong: #CBD5E1;
+  --primary: #0D9488;
+  --primary-deep: #0F766E;
+  --primary-soft: #CCFBF1;
+  --iris: #6366F1;
+  --iris-soft: #E0E7FF;
+  --beacon: #D97706;
+  --beacon-soft: #FEF3C7;
+  --moss: #059669;
+  --moss-soft: #D1FAE5;
+  --ember: #DC2626;
+  --ember-soft: #FEE2E2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Microsoft YaHei UI", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.font-mono-code {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, monospace;
+}
+
+.card-raised {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 120ms ease;
+  cursor: pointer;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-deep);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: var(--raised);
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0.42rem 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.input-field {
+  width: 100%;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.875rem;
+  color: var(--ink);
+  outline: none;
+}
+
+.input-field:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.16);
+}

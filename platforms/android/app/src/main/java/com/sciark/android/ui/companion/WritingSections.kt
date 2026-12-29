@@ -166,14 +166,14 @@ fun WritingDiagnosticsSection(
         if (writing.diagnosticsError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = writing.diagnosticsError,
+                message = writing.diagnosticsError.orEmpty(),
                 title = "写作诊断不可用",
                 onRetry = callbacks.onRefreshDiagnostics,
             )
         }
         if (writing.diagnosticsNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(writing.diagnosticsNotice, PineSoft, PineDeep)
+            TintedNote(writing.diagnosticsNotice.orEmpty(), PineSoft, PineDeep)
         }
         val diagnostics = writing.diagnostics
         if (diagnostics != null) {
@@ -273,7 +273,7 @@ fun SuggestionDiffDialog(
                 }
                 if (diff.error != null) {
                     ErrorNotice(
-                        message = diff.error,
+                        message = diff.error.orEmpty(),
                         title = "差异预览不可用",
                     )
                 }
@@ -332,7 +332,7 @@ fun SuggestionDiffDialog(
                 }
                 if (diff.applyError != null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(diff.applyError, style = MaterialTheme.typography.bodySmall, color = Rust)
+                    Text(diff.applyError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Rust)
                 }
                 if (diff.applying) {
                     Spacer(Modifier.height(8.dp))
@@ -485,14 +485,14 @@ fun LongformAuditSection(
         if (writing.longformError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = writing.longformError,
+                message = writing.longformError.orEmpty(),
                 title = "长文蓝图不可用",
                 onRetry = callbacks.onRefreshLongform,
             )
         }
         if (writing.longformNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(writing.longformNotice, PineSoft, PineDeep)
+            TintedNote(writing.longformNotice.orEmpty(), PineSoft, PineDeep)
         }
         val audit = writing.longform
         if (audit != null) {
@@ -742,7 +742,7 @@ fun DigestEditorDialog(
                 }
                 if (editor.error != null) {
                     Spacer(Modifier.height(6.dp))
-                    Text(editor.error, style = MaterialTheme.typography.bodySmall, color = Rust)
+                    Text(editor.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Rust)
                 }
                 if (editor.saving) {
                     Spacer(Modifier.height(6.dp))
@@ -820,14 +820,14 @@ fun BilingualSection(
         if (writing.bilingualError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = writing.bilingualError,
+                message = writing.bilingualError.orEmpty(),
                 title = "双语对照不可用",
                 onRetry = callbacks.onLoadBilingual,
             )
         }
         if (writing.bilingualNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(writing.bilingualNotice, PineSoft, PineDeep)
+            TintedNote(writing.bilingualNotice.orEmpty(), PineSoft, PineDeep)
         }
         if (locateNotice != null) {
             Spacer(Modifier.height(8.dp))
@@ -1026,7 +1026,7 @@ fun BilingualEditorDialog(
                 )
                 if (editor.error != null) {
                     Spacer(Modifier.height(6.dp))
-                    Text(editor.error, style = MaterialTheme.typography.bodySmall, color = Rust)
+                    Text(editor.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Rust)
                 }
                 if (editor.saving) {
                     Spacer(Modifier.height(6.dp))
@@ -1101,11 +1101,11 @@ fun ReferenceCheckSection(
         }
         if (writing.referenceError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = writing.referenceError, title = "核查线索未完成")
+            ErrorNotice(message = writing.referenceError.orEmpty(), title = "核查线索未完成")
         }
         if (writing.referenceNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(writing.referenceNotice, PineSoft, PineDeep)
+            TintedNote(writing.referenceNotice.orEmpty(), PineSoft, PineDeep)
         }
         val result = writing.reference
         if (result != null) {

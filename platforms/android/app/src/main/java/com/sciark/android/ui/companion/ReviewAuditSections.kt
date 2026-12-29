@@ -197,11 +197,11 @@ fun ReviewReportSection(
         }
         if (audit.reportExportError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.reportExportError, title = "复核报告导出不可用")
+            ErrorNotice(message = audit.reportExportError.orEmpty(), title = "复核报告导出不可用")
         }
         if (audit.reportExportNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(audit.reportExportNotice, MossSoft, Moss)
+            TintedNote(audit.reportExportNotice.orEmpty(), MossSoft, Moss)
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -237,7 +237,7 @@ fun ReviewReportSection(
         }
         if (audit.savedReportsError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.savedReportsError, title = "复核报告历史不可用")
+            ErrorNotice(message = audit.savedReportsError.orEmpty(), title = "复核报告历史不可用")
         }
         if (audit.savedReportsLoaded && audit.savedReports.isEmpty() && audit.savedReportsError == null) {
             Spacer(Modifier.height(8.dp))
@@ -435,7 +435,7 @@ fun ReportViewerDialog(viewer: ReportViewerState?, onClose: () -> Unit) {
                     }
                 }
                 if (viewer.error != null) {
-                    ErrorNotice(message = viewer.error, title = "历史报告不可用")
+                    ErrorNotice(message = viewer.error.orEmpty(), title = "历史报告不可用")
                 }
                 val meta = viewer.meta
                 if (meta != null && !viewer.loading) {
@@ -530,12 +530,13 @@ fun StatcheckSection(audit: ReviewAuditUiState, callbacks: AuditCallbacks) {
                 enabled = !audit.statLoading,
                 modifier = Modifier.width(180.dp),
             )
-            if (audit.statResult != null && audit.statResult.items.isNotEmpty()) {
+            val statResult = audit.statResult
+            if (statResult != null && statResult.items.isNotEmpty()) {
                 TextButton(onClick = {
                     copyToClipboard(
                         context,
                         clipboard,
-                        AuditLabels.statcheckDigest(audit.statResult),
+                        AuditLabels.statcheckDigest(statResult),
                         "已复制重算摘要",
                     )
                 }) { Text("复制重算摘要", color = Primary) }
@@ -543,11 +544,11 @@ fun StatcheckSection(audit: ReviewAuditUiState, callbacks: AuditCallbacks) {
         }
         if (audit.statError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.statError, title = "统计重算不可用")
+            ErrorNotice(message = audit.statError.orEmpty(), title = "统计重算不可用")
         }
         if (audit.statNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(audit.statNotice, PineSoft, PineDeep)
+            TintedNote(audit.statNotice.orEmpty(), PineSoft, PineDeep)
         }
         val result = audit.statResult
         if (result != null) {
@@ -667,7 +668,7 @@ fun IntegritySection(audit: ReviewAuditUiState, callbacks: AuditCallbacks) {
         if (audit.integrityError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = audit.integrityError,
+                message = audit.integrityError.orEmpty(),
                 title = "完整性报告不可用",
                 onRetry = callbacks.onReloadIntegrity,
             )
@@ -838,11 +839,11 @@ fun FigureAuditSection(audit: ReviewAuditUiState, callbacks: AuditCallbacks) {
         }
         if (audit.colorCheckError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.colorCheckError, title = "配色检查不可用")
+            ErrorNotice(message = audit.colorCheckError.orEmpty(), title = "配色检查不可用")
         }
         if (audit.colorNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(audit.colorNotice, PineSoft, PineDeep)
+            TintedNote(audit.colorNotice.orEmpty(), PineSoft, PineDeep)
         }
         audit.colorCheck?.let { check ->
             Spacer(Modifier.height(8.dp))
@@ -879,11 +880,11 @@ fun FigureAuditSection(audit: ReviewAuditUiState, callbacks: AuditCallbacks) {
         }
         if (audit.figuresError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.figuresError, title = "图表溯源不可用")
+            ErrorNotice(message = audit.figuresError.orEmpty(), title = "图表溯源不可用")
         }
         if (audit.figuresNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(audit.figuresNotice, MossSoft, Moss)
+            TintedNote(audit.figuresNotice.orEmpty(), MossSoft, Moss)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -980,7 +981,7 @@ fun FigureAuditSection(audit: ReviewAuditUiState, callbacks: AuditCallbacks) {
         }
         if (audit.figureSaveError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.figureSaveError, title = "保存图表溯源失败")
+            ErrorNotice(message = audit.figureSaveError.orEmpty(), title = "保存图表溯源失败")
         }
         if (audit.figuresLoading && audit.figures.isEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -1306,11 +1307,11 @@ fun PdfPreflightSection(
         }
         if (audit.preflightError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = audit.preflightError, title = "PDF 预检不可用")
+            ErrorNotice(message = audit.preflightError.orEmpty(), title = "PDF 预检不可用")
         }
         if (audit.preflightNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(audit.preflightNotice, PineSoft, PineDeep)
+            TintedNote(audit.preflightNotice.orEmpty(), PineSoft, PineDeep)
         }
         if (result != null) {
             Spacer(Modifier.height(8.dp))

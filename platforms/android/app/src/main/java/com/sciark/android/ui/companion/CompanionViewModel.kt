@@ -180,7 +180,7 @@ class CompanionViewModel(
         val existing = _state.value
         if (boundProjectId == project.id && existing.projectId == project.id && existing.documentLoaded) {
             // Returning from the campus browser overlay keeps the in-memory editor/autosave state.
-            if (existing.project != null && existing.project.id == project.id && !existing.deskSaving) {
+            if (existing.project?.id == project.id && !existing.deskSaving) {
                 updateState { it.copy(project = project) }
             }
             return
@@ -747,7 +747,7 @@ class CompanionViewModel(
                         repository.evidenceUpdate(
                             UpdateEvidenceParams(
                                 projectId = projectId,
-                                id = composer.editingId,
+                                id = composer.editingId.orEmpty(),
                                 note = composer.note.trim(),
                                 tags = tags,
                             ),

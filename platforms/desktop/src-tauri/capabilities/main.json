@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "sciark-main-local-only",
+  "description": "Strict local-only IPC capability restricted exclusively to the trusted main window. The isolated campus-browser window is intentionally excluded and has zero IPC access.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "core:default"
+  ]
+}

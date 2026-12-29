@@ -736,7 +736,7 @@ private fun CitationPanel(
         Spacer(Modifier.height(10.dp))
         when {
             citations.error != null -> ErrorNotice(
-                message = citations.error,
+                message = citations.error.orEmpty(),
                 onRetry = onRetry,
                 title = "课题文献读取失败",
             )
@@ -805,7 +805,7 @@ private fun CitationPanel(
                 if (citations.insertError != null) {
                     Spacer(Modifier.height(8.dp))
                     ErrorNotice(
-                        message = citations.insertError,
+                        message = citations.insertError.orEmpty(),
                         onRetry = onInsert,
                         title = "引用插入失败",
                     )
@@ -1098,7 +1098,7 @@ private fun CitationNodePanel(
             )
 
             citations.nodesError != null -> ErrorNotice(
-                message = citations.nodesError,
+                message = citations.nodesError.orEmpty(),
                 onRetry = callbacks.onRetryStructured,
                 title = "结构化引用读取失败",
             )
@@ -1179,7 +1179,7 @@ private fun CitationNodePanel(
                 if (citations.nodeError != null) {
                     Spacer(Modifier.height(8.dp))
                     ErrorNotice(
-                        message = citations.nodeError,
+                        message = citations.nodeError.orEmpty(),
                         onRetry = callbacks.onInsertStructured,
                         title = "结构化引用失败",
                     )
@@ -1315,7 +1315,7 @@ private fun BibliographyPreviewCard(
             bibliography.loading -> LoadingLine("正在汇总参考文献…")
 
             bibliography.error != null -> ErrorNotice(
-                message = bibliography.error,
+                message = bibliography.error.orEmpty(),
                 onRetry = callbacks.onRetryBibliography,
                 title = "参考文献生成失败",
             )
@@ -1395,7 +1395,7 @@ private fun BibliographyPreviewCard(
                 if (bibliography.insertError != null) {
                     Spacer(Modifier.height(8.dp))
                     ErrorNotice(
-                        message = bibliography.insertError,
+                        message = bibliography.insertError.orEmpty(),
                         onRetry = callbacks.onInsertBibliographyLatex,
                         title = "插入参考文献失败",
                     )
@@ -1435,7 +1435,7 @@ private fun RenumberPreviewCard(
             bibliography.renumberLoading -> LoadingLine("正在计算新的编号…")
 
             bibliography.renumberError != null -> ErrorNotice(
-                message = bibliography.renumberError,
+                message = bibliography.renumberError.orEmpty(),
                 onRetry = callbacks.onRequestRenumber,
                 title = "重新编号失败",
             )

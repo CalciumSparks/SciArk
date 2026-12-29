@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SciArkAndroid"
-include(":app")
+include(":shared", ":app")

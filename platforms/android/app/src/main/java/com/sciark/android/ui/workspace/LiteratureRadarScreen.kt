@@ -430,7 +430,7 @@ private fun SourceRow(source: LiteratureSource, checked: Boolean, onToggle: () -
             )
             if (!source.enabled && !source.reason.isNullOrBlank()) {
                 Text(
-                    text = source.reason,
+                    text = source.reason.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                 )
@@ -1266,7 +1266,7 @@ private fun SourceReportRow(report: SourceReport, displayName: String) {
             )
             if (!report.message.isNullOrBlank()) {
                 Text(
-                    text = report.message,
+                    text = report.message.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                 )

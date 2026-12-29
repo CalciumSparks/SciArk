@@ -12,6 +12,10 @@ platforms/windows/**/obj/
 platforms/android/.gradle/
 platforms/android/**/build/
 platforms/android/local.properties
+platforms/desktop/node_modules/
+platforms/desktop/dist/
+platforms/desktop/src-tauri/target/
+platforms/desktop/src-tauri/gen/
 platforms/linux/**/target/
 .native-smoke/
 platforms/windows/**/sciark_core.dll

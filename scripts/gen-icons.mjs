@@ -114,7 +114,7 @@ ${markShapes}
 }
 `;
 writeFileSync(
-  join(root, 'platforms/android/app/src/main/java/com/sciark/android/ui/theme/SciArkIcons.kt'),
+  join(root, 'platforms/android/shared/src/commonMain/kotlin/com/sciark/android/ui/theme/SciArkIcons.kt'),
   kt,
 );
 

@@ -272,7 +272,7 @@ internal fun PdfPreviewDialog(
                     )
                     if (annotations.error != null) {
                         ErrorNotice(
-                            message = annotations.error,
+                            message = annotations.error.orEmpty(),
                             title = "PDF 标注不可用",
                             onRetry = annotationCallbacks.onLoad,
                         )

@@ -162,11 +162,11 @@ fun ModelsScreen(
             OutlinedButton(onClick = onNewLocalCliProfile, enabled = state.profileEditor == null) { Text("新建本地 CLI 配置") }
         }
         if (state.profilesError != null) ErrorNotice(
-            message = state.profilesError,
+            message = state.profilesError.orEmpty(),
             title = "模型配置不可用",
             onRetry = onReloadProfiles,
         )
-        if (state.profilesNotice != null) TintedNote(state.profilesNotice, PineSoft, PineDeep)
+        if (state.profilesNotice != null) TintedNote(state.profilesNotice.orEmpty(), PineSoft, PineDeep)
         if (state.profilesLoading && state.profiles.isEmpty()) {
             SectionCard { Text("正在读取模型配置…", color = InkSoft) }
         }
@@ -356,7 +356,7 @@ fun ModelsScreen(
             if (state.usageSummaryError != null) {
                 Spacer(Modifier.height(8.dp))
                 ErrorNotice(
-                    message = state.usageSummaryError,
+                    message = state.usageSummaryError.orEmpty(),
                     title = "用量读取失败",
                     onRetry = onReloadUsage,
                 )
@@ -372,11 +372,11 @@ fun ModelsScreen(
             )
             if (state.budgetError != null) {
                 Spacer(Modifier.height(8.dp))
-                ErrorNotice(message = state.budgetError, title = "预算未保存")
+                ErrorNotice(message = state.budgetError.orEmpty(), title = "预算未保存")
             }
             if (state.budgetNotice != null) {
                 Spacer(Modifier.height(8.dp))
-                TintedNote(state.budgetNotice, PineSoft, PineDeep)
+                TintedNote(state.budgetNotice.orEmpty(), PineSoft, PineDeep)
             }
             Spacer(Modifier.height(10.dp))
             Row(
@@ -658,11 +658,11 @@ private fun ModelListFeedback(
 ) {
     if (editor.modelsError != null) {
         Spacer(Modifier.height(8.dp))
-        ErrorNotice(message = editor.modelsError, title = "模型列表")
+        ErrorNotice(message = editor.modelsError.orEmpty(), title = "模型列表")
     }
     if (editor.modelsNotice != null) {
         Spacer(Modifier.height(8.dp))
-        TintedNote(editor.modelsNotice, PineSoft, PineDeep)
+        TintedNote(editor.modelsNotice.orEmpty(), PineSoft, PineDeep)
     }
     if (editor.availableModels.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
@@ -1080,7 +1080,7 @@ private fun ProfileEditorCard(
         }
         if (editor.error != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = editor.error, title = "模型配置未保存")
+            ErrorNotice(message = editor.error.orEmpty(), title = "模型配置未保存")
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

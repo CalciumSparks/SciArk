@@ -738,7 +738,7 @@ private fun ExtractPanel(
                     )
                     val meta = buildList {
                         if (record.authors.isNotEmpty()) add(record.authors.take(3).joinToString(", "))
-                        if (record.year != null && record.year > 0) add("${record.year}")
+                        record.year?.takeIf { it > 0 }?.let { add("$it") }
                         if (record.venue.isNotBlank()) add(record.venue)
                     }.joinToString(" · ")
                     if (meta.isNotBlank()) {

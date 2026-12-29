@@ -78,17 +78,6 @@ import com.sciark.android.ui.workspace.showUpdateToast
 import com.sciark.android.ui.workspace.startUpdateInstall
 
 /** Meridian icon per workflow space; MODELS uses the sliders utility icon. */
-val CompanionSpace.icon: ImageVector
-    get() = when (this) {
-        CompanionSpace.DESK -> SciArkIcons.Compass
-        CompanionSpace.DISCOVER -> SciArkIcons.Search
-        CompanionSpace.READING -> SciArkIcons.Book
-        CompanionSpace.SYNTHESIS -> SciArkIcons.Network
-        CompanionSpace.DRAFT -> SciArkIcons.Pen
-        CompanionSpace.REVIEW -> SciArkIcons.Review
-        CompanionSpace.MODELS -> SciArkIcons.Sliders
-    }
-
 /**
  * Root of the Android companion: one research route (案头 → 发现 → 研读 → 综合 → 成稿 → 复核)
  * shared with the Windows desk. Five daily destinations sit in the bottom bar; 复核 is the
@@ -379,15 +368,21 @@ fun CompanionRoute(appViewModel: AppViewModel) {
 
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (state.space) {
-                CompanionSpace.DESK -> DeskScreen(
-                    state = state,
-                    libraryTotal = appState.library.total,
-                    onDeskChange = companion::updateDesk,
-                    onSaveDesk = companion::saveDesk,
-                    onOpenSpace = companion::selectSpace,
-                    dataDir = appState.dataDir,
-                    onboardingFacts = onboardingFactsFor(appState, state, workspace.project),
-                )
+                CompanionSpace.DESK -> {
+                    val onboardingDismissed = rememberOnboardingDismissedState()
+                    DeskScreen(
+                        state = state,
+                        libraryTotal = appState.library.total,
+                        onDeskChange = companion::updateDesk,
+                        onSaveDesk = companion::saveDesk,
+                        onOpenSpace = companion::selectSpace,
+                        dataDir = appState.dataDir,
+                        onboardingFacts = onboardingFactsFor(appState, state, workspace.project),
+                        onboardingDismissed = onboardingDismissed.dismissed,
+                        onDismissOnboarding = onboardingDismissed::dismiss,
+                        onReopenOnboarding = onboardingDismissed::reopen,
+                    )
+                }
 
                 CompanionSpace.DISCOVER -> DiscoverySpace(appViewModel, appState, workspace.project)
 
@@ -425,15 +420,53 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onCloseComposer = companion::closeEvidenceComposer,
                     onDeleteEvidence = companion::deleteEvidence,
                     onRevalidateEvidence = companion::revalidateEvidence,
-                    archiveCallbacks = readingArchiveCallbacks,
-                    papers = appState.library.papers,
+                    onShowEvidenceDiff = readingArchiveCallbacks.onShowEvidenceDiff,
+                    archiveTopSlot = {
+                        MaterialImportSection(archive = state.archive, callbacks = readingArchiveCallbacks)
+                        MaterialLibrarySection(archive = state.archive, callbacks = readingArchiveCallbacks)
+                    },
+                    evidenceSummarySlot = {
+                        if (state.archive.evidenceSummary != null) {
+                            Spacer(Modifier.height(8.dp))
+                            EvidenceSummaryBlock(
+                                archive = state.archive,
+                                onRevalidateAll = readingArchiveCallbacks.onRevalidateAllEvidence,
+                                revalidating = state.archive.evidenceRevalidatingAll,
+                            )
+                        }
+                    },
+                    archiveNotesSlot = {
+                        NotesSection(
+                            archive = state.archive,
+                            evidence = state.evidence,
+                            papers = appState.library.papers,
+                            callbacks = readingArchiveCallbacks,
+                        )
+                    },
+                    glossarySlot = {
+                        GlossarySection(archive = state.archive, callbacks = readingArchiveCallbacks)
+                        ExplainHistorySection(archive = state.archive, callbacks = readingArchiveCallbacks)
+                    },
+                    dialogsSlot = {
+                        state.archive.materialPreview?.let { preview ->
+                            MaterialPreviewDialog(preview = preview, onClose = readingArchiveCallbacks.onCloseMaterialPreview)
+                        }
+                        state.archive.materialDiffState?.let { diff ->
+                            MaterialDiffDialog(state = diff, callbacks = readingArchiveCallbacks)
+                        }
+                        state.archive.evidenceDiff?.let { diff ->
+                            EvidenceDiffDialog(diff = diff, onClose = readingArchiveCallbacks.onCloseEvidenceDiff)
+                        }
+                    },
                 )
 
                 CompanionSpace.SYNTHESIS -> SynthesisScreen(
                     state = state,
                     onReload = companion::loadClaims,
                     onDecide = companion::decideClaim,
-                    callbacks = synthesisCallbacks,
+                    matrixSlot = { SynthesisMatrixSection(synthesis = state.synthesis, callbacks = synthesisCallbacks) },
+                    recomputeSlot = { SynthesisRecomputeSection(synthesis = state.synthesis, callbacks = synthesisCallbacks) },
+                    researchMapSlot = { SynthesisResearchMapSection(synthesis = state.synthesis, callbacks = synthesisCallbacks) },
                 )
 
                 CompanionSpace.DRAFT -> DraftScreen(
@@ -453,15 +486,47 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     onLoadRevisions = companion::loadRevisions,
                     onRestoreRevision = companion::restoreRevision,
                     onOpenReview = { companion.selectSpace(CompanionSpace.REVIEW) },
-                    writingCallbacks = writingCallbacks,
+                    onPreviewSuggestionDiff = writingCallbacks.onOpenSuggestionDiff,
+                    onRevertSuggestion = writingCallbacks.onRevertSuggestion,
+                    qualitySlot = {
+                        WritingDiagnosticsSection(writing = state.writingExtras, callbacks = writingCallbacks)
+                        LongformAuditSection(state = state, callbacks = writingCallbacks)
+                    },
+                    bilingualSlot = {
+                        BilingualSection(state = state, callbacks = writingCallbacks)
+                        ReferenceCheckSection(writing = state.writingExtras, callbacks = writingCallbacks)
+                    },
+                    dialogsSlot = {
+                        SuggestionDiffDialog(diff = state.writingExtras.diff, callbacks = writingCallbacks)
+                        DigestEditorDialog(editor = state.writingExtras.digestEditor, callbacks = writingCallbacks)
+                        BilingualEditorDialog(editor = state.writingExtras.bilingualEditor, callbacks = writingCallbacks)
+                    },
                 )
 
                 CompanionSpace.REVIEW -> ReviewScreen(
                     state = state,
                     onReload = companion::loadReview,
                     onDecide = companion::decideReview,
-                    auditCallbacks = auditCallbacks,
-                    papers = appState.library.papers,
+                    reportsSlot = { draftTitle, canExport ->
+                        ReviewReportSection(
+                            reviewDraftTitle = draftTitle,
+                            canExport = canExport,
+                            audit = state.audit,
+                            callbacks = auditCallbacks,
+                        )
+                    },
+                    integritySlot = {
+                        StatcheckSection(audit = state.audit, callbacks = auditCallbacks)
+                        IntegritySection(audit = state.audit, callbacks = auditCallbacks)
+                    },
+                    figuresSlot = {
+                        FigureAuditSection(audit = state.audit, callbacks = auditCallbacks)
+                        PdfPreflightSection(audit = state.audit, papers = appState.library.papers, callbacks = auditCallbacks)
+                    },
+                    dialogsSlot = {
+                        ReportViewerDialog(viewer = state.audit.reportViewer, onClose = auditCallbacks.onCloseReportViewer)
+                        ReviewReportExportDialog(dialog = state.audit.reportExportDialog, onClose = auditCallbacks.onCloseReportDialog)
+                    },
                 )
 
                 CompanionSpace.MODELS -> ModelsScreen(

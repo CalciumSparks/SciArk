@@ -65,42 +65,8 @@ data class WritingUiState(
 
 /**
  * CJK 感知的字数统计：中日韩表意文字逐字计数，拉丁字母/数字按词计数。
- * 与内核 0.4 的 wordCount 规则保持同一口径，用于编辑中的即时显示。
+ * 与内核 0.4 的 wordCount 规则保持同一口径；[WritingText] 已迁入 `:shared` 供多平台共用。
  */
-object WritingText {
-    fun wordCount(text: String): Int {
-        var count = 0
-        var inLatinWord = false
-        for (ch in text) {
-            when {
-                isCjk(ch) -> {
-                    count += 1
-                    inLatinWord = false
-                }
-
-                ch.isLetterOrDigit() -> {
-                    if (!inLatinWord) count += 1
-                    inLatinWord = true
-                }
-
-                // 词内撇号/连字符不断词，例如 don't、native-core。
-                ch == '\'' || ch == '’' || ch == '-' -> Unit
-
-                else -> inLatinWord = false
-            }
-        }
-        return count
-    }
-
-    private fun isCjk(ch: Char): Boolean {
-        val code = ch.code
-        return code in 0x3400..0x4DBF ||
-            code in 0x4E00..0x9FFF ||
-            code in 0xF900..0xFAFF ||
-            code in 0x3040..0x30FF // 日文假名按字计数
-    }
-}
-
 object WritingDrafts {
     const val BLANK_TITLE: String = "未命名文稿"
 

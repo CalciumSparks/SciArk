@@ -139,14 +139,14 @@ fun SynthesisMatrixSection(
         if (synthesis.matrixError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = synthesis.matrixError,
+                message = synthesis.matrixError.orEmpty(),
                 title = "证据矩阵不可用",
                 onRetry = callbacks.onRefreshMatrix,
             )
         }
         if (synthesis.matrixNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(synthesis.matrixNotice, PrimarySoft, PrimaryDeep)
+            TintedNote(synthesis.matrixNotice.orEmpty(), PrimarySoft, PrimaryDeep)
         }
         if (matrix != null) {
             Spacer(Modifier.height(8.dp))
@@ -406,7 +406,7 @@ private fun SynthesisGraphBlock(synthesis: SynthesisUiState, callbacks: Synthesi
     Text("证据图谱", style = MaterialTheme.typography.labelMedium, color = InkSoft)
     if (synthesis.graphError != null) {
         Spacer(Modifier.height(6.dp))
-        ErrorNotice(message = synthesis.graphError, title = "证据图谱不可用", onRetry = callbacks.onRefreshMatrix)
+        ErrorNotice(message = synthesis.graphError.orEmpty(), title = "证据图谱不可用", onRetry = callbacks.onRefreshMatrix)
     }
     val graph = synthesis.graph
     if (graph == null) {
@@ -499,14 +499,14 @@ fun SynthesisRecomputeSection(
         if (synthesis.recomputeError != null) {
             Spacer(Modifier.height(8.dp))
             ErrorNotice(
-                message = synthesis.recomputeError,
+                message = synthesis.recomputeError.orEmpty(),
                 title = "确定性重算未完成",
                 onRetry = callbacks.onRunRecompute,
             )
         }
         if (synthesis.recomputeNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(synthesis.recomputeNotice, PrimarySoft, PrimaryDeep)
+            TintedNote(synthesis.recomputeNotice.orEmpty(), PrimarySoft, PrimaryDeep)
         }
         val result = synthesis.recompute
         if (result == null) {
@@ -639,15 +639,15 @@ fun SynthesisResearchMapSection(
         }
         if (synthesis.mapError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = synthesis.mapError, title = "研究地图不可用", onRetry = callbacks.onGenerateMap)
+            ErrorNotice(message = synthesis.mapError.orEmpty(), title = "研究地图不可用", onRetry = callbacks.onGenerateMap)
         }
         if (synthesis.mapSaveError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = synthesis.mapSaveError, title = "保存快照未完成", onRetry = callbacks.onSaveMap)
+            ErrorNotice(message = synthesis.mapSaveError.orEmpty(), title = "保存快照未完成", onRetry = callbacks.onSaveMap)
         }
         if (synthesis.mapNotice != null) {
             Spacer(Modifier.height(8.dp))
-            TintedNote(synthesis.mapNotice, MossSoft, Moss)
+            TintedNote(synthesis.mapNotice.orEmpty(), MossSoft, Moss)
         }
         synthesis.mapPreview?.let { map ->
             Spacer(Modifier.height(10.dp))
@@ -663,7 +663,7 @@ fun SynthesisResearchMapSection(
         }
         if (synthesis.mapsError != null) {
             Spacer(Modifier.height(8.dp))
-            ErrorNotice(message = synthesis.mapsError, title = "研究地图快照不可用", onRetry = callbacks.onReloadMaps)
+            ErrorNotice(message = synthesis.mapsError.orEmpty(), title = "研究地图快照不可用", onRetry = callbacks.onReloadMaps)
         }
         when {
             synthesis.mapsLoading && synthesis.maps.isEmpty() -> {
@@ -711,11 +711,11 @@ fun SynthesisResearchMapSection(
             }
             if (synthesis.mapDiffError != null) {
                 Spacer(Modifier.height(8.dp))
-                ErrorNotice(message = synthesis.mapDiffError, title = "快照比较未完成")
+                ErrorNotice(message = synthesis.mapDiffError.orEmpty(), title = "快照比较未完成")
             }
             if (synthesis.mapDiffNotice != null) {
                 Spacer(Modifier.height(8.dp))
-                TintedNote(synthesis.mapDiffNotice, PrimarySoft, PrimaryDeep)
+                TintedNote(synthesis.mapDiffNotice.orEmpty(), PrimarySoft, PrimaryDeep)
             }
             synthesis.mapDiff?.let { diff ->
                 Spacer(Modifier.height(8.dp))
