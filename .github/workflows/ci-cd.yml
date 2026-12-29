@@ -25,10 +25,6 @@ on:
         description: 'Run full Windows (Tauri 2) and Android builds even on non-tag refs'
         type: boolean
         default: true
-      run_legacy_probe:
-        description: 'Also run deprecated C# NativeCore.Probe headless check'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -45,7 +41,7 @@ env:
 
 jobs:
   core:
-    name: Core checks and Windows DLL
+    name: Core checks
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -84,7 +80,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          targets: x86_64-pc-windows-gnu
 
       - uses: actions/cache@v4
         with:
@@ -95,12 +90,6 @@ jobs:
           key: ${{ runner.os }}-core-${{ hashFiles('core/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-core-
-
-      - name: Install MinGW linker (legacy Probe only)
-        if: github.event_name == 'workflow_dispatch' && inputs.run_legacy_probe
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
 
       - name: Validate shared campus bridge and scripts
         run: |
@@ -155,21 +144,6 @@ jobs:
               print(line)
           print('SUMMARY_END')
           PY
-
-      - name: Cross-compile Windows core (legacy Probe only)
-        if: github.event_name == 'workflow_dispatch' && inputs.run_legacy_probe
-        working-directory: core
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
-        run: cargo build --release --locked -p sciark-core --target x86_64-pc-windows-gnu
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.run_legacy_probe
-        with:
-          name: sciark-core-windows
-          path: core/target/x86_64-pc-windows-gnu/release/sciark_core.dll
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: error
 
   native-android:
     name: Android native libraries
@@ -289,62 +263,6 @@ jobs:
           path: android-jni
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
-
-  legacy-probe:
-    name: Legacy C# NativeCore.Probe headless check (deprecated)
-    if: github.event_name == 'workflow_dispatch' && inputs.run_legacy_probe
-    needs: core
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: sciark-core-windows
-          path: platforms/windows/SciArk.NativeCore.Probe
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '9.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('platforms/windows/**/*.csproj') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Run NativeCore probe
-        shell: pwsh
-        env:
-          SCIARK_CORE_DLL: ${{ github.workspace }}\platforms\windows\SciArk.NativeCore.Probe\sciark_core.dll
-          SCIARK_DATA_DIR: ${{ runner.temp }}\sciark-probe
-          SCIARK_PROBE_LIBRARY: '1'
-          SCIARK_PROBE_DEMO: '1'
-          DOTNET_ROLL_FORWARD: Major
-        run: |
-          $ErrorActionPreference = 'Continue'
-          if (Test-Path $env:SCIARK_DATA_DIR) { Remove-Item -Recurse -Force $env:SCIARK_DATA_DIR }
-          New-Item -ItemType Directory -Force -Path $env:SCIARK_DATA_DIR | Out-Null
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          dotnet build platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug --nologo -v:minimal
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $logPath = Join-Path $env:RUNNER_TEMP 'nativecore-probe.log'
-          & dotnet run --no-build --project platforms/windows/SciArk.NativeCore.Probe/SciArk.NativeCore.Probe.csproj -c Debug 2>&1 |
-            Tee-Object -FilePath $logPath
-          exit $LASTEXITCODE
-
-      - name: Upload NativeCore probe log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nativecore-probe-log
-          path: ${{ runner.temp }}/nativecore-probe.log
-          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: ignore
 
   android:
     name: Android tests and release APK

@@ -32,14 +32,13 @@
 
 ## 架构演进与双轨重构
 
-在 `1.0.0` GA 之后，项目正式启动 **渐进式去 C# 重构（阶段 1 & 2 已完成）**——主线桌面端与发布流水线已切换至 **Rust + Tauri 2**，原 **`platforms/windows/SciArk.WinUI/` 已彻底移除**，仅保留无头 `SciArk.NativeCore` + `SciArk.NativeCore.Probe` 等待阶段 3 迁移：
+在 `1.0.0` GA 之后，项目已完成 **全部 3 阶段去 C# 重构**：仓库现为 **100% 零 C# / .NET**，Windows 唯一桌面端为 **Rust + Tauri 2**，移动端为 **Kotlin Multiplatform + Compose Multiplatform**，`platforms/windows/`（WinUI 3 + `SciArk.NativeCore` + `Probe`）已全部移除：
 
 | 客户端 / 模块 | 技术栈 | 当前角色与状态 |
 | --- | --- | --- |
 | **共享内核** ([`core/`](core/)) | Rust + SQLite (`rusqlite`) + C ABI / JNI / MCP | 单一事实来源与唯一数据库写入者（316 RPC、21 迁移、167+ 库单测） |
-| **桌面端主线** ([`platforms/desktop/`](platforms/desktop/)) | **Tauri 2 + React 18 + TypeScript + Vite + Tailwind + `sciark-campus-core` + `sciark-desktop-runtime`** | **唯一 Windows 发布线（`SciArk-<version>-win-x64.zip`）**：直接静态链接 `sciark-core`（零 P/Invoke），含 Zero-IPC 隔离校园浏览器、字节兼容 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、局域网协作（Host/Guest + UDP 发现 + HMAC-SHA256）、PDF 阅读/标注导出、LaTeX 编译预览与本地 Git（GV-1） |
+| **桌面端** ([`platforms/desktop/`](platforms/desktop/)) | **Tauri 2 + React 18 + TypeScript + Vite + Tailwind + `sciark-campus-core` + `sciark-desktop-runtime`** | **唯一 Windows 发布线（`SciArk-<version>-win-x64.zip`）**：直接静态链接 `sciark-core`（零 P/Invoke），含 Zero-IPC 隔离校园浏览器、字节兼容 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、局域网协作（Host/Guest + UDP 发现 + HMAC-SHA256）、PDF 阅读/标注导出、LaTeX 编译预览、本地 Git（GV-1）及 Rust 原生 `core_probe_e2e` 集成测试 |
 | **移动端 & 共享 UI** ([`platforms/android/`](platforms/android/)) | **Kotlin Multiplatform (`:shared`) + Compose Multiplatform `1.7.3` + Android (`:app`)** | 纯业务契约、Meridian 3.0 主题/图标、共享组件与 **全部 5 大核心研究界面（Desk/Reading/Synthesis/Draft/Review）+ Copilot/新手引导** 已迁入 `:shared/src/commonMain`（声明 Android / JVM / iOS targets） |
-| **无头契约遗留** ([`platforms/windows/`](platforms/windows/)) | .NET 9 `SciArk.NativeCore` + `Probe` | **Deprecated（`SciArk.WinUI/` 已删除）**：仅保留无头 Probe 供阶段 3 迁入 Rust 集成测试后整体移除 |
 | **共享校园资产** ([`platforms/shared/`](platforms/shared/)) | `campus-page.js`（逐字节一致）+ `icons.json` + 36 个合成 DOM 夹具 | 跨桌面端与移动端唯一适配器与线性图标源 |
 
 ---
@@ -154,9 +153,8 @@ cargo build --release -p sciark-mcp
 | 目录 | 说明 |
 | --- | --- |
 | `core/` | Rust workspace：`sciark-core`（JSON 分发、SQLite、C ABI）、`sciark-cli`、`sciark-jni`、`sciark-mcp` |
-| `platforms/desktop/` | **Tauri 2 桌面端主线**：React/TS/Tailwind 前端 + `campus-core` + `desktop-runtime` + `src-tauri` |
+| `platforms/desktop/` | **Tauri 2 桌面端**：React/TS/Tailwind 前端 + `campus-core` + `desktop-runtime`（含 `core_probe_e2e`）+ `src-tauri` |
 | `platforms/android/` | **KMP + Compose Multiplatform**：`:shared`（多平台契约/主题/组件/5 大页面）+ `:app`（Android 壳） |
-| `platforms/windows/` | **已弃用（Deprecated · `SciArk.WinUI/` 已删除）**：仅余无头 `SciArk.NativeCore` 与 `Probe`，阶段 3 将整体移除 |
 | `platforms/shared/` | `campus-page.js`、`icons.json`、`sciark-logo.svg` 与 36 个合成 DOM 校园夹具 |
 | `extensions/` | Chrome/Edge MV3 轻量剪藏扩展骨架 |
 | `resources/` | 编译期内嵌高校入口库、数据库目录与 7 个内置科研 Markdown Skills |
@@ -179,13 +177,12 @@ cargo build --release -p sciark-mcp
 
 ## CI/CD 与自动发布
 
-[`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) 默认流水线已 **完全移除 C# / .NET 9 依赖**：
+[`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) 为 **6 个纯 Rust / Node / KMP job（零 C# / .NET / MinGW 依赖）**：
 
 - **5 处版本号 fail-fast 一致性校验**：`core/Cargo.toml`、Android `build.gradle.kts`、`platforms/desktop/Cargo.toml`、`package.json` 与 `tauri.conf.json`。
-- **`core` & `desktop-checks`（Ubuntu）**：校园夹具 31/31 + 9/9、Core `fmt/clippy/test`、桌面端前端 `npm ci && npm run build` + `sciark-campus-core` / `sciark-desktop-runtime` `fmt/clippy/test`。
-- **`desktop-windows`（Windows 主线）**：真机运行 DPAPI 与桌面运行时测试、编译发布 **`SciArk-<version>-win-x64.zip`**（Tauri 2）。
-- **`legacy-probe`（Windows · 已弃用）**：仅在 `workflow_dispatch` 显式开启 `run_legacy_probe=true` 时运行无头 Probe。
-- **`android`（Ubuntu）**：交叉编译 JNI 后运行 **`:shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease`**。
+- **`core` & `desktop-checks`（Ubuntu）**：校园夹具 31/31 + 9/9、Core `fmt/clippy/test`、桌面端前端 `npm ci && npm run build` + `sciark-campus-core` / `sciark-desktop-runtime` `fmt/clippy/test`（含 **`core_probe_e2e`**）。
+- **`desktop-windows`（Windows）**：真机运行 DPAPI、`core_probe_e2e` 与桌面运行时测试，编译发布 **`SciArk-<version>-win-x64.zip`**（Tauri 2）。
+- **`native-android` & `android`（Ubuntu）**：交叉编译 JNI 后运行 **`:shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease`**。
 - **`release`（`v*` 标签）**：`needs: [desktop-windows, android]`，自动生成 `manifest.json` + `CHECKSUMS.txt` 并发布主线资产至 GitHub Release。详见 [`.github/workflows/CI.md`](.github/workflows/CI.md)。
 
 ---

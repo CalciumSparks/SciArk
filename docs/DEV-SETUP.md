@@ -138,11 +138,13 @@ cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
 - 发布签名配置：`build.gradle.kts` 仅从环境变量读取 `SCIARK_KEYSTORE_PATH`、`SCIARK_KEYSTORE_PASSWORD`、`SCIARK_KEY_ALIAS`、`SCIARK_KEY_PASSWORD`；四个齐全时 `assembleRelease` 生成已签名 APK，否则保持未签名。可运行 `./gradlew.bat --no-daemon verifyReleaseSigningConfig` 查看当前签名状态（只输出是否配置与缺失变量名，不打印口令）；CI 通过 `ANDROID_KEYSTORE_BASE64` 等 Secrets 配置正式签名，签名文件与口令永不进入仓库。
 - 本地模型包：Windows 可选重排包 `bge-reranker-v2-m3` 尚未固定模型文件 SHA-256，因此当前状态为 `pending-pin`，不提供下载也不冒充已交付；检索排序自动回退到本地词法重排（`LocalRerank.RerankCandidates`），界面在「模型与隐私」如实说明。嵌入包 `multilingual-e5-small-qint8` 保持原有固定 SHA-256 下载与校验。
 
-## 7. 双轨重构工程：`platforms/desktop`（Tauri 2）与 Android KMP（`:shared` + `:app`）
+> 注：原 C# / .NET 9 / WinUI 3 客户端（`platforms/windows/`）已于去 C# 重构阶段 3 彻底移除，本仓库不再需要 .NET SDK 或 MinGW。桌面端请见第 7.1 节（Tauri 2 + WSL `cargo-xwin`）。
+
+## 7. 桌面端 Tauri 2 与 Android KMP（`:shared` + `:app`）
 
 ### 7.1 Tauri 2 桌面端（`platforms/desktop/`）
 
-- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core` + 桌面运行时 crate `sciark-desktop-runtime`（已承接 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、局域网协作 Host/Guest/UDP 发现/HMAC-SHA256、数据目录偏好与校验更新下载；`SciArk.WinUI/` 已在去 C# 阶段 2 移除）。
+- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core` + 桌面运行时 crate `sciark-desktop-runtime`（已承接 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、局域网协作 Host/Guest/UDP 发现/HMAC-SHA256、数据目录偏好与校验更新下载，并附 `core_probe_e2e` 端到端集成测试）。
 - 隔离校园浏览器：采用 **Zero-IPC Pull** 模型——`campus-browser` 窗口不在任何 `capabilities/*.json` 中（零 Tauri IPC），使用三级回退独立 WebView2 `data_directory`，禁用密码自动保存与表单自动填充，顶层跳转与 `window.open` / `target="_blank"` 均由 `CampusOriginAllowlist` 在 Rust 侧 Fail-Closed 拦截；仅由宿主经 `ICoreWebView2::ExecuteScript` 按需单向拉取编译期内嵌的 `platforms/shared/campus-page.js`。
 - 前端构建与 PoC 夹具服务（Windows）：
 

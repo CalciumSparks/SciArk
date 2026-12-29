@@ -1,6 +1,6 @@
 # sciark-core 0.30.1
 
-共享 Rust 内核：JSON 分发、SQLite 唯一写入者、C ABI / JNI。Supported clients: Windows WinUI 3 and Android Compose. The Linux/GTK client was removed in 0.22.0.
+共享 Rust 内核：JSON 分发、SQLite 唯一写入者、C ABI / JNI。Supported clients: Windows Tauri 2 Desktop (`platforms/desktop/`) and Android KMP/Compose (`platforms/android/`). The Linux/GTK client was removed in 0.22.0 and the legacy C#/WinUI 3 client (`platforms/windows/`) was removed in Stage 3.
 
 ## Build / test from Fedora WSL
 
@@ -9,13 +9,11 @@ cd /mnt/c/Users/wenyu/Documents/Dev/SciArk
 bash scripts/run-core-checks-fedora.sh
 ```
 
-The script keeps Cargo artifacts in Fedora's home directory by default. To cross-compile the Windows DLL, run this from `core/` after the checks pass:
+The script keeps Cargo artifacts in Fedora's home directory by default. For the desktop Tauri 2 client (which statically links `sciark-core` as an `rlib`), see `platforms/desktop/` and `docs/DEV-SETUP.md`. The C ABI `cdylib` (`sciark_core.dll`) remains available for v1 contract compatibility if needed:
 
 ```sh
 CARGO_TARGET_DIR="$HOME/.cache/sciark-target" cargo build --release -p sciark-core --target x86_64-pc-windows-gnu
 ```
-
-Output DLL: `$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/sciark_core.dll`; copy it to `platforms/windows/SciArk.WinUI/sciark_core.dll`.
 
 ## Modules
 

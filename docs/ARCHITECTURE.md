@@ -2,7 +2,7 @@
 
 ## 形态
 
-Windows（WinUI 3，`platforms/windows`）与 Android（Jetpack Compose，`platforms/android`）共享 Rust 核心（`core/`）和课题 SQLite 数据库。Linux/GTK 客户端与打包链已删除。核心是唯一 SQLite 写入者、JSON 契约宿主和确定性算法层；客户端负责 UI、网络、模型调用、密钥保管与同意。
+Windows（Tauri 2，`platforms/desktop`）与 Android（KMP + Compose Multiplatform，`platforms/android`）共享 Rust 核心（`core/`）和课题 SQLite 数据库。Linux/GTK 客户端与旧 C#/WinUI 3 客户端（`platforms/windows`）均已移除。核心是唯一 SQLite 写入者、JSON 契约宿主和确定性算法层；客户端负责 UI、网络、模型调用、密钥保管与同意。
 
 ```text
 WinUI 3 / Compose
@@ -29,15 +29,11 @@ SQLite (+ backups/)
 
 ## 客户端
 
-### Windows
-- 新入口 `Views/ResearchDeskPage.xaml`：左侧五空间导航，默认折叠 Copilot（窄 DPI 下让出空间），展开时收起左栏。包含案头、发现、研读、综合、成稿与证据 Copilot。
-- `Models/ResearchDeskModels.cs`：新 RPC 的 UI 侧 DTO，显式 camelCase 映射。
-- `platforms/windows/SciArk.NativeCore/ModelGateway.cs`：OpenAI 兼容 chat/embeddings；禁用重定向、响应 2/16 MiB 上限、超时/取消、HTTPS 策略、错误不泄露密钥/响应体。
-- `ModelGateway.ChatStreamAsync`：SSE `stream:true` 流式聊天，逐 delta 回调、总字节与内容长度上限、调用方取消/超时、拒绝非 2xx/重定向；Copilot 回答用 `ai.tasks.prepare` 的共享提示词，流式显示并可在生成中停止，停止后保留部分文本且不标记为已校验；完成后调用 `ai.verify` 验证 `[P#]` 引用。
-- `ModelKeyVault.cs`：DPAPI CurrentUser，文件名/熵绑定 `profileId + origin`；支持 `SCIARK_MODEL_KEY_DIR` 显式覆盖用于受限环境/测试。
-- 成稿用 `document.patchSection` 单节自动保存（标题变化则整篇 CAS 保存）；冲突保留文本并显示「重新载入」；采纳建议前先冲刷未保存修改，并从核心重载。Copilot 改写有数字/引文/URL/否定词保真提示与拦截，只写「AI 建议收件箱」。
-- 成稿与研读的换行在客户端保存前归一化为 LF；dirty 判定在规范化空间比较，避免 WinUI TextBox 的 CR 换行导致保存成功后仍停留未保存状态。
-- 旧 `WorkspacePage` 等文件仍留在工程以保持兼容构建，但启动页只导航到 `ResearchDeskPage`；旧模块不再作为产品主流程。
+### Windows（Tauri 2 · `platforms/desktop/`）
+- `platforms/desktop/src/`：React 18 + TypeScript + Vite + Tailwind 七站工作台（案头/发现/研读/综合/成稿/复核/工具）。
+- `platforms/desktop/campus-core/`：纯 Rust 隔离校园浏览器安全策略（Fail-Closed 白名单、Zero-IPC 脚本清洗与三级回退目录）。
+- `platforms/desktop/desktop-runtime/`：DPAPI 密钥库（`ModelKeyVault` + `LanSecretStore`）、`ModelGateway`（HTTPS/回环、禁止重定向、SSE 流式、2/16 MiB 上限）、Local CLI、ComputeJobs、LAN 协作（Host/Guest + UDP 发现 + HMAC-SHA256）、DataDir 偏好与校验更新下载。
+- `platforms/desktop/desktop-runtime/tests/core_probe_e2e.rs`：直连真实 `sciark-core` 的原生 Rust 端到端集成测试，取代原 C# `SciArk.NativeCore.Probe`。
 
 ### Android
 - 新入口 `ui/companion/` 采用 5 个底部目的地（案头/发现/研读/成稿/模型与设置）；旧 13 模块 `WorkspaceScreen` 不再路由。
@@ -65,7 +61,7 @@ SQLite (+ backups/)
 ## 更新与自动更新（0.24.0）
 
 - **核心（`core/sciark-core/src/update.rs`）**：`app.updateSettings` / `app.saveUpdateSettings` 增加 `githubRepo`（`owner/repo`，默认空）、`autoCheck`、`autoUpdate`；`app.checkUpdate` 增加 `source`（`auto|manifest|github`）、`refresh`、`githubRepo` 覆盖参数。结果增加 `source`、可选 `downloadUrl`、`releaseUrl`、`sourceNote`。`source:"auto"` 下已配置的清单地址优先；否则当配置了 GitHub 仓库时读取 `releases/latest/download/manifest.json` 并派生版本化资产下载地址与发布页；两者都为空仍是 `invalid_params`。核心仍然只读清单，不下载资产、不安装。
-- **Windows（`SciArk.NativeCore/UpdateDownloader.cs`、`UpdateStaging`、`LaunchPage`）**：启动时按 `autoCheck` 自动检查一次；`autoUpdate` 开启且存在可用 GitHub 资产时自动后台下载到 `%LOCALAPPDATA%\SciArk\updates\<version>\` 的 `.part`，流式计算 SHA-256 与字节数，匹配后才改名；用户确认后校验 zip 路径与关键文件并解压到版本目录，启动新 exe 并退出当前进程。失败保留当前版本并显示中文原因。
+- **Windows（`sciark-desktop-runtime/src/update_rules.rs`、`runtime_commands.rs`、`ToolsStation.tsx`）**：通过 `app.checkUpdate` 检查发布清单，下载到 `%LOCALAPPDATA%\SciArk\updates\<version>\` 的 `.part`，流式计算 SHA-256 与字节数，匹配后才原子改名；失败自动清理 `.part`。
 - **Android（`data/UpdateDownloader.kt`、`UpdateUiState`、`AppViewModel`、`LaunchScreen`/`UpdateSettingsSection`、`AndroidManifest.xml`、`res/xml/file_paths.xml`）**：同样自动检查与自动下载；APK 存入 `cacheDir/updates/<version>/`，校验字节数与 SHA-256 后通过 FileProvider 交给系统安装器；未授予「安装未知应用」时引导到系统设置，不静默安装。新增 `REQUEST_INSTALL_PACKAGES` 权限仅用于用户确认后的安装。
 
 ## 项目文件夹与收入反馈（0.24.0）
