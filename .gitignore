@@ -1,4 +1,5 @@
 # Local scratch and deliverables
+.claude/
 .research/
 deliverables/
 *.log
@@ -8,18 +9,15 @@ Thumbs.db
 # Native build outputs
 core/target/
 platforms/android/.gradle/
+platforms/android/.kotlin/
 platforms/android/**/build/
 platforms/android/local.properties
 platforms/desktop/node_modules/
 platforms/desktop/dist/
 platforms/desktop/src-tauri/target/
 platforms/desktop/src-tauri/gen/
-platforms/linux/**/target/
 .native-smoke/
 
-# Release artefacts stay local; the manifest, checksums and notes are tracked.
+# Release artefacts, manifests and checksums are generated at build/release time; only release/notes.md is tracked.
 release/*
-!release/version.json
-!release/manifest.json
-!release/CHECKSUMS.txt
 !release/notes.md
