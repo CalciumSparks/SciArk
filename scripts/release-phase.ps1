@@ -25,8 +25,19 @@ $andMatch = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"')
 if (-not $andMatch.Success) { throw 'Cannot parse versionName from app/build.gradle.kts' }
 $andVer = $andMatch.Groups[1].Value
 
-if ($coreVer -ne $winVer -or $coreVer -ne $andVer) {
-    throw "Version mismatch: core=$coreVer windows=$winVer android=$andVer"
+$deskCargo = Get-Content 'platforms\desktop\Cargo.toml' -Raw
+$deskCargoMatch = [regex]::Match($deskCargo, '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')
+if (-not $deskCargoMatch.Success) { throw 'Cannot parse [workspace.package].version from platforms/desktop/Cargo.toml' }
+$deskCargoVer = $deskCargoMatch.Groups[1].Value
+
+$deskPkg = Get-Content 'platforms\desktop\package.json' -Raw | ConvertFrom-Json
+$deskPkgVer = [string]$deskPkg.version
+
+$deskTauri = Get-Content 'platforms\desktop\src-tauri\tauri.conf.json' -Raw | ConvertFrom-Json
+$deskTauriVer = [string]$deskTauri.version
+
+if ($coreVer -ne $winVer -or $coreVer -ne $andVer -or $coreVer -ne $deskCargoVer -or $coreVer -ne $deskPkgVer -or $coreVer -ne $deskTauriVer) {
+    throw "Version mismatch: core=$coreVer windows=$winVer android=$andVer desktopCargo=$deskCargoVer desktopPkg=$deskPkgVer desktopTauri=$deskTauriVer"
 }
 
 if (-not (Test-Path 'release\notes.md')) {
