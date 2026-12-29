@@ -1,8 +1,8 @@
-SciArk 1.1.0 — 零 C# · Tauri 2 桌面端与 Android KMP 双轨重构正式版
+SciArk 1.1.1 — 大尺寸自适应无边框窗口与全功能键盘快捷键
 
-- 版本统一升级至 1.1.0（core / Windows Tauri 2 / Android KMP，Android versionCode 35）；`native-core` 契约保持 `1`，累计 21 个增量迁移，与 `1.0.0` 本地数据库完全兼容。
-- **Windows Tauri 2 桌面端（彻底移除 C# / .NET / WinUI 3）**：切换为 Rust + Tauri 2 + React/TS，直接静态链接 `sciark-core`（零 P/Invoke）；内置 Zero-IPC 隔离校园浏览器、字节兼容 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、局域网协作（Host/Guest + UDP 发现 + HMAC-SHA256）、PDF 阅读/标注导出、LaTeX 编译预览与本地 Git（GV-1）。
-- **Android KMP + Compose Multiplatform**：纯业务契约、Meridian 3.0 主题/图标、共享组件与 5 大研究界面迁入 `:shared/src/commonMain`（声明 Android / JVM / iOS targets）。
-- **安全与体验修复**：为 Tauri 2 独立/发布构建启用 `custom-protocol`（内嵌 `dist/` 而非连接 `devUrl`）；修复 WebView2 CSP（放行 `frame-src`/`object-src 'self' blob:`）以支持本地 PDF 与 LaTeX 预览；`data_dir::apply_saved()` 不再覆盖显式 `SCIARK_DATA_DIR` / `SCIARK_DB_PATH`；LAN 发现回退版本改用 `CARGO_PKG_VERSION`。
-- **CI/CD 与回归测试**：重构为 6 个纯 Rust / Node / KMP job，新增 Rust 原生 `core_probe_e2e` 端到端测试；`package-lock.json` 切回官方 `registry.npmjs.org`。
+- 版本统一升级至 1.1.1（core / Windows Tauri 2 / Android KMP，Android versionCode 36）；`native-core` 契约保持 `1`，累计 21 个增量迁移，与 `1.0.0` / `1.1.0` 本地数据库完全兼容。
+- **更大默认自适应窗口**：主窗口按当前显示器物理分辨率 `80% × 84%` 自适应并避开任务栏居中（4K `3840×2160` 默认开启 `3072×1814`，2.8K 默认 `2304×1512`，2K 默认 `2048×1210`，1080p 默认 `1536×907`）；隔离校园浏览器同步按 `68% × 74%` 自适应；七大研究站放宽居中排版。
+- **无边框一体化顶栏与自定义窗口按钮**：移除主窗口原生标题栏与外框，采用与侧边栏双色衔接的 Meridian Studio 3.0 自定义顶栏（支持拖动、双击最大化/还原），自绘最小化、最大化/还原、关闭、侧边栏折叠与快捷键按钮；相关窗口控制 ACL 仅授予可信 `main` 窗口，隔离校园窗依然保持零 IPC。
+- **全功能键盘快捷键**：支持 `Ctrl+1..7` 切站、`Alt+1..6` 切子页签、`Ctrl+K` 键盘可导航命令面板、`Ctrl+/` 或 `?` 快捷键一览表、`Ctrl+B` 折叠/展开侧边栏、`F11` 最大化/还原，以及各站高频保存/检索/编译/复核/备份/流式测试快捷键。
+- 同步将 `feat/ui-redesign` 重构分支完整快进合入 `main` 主分支。
 - 未配置签名时产物保持未签名。

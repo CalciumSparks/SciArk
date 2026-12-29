@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { invokeCore, type ProjectSummary } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 
 interface ReviewFinding {
   fingerprint: string;
@@ -23,6 +24,37 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
   const [passportMd, setPassportMd] = useState('');
   const [opsOutput, setOpsOutput] = useState('');
   const [status, setStatus] = useState('');
+
+  useShortcuts([
+    {
+      key: 'u',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project) void runReview();
+      },
+    },
+    {
+      key: 'p',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project) void generatePassport();
+      },
+    },
+    {
+      key: 'h',
+      ctrl: true,
+      shift: true,
+      handler: () => void runOps('DB 健康检查', 'db.health', {}),
+    },
+    {
+      key: 'b',
+      ctrl: true,
+      shift: true,
+      handler: () => void runOps('VACUUM INTO 备份', 'db.backup', { label: 'desktop-ui' }),
+    },
+  ]);
 
   async function runReview() {
     if (!project) return;
@@ -105,7 +137,7 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-[#0F172A]">本地确定性复核发现</h2>
           <div className="flex gap-2">
-            <button type="button" className="btn-primary text-xs" disabled={!project} onClick={runReview}>
+            <button type="button" className="btn-primary text-xs" title="运行复核规则 (Ctrl+Shift+U)" disabled={!project} onClick={runReview}>
               运行复核规则
             </button>
             <button
@@ -162,7 +194,7 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
             <option value="nsfc">NSFC 基金</option>
             <option value="cn-thesis">中文学位论文</option>
           </select>
-          <button type="button" className="btn-primary text-xs" disabled={!project} onClick={generatePassport}>
+          <button type="button" className="btn-primary text-xs" title="签发 AI 合规护照 (Ctrl+Shift+P)" disabled={!project} onClick={generatePassport}>
             签发 AI 合规护照
           </button>
           {passportMd && (
@@ -195,10 +227,10 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
           >
             隐私审计
           </button>
-          <button type="button" className="btn-secondary text-xs" onClick={() => runOps('DB 健康检查', 'db.health', {})}>
+          <button type="button" className="btn-secondary text-xs" title="DB 健康检查 (Ctrl+Shift+H)" onClick={() => runOps('DB 健康检查', 'db.health', {})}>
             DB 健康
           </button>
-          <button type="button" className="btn-secondary text-xs" onClick={() => runOps('VACUUM INTO 备份', 'db.backup', { label: 'desktop-ui' })}>
+          <button type="button" className="btn-secondary text-xs" title="一键备份 (Ctrl+Shift+B)" onClick={() => runOps('VACUUM INTO 备份', 'db.backup', { label: 'desktop-ui' })}>
             一键备份
           </button>
           <button

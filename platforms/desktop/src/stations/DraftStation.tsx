@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { base64ToBlobUrl, invokeCore, type ProjectSummary } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 
 type TabId = 'compose' | 'preview' | 'versions' | 'latex' | 'refs' | 'vcs';
 
@@ -72,6 +73,57 @@ export function DraftStation({ project }: { project: ProjectSummary | null }) {
   const [vcsStatus, setVcsStatus] = useState<Record<string, unknown> | null>(null);
   const [vcsLog, setVcsLog] = useState<Array<{ hash?: string; shortHash?: string; message?: string; at?: string }>>([]);
   const [commitMsg, setCommitMsg] = useState('');
+
+  useShortcuts([
+    { key: '1', alt: true, handler: () => setTab('compose') },
+    { key: '2', alt: true, handler: () => setTab('preview') },
+    { key: '3', alt: true, handler: () => setTab('versions') },
+    { key: '4', alt: true, handler: () => setTab('latex') },
+    { key: '5', alt: true, handler: () => setTab('refs') },
+    { key: '6', alt: true, handler: () => setTab('vcs') },
+    {
+      key: 's',
+      ctrl: true,
+      handler: () => {
+        if (project && selectedDraftId && selectedSectionKey) void saveSection();
+      },
+    },
+    {
+      key: 'b',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        setTab('preview');
+        if (!compileBusy) void compileLatex();
+      },
+    },
+    {
+      key: 'l',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        setTab('latex');
+        void runLatexLint();
+      },
+    },
+    {
+      key: 's',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project && selectedDraftId) void createSnapshot();
+      },
+    },
+    {
+      key: 'g',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        setTab('refs');
+        if (project) void renderRefs();
+      },
+    },
+  ]);
 
   function replacePreviewUrl(next: string | null) {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
@@ -362,22 +414,23 @@ export function DraftStation({ project }: { project: ProjectSummary | null }) {
 
       <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-2">
         {[
-          { id: 'compose' as const, label: 'CAS 章节编辑' },
-          { id: 'preview' as const, label: 'LaTeX 编译预览' },
-          { id: 'versions' as const, label: `模板与版本 (${versions.length})` },
-          { id: 'latex' as const, label: 'LaTeX 10 项检查' },
-          { id: 'refs' as const, label: 'CSL / GB/T 7714' },
-          { id: 'vcs' as const, label: '本地 Git (GV-1)' },
+          { id: 'compose' as const, label: 'CAS 章节编辑', key: 'Alt+1' },
+          { id: 'preview' as const, label: 'LaTeX 编译预览', key: 'Alt+2' },
+          { id: 'versions' as const, label: `模板与版本 (${versions.length})`, key: 'Alt+3' },
+          { id: 'latex' as const, label: 'LaTeX 10 项检查', key: 'Alt+4' },
+          { id: 'refs' as const, label: 'CSL / GB/T 7714', key: 'Alt+5' },
+          { id: 'vcs' as const, label: '本地 Git (GV-1)', key: 'Alt+6' },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
+            title={`${t.label} (${t.key})`}
             onClick={() => setTab(t.id)}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
               tab === t.id ? 'bg-[#0D9488] text-white' : 'bg-[#F1F5F9] text-[#334155]'
             }`}
           >
-            {t.label}
+            {t.label} <span className="font-mono-code text-[10px] opacity-75 ml-1">{t.key}</span>
           </button>
         ))}
       </div>
@@ -449,6 +502,7 @@ export function DraftStation({ project }: { project: ProjectSummary | null }) {
             <button
               type="button"
               className="btn-primary text-xs"
+              title="保存当前章节 (Ctrl+S)"
               disabled={!project || !selectedDraftId || !selectedSectionKey}
               onClick={saveSection}
             >

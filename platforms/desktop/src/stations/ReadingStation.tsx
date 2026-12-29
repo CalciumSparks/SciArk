@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { base64ToBlobUrl, desktopApi, invokeCore, type ProjectSummary } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 
 interface PaperRow {
   id: string;
@@ -67,6 +68,41 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
   const [includeNotes, setIncludeNotes] = useState(true);
   const [lastExportPath, setLastExportPath] = useState('');
   const blobRef = useRef<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useShortcuts([
+    { key: 'l', ctrl: true, handler: () => searchInputRef.current?.focus() },
+    { key: '/', allowInInput: false, handler: () => searchInputRef.current?.focus() },
+    {
+      key: 'v',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project) void revalidateAll();
+      },
+    },
+    {
+      key: 's',
+      ctrl: true,
+      handler: () => {
+        if (project && activePaper) void saveAnnotation();
+      },
+    },
+    {
+      key: 'e',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project && activePaper) void exportAnnotatedPdf();
+      },
+    },
+    {
+      key: 'Escape',
+      handler: () => {
+        if (activePaper) closePdf();
+      },
+    },
+  ]);
 
   function replacePdfUrl(next: string | null) {
     if (blobRef.current) {
@@ -348,7 +384,7 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
                   onChange={(e) => setAnnNote(e.target.value)}
                   placeholder="批注备注（可选）"
                 />
-                <button type="button" className="btn-primary text-xs w-full" onClick={saveAnnotation}>
+                <button type="button" className="btn-primary text-xs w-full" title="保存标注 (Ctrl+S)" onClick={saveAnnotation}>
                   保存标注
                 </button>
               </div>
@@ -370,7 +406,7 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
                   包含备注标记
                 </label>
                 <div className="flex gap-2">
-                  <button type="button" className="btn-secondary text-xs flex-1" onClick={exportAnnotatedPdf}>
+                  <button type="button" className="btn-secondary text-xs flex-1" title="导出标注 PDF (Ctrl+Shift+E)" onClick={exportAnnotatedPdf}>
                     导出 PDF
                   </button>
                   {lastExportPath && (
@@ -417,10 +453,11 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
         <h2 className="text-sm font-semibold text-[#0F172A]">BM25 + 向量混合段落检索</h2>
         <div className="flex gap-2">
           <input
+            ref={searchInputRef}
             className="input-field"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入关键词检索本地段落…"
+            placeholder="输入关键词检索本地段落… (Ctrl+L 或 / 聚焦)"
             onKeyDown={(e) => e.key === 'Enter' && searchPassages()}
           />
           <button type="button" className="btn-primary shrink-0" disabled={!project} onClick={searchPassages}>
@@ -481,7 +518,7 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
         <section className="card-raised p-5 space-y-3">
           <div className="flex justify-between items-center">
             <h2 className="text-sm font-semibold text-[#0F172A]">证据卡（{evidence.length}）</h2>
-            <button type="button" className="btn-secondary text-xs py-1" disabled={!project} onClick={revalidateAll}>
+            <button type="button" className="btn-secondary text-xs py-1" title="批量重验 (Ctrl+Shift+V)" disabled={!project} onClick={revalidateAll}>
               批量重验
             </button>
           </div>

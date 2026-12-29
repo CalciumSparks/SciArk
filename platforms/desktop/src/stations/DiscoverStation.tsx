@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { invokeCore, type ProjectSummary } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 import { CampusControlPanel } from '../components/CampusControlPanel';
 
 interface PrismaPayload {
@@ -27,6 +28,20 @@ export function DiscoverStation({ project }: { project: ProjectSummary | null })
   const [screenKey, setScreenKey] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useShortcuts([
+    { key: 'l', ctrl: true, handler: () => searchRef.current?.focus() },
+    { key: '/', allowInInput: false, handler: () => searchRef.current?.focus() },
+    {
+      key: 'p',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project) void loadPrisma();
+      },
+    },
+  ]);
 
   async function runSearch() {
     if (!query.trim()) return;
@@ -109,10 +124,11 @@ export function DiscoverStation({ project }: { project: ProjectSummary | null })
         <h2 className="text-sm font-semibold text-[#0F172A]">免费学术源聚合检索</h2>
         <div className="flex gap-2">
           <input
+            ref={searchRef}
             className="input-field"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入中英文检索式（Crossref / OpenAlex / arXiv / PubMed…）"
+            placeholder="输入中英文检索式（Crossref / OpenAlex / arXiv / PubMed…） · Ctrl+L 或 / 聚焦"
             onKeyDown={(e) => e.key === 'Enter' && runSearch()}
           />
           <button type="button" className="btn-primary shrink-0" disabled={busy} onClick={runSearch}>
@@ -144,7 +160,7 @@ export function DiscoverStation({ project }: { project: ProjectSummary | null })
       <section className="card-raised p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[#0F172A]">PRISMA 两轮筛选漏斗（可视化渲染）</h2>
-          <button type="button" className="btn-secondary text-xs py-1" onClick={loadPrisma} disabled={!project}>
+          <button type="button" className="btn-secondary text-xs py-1" title="刷新 PRISMA (Ctrl+Shift+P)" onClick={loadPrisma} disabled={!project}>
             刷新 PRISMA
           </button>
         </div>

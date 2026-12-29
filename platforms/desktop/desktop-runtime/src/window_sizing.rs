@@ -19,11 +19,11 @@ pub struct WindowSizingSpec {
 }
 
 impl WindowSizingSpec {
-    /// Primary SciArk workspace window (`3840x2160` -> `2592x1536`).
+    /// Primary SciArk workspace window (`3840x2160` -> `3072x1814`).
     pub const fn main_window() -> Self {
         Self {
-            width_ratio: 0.675,
-            height_ratio: 0.711,
+            width_ratio: 0.80,
+            height_ratio: 0.84,
             min_logical_width: 1024.0,
             min_logical_height: 680.0,
             max_aspect_ratio: 1.85,
@@ -34,11 +34,11 @@ impl WindowSizingSpec {
         }
     }
 
-    /// Isolated campus browser window (`3840x2160` -> `2227x1339`).
+    /// Isolated campus browser window (`3840x2160` -> `2611x1598`).
     pub const fn campus_browser() -> Self {
         Self {
-            width_ratio: 0.58,
-            height_ratio: 0.62,
+            width_ratio: 0.68,
+            height_ratio: 0.74,
             min_logical_width: 720.0,
             min_logical_height: 500.0,
             max_aspect_ratio: 1.85,
@@ -133,7 +133,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn main_window_on_4k_targets_2592x1536_across_scales() {
+    fn main_window_on_4k_targets_3072x1814_across_scales() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let work_h = 2160 - (48.0 * scale) as u32;
             let (w, h) = compute_adaptive_window_size(
@@ -144,7 +144,7 @@ mod tests {
                 scale,
                 WindowSizingSpec::main_window(),
             );
-            assert_eq!((w, h), (2592, 1536), "unexpected size for scale {scale}");
+            assert_eq!((w, h), (3072, 1814), "unexpected size for scale {scale}");
         }
     }
 
@@ -158,9 +158,9 @@ mod tests {
             2.0,
             WindowSizingSpec::main_window(),
         );
-        assert_eq!((w, h), (2048, 1360));
+        assert_eq!((w, h), (2304, 1512));
         assert!(w <= 2880 - 48);
-        assert!(h <= 1704 - 96);
+        assert!(h <= 1704 - 48);
     }
 
     #[test]
@@ -174,7 +174,7 @@ mod tests {
                 1.0,
                 WindowSizingSpec::main_window()
             ),
-            (1728, 1024)
+            (2048, 1210)
         );
         assert_eq!(
             compute_adaptive_window_size(
@@ -185,7 +185,7 @@ mod tests {
                 1.0,
                 WindowSizingSpec::main_window()
             ),
-            (1296, 768)
+            (1536, 907)
         );
     }
 
@@ -214,7 +214,7 @@ mod tests {
             WindowSizingSpec::main_window(),
         );
         assert!(w <= 1342);
-        assert!(h <= 680);
+        assert!(h <= 704);
     }
 
     #[test]
@@ -227,8 +227,8 @@ mod tests {
             1.0,
             WindowSizingSpec::main_window(),
         );
-        assert_eq!(h, 1024);
-        assert_eq!(w, 1894);
+        assert_eq!(h, 1210);
+        assert_eq!(w, 2239);
     }
 
     #[test]
@@ -241,7 +241,7 @@ mod tests {
             1.5,
             WindowSizingSpec::campus_browser(),
         );
-        assert_eq!((w, h), (2227, 1339));
+        assert_eq!((w, h), (2611, 1598));
     }
 
     #[test]

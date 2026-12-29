@@ -7,6 +7,7 @@ import {
   type CampusSourceItem,
   type CampusStateEvent,
 } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 
 export function CampusControlPanel({ projectId }: { projectId: string }) {
   const [sources, setSources] = useState<CampusSourceItem[]>([]);
@@ -26,6 +27,11 @@ export function CampusControlPanel({ projectId }: { projectId: string }) {
   const [probeOut, setProbeOut] = useState('');
   const [batchQuery, setBatchQuery] = useState('');
   const [batchPaused, setBatchPaused] = useState(false);
+
+  useShortcuts([
+    { key: 'o', ctrl: true, shift: true, handler: () => void openIsolated() },
+    { key: 'e', ctrl: true, shift: true, handler: () => void handleExtract() },
+  ]);
 
   useEffect(() => {
     void refreshSources();
@@ -258,7 +264,7 @@ export function CampusControlPanel({ projectId }: { projectId: string }) {
           onChange={(e) => setAddress(e.target.value)}
           placeholder="https://kns.cnki.net/..."
         />
-        <button type="button" className="btn-primary text-xs" onClick={openIsolated}>
+        <button type="button" className="btn-primary text-xs" title="打开隔离窗口 (Ctrl+Shift+O)" onClick={openIsolated}>
           打开隔离窗口
         </button>
       </div>
@@ -277,7 +283,7 @@ export function CampusControlPanel({ projectId }: { projectId: string }) {
         <button type="button" className="btn-secondary text-xs py-1" onClick={() => campusApi.action('reload')}>刷新</button>
         <button type="button" className="btn-secondary text-xs py-1" onClick={() => campusApi.navigate(address)}>跳转</button>
         <span className="h-4 w-px bg-[#CBD5E1] mx-1" />
-        <button type="button" className="btn-primary text-xs py-1" onClick={handleExtract}>提取文献并导入</button>
+        <button type="button" className="btn-primary text-xs py-1" title="提取文献并导入 (Ctrl+Shift+E)" onClick={handleExtract}>提取文献并导入</button>
         <button type="button" className="btn-secondary text-xs py-1" onClick={handleProbe}>分析页面结构</button>
         <button type="button" className="btn-secondary text-xs py-1" onClick={handleConfirmSignedIn}>我已登录</button>
         <button type="button" className="btn-secondary text-xs py-1 text-[#DC2626]" onClick={handleLogout}>退出并清除</button>

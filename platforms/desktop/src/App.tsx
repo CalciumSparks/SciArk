@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invokeCore, isTauriRuntime, type BootstrapResult, type ProjectSummary } from './lib/core';
+import { useShortcuts } from './lib/shortcuts';
 import { Sidebar, type StationId } from './components/Sidebar';
 import { WindowTitleBar } from './components/WindowTitleBar';
 import { CommandPalette } from './components/CommandPalette';
+import { ShortcutCheatsheet } from './components/ShortcutCheatsheet';
 import { DeskStation } from './stations/DeskStation';
 import { DiscoverStation } from './stations/DiscoverStation';
 import { ReadingStation } from './stations/ReadingStation';
@@ -17,6 +20,8 @@ export default function App() {
   const [activeId, setActiveId] = useState<string>('');
   const [coreVersion, setCoreVersion] = useState<string>('');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [banner, setBanner] = useState('');
 
   const activeProject = projects.find((p) => p.id === activeId) ?? projects[0] ?? null;
@@ -43,17 +48,6 @@ export default function App() {
 
   useEffect(() => {
     void bootstrap();
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((v) => !v);
-      }
-      if (e.key === 'Escape') {
-        setPaletteOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   async function handleSeedDemo() {
@@ -68,12 +62,69 @@ export default function App() {
     }
   }
 
+  function handleToggleMaximize() {
+    if (!isTauriRuntime()) return;
+    void getCurrentWindow().toggleMaximize().catch(() => {});
+  }
+
+  useShortcuts([
+    { key: '1', ctrl: true, handler: () => setStation('desk') },
+    { key: '2', ctrl: true, handler: () => setStation('discover') },
+    { key: '3', ctrl: true, handler: () => setStation('reading') },
+    { key: '4', ctrl: true, handler: () => setStation('synthesis') },
+    { key: '5', ctrl: true, handler: () => setStation('draft') },
+    { key: '6', ctrl: true, handler: () => setStation('review') },
+    { key: '7', ctrl: true, handler: () => setStation('tools') },
+    { key: ',', ctrl: true, handler: () => setStation('tools') },
+    {
+      key: 'k',
+      ctrl: true,
+      handler: () => {
+        setShortcutsOpen(false);
+        setPaletteOpen((v) => !v);
+      },
+    },
+    {
+      key: '/',
+      ctrl: true,
+      handler: () => {
+        setPaletteOpen(false);
+        setShortcutsOpen((v) => !v);
+      },
+    },
+    {
+      key: '?',
+      allowInInput: false,
+      handler: () => {
+        setPaletteOpen(false);
+        setShortcutsOpen((v) => !v);
+      },
+    },
+    { key: 'b', ctrl: true, handler: () => setSidebarCollapsed((v) => !v) },
+    { key: 'd', ctrl: true, shift: true, handler: () => void handleSeedDemo() },
+    { key: 'r', ctrl: true, shift: true, handler: () => void bootstrap() },
+    { key: 'F11', handler: handleToggleMaximize },
+    {
+      key: 'Escape',
+      handler: () => {
+        if (paletteOpen) setPaletteOpen(false);
+        else if (shortcutsOpen) setShortcutsOpen(false);
+      },
+    },
+  ]);
+
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#F8FAFC]">
       <WindowTitleBar
         station={station}
         projectTitle={activeProject?.title ?? ''}
         coreVersion={coreVersion}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onOpenShortcuts={() => {
+          setPaletteOpen(false);
+          setShortcutsOpen(true);
+        }}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -85,7 +136,15 @@ export default function App() {
           onProjectChange={setActiveId}
           onSeedDemo={handleSeedDemo}
           coreVersion={coreVersion}
-          onOpenPalette={() => setPaletteOpen(true)}
+          collapsed={sidebarCollapsed}
+          onOpenPalette={() => {
+            setShortcutsOpen(false);
+            setPaletteOpen(true);
+          }}
+          onOpenShortcuts={() => {
+            setPaletteOpen(false);
+            setShortcutsOpen(true);
+          }}
         />
 
         <main className="flex-1 overflow-y-auto">
@@ -113,6 +172,18 @@ export default function App() {
         onClose={() => setPaletteOpen(false)}
         onNavigate={setStation}
         onSeedDemo={handleSeedDemo}
+        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onOpenShortcuts={() => {
+          setPaletteOpen(false);
+          setShortcutsOpen(true);
+        }}
+        onRefresh={() => void bootstrap()}
+        onToggleMaximize={handleToggleMaximize}
+      />
+
+      <ShortcutCheatsheet
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );

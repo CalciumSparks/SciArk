@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invokeCore, type ProjectSummary } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 
 interface PlanItem {
   id: string;
@@ -37,6 +38,31 @@ export function DeskStation({
   const [cards, setCards] = useState<PracticeCard[]>([]);
   const [flippedId, setFlippedId] = useState<string | null>(null);
   const [status, setStatus] = useState('');
+  const planInputRef = useRef<HTMLInputElement>(null);
+
+  useShortcuts([
+    {
+      key: 's',
+      ctrl: true,
+      handler: () => {
+        if (project) void saveProfile();
+      },
+    },
+    {
+      key: 'n',
+      ctrl: true,
+      shift: true,
+      handler: () => planInputRef.current?.focus(),
+    },
+    {
+      key: 'g',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project) void generateCards();
+      },
+    },
+  ]);
 
   useEffect(() => {
     setTitle(project?.title ?? '');
@@ -151,7 +177,7 @@ export function DeskStation({
           />
         </div>
         <div className="flex justify-end">
-          <button type="button" className="btn-primary" onClick={saveProfile}>保存课题信息</button>
+          <button type="button" className="btn-primary" title="保存课题信息 (Ctrl+S)" onClick={saveProfile}>保存课题信息</button>
         </div>
       </section>
 
@@ -163,10 +189,11 @@ export function DeskStation({
           </div>
           <div className="flex gap-2">
             <input
+              ref={planInputRef}
               className="input-field"
               value={newPlan}
               onChange={(e) => setNewPlan(e.target.value)}
-              placeholder="新增里程碑或任务…"
+              placeholder="新增里程碑或任务… (Ctrl+Shift+N 聚焦)"
               onKeyDown={(e) => e.key === 'Enter' && addPlan()}
             />
             <button type="button" className="btn-primary shrink-0" onClick={addPlan}>添加</button>
@@ -187,7 +214,7 @@ export function DeskStation({
         <section className="card-raised p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#0F172A]">SRS 交互复习卡</h2>
-            <button type="button" className="btn-secondary text-xs py-1" onClick={generateCards}>
+            <button type="button" className="btn-secondary text-xs py-1" title="生成复习卡 (Ctrl+Shift+G)" onClick={generateCards}>
               从证据/术语生成
             </button>
           </div>

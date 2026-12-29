@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invokeCore, type ProjectSummary } from '../lib/core';
+import { useShortcuts } from '../lib/shortcuts';
 
 type TabId = 'matrix' | 'conflicts' | 'recompute' | 'consensus';
 
@@ -45,6 +46,21 @@ export function SynthesisStation({ project }: { project: ProjectSummary | null }
   const [consensus, setConsensus] = useState<Record<string, unknown> | null>(null);
   const [rawJson, setRawJson] = useState('');
   const [status, setStatus] = useState('');
+
+  useShortcuts([
+    { key: '1', alt: true, handler: () => setTab('matrix') },
+    { key: '2', alt: true, handler: () => setTab('conflicts') },
+    { key: '3', alt: true, handler: () => setTab('recompute') },
+    { key: '4', alt: true, handler: () => setTab('consensus') },
+    {
+      key: 'r',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        if (project) void loadAll(project.id);
+      },
+    },
+  ]);
 
   useEffect(() => {
     if (project?.id) {
@@ -130,20 +146,21 @@ export function SynthesisStation({ project }: { project: ProjectSummary | null }
 
       <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-2">
         {[
-          { id: 'matrix' as const, label: '证据矩阵' },
-          { id: 'conflicts' as const, label: '多源冲突' },
-          { id: 'recompute' as const, label: '确定性重算' },
-          { id: 'consensus' as const, label: '抽取表与共识' },
+          { id: 'matrix' as const, label: '证据矩阵', key: 'Alt+1' },
+          { id: 'conflicts' as const, label: '多源冲突', key: 'Alt+2' },
+          { id: 'recompute' as const, label: '确定性重算', key: 'Alt+3' },
+          { id: 'consensus' as const, label: '抽取表与共识', key: 'Alt+4' },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
+            title={`${t.label} (${t.key})`}
             onClick={() => setTab(t.id)}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
               tab === t.id ? 'bg-[#0D9488] text-white' : 'bg-[#F1F5F9] text-[#334155]'
             }`}
           >
-            {t.label}
+            {t.label} <span className="font-mono-code text-[10px] opacity-75 ml-1">{t.key}</span>
           </button>
         ))}
       </div>

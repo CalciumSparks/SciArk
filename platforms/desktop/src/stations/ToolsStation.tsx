@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useShortcuts } from '../lib/shortcuts';
 import {
   desktopApi,
   invokeCore,
@@ -89,6 +90,21 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
   const [mcpClients, setMcpClients] = useState<Array<Record<string, unknown>>>([]);
 
   const selectedProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
+
+  useShortcuts([
+    { key: '1', alt: true, handler: () => setTab('models') },
+    { key: '2', alt: true, handler: () => setTab('jobs') },
+    { key: '3', alt: true, handler: () => setTab('lan') },
+    { key: '4', alt: true, handler: () => setTab('storage') },
+    { key: '5', alt: true, handler: () => setTab('ecosystem') },
+    {
+      key: 'Enter',
+      ctrl: true,
+      handler: () => {
+        if (tab === 'models' && selectedProfile && !chatBusy) void runStreamTest();
+      },
+    },
+  ]);
 
   useEffect(() => {
     void loadAll();
@@ -474,21 +490,22 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
       <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-2">
         {[
-          { id: 'models' as const, label: '模型与 DPAPI 密钥' },
-          { id: 'jobs' as const, label: `计算任务 (${jobs.length})` },
-          { id: 'lan' as const, label: `局域网协作 (${lanGrants.length})` },
-          { id: 'storage' as const, label: '存储与更新' },
-          { id: 'ecosystem' as const, label: '技能、记忆与 MCP' },
+          { id: 'models' as const, label: '模型与 DPAPI 密钥', key: 'Alt+1' },
+          { id: 'jobs' as const, label: `计算任务 (${jobs.length})`, key: 'Alt+2' },
+          { id: 'lan' as const, label: `局域网协作 (${lanGrants.length})`, key: 'Alt+3' },
+          { id: 'storage' as const, label: '存储与更新', key: 'Alt+4' },
+          { id: 'ecosystem' as const, label: '技能、记忆与 MCP', key: 'Alt+5' },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
+            title={`${t.label} (${t.key})`}
             onClick={() => setTab(t.id)}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
               tab === t.id ? 'bg-[#0D9488] text-white' : 'bg-[#F1F5F9] text-[#334155]'
             }`}
           >
-            {t.label}
+            {t.label} <span className="font-mono-code text-[10px] opacity-75 ml-1">{t.key}</span>
           </button>
         ))}
       </div>
@@ -673,6 +690,7 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
               <button
                 type="button"
                 className="btn-primary text-xs"
+                title="发送流式测试 (Ctrl+Enter)"
                 disabled={!selectedProfile || chatBusy}
                 onClick={runStreamTest}
               >

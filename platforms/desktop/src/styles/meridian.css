@@ -94,3 +94,15 @@ body {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.16);
 }
+
+.kbd-hint {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  color: #64748B;
+  white-space: nowrap;
+}
