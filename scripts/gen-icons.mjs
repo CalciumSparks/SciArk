@@ -3,7 +3,7 @@
 // platforms/shared/icons.json so both clients render the same Meridian icon language.
 //
 //   node scripts/gen-icons.mjs
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,7 +31,10 @@ ${Object.entries(spec.icons)
 
 </ResourceDictionary>
 `;
-writeFileSync(join(root, 'platforms/windows/SciArk.WinUI/Styles/Icons.xaml'), xaml);
+const winuiStylesDir = join(root, 'platforms/windows/SciArk.WinUI/Styles');
+if (existsSync(winuiStylesDir)) {
+  writeFileSync(join(winuiStylesDir, 'Icons.xaml'), xaml);
+}
 
 // ---------------------------------------------------------------- Compose Kotlin
 const vectorDefs = Object.entries(spec.icons)
@@ -118,4 +121,4 @@ writeFileSync(
   kt,
 );
 
-console.log(`generated ${Object.keys(spec.icons).length} icons for WinUI and Compose`);
+console.log(`generated ${Object.keys(spec.icons).length} icons for Compose${existsSync(winuiStylesDir) ? ' and legacy WinUI' : ''}`);

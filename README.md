@@ -32,14 +32,14 @@
 
 ## 架构演进与双轨重构
 
-在 `1.0.0` GA 之后，项目正式启动 **双轨并行安全重构**（保留原 `core/` 契约与 `platforms/windows/` WinUI 3 并行线零破坏，直到新桌面端完成全量验收）：
+在 `1.0.0` GA 之后，项目正式启动 **渐进式去 C# 重构（阶段 1 已完成）**——主线桌面端与发布流水线已切换至 **Rust + Tauri 2**，原 `platforms/windows/`（C# / .NET 9 / WinUI 3）标记为 **已弃用（Deprecated）**：
 
 | 客户端 / 模块 | 技术栈 | 当前角色与状态 |
 | --- | --- | --- |
 | **共享内核** ([`core/`](core/)) | Rust + SQLite (`rusqlite`) + C ABI / JNI / MCP | 单一事实来源与唯一数据库写入者（316 RPC、21 迁移、167+ 库单测） |
-| **新一代桌面端** ([`platforms/desktop/`](platforms/desktop/)) | **Tauri 2 + React 18 + TypeScript + Vite + Tailwind + `sciark-campus-core`** | 直接静态链接 `sciark-core`（零 P/Invoke），落地 Zero-IPC 隔离校园浏览器与结构化 Meridian 3.0 六站 + 工具台，顺带打通 macOS/Linux 上限 |
+| **桌面端主线** ([`platforms/desktop/`](platforms/desktop/)) | **Tauri 2 + React 18 + TypeScript + Vite + Tailwind + `sciark-campus-core` + `sciark-desktop-runtime`** | **默认 Windows 发布线（`SciArk-<version>-win-x64.zip`）**：直接静态链接 `sciark-core`（零 P/Invoke），落地 Zero-IPC 隔离校园浏览器与完整 Rust 运行时（字节兼容 WinUI 3 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、数据目录偏好、校验更新下载） |
 | **移动端 & 共享 UI** ([`platforms/android/`](platforms/android/)) | **Kotlin Multiplatform (`:shared`) + Compose Multiplatform `1.7.3` + Android (`:app`)** | 纯业务契约、Meridian 3.0 主题/图标、共享组件与 **全部 5 大核心研究界面（Desk/Reading/Synthesis/Draft/Review）+ Copilot/新手引导** 已迁入 `:shared/src/commonMain`（声明 Android / JVM / iOS targets） |
-| **WinUI 3 并行线** ([`platforms/windows/`](platforms/windows/)) | .NET 9 + WinUI 3 + WebView2 + ONNX Runtime | 过渡期稳定发布与 Probe 契约验收线，保留现有 `SciArk-<version>-win-x64.zip` 打包 |
+| **WinUI 3（已弃用）** ([`platforms/windows/`](platforms/windows/)) | .NET 9 + WinUI 3 + WebView2 + ONNX Runtime | **Deprecated**：仅作手动 `run_legacy_winui=true` / `-LegacyWinUI` 过渡保留；待阶段 2/3 完成局域网协作与 PDF 标注 UI 迁移后彻底移除 |
 | **共享校园资产** ([`platforms/shared/`](platforms/shared/)) | `campus-page.js`（逐字节一致）+ `icons.json` + 36 个合成 DOM 夹具 | 跨桌面端与移动端唯一适配器与线性图标源 |
 
 ---
@@ -116,13 +116,13 @@ npm run build
 npm run poc:server
 ```
 
-**纯 Rust 校园安全策略单测与 WSL Fedora `cargo-xwin` 交叉编译 Windows `.exe`：**
+**纯 Rust 策略/运行时单测与 WSL Fedora `cargo-xwin` 交叉编译 Windows `.exe`：**
 
 ```bash
 cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/desktop
 cargo fmt --all -- --check
-cargo clippy --locked -p sciark-campus-core --all-targets -- -D warnings
-cargo test --locked -p sciark-campus-core
+cargo clippy --locked -p sciark-campus-core -p sciark-desktop-runtime --all-targets -- -D warnings
+cargo test --locked -p sciark-campus-core -p sciark-desktop-runtime
 
 # 使用 cargo-xwin 交叉编译 Windows x64 MSVC（需预先安装 clang/lld/llvm/nasm 与 x86_64-pc-windows-msvc）
 XWIN_CACHE_DIR=/home/blueice/.xwin-cache \
@@ -139,16 +139,17 @@ cd platforms\android
 .\gradlew.bat --no-daemon :shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease
 ```
 
-### 4. WinUI 3 并行线（`platforms/windows/`）与 MCP 服务
-
-```powershell
-dotnet build platforms\windows\SciArk.Windows.sln -c Release -p:Platform=x64
-```
+### 4. MCP 服务（与已弃用的 WinUI 3 过渡命令）
 
 ```bash
 cd core
 cargo build --release -p sciark-mcp
 ./target/release/sciark-mcp --read-only --data-dir /abs/path/to/sciark-data
+```
+
+```powershell
+# 已弃用（仅过渡期保留）：构建旧 C# WinUI 3 壳
+dotnet build platforms\windows\SciArk.Windows.sln -c Release -p:Platform=x64
 ```
 
 ---
@@ -158,9 +159,9 @@ cargo build --release -p sciark-mcp
 | 目录 | 说明 |
 | --- | --- |
 | `core/` | Rust workspace：`sciark-core`（JSON 分发、SQLite、C ABI）、`sciark-cli`、`sciark-jni`、`sciark-mcp` |
-| `platforms/desktop/` | 新一代 **Tauri 2** 桌面端：React/TS/Tailwind 前端 + `campus-core` 纯 Rust 安全策略库 + `src-tauri` |
+| `platforms/desktop/` | **Tauri 2 桌面端主线**：React/TS/Tailwind 前端 + `campus-core` + `desktop-runtime` + `src-tauri` |
 | `platforms/android/` | **KMP + Compose Multiplatform**：`:shared`（多平台契约/主题/组件/5 大页面）+ `:app`（Android 壳） |
-| `platforms/windows/` | WinUI 3 并行发布线与 `SciArk.NativeCore.Probe` 无头契约校验器 |
+| `platforms/windows/` | **已弃用（Deprecated）**：旧 C# WinUI 3 壳与 `SciArk.NativeCore.Probe`，按 3 阶段计划逐步移除 |
 | `platforms/shared/` | `campus-page.js`、`icons.json`、`sciark-logo.svg` 与 36 个合成 DOM 校园夹具 |
 | `extensions/` | Chrome/Edge MV3 轻量剪藏扩展骨架 |
 | `resources/` | 编译期内嵌高校入口库、数据库目录与 7 个内置科研 Markdown Skills |
@@ -183,13 +184,14 @@ cargo build --release -p sciark-mcp
 
 ## CI/CD 与自动发布
 
-[`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) 每次推送自动校验与构建：
+[`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) 默认流水线已 **完全移除 C# / .NET 9 依赖**：
 
-- **6 处版本号 fail-fast 一致性校验**：`core/Cargo.toml`、WinUI 3 `.csproj`、Android `build.gradle.kts`、`platforms/desktop/Cargo.toml`、`package.json` 与 `tauri.conf.json`。
-- **`core` & `desktop-checks`（Ubuntu）**：校园夹具 31/31 + 9/9、Core `fmt/clippy/test` + Windows DLL、桌面端前端 `npm ci && npm run build` + `sciark-campus-core` `fmt/clippy/test`。
-- **`desktop-windows` & `windows`（Windows）**：编译发布 **Tauri 2 `SciArk-<version>-desktop-win-x64.zip`** 与 **WinUI 3 `SciArk-<version>-win-x64.zip`**（含 Probe 验收）。
+- **5(+1) 处版本号 fail-fast 一致性校验**：`core/Cargo.toml`、Android `build.gradle.kts`、`platforms/desktop/Cargo.toml`、`package.json` 与 `tauri.conf.json`（若 `SciArk.WinUI.csproj` 仍存在则一并校验）。
+- **`core` & `desktop-checks`（Ubuntu）**：校园夹具 31/31 + 9/9、Core `fmt/clippy/test`、桌面端前端 `npm ci && npm run build` + `sciark-campus-core` / `sciark-desktop-runtime` `fmt/clippy/test`。
+- **`desktop-windows`（Windows 主线）**：真机运行 DPAPI 与桌面运行时测试、编译发布 **`SciArk-<version>-win-x64.zip`**（Tauri 2）。
+- **`legacy-winui`（Windows · 已弃用）**：仅在 `workflow_dispatch` 显式开启 `run_legacy_winui=true` 时运行。
 - **`android`（Ubuntu）**：交叉编译 JNI 后运行 **`:shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease`**。
-- **`release`（`v*` 标签）**：自动生成 `manifest.json` + `CHECKSUMS.txt` 并发布全部资产至 GitHub Release。详见 [`.github/workflows/CI.md`](.github/workflows/CI.md)。
+- **`release`（`v*` 标签）**：`needs: [desktop-windows, android]`，自动生成 `manifest.json` + `CHECKSUMS.txt` 并发布主线资产至 GitHub Release。详见 [`.github/workflows/CI.md`](.github/workflows/CI.md)。
 
 ---
 

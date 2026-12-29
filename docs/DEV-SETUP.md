@@ -142,7 +142,7 @@ cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
 
 ### 7.1 Tauri 2 桌面端（`platforms/desktop/`）
 
-- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core`（独立 `platforms/desktop/Cargo.toml` workspace，不影响 `core/` 与 `platforms/windows/`）。
+- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core` + 桌面运行时 crate `sciark-desktop-runtime`（已承接 DPAPI 密钥库、模型网关/SSE、Local CLI、计算任务、数据目录偏好与校验更新下载，取代旧 `SciArk.NativeCore` 的 Tier-1 能力）。
 - 隔离校园浏览器：采用 **Zero-IPC Pull** 模型——`campus-browser` 窗口不在任何 `capabilities/*.json` 中（零 Tauri IPC），使用三级回退独立 WebView2 `data_directory`，禁用密码自动保存与表单自动填充，顶层跳转与 `window.open` / `target="_blank"` 均由 `CampusOriginAllowlist` 在 Rust 侧 Fail-Closed 拦截；仅由宿主经 `ICoreWebView2::ExecuteScript` 按需单向拉取编译期内嵌的 `platforms/shared/campus-page.js`。
 - 前端构建与 PoC 夹具服务（Windows）：
 
@@ -154,12 +154,12 @@ npm run build
 npm run poc:server
 ```
 
-- 纯 Rust 校园安全策略单测与 Windows MSVC 交叉编译（WSL Fedora，`cargo-xwin` + `clang`/`lld`/`llvm`/`nasm`）：
+- 纯 Rust 策略与桌面运行时单测与 Windows MSVC 交叉编译（WSL Fedora，`cargo-xwin` + `clang`/`lld`/`llvm`/`nasm`）：
 
 ```bash
-# 纯 Rust 策略单测（无需 GTK/WebKitGTK）
+# 纯 Rust 策略与桌面运行时单测（无需 GTK/WebKitGTK）
 cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/desktop
-CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target cargo test -p sciark-campus-core
+CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target cargo test -p sciark-campus-core -p sciark-desktop-runtime
 
 # 交叉编译 Windows x64 MSVC 可执行文件（产物在 WSL ext4，不提交到仓库）
 XWIN_CACHE_DIR=/home/blueice/.xwin-cache \

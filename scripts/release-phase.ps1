@@ -15,11 +15,6 @@ $coreMatch = [regex]::Match($cargo, '(?ms)^\[workspace\.package\].*?^version\s*=
 if (-not $coreMatch.Success) { throw 'Cannot parse [workspace.package].version from core/Cargo.toml' }
 $coreVer = $coreMatch.Groups[1].Value
 
-$csproj = Get-Content 'platforms\windows\SciArk.WinUI\SciArk.WinUI.csproj' -Raw
-$winMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
-if (-not $winMatch.Success) { throw 'Cannot parse <Version> from SciArk.WinUI.csproj' }
-$winVer = $winMatch.Groups[1].Value
-
 $gradle = Get-Content 'platforms\android\app\build.gradle.kts' -Raw
 $andMatch = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"')
 if (-not $andMatch.Success) { throw 'Cannot parse versionName from app/build.gradle.kts' }
@@ -36,8 +31,19 @@ $deskPkgVer = [string]$deskPkg.version
 $deskTauri = Get-Content 'platforms\desktop\src-tauri\tauri.conf.json' -Raw | ConvertFrom-Json
 $deskTauriVer = [string]$deskTauri.version
 
-if ($coreVer -ne $winVer -or $coreVer -ne $andVer -or $coreVer -ne $deskCargoVer -or $coreVer -ne $deskPkgVer -or $coreVer -ne $deskTauriVer) {
-    throw "Version mismatch: core=$coreVer windows=$winVer android=$andVer desktopCargo=$deskCargoVer desktopPkg=$deskPkgVer desktopTauri=$deskTauriVer"
+if ($coreVer -ne $andVer -or $coreVer -ne $deskCargoVer -or $coreVer -ne $deskPkgVer -or $coreVer -ne $deskTauriVer) {
+    throw "Version mismatch: core=$coreVer android=$andVer desktopCargo=$deskCargoVer desktopPkg=$deskPkgVer desktopTauri=$deskTauriVer"
+}
+
+$winuiPath = 'platforms\windows\SciArk.WinUI\SciArk.WinUI.csproj'
+if (Test-Path -LiteralPath $winuiPath) {
+    $csproj = Get-Content $winuiPath -Raw
+    $winMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
+    if (-not $winMatch.Success) { throw 'Cannot parse <Version> from SciArk.WinUI.csproj' }
+    $winVer = $winMatch.Groups[1].Value
+    if ($coreVer -ne $winVer) {
+        throw "Version mismatch with deprecated WinUI 3: core=$coreVer windows=$winVer"
+    }
 }
 
 if (-not (Test-Path 'release\notes.md')) {

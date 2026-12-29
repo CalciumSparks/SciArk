@@ -1,3 +1,13 @@
+> **DEPRECATED — 正在分阶段移除 C# / .NET 9 客户端**
+>
+> 自去 C# 重构 **阶段 1** 起，Windows 主线桌面端与 CI/CD Release 已切换为 [`platforms/desktop/`](../desktop/)（Tauri 2 + React + `sciark-campus-core` + `sciark-desktop-runtime`）：
+>
+> - **阶段 1（已完成）**：将 `SciArk.NativeCore` Tier-1 服务（DPAPI 密钥库、ModelGateway/SSE、Local CLI、ComputeJobs、DataDir 偏好、UpdateDownloader）迁入纯 Rust crate `sciark-desktop-runtime`（字节兼容 WinUI 3 DPAPI 文件）；默认 CI/CD 与 `scripts/package-native.ps1` 已脱离 C#/.NET 9，`legacy-winui` 仅在手动 `run_legacy_winui=true` 或 `-LegacyWinUI` 时执行；移除遗留脚本 `artifacts/capture-m6.ps1`。
+> - **阶段 2（待执行）**：迁入局域网协作 Host/Guest（`LanHostService` / `LanDiscovery` / `LanSecretStore`）与 PDF 阅读/标注 UI 至 Tauri 2，随后删除 `SciArk.WinUI/`。
+> - **阶段 3（待执行）**：将 `SciArk.NativeCore.Probe` 有效契约校验迁移至 Rust 集成测试，删除 `SciArk.NativeCore/`、`SciArk.NativeCore.Probe/` 与整个 `platforms/windows/`。
+
+---
+
 # SciArk.WinUI — Windows 原生壳（M1 + M2 / M2.2 / M2.3a / M2.3.0 校园登录 / M2.4 / M2.5 校园 + M3 / M3.1 / M3.2 写作舱 / M3.3 标注与引用）
 
 WinUI 3 / Windows App SDK 桌面客户端，通过 `protocol/native-core-v1.md` 的 JSON 信封调用 Rust 核心
