@@ -137,3 +137,45 @@ cp /home/blueice/sciark-target/x86_64-linux-android/release/libsciark_jni.so \
   `cd platforms/android && JAVA_HOME='C:\Android\tools\jdk21' ./gradlew.bat --no-daemon connectedDebugAndroidTest`（需已连接设备或运行中的 AVD；CI 默认不运行仪器化测试以保持离线可复现）。
 - 发布签名配置：`build.gradle.kts` 仅从环境变量读取 `SCIARK_KEYSTORE_PATH`、`SCIARK_KEYSTORE_PASSWORD`、`SCIARK_KEY_ALIAS`、`SCIARK_KEY_PASSWORD`；四个齐全时 `assembleRelease` 生成已签名 APK，否则保持未签名。可运行 `./gradlew.bat --no-daemon verifyReleaseSigningConfig` 查看当前签名状态（只输出是否配置与缺失变量名，不打印口令）；CI 通过 `ANDROID_KEYSTORE_BASE64` 等 Secrets 配置正式签名，签名文件与口令永不进入仓库。
 - 本地模型包：Windows 可选重排包 `bge-reranker-v2-m3` 尚未固定模型文件 SHA-256，因此当前状态为 `pending-pin`，不提供下载也不冒充已交付；检索排序自动回退到本地词法重排（`LocalRerank.RerankCandidates`），界面在「模型与隐私」如实说明。嵌入包 `multilingual-e5-small-qint8` 保持原有固定 SHA-256 下载与校验。
+
+## 7. 双轨重构工程：`platforms/desktop`（Tauri 2）与 Android KMP（`:shared` + `:app`）
+
+### 7.1 Tauri 2 桌面端（`platforms/desktop/`）
+
+- 架构：React + TypeScript + Vite + Tailwind CSS 前端 + Tauri 2 Rust 后端（直接静态链接 `core/sciark-core` `rlib`）+ 纯跨平台安全策略 crate `sciark-campus-core`（独立 `platforms/desktop/Cargo.toml` workspace，不影响 `core/` 与 `platforms/windows/`）。
+- 隔离校园浏览器：采用 **Zero-IPC Pull** 模型——`campus-browser` 窗口不在任何 `capabilities/*.json` 中（零 Tauri IPC），使用三级回退独立 WebView2 `data_directory`，禁用密码自动保存与表单自动填充，顶层跳转与 `window.open` / `target="_blank"` 均由 `CampusOriginAllowlist` 在 Rust 侧 Fail-Closed 拦截；仅由宿主经 `ICoreWebView2::ExecuteScript` 按需单向拉取编译期内嵌的 `platforms/shared/campus-page.js`。
+- 前端构建与 PoC 夹具服务（Windows）：
+
+```powershell
+cd platforms\desktop
+npm install
+npm run build
+# 启动回环 PoC 安全渗透页与 31 夹具服务（http://127.0.0.1:18765/ipc-probe.html）
+npm run poc:server
+```
+
+- 纯 Rust 校园安全策略单测与 Windows MSVC 交叉编译（WSL Fedora，`cargo-xwin` + `clang`/`lld`/`llvm`/`nasm`）：
+
+```bash
+# 纯 Rust 策略单测（无需 GTK/WebKitGTK）
+cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/platforms/desktop
+CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target cargo test -p sciark-campus-core
+
+# 交叉编译 Windows x64 MSVC 可执行文件（产物在 WSL ext4，不提交到仓库）
+XWIN_CACHE_DIR=/home/blueice/.xwin-cache \
+CARGO_TARGET_DIR=/home/blueice/sciark-desktop-target \
+cargo xwin build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+```
+
+### 7.2 Android KMP + Compose Multiplatform（`platforms/android/`）
+
+- 模块结构：`:shared`（KMP `androidTarget` + `jvm()` + `iosX64/iosArm64/iosSimulatorArm64` + Compose Multiplatform `1.7.3`，承载纯多平台契约 DTO/规则、Meridian 3.0 主题、共享图标、`SciArkComponents`、`CopilotDialog`、`OnboardingChecklistCard` 与 `EditorLabels`）+ `:app`（保留 Android JNI `NativeCore`、Keystore、WebView 校园浏览器、`PdfRenderer` 及全部既有单测与 APK 产物路径）。
+- `scripts/gen-icons.mjs` 的 Compose 输出路径已指向 `platforms/android/shared/src/commonMain/kotlin/com/sciark/android/ui/theme/SciArkIcons.kt`。
+- 验证命令：
+
+```powershell
+$env:JAVA_HOME='C:\Android\tools\jdk21'
+$env:ANDROID_HOME='C:\Android\sdk'
+cd platforms\android
+.\gradlew.bat --no-daemon :shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+```

@@ -3,7 +3,7 @@
 ## Project Structure & Module Organization
 
 - `core/` is the Rust workspace: `sciark-core` owns JSON dispatch, SQLite data, and the C ABI; `sciark-cli` is the RPC harness; `sciark-jni` bridges Android. Tests are in `core/sciark-core/tests/`.
-- `protocol/native-core-v1.md` is the canonical wire contract. Clients live in `platforms/windows/` and `platforms/android/`; shared campus assets are in `platforms/shared/`. The Linux/GTK client and its packaging were removed in 0.22.0.
+- `protocol/native-core-v1.md` is the canonical wire contract. Clients live in `platforms/desktop/` (Tauri 2 + React/TS + `sciark-campus-core`), `platforms/android/` (KMP + Compose Multiplatform `:shared` + Android `:app`), and `platforms/windows/` (WinUI 3 parallel release line); shared campus assets are in `platforms/shared/`. The Linux/GTK client and its packaging were removed in 0.22.0.
 - `resources/campus/` holds compiled-in campus data; `docs/` covers architecture and parity; `scripts/` contains packaging tools. `deliverables/` and `.research/` are ignored; do not commit generated artifacts.
 
 ## Build, Test, and Development Commands
@@ -17,8 +17,9 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo run -p sciark-cli -- core.version
 ```
 
-- **Windows:** `dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64`. Copy a fresh `sciark_core.dll` into `platforms\windows\SciArk.WinUI\`; run the root README's Probe command with `SCIARK_DATA_DIR` under `.research\`.
-- **Android:** from `platforms/android/`, run `.\gradlew.bat --no-daemon testDebugUnitTest assembleDebug`.
+- **Desktop (Tauri 2):** from `platforms/desktop/`, run `npm ci && npm run build`, `node --check scripts/campus-poc-server.mjs`, and (in WSL Fedora) `cargo fmt --all -- --check`, `cargo clippy --locked -p sciark-campus-core --all-targets -- -D warnings`, `cargo test --locked -p sciark-campus-core`. Use `cargo-xwin` (`x86_64-pc-windows-msvc`) to cross-compile `src-tauri`.
+- **Windows (WinUI 3 parallel line):** `dotnet build platforms\windows\SciArk.Windows.sln -p:Platform=x64`. Copy a fresh `sciark_core.dll` into `platforms\windows\SciArk.WinUI\`; run the root README's Probe command with `SCIARK_DATA_DIR` under `.research\`.
+- **Android (KMP + CMP):** from `platforms/android/`, run `.\gradlew.bat --no-daemon :shared:jvmTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease`.
 - **Core tests from Windows:** when the host has no Rust toolchain, run them in the Fedora WSL distro: `wsl -d FedoraLinux-45 -- bash -lc 'cd /mnt/c/Users/wenyu/Documents/Dev/SciArk/core && CARGO_TARGET_DIR=/home/blueice/sciark-target cargo test --workspace'`.
 
 ## Coding Style & Naming Conventions
