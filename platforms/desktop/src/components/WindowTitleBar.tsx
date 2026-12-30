@@ -18,6 +18,7 @@ export function WindowTitleBar({
   coreVersion,
   sidebarCollapsed,
   onToggleSidebar,
+  onOpenAiDrawer,
   onOpenShortcuts,
 }: {
   station: StationId;
@@ -25,6 +26,7 @@ export function WindowTitleBar({
   coreVersion: string;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
+  onOpenAiDrawer: () => void;
   onOpenShortcuts: () => void;
 }) {
   const [maximized, setMaximized] = useState(false);
@@ -157,6 +159,16 @@ export function WindowTitleBar({
         </div>
 
         <div className="flex items-stretch shrink-0">
+          <button
+            type="button"
+            aria-label="AI 科研助手"
+            title="AI 科研助手 (Ctrl+J)"
+            onClick={onOpenAiDrawer}
+            className="px-2.5 my-1.5 mr-1 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] text-[#4338CA] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#E0E7FF] transition-colors cursor-pointer"
+          >
+            <span>AI 助手</span>
+          </button>
+
           <button
             type="button"
             aria-label="快捷键一览"

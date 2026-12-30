@@ -88,9 +88,20 @@ struct BatchState {
     cancelled: bool,
 }
 
+fn normalize_input_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains("://") || trimmed.eq_ignore_ascii_case("about:blank")
+    {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    }
+}
+
 #[derive(Clone)]
 pub struct CampusManager {
     allowlist: Arc<RwLock<CampusOriginAllowlist>>,
+    session_trusted_origins: Arc<RwLock<Vec<String>>>,
     active_profile_dir: Arc<RwLock<Option<String>>>,
     used_fallback_profile: Arc<RwLock<bool>>,
     active_source_id: Arc<RwLock<Option<String>>>,
@@ -102,6 +113,7 @@ impl CampusManager {
     pub fn new() -> Self {
         Self {
             allowlist: Arc::new(RwLock::new(CampusOriginAllowlist::default())),
+            session_trusted_origins: Arc::new(RwLock::new(Vec::new())),
             active_profile_dir: Arc::new(RwLock::new(None)),
             used_fallback_profile: Arc::new(RwLock::new(false)),
             active_source_id: Arc::new(RwLock::new(None)),
@@ -118,6 +130,18 @@ impl CampusManager {
         }
         if let Ok(mut b) = self.batch.write() {
             b.cancelled = true;
+        }
+    }
+
+    pub fn emit_closed_state(&self, app: &AppHandle) {
+        self.emit_state(app, String::new(), false);
+    }
+
+    fn merge_session_trusted(&self, allowlist: &mut CampusOriginAllowlist) {
+        if let Ok(trusted) = self.session_trusted_origins.read() {
+            for origin in trusted.iter() {
+                let _ = allowlist.add_session_origin(origin);
+            }
         }
     }
 
@@ -333,7 +357,8 @@ pub async fn campus_open(
     mgr: State<'_, CampusManager>,
     params: CampusOpenParams,
 ) -> Result<CampusOpenResult, String> {
-    let mut allowlist = CampusOriginAllowlist::build(&params.source_urls, params.school.as_ref());
+    let mut allowlist = CampusOriginAllowlist::build(&params.source_urls, params.school.as_ref())
+        .with_academic_sso_defaults();
     // Allow explicit extra origins ONLY if they are loopback http origins (used for local PoC fixtures)
     for extra in &params.extra_origins {
         if let Ok(u) = Url::parse(extra.trim()) {
@@ -344,12 +369,21 @@ pub async fn campus_open(
             }
         }
     }
-    // Fail-closed: also include the explicit source URL ONLY when source_urls already contains its origin.
-    allowlist
-        .allows(&params.url)
-        .map_err(|reason| format!("目标地址被校园白名单拦截：{reason}"))?;
+    mgr.merge_session_trusted(&mut allowlist);
+    let normalized_url = normalize_input_url(&params.url);
+    if let Err(reason) = allowlist.allows(&normalized_url) {
+        let _ = app.emit_to(
+            "main",
+            "campus:blocked",
+            CampusBlockedEvent {
+                url: normalized_url.clone(),
+                reason: reason.clone(),
+            },
+        );
+        return Err(format!("目标地址被校园白名单拦截：{reason}"));
+    }
 
-    let target_url = Url::parse(params.url.trim()).map_err(|_| "目标 URL 无效。".to_string())?;
+    let target_url = Url::parse(&normalized_url).map_err(|_| "目标 URL 无效。".to_string())?;
     let title = format!(
         "SciArk 隔离校园窗口 · {}",
         params.label.as_deref().unwrap_or("校园数据库")
@@ -394,12 +428,7 @@ pub async fn campus_navigate(
     mgr: State<'_, CampusManager>,
     url: String,
 ) -> Result<String, String> {
-    let trimmed = url.trim();
-    let normalized = if trimmed.contains("://") || trimmed.eq_ignore_ascii_case("about:blank") {
-        trimmed.to_string()
-    } else {
-        format!("https://{trimmed}")
-    };
+    let normalized = normalize_input_url(&url);
     let allowlist = mgr.current_allowlist();
     if let Err(reason) = allowlist.allows(&normalized) {
         let _ = app.emit_to(
@@ -465,8 +494,10 @@ pub async fn campus_open_external(url: String) -> Result<(), String> {
     let target = parsed.to_string();
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         std::process::Command::new("rundll32")
             .args(["url.dll,FileProtocolHandler", &target])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .spawn()
             .map_err(|e| format!("无法拉起系统浏览器：{e}"))?;
     }
@@ -679,6 +710,9 @@ pub async fn campus_logout_and_wipe(
     mgr: State<'_, CampusManager>,
 ) -> Result<CampusLogoutResult, String> {
     mgr.on_campus_window_destroyed();
+    if let Ok(mut trusted) = mgr.session_trusted_origins.write() {
+        trusted.clear();
+    }
     if let Some(window) = app.get_webview_window(CAMPUS_WINDOW_LABEL) {
         clear_webview_profile_best_effort(&window);
         let _ = window.destroy();
@@ -930,7 +964,8 @@ pub async fn campus_batch_start(
     extra_origins: Option<Vec<String>>,
     limit: Option<usize>,
 ) -> Result<CampusBatchOutcome, String> {
-    let mut allowlist = CampusOriginAllowlist::build(&source_urls, school.as_ref());
+    let mut allowlist =
+        CampusOriginAllowlist::build(&source_urls, school.as_ref()).with_academic_sso_defaults();
     for extra in extra_origins.unwrap_or_default() {
         if let Ok(u) = Url::parse(extra.trim()) {
             if matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
@@ -940,6 +975,7 @@ pub async fn campus_batch_start(
             }
         }
     }
+    mgr.merge_session_trusted(&mut allowlist);
     if let Ok(mut g) = mgr.allowlist.write() {
         *g = allowlist;
     }
@@ -974,6 +1010,51 @@ pub async fn campus_batch_resume(
         b.cancelled = false;
     }
     run_batch_loop(&app, Arc::clone(&core_state.core), &mgr).await
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusTrustOriginResult {
+    pub origin: String,
+    pub allowlist_summary: String,
+    pub window_open: bool,
+}
+
+#[tauri::command]
+pub async fn campus_trust_origin(
+    app: AppHandle,
+    mgr: State<'_, CampusManager>,
+    url: String,
+) -> Result<CampusTrustOriginResult, String> {
+    let normalized = normalize_input_url(&url);
+    let (origin, summary) = {
+        let mut guard = mgr
+            .allowlist
+            .write()
+            .map_err(|_| "白名单锁异常".to_string())?;
+        let origin = guard.add_session_origin(&normalized)?;
+        (origin, guard.describe())
+    };
+    if let Ok(mut trusted) = mgr.session_trusted_origins.write() {
+        if !trusted.iter().any(|o| o.eq_ignore_ascii_case(&origin)) {
+            trusted.push(origin.clone());
+        }
+    }
+    let window_open = if let (Ok(parsed), Some(window)) = (
+        Url::parse(&normalized),
+        app.get_webview_window(CAMPUS_WINDOW_LABEL),
+    ) {
+        let _ = window.navigate(parsed);
+        mgr.emit_state(&app, normalized, true);
+        true
+    } else {
+        false
+    };
+    Ok(CampusTrustOriginResult {
+        origin,
+        allowlist_summary: summary,
+        window_open,
+    })
 }
 
 #[tauri::command]

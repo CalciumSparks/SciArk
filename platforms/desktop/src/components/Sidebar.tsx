@@ -40,6 +40,7 @@ export function Sidebar({
   projects,
   activeProject,
   onProjectChange,
+  onNewProject,
   onSeedDemo,
   coreVersion,
   onOpenPalette,
@@ -51,6 +52,7 @@ export function Sidebar({
   projects: ProjectSummary[];
   activeProject: ProjectSummary | null;
   onProjectChange: (id: string) => void;
+  onNewProject: () => void;
   onSeedDemo: () => void;
   coreVersion: string;
   onOpenPalette: () => void;
@@ -64,10 +66,19 @@ export function Sidebar({
       } shrink-0 bg-[#F1F5F9] border-r border-[#E2E8F0] flex flex-col h-full select-none transition-[width] duration-150`}
     >
       {!collapsed && (
-        <div className="px-3 pt-3 pb-2 space-y-2 border-b border-[#E2E8F0]">
-          <label className="block text-[11px] font-semibold tracking-wider text-[#64748B] px-1">
-            当前课题
-          </label>
+        <div className="px-3 pt-3 pb-2.5 space-y-2 border-b border-[#E2E8F0]">
+          <div className="flex items-center justify-between px-1">
+            <label className="text-[11px] font-semibold tracking-wider text-[#64748B]">
+              当前课题 ({projects.length})
+            </label>
+            <button
+              type="button"
+              className="text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer"
+              onClick={onNewProject}
+            >
+              + 新建
+            </button>
+          </div>
           <select
             className="input-field text-xs py-1.5"
             value={activeProject?.id ?? ''}

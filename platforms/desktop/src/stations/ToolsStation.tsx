@@ -51,6 +51,8 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
   const [chatPrompt, setChatPrompt] = useState('用一句话说明 SciArk 为什么把 Rust 核心作为唯一 SQLite 写入者。');
   const [chatOutput, setChatOutput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
+  const [aiUsage, setAiUsage] = useState<Record<string, unknown> | null>(null);
+  const [budgetLimit, setBudgetLimit] = useState('0');
 
   // Compute jobs
   const [runtimesResp, setRuntimesResp] = useState<JobRuntimesResponse | null>(null);
@@ -85,9 +87,13 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
   // Ecosystem
   const [memories, setMemories] = useState<Array<Record<string, unknown>>>([]);
+  const [memTitle, setMemTitle] = useState('');
+  const [memContent, setMemContent] = useState('');
   const [skills, setSkills] = useState<Array<Record<string, unknown>>>([]);
   const [workflows, setWorkflows] = useState<Array<Record<string, unknown>>>([]);
   const [mcpClients, setMcpClients] = useState<Array<Record<string, unknown>>>([]);
+  const [mcpName, setMcpName] = useState('');
+  const [mcpEndpoint, setMcpEndpoint] = useState('http://127.0.0.1:8787/mcp');
 
   const selectedProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
 
@@ -108,15 +114,19 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
   useEffect(() => {
     void loadAll();
-    if (isTauriRuntime()) {
-      void lanApi.setActiveProject(project?.id ?? null).catch(() => {});
-    }
+  }, [project?.id]);
+
+  useEffect(() => {
+    const onRefresh = () => {
+      void loadAll();
+    };
+    window.addEventListener('sciark:refresh', onRefresh);
+    return () => window.removeEventListener('sciark:refresh', onRefresh);
   }, [project?.id]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
-    let unlistenDelta: (() => void) | undefined;
     let unlistenJob: (() => void) | undefined;
 
     void desktopApi.onJobUpdated(() => {
@@ -129,7 +139,6 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
     return () => {
       disposed = true;
-      unlistenDelta?.();
       unlistenJob?.();
     };
   }, [project?.id]);
@@ -140,18 +149,22 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
       return;
     }
     try {
-      const [pRes, ddRes, rtRes, mRes, sRes, wRes, mcpRes, updRes] = await Promise.all([
+      const [pRes, ddRes, rtRes, mRes, sRes, wRes, mcpRes, updRes, budgetRes, usageRes] = await Promise.all([
         invokeCore<{ profiles?: ModelProfileRecord[] }>('models.profiles.get').catch(() => ({ profiles: [] })),
         desktopApi.dataDirStatus().catch(() => null),
         desktopApi.jobsDetectRuntimes().catch(() => null),
         project
-          ? invokeCore<{ items?: Array<Record<string, unknown>> }>('memory.list', { projectId: project.id }).catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] }),
+          ? invokeCore<{ entries?: Array<Record<string, unknown>> }>('memory.list', { projectId: project.id }).catch(() => ({ entries: [] }))
+          : Promise.resolve({ entries: [] }),
         invokeCore<{ skills?: Array<Record<string, unknown>> }>('skills.list').catch(() => ({ skills: [] })),
         invokeCore<{ templates?: Array<Record<string, unknown>> }>('workflow.templates').catch(() => ({ templates: [] })),
         invokeCore<{ clients?: Array<Record<string, unknown>> }>('mcp.client.list').catch(() => ({ clients: [] })),
         invokeCore<{ settings?: Record<string, unknown> }>('app.updateSettings').catch(() => ({ settings: undefined })),
+        invokeCore<{ dailyTokenLimit?: number }>('ai.budget.get').catch(() => ({ dailyTokenLimit: 0 })),
+        invokeCore<Record<string, unknown>>('ai.usage.summary', project ? { projectId: project.id } : {}).catch(() => null),
       ]);
+      setBudgetLimit(String(budgetRes.dailyTokenLimit ?? 0));
+      setAiUsage(usageRes);
 
       const list = pRes.profiles ?? [];
       setProfiles(list);
@@ -173,7 +186,7 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
       setRuntimesResp(rtRes);
       setManualPy(rtRes?.settings.pythonPath ?? '');
       setManualR(rtRes?.settings.rPath ?? '');
-      setMemories(mRes.items ?? []);
+      setMemories(mRes.entries ?? []);
       setSkills(sRes.skills ?? []);
       setWorkflows(wRes.templates ?? []);
       setMcpClients(mcpRes.clients ?? []);
@@ -413,6 +426,9 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
     try {
       const next = lanStatus?.running ? await lanApi.hostStop() : await lanApi.hostStart();
       setLanStatus(next);
+      if (next.running && next.port) {
+        setPairPort(String(next.port));
+      }
       setStatus(next.running ? `局域网协作主机已启动（端口 ${next.port ?? ''}）。` : '局域网协作主机已停止。');
     } catch (e) {
       setStatus(`切换局域网主机失败：${String(e)}`);
@@ -462,6 +478,27 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
     }
   }
 
+  async function saveAiBudget() {
+    try {
+      const limit = Math.max(0, Math.floor(Number(budgetLimit) || 0));
+      await invokeCore('ai.budget.set', { dailyTokenLimit: limit });
+      setStatus(limit === 0 ? '已清除每日 Token 上限（不限）。' : `已设置每日 Token 预算上限为 ${limit}。`);
+    } catch (e) {
+      setStatus(`保存预算失败：${String(e)}`);
+    }
+  }
+
+  async function exportProjectBundle() {
+    if (!project) return;
+    try {
+      const res = await invokeCore<Record<string, unknown>>('project.export', { projectId: project.id });
+      setUpdateResult(res);
+      setStatus(`已导出课题备份包：${String(res.path ?? '')}`);
+    } catch (e) {
+      setStatus(`导出课题备份包失败：${String(e)}`);
+    }
+  }
+
   async function checkUpdates() {
     try {
       const res = await invokeCore<Record<string, unknown>>('app.checkUpdate', {});
@@ -469,6 +506,83 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
       setStatus('已完成发布清单检查（纯 Rust 核心校验）。');
     } catch (e) {
       setStatus(`检查更新失败：${String(e)}`);
+    }
+  }
+
+  async function refreshMemories() {
+    if (!project) return;
+    try {
+      const res = await invokeCore<{ changed?: number; entries?: Array<Record<string, unknown>> }>(
+        'memory.refresh',
+        { projectId: project.id },
+      );
+      setMemories(res.entries ?? []);
+      setStatus(`已刷新 L1 课题镜像（更新 ${res.changed ?? 0} 条，共 ${res.entries?.length ?? 0} 条）。`);
+    } catch (e) {
+      setStatus(`刷新 L1 镜像失败：${String(e)}`);
+    }
+  }
+
+  async function addMemory() {
+    if (!project || !memTitle.trim() || !memContent.trim()) return;
+    try {
+      await invokeCore('memory.update', {
+        projectId: project.id,
+        layer: 'L2',
+        surface: 'notes',
+        title: memTitle.trim(),
+        content: memContent.trim(),
+      });
+      setMemTitle('');
+      setMemContent('');
+      const res = await invokeCore<{ entries?: Array<Record<string, unknown>> }>('memory.list', {
+        projectId: project.id,
+      });
+      setMemories(res.entries ?? []);
+      setStatus('已新增 L2 课题记忆。');
+    } catch (e) {
+      setStatus(`新增记忆失败：${String(e)}`);
+    }
+  }
+
+  async function deleteMemory(id: string) {
+    if (!project) return;
+    try {
+      await invokeCore('memory.delete', { projectId: project.id, id });
+      const res = await invokeCore<{ entries?: Array<Record<string, unknown>> }>('memory.list', {
+        projectId: project.id,
+      });
+      setMemories(res.entries ?? []);
+      setStatus('已删除课题记忆。');
+    } catch (e) {
+      setStatus(`删除记忆失败：${String(e)}`);
+    }
+  }
+
+  async function approveMcpClient() {
+    if (!mcpName.trim() || !mcpEndpoint.trim()) return;
+    try {
+      await invokeCore('mcp.client.approve', {
+        name: mcpName.trim(),
+        endpoint: mcpEndpoint.trim(),
+      });
+      setMcpName('');
+      const res = await invokeCore<{ clients?: Array<Record<string, unknown>> }>('mcp.client.list');
+      setMcpClients(res.clients ?? []);
+      setStatus('已审批本地 MCP 客户端。');
+    } catch (e) {
+      setStatus(`审批 MCP 客户端失败：${String(e)}`);
+    }
+  }
+
+  async function revokeMcpClient(id: string) {
+    try {
+      await invokeCore('mcp.client.revoke', { id });
+      const res = await invokeCore<{ clients?: Array<Record<string, unknown>> }>('mcp.client.list');
+      setMcpClients(res.clients ?? []);
+      setStatus('已撤销 MCP 客户端授权。');
+    } catch (e) {
+      setStatus(`撤销 MCP 客户端失败：${String(e)}`);
     }
   }
 
@@ -571,7 +685,11 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
                 <select
                   className="input-field text-xs"
                   value={newTransport}
-                  onChange={(e) => setNewTransport(e.target.value as 'byok' | 'openai' | 'local-cli')}
+                  onChange={(e) => {
+                    const next = e.target.value as 'byok' | 'openai' | 'local-cli';
+                    setNewTransport(next);
+                    if (next === 'local-cli') setNewKind('chat');
+                  }}
                 >
                   <option value="byok">BYOK (HTTPS/回环)</option>
                   <option value="openai">OpenAI 兼容</option>
@@ -580,6 +698,7 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
                 <select
                   className="input-field text-xs"
                   value={newKind}
+                  disabled={newTransport === 'local-cli'}
                   onChange={(e) => setNewKind(e.target.value as 'chat' | 'embedding')}
                 >
                   <option value="chat">chat</option>
@@ -703,6 +822,27 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
               )}
             </section>
           </div>
+
+          <section className="card-raised p-4 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#0F172A]">AI 每日 Token 预算与用量审计</h2>
+              <span className="font-mono-code text-[#64748B]">
+                今日调用 {String(aiUsage?.todayCalls ?? aiUsage?.calls ?? 0)} 次 · 累计 Tokens {String(aiUsage?.totalTokens ?? 0)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="input-field max-w-[180px] text-xs font-mono-code"
+                value={budgetLimit}
+                onChange={(e) => setBudgetLimit(e.target.value)}
+                placeholder="0 表示不限制"
+              />
+              <button type="button" className="btn-secondary text-xs" onClick={() => void saveAiBudget()}>
+                保存预算上限
+              </button>
+              <span className="text-[#64748B]">（0 = 不限；仅统计本机经确认的模型调用）</span>
+            </div>
+          </section>
         </div>
       )}
 
@@ -748,6 +888,11 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
           <section className="card-raised p-4 space-y-3">
             <h2 className="text-sm font-semibold text-[#0F172A]">启动课题计算任务（路径受限于课题目录内）</h2>
+            {project?.workspaceDir && (
+              <div className="text-[11px] font-mono-code text-[#64748B] bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2.5 py-1.5 break-all">
+                工作目录：{project.workspaceDir}
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
               <select
                 className="input-field text-xs"
@@ -978,8 +1123,8 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
             <ul className="divide-y divide-[#E2E8F0] max-h-40 overflow-y-auto font-mono-code text-[11px]">
               {lanAudit.map((ev, i) => (
                 <li key={String(ev.eventId ?? i)} className="py-1 flex justify-between gap-2">
-                  <span>{String(ev.event ?? '')} · {String(ev.detail ?? '')}</span>
-                  <span className="text-[#64748B]">{String(ev.at ?? '')}</span>
+                  <span className="min-w-0 truncate">{String(ev.event ?? '')} · {String(ev.detail ?? '')}</span>
+                  <span className="text-[#64748B] whitespace-nowrap shrink-0">{String(ev.at ?? '')}</span>
                 </li>
               ))}
               {lanAudit.length === 0 && <li className="py-2 text-[#64748B]">暂无审计事件。</li>}
@@ -1016,10 +1161,15 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
           <section className="card-raised p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#0F172A]">更新校验与下载（HTTPS + SHA-256）</h2>
-              <button type="button" className="btn-secondary text-xs" onClick={checkUpdates}>
-                检查更新
-              </button>
+              <h2 className="text-sm font-semibold text-[#0F172A]">更新校验与课题备份包（HTTPS + SHA-256）</h2>
+              <div className="flex gap-2">
+                <button type="button" className="btn-secondary text-xs" disabled={!project} onClick={() => void exportProjectBundle()}>
+                  导出课题包
+                </button>
+                <button type="button" className="btn-secondary text-xs" onClick={checkUpdates}>
+                  检查更新
+                </button>
+              </div>
             </div>
             <pre className="p-2.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono-code text-[11px] overflow-x-auto max-h-48 whitespace-pre-wrap">
               {JSON.stringify({ settings: updateSettings, lastCheck: updateResult }, null, 2)}
@@ -1030,27 +1180,67 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
 
       {tab === 'ecosystem' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <section className="card-raised p-4 space-y-2">
+          <section className="card-raised p-4 space-y-3">
             <h2 className="text-sm font-semibold text-[#0F172A]">受控 MCP 客户端注册表（仅回环 / stdio）</h2>
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="input-field text-xs max-w-[140px]"
+                value={mcpName}
+                onChange={(e) => setMcpName(e.target.value)}
+                placeholder="名称"
+              />
+              <input
+                className="input-field text-xs font-mono-code flex-1 min-w-[180px]"
+                value={mcpEndpoint}
+                onChange={(e) => setMcpEndpoint(e.target.value)}
+                placeholder="http://127.0.0.1:8787/mcp"
+              />
+              <button
+                type="button"
+                className="btn-primary text-xs py-1 shrink-0"
+                disabled={!mcpName.trim() || !mcpEndpoint.trim()}
+                onClick={() => void approveMcpClient()}
+              >
+                审批添加
+              </button>
+            </div>
             {mcpClients.length === 0 ? (
               <div className="text-xs text-[#64748B]">暂无已审批外部 MCP 客户端。</div>
             ) : (
               <ul className="divide-y divide-[#E2E8F0] text-xs">
-                {mcpClients.map((c, idx) => (
-                  <li key={String(c.id ?? idx)} className="py-2 flex justify-between gap-2">
-                    <span className="font-medium text-[#0F172A]">{String(c.name ?? c.id)}</span>
-                    <span className="font-mono-code text-[#64748B] truncate max-w-[200px]">
-                      {String(c.endpoint ?? '')}
-                    </span>
-                  </li>
-                ))}
+                {mcpClients.map((c, idx) => {
+                  const cid = String(c.id ?? idx);
+                  const revoked = String(c.status ?? '') === 'revoked' || Boolean(c.revokedAt);
+                  return (
+                    <li key={cid} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#0F172A] truncate">
+                          {String(c.name ?? c.id)}{' '}
+                          <span className={`font-mono-code text-[10px] px-1.5 py-0.5 rounded ${revoked ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#D1FAE5] text-[#059669]'}`}>
+                            {revoked ? 'revoked' : 'approved'}
+                          </span>
+                        </div>
+                        <div className="font-mono-code text-[#64748B] truncate">{String(c.endpoint ?? '')}</div>
+                      </div>
+                      {!revoked && typeof c.id === 'string' && (
+                        <button
+                          type="button"
+                          className="btn-secondary text-[11px] py-0.5 px-2 text-[#DC2626] shrink-0"
+                          onClick={() => void revokeMcpClient(c.id as string)}
+                        >
+                          撤销
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
 
           <section className="card-raised p-4 space-y-2">
             <h2 className="text-sm font-semibold text-[#0F172A]">内置与用户 Markdown 技能（只读不执行脚本）</h2>
-            <ul className="divide-y divide-[#E2E8F0] text-xs max-h-56 overflow-y-auto">
+            <ul className="divide-y divide-[#E2E8F0] text-xs max-h-64 overflow-y-auto">
               {skills.map((s, idx) => (
                 <li key={String(s.name ?? idx)} className="py-1.5">
                   <div className="font-medium text-[#0F172A]">{String(s.name ?? 'skill')}</div>
@@ -1061,17 +1251,89 @@ export function ToolsStation({ project }: { project: ProjectSummary | null }) {
             </ul>
           </section>
 
+          <section className="card-raised p-4 space-y-3 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#0F172A]">课题记忆（{memories.length}）</h2>
+              <button
+                type="button"
+                className="btn-secondary text-xs py-1 whitespace-nowrap shrink-0"
+                disabled={!project}
+                onClick={() => void refreshMemories()}
+              >
+                刷新 L1 镜像
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="input-field text-xs max-w-xs"
+                value={memTitle}
+                onChange={(e) => setMemTitle(e.target.value)}
+                placeholder="L2 记忆标题"
+              />
+              <input
+                className="input-field text-xs flex-1 min-w-[220px]"
+                value={memContent}
+                onChange={(e) => setMemContent(e.target.value)}
+                placeholder="记录本课题的关键约定或结论…"
+              />
+              <button
+                type="button"
+                className="btn-primary text-xs py-1 shrink-0"
+                disabled={!project || !memTitle.trim() || !memContent.trim()}
+                onClick={() => void addMemory()}
+              >
+                新增 L2 记忆
+              </button>
+            </div>
+            <ul className="divide-y divide-[#E2E8F0] text-xs max-h-60 overflow-y-auto">
+              {memories.map((m, idx) => {
+                const mid = String(m.id ?? idx);
+                return (
+                  <li key={mid} className="py-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#0F172A] flex items-center gap-2">
+                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#4338CA]">
+                          {String(m.layer ?? 'L1')}
+                        </span>
+                        <span>{String(m.title ?? m.surface ?? mid)}</span>
+                      </div>
+                      <div className="text-[#475569] mt-0.5">{String(m.content ?? '')}</div>
+                    </div>
+                    {typeof m.id === 'string' && (
+                      <button
+                        type="button"
+                        className="text-[#DC2626] text-[11px] cursor-pointer shrink-0"
+                        onClick={() => void deleteMemory(m.id as string)}
+                      >
+                        删
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+              {memories.length === 0 && (
+                <li className="py-3 text-[#64748B]">暂无课题记忆，点击「刷新 L1 镜像」或新增 L2 记忆。</li>
+              )}
+            </ul>
+          </section>
+
           <section className="card-raised p-4 space-y-2 lg:col-span-2">
-            <h2 className="text-sm font-semibold text-[#0F172A]">
-              工作流检查点模板（{workflows.length}）与课题记忆（{memories.length}）
-            </h2>
+            <h2 className="text-sm font-semibold text-[#0F172A]">工作流检查点模板（{workflows.length}）</h2>
             <ul className="divide-y divide-[#E2E8F0] text-xs max-h-56 overflow-y-auto">
-              {workflows.map((w, idx) => (
-                <li key={String(w.id ?? idx)} className="py-1.5 flex justify-between">
-                  <span className="text-[#0F172A]">{String(w.title ?? w.name ?? w.id)}</span>
-                  <span className="font-mono-code text-[#64748B]">{String(w.kind ?? 'workflow')}</span>
-                </li>
-              ))}
+              {workflows.map((w, idx) => {
+                const stepCount = Array.isArray(w.steps) ? w.steps.length : 0;
+                return (
+                  <li key={String(w.id ?? idx)} className="py-2 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#0F172A]">{String(w.title ?? w.name ?? w.id)}</div>
+                      {w.description ? (
+                        <div className="text-[#64748B] mt-0.5">{String(w.description)}</div>
+                      ) : null}
+                    </div>
+                    <span className="font-mono-code text-[#64748B] shrink-0">{stepCount} 步</span>
+                  </li>
+                );
+              })}
               {workflows.length === 0 && <li className="py-3 text-[#64748B]">暂无工作流模板。</li>}
             </ul>
           </section>

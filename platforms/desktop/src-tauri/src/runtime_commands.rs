@@ -265,29 +265,41 @@ pub async fn jobs_start(
 
     let (data_dir_str, project_file_path) = tokio::task::spawn_blocking(move || {
         let status = data_dir::describe_current_target();
-        let file_path = call_core_sync(&core, "projects.get", json!({ "id": project_id }))
+        let file_path = call_core_sync(&core, "app.bootstrap", json!({}))
             .ok()
-            .and_then(|v| {
-                v.pointer("/project/filePath")
-                    .or_else(|| v.get("filePath"))
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string)
-            })
-            .or_else(|| {
-                call_core_sync(&core, "app.bootstrap", json!({}))
-                    .ok()
-                    .and_then(|boot| {
-                        boot.get("projects")
-                            .and_then(Value::as_array)
-                            .and_then(|arr| {
-                                arr.iter().find(|p| {
-                                    p.get("id").and_then(Value::as_str) == Some(project_id.as_str())
-                                })
-                            })
-                            .and_then(|p| p.get("filePath").and_then(Value::as_str))
-                            .map(ToString::to_string)
+            .and_then(|boot| {
+                boot.get("projects")
+                    .and_then(Value::as_array)
+                    .and_then(|arr| {
+                        arr.iter().find(|p| {
+                            p.get("id").and_then(Value::as_str) == Some(project_id.as_str())
+                        })
                     })
+                    .and_then(|p| {
+                        p.get("filePath")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| {
+                                p.get("workspaceDir")
+                                    .and_then(Value::as_str)
+                                    .filter(|s| !s.trim().is_empty())
+                            })
+                    })
+                    .map(ToString::to_string)
             });
+        let resolved_dir = sciark_desktop_runtime::compute_jobs::resolve_project_directory(
+            &project_id,
+            file_path.as_deref(),
+            &status.data_dir,
+        );
+        if !resolved_dir.exists()
+            && sciark_desktop_runtime::compute_jobs::is_inside(
+                std::path::Path::new(&status.data_dir),
+                &resolved_dir,
+            )
+        {
+            let _ = std::fs::create_dir_all(&resolved_dir);
+        }
         (status.data_dir, file_path)
     })
     .await

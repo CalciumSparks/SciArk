@@ -2,21 +2,38 @@ import { useEffect, useRef, useState } from 'react';
 import { base64ToBlobUrl, desktopApi, invokeCore, type ProjectSummary } from '../lib/core';
 import { useShortcuts } from '../lib/shortcuts';
 
+type TabId = 'library' | 'search';
+
 interface PaperRow {
   id: string;
   title: string;
   authors?: string[];
   year?: number | null;
   venue?: string;
+  doi?: string | null;
+  abstract?: string;
   hasPdf?: boolean;
   pdfSize?: number;
 }
 
+interface PaperAnalysisView {
+  design?: string;
+  stance?: string;
+  evidence?: string;
+  replicability?: string;
+  methods?: string[];
+  findings?: string[];
+  missing?: string[];
+  confidence?: number;
+}
+
 interface SearchHit {
   passageId: string;
+  paperId?: string;
+  sourceType?: string;
   text: string;
-  score?: number;
-  title?: string;
+  scores?: { fused?: number; lexical?: number; vector?: number };
+  matchedBy?: string[];
 }
 
 interface EvidenceCard {
@@ -46,12 +63,18 @@ const ANN_COLORS = [
 ];
 
 export function ReadingStation({ project }: { project: ProjectSummary | null }) {
+  const [tab, setTab] = useState<TabId>('library');
   const [papers, setPapers] = useState<PaperRow[]>([]);
+  const [paperFilter, setPaperFilter] = useState('');
+  const [analyses, setAnalyses] = useState<Record<string, PaperAnalysisView>>({});
   const [evidence, setEvidence] = useState<EvidenceCard[]>([]);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [pdfImportPath, setPdfImportPath] = useState('');
   const [risImportPath, setRisImportPath] = useState('');
+  const [showZotero, setShowZotero] = useState(false);
+  const [zoteroJson, setZoteroJson] = useState('');
+  const [bibtexOut, setBibtexOut] = useState('');
   const [status, setStatus] = useState('');
 
   // PDF viewer & annotations drawer
@@ -71,8 +94,24 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useShortcuts([
-    { key: 'l', ctrl: true, handler: () => searchInputRef.current?.focus() },
-    { key: '/', allowInInput: false, handler: () => searchInputRef.current?.focus() },
+    { key: '1', alt: true, handler: () => setTab('library') },
+    { key: '2', alt: true, handler: () => setTab('search') },
+    {
+      key: 'l',
+      ctrl: true,
+      handler: () => {
+        setTab('search');
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+      },
+    },
+    {
+      key: '/',
+      allowInInput: false,
+      handler: () => {
+        setTab('search');
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+      },
+    },
     {
       key: 'v',
       ctrl: true,
@@ -98,6 +137,7 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
     },
     {
       key: 'Escape',
+      when: () => Boolean(activePaper),
       handler: () => {
         if (activePaper) closePdf();
       },
@@ -105,18 +145,14 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
   ]);
 
   function replacePdfUrl(next: string | null) {
-    if (blobRef.current) {
-      URL.revokeObjectURL(blobRef.current);
-    }
+    if (blobRef.current) URL.revokeObjectURL(blobRef.current);
     blobRef.current = next;
     setPdfBlobUrl(next);
   }
 
   useEffect(() => {
     return () => {
-      if (blobRef.current) {
-        URL.revokeObjectURL(blobRef.current);
-      }
+      if (blobRef.current) URL.revokeObjectURL(blobRef.current);
     };
   }, []);
 
@@ -124,7 +160,18 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
     if (project?.id) {
       void refresh(project.id);
       closePdf();
+      setHits([]);
+      setAnalyses({});
+      setBibtexOut('');
     }
+  }, [project?.id]);
+
+  useEffect(() => {
+    const onRefresh = () => {
+      if (project?.id) void refresh(project.id);
+    };
+    window.addEventListener('sciark:refresh', onRefresh);
+    return () => window.removeEventListener('sciark:refresh', onRefresh);
   }, [project?.id]);
 
   function closePdf() {
@@ -148,6 +195,66 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
     }
   }
 
+  async function runPaperAnalysis(paper: PaperRow) {
+    if (!project) return;
+    try {
+      const res = await invokeCore<{ analysis?: PaperAnalysisView }>('analysis.run', {
+        projectId: project.id,
+        paperId: paper.id,
+      });
+      const view = res.analysis ?? (res as unknown as PaperAnalysisView);
+      setAnalyses((prev) => ({ ...prev, [paper.id]: view }));
+      setStatus(`已完成规则结构化分析：${paper.title}`);
+    } catch (e) {
+      setStatus(`分析失败：${String(e)}`);
+    }
+  }
+
+  async function exportBibtex() {
+    if (!project) return;
+    if (papers.length === 0) {
+      setStatus('当前课题暂无文献可导出。');
+      return;
+    }
+    try {
+      const res = await invokeCore<{
+        entries?: Array<{ paperId: string; key: string; bibtex: string }>;
+        thebibliography?: string;
+        bibtex?: string;
+        count?: number;
+      }>('papers.bibtex', {
+        projectId: project.id,
+        ids: papers.map((p) => p.id),
+      });
+      const text =
+        res.bibtex ??
+        (res.entries && res.entries.length > 0
+          ? res.entries.map((e) => e.bibtex.trim()).join('\n\n')
+          : (res.thebibliography ?? ''));
+      setBibtexOut(text);
+      const count = res.entries?.length ?? res.count ?? papers.length;
+      setStatus(`已生成 BibTeX（${count} 篇文献）。`);
+    } catch (e) {
+      setStatus(`导出 BibTeX 失败：${String(e)}`);
+    }
+  }
+
+  async function importZotero() {
+    if (!project || !zoteroJson.trim()) return;
+    try {
+      const res = await invokeCore<{ imported?: number; skipped?: number }>('migrate.zotero', {
+        projectId: project.id,
+        cslJson: zoteroJson.trim(),
+      });
+      setZoteroJson('');
+      setShowZotero(false);
+      setStatus(`Zotero 导入完成：新增 ${res.imported ?? 0} 条，跳过 ${res.skipped ?? 0} 条。`);
+      await refresh(project.id);
+    } catch (e) {
+      setStatus(`Zotero 导入失败：${String(e)}`);
+    }
+  }
+
   async function importPdf() {
     if (!project || !pdfImportPath.trim()) return;
     try {
@@ -168,7 +275,10 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
     try {
       const res = await desktopApi.importRisFile(project.id, risImportPath.trim());
       setRisImportPath('');
-      setStatus(`RIS 导入完成：${JSON.stringify(res)}`);
+      const imported = Number(res.imported ?? 0);
+      const duplicates = Number(res.duplicates ?? 0);
+      const parsed = Number(res.parsed ?? imported + duplicates);
+      setStatus(`RIS 导入完成：解析 ${parsed} 条，新导入 ${imported} 条，重复 ${duplicates} 条。`);
       await refresh(project.id);
     } catch (e) {
       setStatus(`导入 RIS 失败：${String(e)}`);
@@ -272,54 +382,104 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
     }
   }
 
+  async function syncIndex() {
+    if (!project) return;
+    try {
+      const res = await invokeCore<{ passages?: number; created?: number; updated?: number }>(
+        'index.sync',
+        { projectId: project.id },
+      );
+      setStatus(
+        `索引已同步：共 ${res.passages ?? 0} 个段落（新增 ${res.created ?? 0}，更新 ${res.updated ?? 0}）。`,
+      );
+    } catch (e) {
+      setStatus(`同步索引失败：${String(e)}`);
+    }
+  }
+
+  async function createEvidenceFromHit(hit: SearchHit) {
+    if (!project) return;
+    try {
+      await invokeCore('evidence.create', {
+        projectId: project.id,
+        passageId: hit.passageId,
+        quote: hit.text.trim(),
+      });
+      setStatus('已从检索段落摘录为证据卡。');
+      await refresh(project.id);
+    } catch (e) {
+      setStatus(`摘录证据卡失败：${String(e)}`);
+    }
+  }
+
+  async function deleteEvidenceCard(id: string) {
+    if (!project) return;
+    try {
+      await invokeCore('evidence.delete', { projectId: project.id, id });
+      setStatus('已删除证据卡。');
+      await refresh(project.id);
+    } catch (e) {
+      setStatus(`删除证据卡失败：${String(e)}`);
+    }
+  }
+
   async function revalidateAll() {
     if (!project) return;
     try {
-      const res = await invokeCore<{ checked?: number; stale?: number }>('evidence.revalidateAll', {
-        projectId: project.id,
-      });
-      setStatus(`批量重验完成：检查 ${res.checked ?? 0} 条，过期 ${res.stale ?? 0} 条。`);
+      const res = await invokeCore<{ revalidated?: number; active?: number; stale?: number }>(
+        'evidence.revalidateAll',
+        { projectId: project.id },
+      );
+      setStatus(
+        `批量重验完成：重验 ${res.revalidated ?? 0} 条，有效 ${res.active ?? 0} 条，过期 ${res.stale ?? 0} 条。`,
+      );
       await refresh(project.id);
     } catch (e) {
       setStatus(`重验失败：${String(e)}`);
     }
   }
 
+  const pf = paperFilter.trim().toLowerCase();
+  const visiblePapers = pf
+    ? papers.filter(
+        (p) =>
+          p.title.toLowerCase().includes(pf) ||
+          (p.authors ?? []).some((a) => a.toLowerCase().includes(pf)) ||
+          (p.venue ?? '').toLowerCase().includes(pf),
+      )
+    : papers;
+
   return (
     <div className="p-6 space-y-5 max-w-7xl mx-auto">
-      <div>
-        <div className="text-[11px] font-semibold tracking-wider text-[#D97706]">
-          03 研读 · PDF 阅读/标注、RIS 导入与证据溯源
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="station-eyebrow">03 研读 · PDF 阅读/标注、结构化分析与证据溯源</div>
+          <h1 className="text-2xl font-bold text-[#0F172A] mt-1">文献库、标注导出与证据卡</h1>
         </div>
-        <h1 className="text-2xl font-bold text-[#0F172A] mt-1">文献库、标注导出与证据卡</h1>
+        <div className="tab-bar">
+          {[
+            { id: 'library' as const, label: `文献库 (${papers.length})`, key: 'Alt+1' },
+            { id: 'search' as const, label: `检索与证据卡 (${evidence.length})`, key: 'Alt+2' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`tab-pill ${tab === t.id ? 'tab-pill-active' : ''}`}
+            >
+              <span>{t.label}</span>
+              <span className="font-mono-code text-[10px] opacity-65">{t.key}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {status && <div className="px-3 py-2 rounded-lg bg-[#CCFBF1] text-[#0F766E] text-xs">{status}</div>}
-
-      <section className="card-raised p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="flex gap-2">
-          <input
-            className="input-field text-xs font-mono-code"
-            value={pdfImportPath}
-            onChange={(e) => setPdfImportPath(e.target.value)}
-            placeholder="本机 PDF 绝对路径…"
-          />
-          <button type="button" className="btn-secondary text-xs shrink-0" disabled={!project} onClick={importPdf}>
-            导入 PDF
-          </button>
+      {status && (
+        <div className="status-banner">
+          <span>{status}</span>
+          <button type="button" className="btn-ghost py-0 px-1" onClick={() => setStatus('')}>×</button>
         </div>
-        <div className="flex gap-2">
-          <input
-            className="input-field text-xs font-mono-code"
-            value={risImportPath}
-            onChange={(e) => setRisImportPath(e.target.value)}
-            placeholder="本机 .ris 文件绝对路径…"
-          />
-          <button type="button" className="btn-secondary text-xs shrink-0" disabled={!project} onClick={importRis}>
-            导入 RIS
-          </button>
-        </div>
-      </section>
+      )}
 
       {activePaper && pdfBlobUrl && (
         <section className="card-raised p-4 space-y-3 border border-[#0D9488]/40">
@@ -334,12 +494,12 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 h-[480px] rounded-lg overflow-hidden border border-[#E2E8F0] bg-[#F8FAFC]">
+            <div className="lg:col-span-2 h-[480px] rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F8FAFC]">
               <iframe title="PDF 预览" src={pdfBlobUrl} className="w-full h-full border-0" />
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
                 <div className="font-semibold text-[#0F172A]">新增归一化标注</div>
                 <div className="flex gap-2">
                   <select
@@ -372,49 +532,26 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
                     />
                   ))}
                 </div>
-                <input
-                  className="input-field text-xs"
-                  value={annQuote}
-                  onChange={(e) => setAnnQuote(e.target.value)}
-                  placeholder="原文摘录（可选）"
-                />
-                <input
-                  className="input-field text-xs"
-                  value={annNote}
-                  onChange={(e) => setAnnNote(e.target.value)}
-                  placeholder="批注备注（可选）"
-                />
-                <button type="button" className="btn-primary text-xs w-full" title="保存标注 (Ctrl+S)" onClick={saveAnnotation}>
+                <input className="input-field text-xs" value={annQuote} onChange={(e) => setAnnQuote(e.target.value)} placeholder="原文摘录（可选）" />
+                <input className="input-field text-xs" value={annNote} onChange={(e) => setAnnNote(e.target.value)} placeholder="批注备注（可选）" />
+                <button type="button" className="btn-primary text-xs w-full" title="保存标注 (Ctrl+S)" onClick={() => void saveAnnotation()}>
                   保存标注
                 </button>
               </div>
 
-              <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
                 <div className="font-semibold text-[#0F172A]">导出标注 PDF（压平副本，不改原件）</div>
-                <input
-                  className="input-field text-xs font-mono-code"
-                  value={exportPages}
-                  onChange={(e) => setExportPages(e.target.value)}
-                  placeholder="页码范围如 1,3-5（留空为全部）"
-                />
+                <input className="input-field text-xs font-mono-code" value={exportPages} onChange={(e) => setExportPages(e.target.value)} placeholder="页码范围如 1,3-5（留空为全部）" />
                 <label className="flex items-center gap-2 text-[#334155]">
-                  <input
-                    type="checkbox"
-                    checked={includeNotes}
-                    onChange={(e) => setIncludeNotes(e.target.checked)}
-                  />
+                  <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
                   包含备注标记
                 </label>
                 <div className="flex gap-2">
-                  <button type="button" className="btn-secondary text-xs flex-1" title="导出标注 PDF (Ctrl+Shift+E)" onClick={exportAnnotatedPdf}>
+                  <button type="button" className="btn-secondary text-xs flex-1" title="导出标注 PDF (Ctrl+Shift+E)" onClick={() => void exportAnnotatedPdf()}>
                     导出 PDF
                   </button>
                   {lastExportPath && (
-                    <button
-                      type="button"
-                      className="btn-secondary text-xs"
-                      onClick={() => desktopApi.revealFile(lastExportPath).catch((e) => setStatus(String(e)))}
-                    >
+                    <button type="button" className="btn-secondary text-xs" onClick={() => desktopApi.revealFile(lastExportPath).catch((e) => setStatus(String(e)))}>
                       定位文件
                     </button>
                   )}
@@ -423,21 +560,15 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
 
               <div className="max-h-48 overflow-y-auto space-y-1.5">
                 {annotations.map((a) => (
-                  <div key={a.id} className="p-2 rounded border border-[#E2E8F0] bg-white flex justify-between gap-2">
+                  <div key={a.id} className="p-2 rounded-lg border border-[#E2E8F0] bg-white flex justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-mono-code text-[11px] flex items-center gap-1.5">
                         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: a.color }} />
                         P{a.page} · {a.kind}
                       </div>
-                      {(a.quote || a.note) && (
-                        <div className="text-[#334155] truncate">{a.note || a.quote}</div>
-                      )}
+                      {(a.quote || a.note) && <div className="text-[#334155] truncate">{a.note || a.quote}</div>}
                     </div>
-                    <button
-                      type="button"
-                      className="text-[#DC2626] text-[11px] cursor-pointer shrink-0"
-                      onClick={() => deleteAnnotation(a.id)}
-                    >
+                    <button type="button" className="text-[#DC2626] text-[11px] cursor-pointer shrink-0" onClick={() => void deleteAnnotation(a.id)}>
                       删
                     </button>
                   </div>
@@ -449,93 +580,192 @@ export function ReadingStation({ project }: { project: ProjectSummary | null }) 
         </section>
       )}
 
-      <section className="card-raised p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-[#0F172A]">BM25 + 向量混合段落检索</h2>
-        <div className="flex gap-2">
-          <input
-            ref={searchInputRef}
-            className="input-field"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入关键词检索本地段落… (Ctrl+L 或 / 聚焦)"
-            onKeyDown={(e) => e.key === 'Enter' && searchPassages()}
-          />
-          <button type="button" className="btn-primary shrink-0" disabled={!project} onClick={searchPassages}>
-            检索段落
-          </button>
-        </div>
-        <div className="space-y-2">
-          {hits.map((h) => (
-            <div key={h.passageId} className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-sm">
-              <div className="text-xs text-[#64748B] mb-1 font-mono-code">
-                {h.title || h.passageId} {typeof h.score === 'number' ? `· score ${h.score.toFixed(3)}` : ''}
+      {tab === 'library' && (
+        <div className="space-y-4">
+          <section className="card-raised p-4 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="flex gap-2">
+                <input className="input-field text-xs font-mono-code" value={pdfImportPath} onChange={(e) => setPdfImportPath(e.target.value)} placeholder="本机 PDF 绝对路径…" />
+                <button type="button" className="btn-secondary text-xs shrink-0" disabled={!project} onClick={() => void importPdf()}>导入 PDF</button>
               </div>
-              <div className="text-[#0F172A] leading-relaxed">{h.text}</div>
+              <div className="flex gap-2">
+                <input className="input-field text-xs font-mono-code" value={risImportPath} onChange={(e) => setRisImportPath(e.target.value)} placeholder="本机 .ris 文件绝对路径…" />
+                <button type="button" className="btn-secondary text-xs shrink-0" disabled={!project} onClick={() => void importRis()}>导入 RIS</button>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className="card-raised p-5 space-y-3">
-          <div className="flex justify-between items-center">
-            <h2 className="text-sm font-semibold text-[#0F172A]">已收录文献（{papers.length}）</h2>
-            {project && (
-              <button type="button" className="btn-secondary text-xs py-1" onClick={() => refresh(project.id)}>
-                刷新
-              </button>
-            )}
-          </div>
-          <ul className="divide-y divide-[#E2E8F0] max-h-80 overflow-y-auto">
-            {papers.map((p) => (
-              <li key={p.id} className="py-2 flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-[#0F172A]">{p.title}</div>
-                  <div className="text-xs text-[#64748B]">
-                    {(p.authors ?? []).slice(0, 3).join(', ')} {p.year ? `· ${p.year}` : ''}
-                    {p.hasPdf && (
-                      <span className="ml-2 px-1.5 py-0.5 rounded bg-[#D1FAE5] text-[#059669] font-mono-code text-[10px]">
-                        PDF {p.pdfSize ? `· ${Math.max(1, Math.round(p.pdfSize / 1024))} KB` : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {p.hasPdf && (
-                  <button
-                    type="button"
-                    className="btn-secondary text-[11px] py-1 px-2 shrink-0"
-                    onClick={() => openPaperPdf(p)}
-                  >
-                    打开 PDF / 标注
-                  </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
+              <input
+                className="input-field text-xs max-w-xs"
+                value={paperFilter}
+                onChange={(e) => setPaperFilter(e.target.value)}
+                placeholder="筛选已收录文献（标题 / 作者 / 期刊）…"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn-secondary text-xs py-1" disabled={!project} onClick={() => setShowZotero((v) => !v)}>
+                  导入 Zotero CSL-JSON
+                </button>
+                <button type="button" className="btn-secondary text-xs py-1" disabled={!project} onClick={() => void exportBibtex()}>
+                  导出 BibTeX
+                </button>
+                {project && (
+                  <button type="button" className="btn-secondary text-xs py-1" onClick={() => void refresh(project.id)}>刷新</button>
                 )}
-              </li>
-            ))}
-            {papers.length === 0 && <li className="py-4 text-center text-xs text-[#64748B]">暂无文献</li>}
-          </ul>
-        </section>
-
-        <section className="card-raised p-5 space-y-3">
-          <div className="flex justify-between items-center">
-            <h2 className="text-sm font-semibold text-[#0F172A]">证据卡（{evidence.length}）</h2>
-            <button type="button" className="btn-secondary text-xs py-1" title="批量重验 (Ctrl+Shift+V)" disabled={!project} onClick={revalidateAll}>
-              批量重验
-            </button>
-          </div>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
-            {evidence.map((c) => (
-              <div key={c.id} className="p-3 rounded-lg border-l-[3px] border-[#D97706] bg-[#FEF3C7]/40 text-sm">
-                <div className="flex justify-between text-[11px] text-[#92400E] mb-1">
-                  <span>{c.paperTitle || '来源文献'}</span>
-                  <span className="font-mono-code">{c.status || 'active'}</span>
-                </div>
-                <div className="text-[#0F172A]">{c.quote}</div>
               </div>
-            ))}
-            {evidence.length === 0 && <div className="py-4 text-center text-xs text-[#64748B]">暂无证据卡</div>}
-          </div>
-        </section>
-      </div>
+            </div>
+            {showZotero && (
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+                <textarea
+                  className="input-field text-xs font-mono-code min-h-[80px]"
+                  value={zoteroJson}
+                  onChange={(e) => setZoteroJson(e.target.value)}
+                  placeholder='粘贴 Zotero 导出的 CSL-JSON 数组，例如 [{"title":"...","author":[{"family":"Zhang","given":"A"}]}]'
+                />
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="btn-ghost" onClick={() => setShowZotero(false)}>取消</button>
+                  <button type="button" className="btn-primary text-xs py-1" onClick={() => void importZotero()}>确认导入</button>
+                </div>
+              </div>
+            )}
+            {bibtexOut && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-semibold text-[#0F172A]">BibTeX 输出</span>
+                  <button type="button" className="btn-ghost" onClick={() => { void navigator.clipboard?.writeText(bibtexOut); setStatus('已复制 BibTeX。'); }}>复制</button>
+                </div>
+                <pre className="p-3 rounded-xl bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono-code max-h-48 overflow-auto whitespace-pre-wrap">
+                  {bibtexOut}
+                </pre>
+              </div>
+            )}
+          </section>
+
+          <section className="card-raised p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-[#0F172A]">已收录文献（{visiblePapers.length}）</h2>
+            <div className="space-y-2.5">
+              {visiblePapers.map((p) => {
+                const ana = analyses[p.id];
+                return (
+                  <article key={p.id} className="card-interactive p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-[#0F172A]">{p.title}</div>
+                        <div className="text-xs text-[#64748B] mt-0.5">
+                          {(p.authors ?? []).slice(0, 4).join(', ')} {p.year ? `· ${p.year}` : ''} {p.venue ? `· ${p.venue}` : ''}
+                          {p.hasPdf && (
+                            <span className="ml-2 badge badge-green font-mono-code">
+                              PDF {p.pdfSize ? `· ${Math.max(1, Math.round(p.pdfSize / 1024))} KB` : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button type="button" className="btn-secondary text-[11px] py-1 px-2" onClick={() => void runPaperAnalysis(p)}>
+                          结构化分析
+                        </button>
+                        {p.hasPdf && (
+                          <button type="button" className="btn-primary text-[11px] py-1 px-2" onClick={() => void openPaperPdf(p)}>
+                            打开 PDF / 标注
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {ana && (
+                      <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-xs space-y-1">
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="badge badge-indigo">设计: {ana.design ?? 'unknown'}</span>
+                          <span className="badge badge-teal">倾向: {ana.stance ?? 'unclear'}</span>
+                          <span className="badge badge-amber">证据: {ana.evidence ?? 'unknown'}</span>
+                          <span className="badge badge-slate">可复现: {ana.replicability ?? 'unknown'}</span>
+                        </div>
+                        {(ana.missing ?? []).length > 0 && (
+                          <div className="text-[11px] text-[#64748B]">待补充项：{ana.missing!.join('、')}</div>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+              {visiblePapers.length === 0 && (
+                <div className="py-8 text-center text-xs text-[#64748B]">暂无匹配文献。</div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'search' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <section className="card-raised p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#0F172A]">BM25 + 向量混合段落检索</h2>
+              <button type="button" className="btn-secondary text-xs py-1" disabled={!project} onClick={() => void syncIndex()}>
+                同步索引
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                ref={searchInputRef}
+                className="input-field"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="输入关键词检索本地段落… (Ctrl+L 或 / 聚焦)"
+                onKeyDown={(e) => e.key === 'Enter' && void searchPassages()}
+              />
+              <button type="button" className="btn-primary shrink-0 text-xs" disabled={!project} onClick={() => void searchPassages()}>
+                检索段落
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[420px] overflow-y-auto">
+              {hits.map((h) => {
+                const paperTitle = papers.find((p) => p.id === h.paperId)?.title;
+                const score = h.scores?.fused ?? h.scores?.lexical;
+                return (
+                  <div key={h.passageId} className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-sm space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] text-[#64748B] font-mono-code">
+                        {paperTitle || h.passageId}
+                        {h.sourceType ? ` · ${h.sourceType}` : ''}
+                        {typeof score === 'number' ? ` · score ${score.toFixed(4)}` : ''}
+                      </div>
+                      <button type="button" className="btn-secondary text-[11px] py-0.5 px-2 shrink-0" disabled={!project} onClick={() => void createEvidenceFromHit(h)}>
+                        摘为证据卡
+                      </button>
+                    </div>
+                    <div className="text-[#0F172A] leading-relaxed text-xs">{h.text}</div>
+                  </div>
+                );
+              })}
+              {hits.length === 0 && (
+                <div className="py-8 text-center text-xs text-[#64748B]">输入关键词检索已同步的原文段落。</div>
+              )}
+            </div>
+          </section>
+
+          <section className="card-raised p-5 space-y-3">
+            <div className="flex justify-between items-center">
+              <h2 className="text-sm font-semibold text-[#0F172A]">证据卡账本（{evidence.length}）</h2>
+              <button type="button" className="btn-secondary text-xs py-1" title="批量重验 (Ctrl+Shift+V)" disabled={!project} onClick={() => void revalidateAll()}>
+                批量重验
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[460px] overflow-y-auto">
+              {evidence.map((c) => (
+                <div key={c.id} className="p-3 rounded-xl border-l-[3px] border-[#D97706] bg-[#FEF3C7]/40 text-xs">
+                  <div className="flex justify-between items-center gap-2 text-[11px] text-[#92400E] mb-1">
+                    <span className="truncate font-semibold">{c.paperTitle || '来源文献'}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`badge ${c.status === 'stale' ? 'badge-red' : 'badge-green'}`}>{c.status || 'active'}</span>
+                      <button type="button" className="text-[#DC2626] cursor-pointer" onClick={() => void deleteEvidenceCard(c.id)}>删</button>
+                    </div>
+                  </div>
+                  <div className="text-[#0F172A] leading-relaxed">{c.quote}</div>
+                </div>
+              ))}
+              {evidence.length === 0 && <div className="py-8 text-center text-xs text-[#64748B]">暂无证据卡</div>}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -117,16 +117,29 @@ export interface CampusLogoutResult {
   remainingPaths: string[];
 }
 
+export interface SchoolAllowlistInput {
+  roots: string[];
+  templates: Record<string, string>;
+  entries: Record<string, string>;
+  vpnHost: string;
+  vpnLogin: string;
+  carsiIdp: string;
+}
+
 export const campusApi = {
   open: (params: {
     url: string;
     label?: string;
     sourceId?: string;
     sourceUrls: string[];
+    school?: SchoolAllowlistInput;
     extraOrigins?: string[];
   }) => invoke<{ url: string; profileDir: string; usedFallbackProfile: boolean; allowlistSummary: string; resetWarning?: string | null }>('campus_open', { params }),
 
   navigate: (url: string) => invoke<string>('campus_navigate', { url }),
+
+  trustOrigin: (url: string) =>
+    invoke<{ origin: string; allowlistSummary: string; windowOpen: boolean }>('campus_trust_origin', { url }),
 
   action: (action: 'back' | 'forward' | 'reload' | 'close') =>
     invoke<void>('campus_nav_action', { action }),
@@ -150,6 +163,7 @@ export const campusApi = {
     query: string;
     items: CampusBatchItem[];
     sourceUrls: string[];
+    school?: SchoolAllowlistInput;
     extraOrigins?: string[];
     limit?: number;
   }) => invoke<CampusBatchOutcome>('campus_batch_start', params),

@@ -138,9 +138,24 @@ pub fn resolve_project_directory(
     PathBuf::from(data_dir).join("projects").join(project_id)
 }
 
+/// Strip Windows extended-length verbatim prefixes (`\\?\` / `//?/`) so canonicalized and
+/// non-existent lexical paths compare identically on Windows.
+fn strip_verbatim_prefix(raw: String) -> String {
+    if let Some(rest) = raw
+        .strip_prefix("//?/UNC/")
+        .or_else(|| raw.strip_prefix("//?/unc/"))
+    {
+        format!("//{rest}")
+    } else if let Some(rest) = raw.strip_prefix("//?/") {
+        rest.to_string()
+    } else {
+        raw
+    }
+}
+
 /// Normalize path segments lexically (handling both `/` and `\`) without requiring existence.
 fn lexical_normalize(path: &Path) -> PathBuf {
-    let raw = path.to_string_lossy().replace('\\', "/");
+    let raw = strip_verbatim_prefix(path.to_string_lossy().replace('\\', "/"));
     let mut out = PathBuf::new();
     for comp in Path::new(&raw).components() {
         match comp {
@@ -167,14 +182,10 @@ pub fn is_inside(root: &Path, candidate: &Path) -> bool {
         candidate.to_path_buf()
     });
 
-    let root_str = norm_root
-        .to_string_lossy()
-        .replace('\\', "/")
+    let root_str = strip_verbatim_prefix(norm_root.to_string_lossy().replace('\\', "/"))
         .trim_end_matches('/')
         .to_string();
-    let cand_str = norm_cand
-        .to_string_lossy()
-        .replace('\\', "/")
+    let cand_str = strip_verbatim_prefix(norm_cand.to_string_lossy().replace('\\', "/"))
         .trim_end_matches('/')
         .to_string();
 
@@ -426,6 +437,10 @@ async fn probe_runtime(
         .stderr(Stdio::piped())
         .stdin(Stdio::null())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     let output = tokio::time::timeout(Duration::from_millis(DETECT_TIMEOUT_MS), cmd.output()).await;
     let Ok(Ok(out)) = output else {
         return missing_runtime(kind, display_name, fail_hint);
@@ -678,6 +693,10 @@ impl ComputeJobRunner {
             .stderr(Stdio::piped())
             .stdin(Stdio::null())
             .kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
 
         let mut child = match cmd.spawn() {
             Ok(c) => c,
@@ -878,6 +897,22 @@ mod tests {
             self.events.lock().unwrap().push(patch.clone());
             Ok(patch)
         }
+    }
+
+    #[test]
+    fn strip_verbatim_prefix_handles_windows_extended_paths() {
+        assert_eq!(
+            strip_verbatim_prefix("//?/C:/Users/demo/project".to_string()),
+            "C:/Users/demo/project"
+        );
+        assert_eq!(
+            strip_verbatim_prefix("//?/UNC/server/share/dir".to_string()),
+            "//server/share/dir"
+        );
+        assert_eq!(
+            strip_verbatim_prefix("/tmp/demo/project".to_string()),
+            "/tmp/demo/project"
+        );
     }
 
     #[test]

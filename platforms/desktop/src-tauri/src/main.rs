@@ -9,7 +9,7 @@ mod runtime_commands;
 use campus_manager::{
     campus_batch_cancel, campus_batch_resume, campus_batch_start, campus_confirm_signed_in,
     campus_extract, campus_logout_and_wipe, campus_nav_action, campus_navigate, campus_open,
-    campus_open_external, campus_probe, campus_session_status, CampusManager,
+    campus_open_external, campus_probe, campus_session_status, campus_trust_origin, CampusManager,
 };
 use core_bridge::{call_core_sync, core_invoke, CoreState};
 use lan_commands::{
@@ -95,6 +95,7 @@ fn main() {
             core_invoke,
             campus_open,
             campus_navigate,
+            campus_trust_origin,
             campus_nav_action,
             campus_open_external,
             campus_extract,
@@ -138,6 +139,7 @@ fn main() {
                 if let tauri::WindowEvent::Destroyed = event {
                     let mgr = window.app_handle().state::<CampusManager>();
                     mgr.on_campus_window_destroyed();
+                    mgr.emit_closed_state(window.app_handle());
                 }
             }
         })

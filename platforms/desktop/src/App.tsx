@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { invokeCore, isTauriRuntime, type BootstrapResult, type ProjectSummary } from './lib/core';
+import {
+  invokeCore,
+  isTauriRuntime,
+  lanApi,
+  type BootstrapResult,
+  type ProjectSummary,
+} from './lib/core';
 import { useShortcuts } from './lib/shortcuts';
 import { Sidebar, type StationId } from './components/Sidebar';
 import { WindowTitleBar } from './components/WindowTitleBar';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutCheatsheet } from './components/ShortcutCheatsheet';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { DeskStation } from './stations/DeskStation';
 import { DiscoverStation } from './stations/DiscoverStation';
 import { ReadingStation } from './stations/ReadingStation';
@@ -21,6 +28,7 @@ export default function App() {
   const [coreVersion, setCoreVersion] = useState<string>('');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [banner, setBanner] = useState('');
 
@@ -49,6 +57,12 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, []);
+
+  useEffect(() => {
+    if (isTauriRuntime()) {
+      void lanApi.setActiveProject(activeProject?.id ?? null).catch(() => {});
+    }
+  }, [activeProject?.id]);
 
   async function handleSeedDemo() {
     try {
@@ -81,7 +95,17 @@ export default function App() {
       ctrl: true,
       handler: () => {
         setShortcutsOpen(false);
+        setAiDrawerOpen(false);
         setPaletteOpen((v) => !v);
+      },
+    },
+    {
+      key: 'j',
+      ctrl: true,
+      handler: () => {
+        setPaletteOpen(false);
+        setShortcutsOpen(false);
+        setAiDrawerOpen((v) => !v);
       },
     },
     {
@@ -89,6 +113,7 @@ export default function App() {
       ctrl: true,
       handler: () => {
         setPaletteOpen(false);
+        setAiDrawerOpen(false);
         setShortcutsOpen((v) => !v);
       },
     },
@@ -97,18 +122,29 @@ export default function App() {
       allowInInput: false,
       handler: () => {
         setPaletteOpen(false);
+        setAiDrawerOpen(false);
         setShortcutsOpen((v) => !v);
       },
     },
     { key: 'b', ctrl: true, handler: () => setSidebarCollapsed((v) => !v) },
     { key: 'd', ctrl: true, shift: true, handler: () => void handleSeedDemo() },
-    { key: 'r', ctrl: true, shift: true, handler: () => void bootstrap() },
+    {
+      key: 'r',
+      ctrl: true,
+      shift: true,
+      handler: () => {
+        void bootstrap();
+        window.dispatchEvent(new CustomEvent('sciark:refresh'));
+      },
+    },
     { key: 'F11', handler: handleToggleMaximize },
     {
       key: 'Escape',
+      when: () => paletteOpen || shortcutsOpen || aiDrawerOpen,
       handler: () => {
         if (paletteOpen) setPaletteOpen(false);
         else if (shortcutsOpen) setShortcutsOpen(false);
+        else if (aiDrawerOpen) setAiDrawerOpen(false);
       },
     },
   ]);
@@ -121,8 +157,14 @@ export default function App() {
         coreVersion={coreVersion}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onOpenAiDrawer={() => {
+          setPaletteOpen(false);
+          setShortcutsOpen(false);
+          setAiDrawerOpen((v) => !v);
+        }}
         onOpenShortcuts={() => {
           setPaletteOpen(false);
+          setAiDrawerOpen(false);
           setShortcutsOpen(true);
         }}
       />
@@ -134,6 +176,12 @@ export default function App() {
           projects={projects}
           activeProject={activeProject}
           onProjectChange={setActiveId}
+          onNewProject={() => {
+            setStation('desk');
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('sciark:new-project'));
+            }, 0);
+          }}
           onSeedDemo={handleSeedDemo}
           coreVersion={coreVersion}
           collapsed={sidebarCollapsed}
@@ -156,7 +204,15 @@ export default function App() {
           )}
 
           {station === 'desk' && (
-            <DeskStation project={activeProject} onProjectUpdated={bootstrap} onSeedDemo={handleSeedDemo} />
+            <DeskStation
+              project={activeProject}
+              onProjectUpdated={bootstrap}
+              onProjectCreated={async (id: string) => {
+                await bootstrap();
+                setActiveId(id);
+              }}
+              onSeedDemo={handleSeedDemo}
+            />
           )}
           {station === 'discover' && <DiscoverStation project={activeProject} />}
           {station === 'reading' && <ReadingStation project={activeProject} />}
@@ -184,6 +240,13 @@ export default function App() {
       <ShortcutCheatsheet
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
+      />
+
+      <AiAssistantDrawer
+        open={aiDrawerOpen}
+        onClose={() => setAiDrawerOpen(false)}
+        project={activeProject}
+        onNavigate={setStation}
       />
     </div>
   );

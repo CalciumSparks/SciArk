@@ -181,10 +181,63 @@ pub struct SchoolAllowlistInput {
     pub carsi_idp: String,
 }
 
+pub const ACADEMIC_SSO_HTTPS_DOMAINS: &[&str] = &[
+    "carsi.edu.cn",
+    "cnki.net",
+    "cnki.com.cn",
+    "wanfangdata.com.cn",
+    "wanfangdata.cn",
+    "cqvip.com",
+    "clarivate.com",
+    "webofscience.com",
+    "webofknowledge.com",
+    "sciencedirect.com",
+    "elsevier.com",
+    "scopus.com",
+    "wiley.com",
+    "ieee.org",
+    "acm.org",
+    "aps.org",
+    "aip.org",
+    "iop.org",
+    "acs.org",
+    "rsc.org",
+    "cas.org",
+    "springer.com",
+    "springernature.com",
+    "nature.com",
+    "tandfonline.com",
+    "sagepub.com",
+    "oup.com",
+    "cambridge.org",
+    "mdpi.com",
+    "proquest.com",
+    "ebscohost.com",
+    "ebsco.com",
+    "openathens.net",
+    "seamlessaccess.org",
+    "orcid.org",
+    "semanticscholar.org",
+    "scholar.google.com",
+    "accounts.google.com",
+    "sslibrary.com",
+    "chaoxing.com",
+    "duxiu.com",
+    "zhizhen.com",
+    "superlib.net",
+    "nstl.gov.cn",
+    "las.ac.cn",
+    "sciencereading.cn",
+    "chinaxiv.org",
+    "open.weixin.qq.com",
+    "res.wx.qq.com",
+];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CampusOriginAllowlist {
     origins: Vec<String>,
     domains: Vec<String>,
+    https_domains: Vec<String>,
 }
 
 impl CampusOriginAllowlist {
@@ -223,6 +276,39 @@ impl CampusOriginAllowlist {
         self
     }
 
+    /// Permit well-known HTTPS-only academic publisher & CARSI federation SSO redirect domains
+    /// so institutional login flows complete without false blocks.
+    pub fn with_academic_sso_defaults(mut self) -> Self {
+        for domain in ACADEMIC_SSO_HTTPS_DOMAINS {
+            let lower = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+            if !lower.is_empty() && !self.https_domains.iter().any(|d| d == &lower) {
+                self.https_domains.push(lower);
+            }
+        }
+        self
+    }
+
+    /// Explicitly trust a single login/SSO origin for the current session (user-confirmed).
+    /// Accepts `https://` everywhere and `http://` strictly for loopback hosts.
+    pub fn add_session_origin(&mut self, raw: &str) -> Result<String, String> {
+        let uri = Url::parse(raw.trim()).map_err(|_| "目标 URL 无效。".to_string())?;
+        let scheme = uri.scheme().to_ascii_lowercase();
+        let is_loopback = matches!(uri.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+        if scheme != "https" && !(scheme == "http" && is_loopback) {
+            return Err(
+                "仅允许在当前会话中信任 https:// 登录域（本地测试允许回环 http://）。".to_string(),
+            );
+        }
+        if !uri.username().is_empty() || uri.password().is_some() {
+            return Err("拒绝包含凭据的 URL。".to_string());
+        }
+        let origin = origin_of_url(&uri).ok_or_else(|| "无法解析登录来源。".to_string())?;
+        if !self.origins.iter().any(|o| o.eq_ignore_ascii_case(&origin)) {
+            self.origins.push(origin.clone());
+        }
+        Ok(origin)
+    }
+
     pub fn origins(&self) -> &[String] {
         &self.origins
     }
@@ -232,7 +318,7 @@ impl CampusOriginAllowlist {
     }
 
     pub fn count(&self) -> usize {
-        self.origins.len() + self.domains.len()
+        self.origins.len() + self.domains.len() + self.https_domains.len()
     }
 
     pub fn allows(&self, raw_url: &str) -> Result<(), String> {
@@ -279,6 +365,14 @@ impl CampusOriginAllowlist {
             }
         }
 
+        if scheme == "https" {
+            for domain in &self.https_domains {
+                if host == *domain || host.ends_with(&format!(".{domain}")) {
+                    return Ok(());
+                }
+            }
+        }
+
         Err(format!("来源 {origin} 不在校园白名单内"))
     }
 
@@ -299,9 +393,10 @@ impl CampusOriginAllowlist {
             ""
         };
         format!(
-            "{} 个来源域名 + {} 个学校域名（{}{}）",
+            "{} 个来源 + {} 个学校域 + {} 个学术 SSO 域（{}{}）",
             self.origins.len(),
             self.domains.len(),
+            self.https_domains.len(),
             preview.join("、"),
             suffix
         )
@@ -622,6 +717,33 @@ mod tests {
             rec.evaluate(now + Duration::hours(SESSION_LIFETIME_HOURS + 1)),
             CampusSessionState::Expired
         );
+    }
+
+    #[test]
+    fn academic_sso_defaults_are_https_only_and_session_trust_works() {
+        let mut list = sample_allowlist().with_academic_sso_defaults();
+        assert!(list.allows("https://login.cnki.net/").is_ok());
+        assert!(list.allows("https://fsso.cnki.net/sso").is_ok());
+        assert!(list.allows("https://ds.carsi.edu.cn/").is_ok());
+        assert!(list.allows("https://access.clarivate.com/login").is_ok());
+        assert!(list
+            .allows("https://id.elsevier.com/as/authorization.oauth2")
+            .is_ok());
+        assert!(list.allows("https://springernature.com/").is_ok());
+        assert!(list.allows("http://springernature.com/").is_err());
+        assert!(list.allows("http://kns.cnki.net/").is_err());
+        assert!(list.allows("https://evil-cnki.net/").is_err());
+        assert!(list.allows("file:///etc/passwd").is_err());
+
+        assert!(list.allows("https://cas.myuniv.example/login").is_err());
+        assert!(list
+            .add_session_origin("http://cas.myuniv.example/login")
+            .is_err());
+        let added = list
+            .add_session_origin("https://cas.myuniv.example/login?service=x")
+            .expect("https session origin allowed");
+        assert_eq!(added, "https://cas.myuniv.example");
+        assert!(list.allows("https://cas.myuniv.example/auth").is_ok());
     }
 
     #[test]

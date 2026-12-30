@@ -247,9 +247,21 @@ pub fn repo_root(data_dir: &Path, project_id: &str) -> PathBuf {
     data_dir.join("vcs").join(project_id)
 }
 
+/// Build a `git` command that never flashes a console window on Windows.
+fn git_command() -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// Whether git can be executed at all.
 pub fn git_available() -> bool {
-    Command::new("git")
+    git_command()
         .arg("--version")
         .output()
         .map(|output| output.status.success())
@@ -722,7 +734,7 @@ fn write_file(path: &Path, contents: &str) -> Result<(), CoreError> {
 }
 
 fn run_git(repo: &Path, args: &[&str]) -> Result<String, CoreError> {
-    let output = Command::new("git")
+    let output = git_command()
         .arg("-C")
         .arg(repo)
         .args(args)
@@ -748,7 +760,7 @@ fn run_git(repo: &Path, args: &[&str]) -> Result<String, CoreError> {
 /// Run git and return whether its exit status was zero without treating a non-zero exit as an
 /// error (used for `git diff --cached --quiet`, where 1 means "there are staged changes").
 fn run_git_status(repo: &Path, args: &[&str]) -> Result<bool, CoreError> {
-    let output = Command::new("git")
+    let output = git_command()
         .arg("-C")
         .arg(repo)
         .args(args)

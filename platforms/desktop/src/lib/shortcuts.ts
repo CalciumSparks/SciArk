@@ -9,6 +9,8 @@ export interface KeyBinding {
   alt?: boolean;
   /** Whether this shortcut fires while typing in an input/textarea/select. */
   allowInInput?: boolean;
+  /** Optional guard; when false the event is NOT prevented and falls through. */
+  when?: () => boolean;
   handler: (e: KeyboardEvent) => void;
 }
 
@@ -49,6 +51,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     category: '全局工作流与窗口',
     items: [
       { keys: 'Ctrl+K', label: '打开 / 关闭命令面板（支持 ↑↓/Enter）' },
+      { keys: 'Ctrl+J', label: '打开 / 关闭 AI 科研助手抽屉' },
       { keys: 'Ctrl+/ 或 ?', label: '打开 / 关闭快捷键一览' },
       { keys: 'Ctrl+B', label: '折叠 / 展开左侧导航栏' },
       { keys: 'Ctrl+Shift+D', label: '创建离线示范课题' },
@@ -157,6 +160,7 @@ export function useShortcuts(bindings: KeyBinding[], enabled = true) {
         const defaultAllowInInput =
           wantCtrl || wantAlt || b.key.toLowerCase() === 'escape' || b.key.toLowerCase() === 'f11';
         if (inEditable && !(b.allowInInput ?? defaultAllowInInput)) continue;
+        if (b.when && !b.when()) continue;
 
         e.preventDefault();
         b.handler(e);

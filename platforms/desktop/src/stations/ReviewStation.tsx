@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { invokeCore, type ProjectSummary } from '../lib/core';
 import { useShortcuts } from '../lib/shortcuts';
 
@@ -20,10 +20,26 @@ interface ReviewResult {
 
 export function ReviewStation({ project }: { project: ProjectSummary | null }) {
   const [template, setTemplate] = useState('nature');
+  const [deliverableKind, setDeliverableKind] = useState('research-report');
   const [review, setReview] = useState<ReviewResult | null>(null);
   const [passportMd, setPassportMd] = useState('');
   const [opsOutput, setOpsOutput] = useState('');
   const [status, setStatus] = useState('');
+
+  useEffect(() => {
+    setReview(null);
+    setPassportMd('');
+    setOpsOutput('');
+    setStatus('');
+  }, [project?.id]);
+
+  useEffect(() => {
+    const onRefresh = () => {
+      if (project?.id && review) void runReview();
+    };
+    window.addEventListener('sciark:refresh', onRefresh);
+    return () => window.removeEventListener('sciark:refresh', onRefresh);
+  }, [project?.id, Boolean(review)]);
 
   useShortcuts([
     {
@@ -56,12 +72,14 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
     },
   ]);
 
-  async function runReview() {
+  async function runReview(silent = false) {
     if (!project) return;
     try {
       const res = await invokeCore<ReviewResult>('review.run', { projectId: project.id });
       setReview(res);
-      setStatus(`复核完成：共 ${res.findings?.length ?? 0} 条提示（纯本地确定性规则）。`);
+      if (!silent) {
+        setStatus(`复核完成：共 ${res.findings?.length ?? 0} 条提示（纯本地确定性规则）。`);
+      }
     } catch (e) {
       setStatus(`复核失败：${String(e)}`);
     }
@@ -72,7 +90,7 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
     try {
       await invokeCore('review.decide', { projectId: project.id, fingerprint, disposition, note: '' });
       setStatus(`已记录处置状态：${disposition}`);
-      await runReview();
+      await runReview(true);
     } catch (e) {
       setStatus(`保存处置失败：${String(e)}`);
     }
@@ -137,7 +155,7 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-[#0F172A]">本地确定性复核发现</h2>
           <div className="flex gap-2">
-            <button type="button" className="btn-primary text-xs" title="运行复核规则 (Ctrl+Shift+U)" disabled={!project} onClick={runReview}>
+            <button type="button" className="btn-primary text-xs" title="运行复核规则 (Ctrl+Shift+U)" disabled={!project} onClick={() => void runReview()}>
               运行复核规则
             </button>
             <button
@@ -215,6 +233,36 @@ export function ReviewStation({ project }: { project: ProjectSummary | null }) {
             {passportMd}
           </pre>
         )}
+      </section>
+
+      <section className="card-raised p-5 space-y-3">
+        <div className="text-sm font-semibold text-[#0F172A]">交付物打包导出（含 SHA-256 清单与真实性声明）</div>
+        <div className="flex flex-wrap gap-2 items-center">
+          <select className="input-field max-w-[200px] text-xs" value={deliverableKind} onChange={(e) => setDeliverableKind(e.target.value)}>
+            <option value="research-report">研究报告骨架</option>
+            <option value="policy-brief">政策简报骨架</option>
+            <option value="systematic-review">系统综述包</option>
+            <option value="response-letter">审稿回复信骨架</option>
+            <option value="evidence-table">证据表</option>
+            <option value="submission-pack">论文投稿包</option>
+          </select>
+          <button
+            type="button"
+            className="btn-primary text-xs"
+            disabled={!project}
+            onClick={() => project && void runOps('交付物导出', 'deliverable.export', { projectId: project.id, kind: deliverableKind })}
+          >
+            导出交付包
+          </button>
+          <button
+            type="button"
+            className="btn-secondary text-xs"
+            disabled={!project}
+            onClick={() => project && void runOps('完整性核验', 'integrity.report', { projectId: project.id })}
+          >
+            完整性核验
+          </button>
+        </div>
       </section>
 
       <section className="card-raised p-5 space-y-3">
