@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       run_full_build:
-        description: 'Run full Windows (Tauri 2) and Android builds even on non-tag refs'
+        description: 'Run full Windows, macOS, Linux (Tauri 2) and Android builds even on non-tag refs'
         type: boolean
         default: true
 
@@ -453,15 +453,11 @@ jobs:
         working-directory: platforms/desktop
         run: cargo test --locked -p sciark-campus-core -p sciark-desktop-runtime
 
-      - name: Build desktop frontend dist
+      - name: Build desktop frontend dist and Windows NSIS/MSI installers (Tauri 2 release)
         working-directory: platforms/desktop
         run: |
           npm ci
-          npm run build
-
-      - name: Build Tauri 2 Windows executable (release)
-        working-directory: platforms/desktop
-        run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+          npm run tauri -- build --bundles nsis,msi -- --locked
 
       - name: Prepare optional Windows signing
         id: signing
@@ -491,25 +487,175 @@ jobs:
           }
           "sign=$($sign.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Package primary Windows Tauri 2 zip
+      - name: Package primary Windows Tauri 2 zip, NSIS, and MSI installers
         shell: pwsh
         run: |
+          $version = (Select-String -Path 'core/Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not $version) { throw 'Failed to read version from core/Cargo.toml' }
           if ('${{ steps.signing.outputs.sign }}' -eq 'true') {
             & (Join-Path $PWD 'scripts/package-native.ps1') -Platform windows -SkipBuild -Sign
           } else {
             & (Join-Path $PWD 'scripts/package-native.ps1') -Platform windows -SkipBuild
           }
+          $nsis = Get-ChildItem 'platforms/desktop/target/release/bundle/nsis' -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $nsis) { throw 'No NSIS setup executable was produced.' }
+          $nsisDest = Join-Path $PWD "release/SciArk-$version-win-x64-setup.exe"
+          Copy-Item -LiteralPath $nsis.FullName -Destination $nsisDest -Force
+          $msi = Get-ChildItem 'platforms/desktop/target/release/bundle/msi' -Filter '*.msi' | Select-Object -First 1
+          if (-not $msi) { throw 'No MSI installer was produced.' }
+          $msiDest = Join-Path $PWD "release/SciArk-$version-win-x64.msi"
+          Copy-Item -LiteralPath $msi.FullName -Destination $msiDest -Force
+          if ('${{ steps.signing.outputs.sign }}' -eq 'true') {
+            $ts = if ($env:SCIARK_SIGN_TIMESTAMP) { $env:SCIARK_SIGN_TIMESTAMP } else { 'http://timestamp.digicert.com' }
+            $args = @('sign', '/fd', 'SHA256', '/f', $env:SCIARK_SIGN_PFX)
+            if ($env:SCIARK_SIGN_PASSWORD) { $args += @('/p', $env:SCIARK_SIGN_PASSWORD) }
+            $args += @('/tr', $ts, '/td', 'SHA256', $nsisDest, $msiDest)
+            & $env:SCIARK_SIGNTOOL @args | Write-Host
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for Windows installers (exit $LASTEXITCODE)." }
+          }
+          Get-Item -LiteralPath $nsisDest, $msiDest | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
           name: sciark-desktop-windows-package
-          path: release/SciArk-*-win-x64.zip
+          path: |
+            release/SciArk-*-win-x64.zip
+            release/SciArk-*-win-x64-setup.exe
+            release/SciArk-*-win-x64.msi
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
+          if-no-files-found: error
+
+  desktop-macos:
+    name: macOS Universal Tauri 2 DMG build
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.run_full_build)
+    needs: [core, desktop-checks]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: platforms/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            platforms/desktop/target
+          key: ${{ runner.os }}-desktop-macos-${{ hashFiles('platforms/desktop/Cargo.lock', 'core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-desktop-macos-
+
+      - name: Build macOS Universal DMG (Tauri 2 release)
+        working-directory: platforms/desktop
+        run: |
+          npm ci
+          npm run tauri -- build --bundles dmg --target universal-apple-darwin -- --locked
+
+      - name: Collect macOS release artifact
+        shell: bash
+        run: |
+          version=$(awk -F'"' '/^\[workspace\.package\]/{flag=1;next}/^\[/{flag=0}flag && /^version *=/{print $2;exit}' core/Cargo.toml)
+          test -n "$version"
+          mkdir -p release
+          dmg=$(find platforms/desktop/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
+          test -n "$dmg"
+          cp "$dmg" "release/SciArk-${version}-macos-universal.dmg"
+          ls -lh "release/SciArk-${version}-macos-universal.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-desktop-macos-package
+          path: release/SciArk-*-macos-universal.dmg
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
+          if-no-files-found: error
+
+  desktop-linux:
+    name: Linux x64 Tauri 2 AppImage and DEB build
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.run_full_build)
+    needs: [core, desktop-checks]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri 2 dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: platforms/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            platforms/desktop/target
+          key: ${{ runner.os }}-desktop-linux-${{ hashFiles('platforms/desktop/Cargo.lock', 'core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-desktop-linux-
+
+      - name: Build Linux AppImage and DEB (Tauri 2 release)
+        working-directory: platforms/desktop
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: |
+          npm ci
+          npm run tauri -- build --bundles deb,appimage -- --locked
+
+      - name: Collect Linux release artifacts
+        shell: bash
+        run: |
+          version=$(awk -F'"' '/^\[workspace\.package\]/{flag=1;next}/^\[/{flag=0}flag && /^version *=/{print $2;exit}' core/Cargo.toml)
+          test -n "$version"
+          mkdir -p release
+          appimage=$(find platforms/desktop/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)
+          deb=$(find platforms/desktop/target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)
+          test -n "$appimage"
+          test -n "$deb"
+          cp "$appimage" "release/SciArk-${version}-linux-x64.AppImage"
+          cp "$deb" "release/SciArk-${version}-linux-x64.deb"
+          ls -lh "release/SciArk-${version}-linux-x64.AppImage" "release/SciArk-${version}-linux-x64.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sciark-desktop-linux-package
+          path: |
+            release/SciArk-*-linux-x64.AppImage
+            release/SciArk-*-linux-x64.deb
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && env.RELEASE_ARTIFACT_RETENTION_DAYS || env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
-    needs: [desktop-windows, android]
+    needs: [desktop-windows, desktop-macos, desktop-linux, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -521,6 +667,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sciark-desktop-windows-package
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sciark-desktop-macos-package
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sciark-desktop-linux-package
           path: release
 
       - uses: actions/download-artifact@v4
@@ -539,6 +695,11 @@ jobs:
             exit 1
           fi
           test -f "release/SciArk-${version}-win-x64.zip"
+          test -f "release/SciArk-${version}-win-x64-setup.exe"
+          test -f "release/SciArk-${version}-win-x64.msi"
+          test -f "release/SciArk-${version}-macos-universal.dmg"
+          test -f "release/SciArk-${version}-linux-x64.AppImage"
+          test -f "release/SciArk-${version}-linux-x64.deb"
           test -f "release/SciArk-${version}-android.apk"
           node scripts/release-manifest.mjs
           node scripts/release-manifest.mjs --check
@@ -562,6 +723,11 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           assets=(
             "release/SciArk-${version}-win-x64.zip"
+            "release/SciArk-${version}-win-x64-setup.exe"
+            "release/SciArk-${version}-win-x64.msi"
+            "release/SciArk-${version}-macos-universal.dmg"
+            "release/SciArk-${version}-linux-x64.AppImage"
+            "release/SciArk-${version}-linux-x64.deb"
             "release/SciArk-${version}-android.apk"
             "release/manifest.json"
             "release/CHECKSUMS.txt"

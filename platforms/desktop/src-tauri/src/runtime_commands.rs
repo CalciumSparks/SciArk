@@ -340,6 +340,21 @@ pub fn jobs_cancel(state: State<'_, RuntimeState>, job_id: String) -> Result<boo
 // Verified update rules & download
 // -----------------------------------------------------------------------------
 
+fn current_update_platform() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "windows"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        "linux"
+    }
+}
+
 #[tauri::command]
 pub fn desktop_update_validate(
     github_repo: String,
@@ -359,7 +374,7 @@ pub fn desktop_update_validate(
     if !url_allowed {
         errors.push("更新包地址必须是 https://（本地测试仅允许回环 http://）。".to_string());
     }
-    let file_name_ok = match validate_asset_file_name(&file_name, "windows") {
+    let file_name_ok = match validate_asset_file_name(&file_name, current_update_platform()) {
         Ok(_) => true,
         Err(e) => {
             errors.push(e);
@@ -387,7 +402,7 @@ pub async fn desktop_update_download(
     expected_bytes: Option<u64>,
     version: String,
 ) -> Result<UpdateDownloadResult, String> {
-    let safe_name = validate_asset_file_name(&file_name, "windows")?;
+    let safe_name = validate_asset_file_name(&file_name, current_update_platform())?;
     let safe_ver = safe_version_directory(&version);
     let dest = data_dir::local_app_data_dir()
         .join("SciArk")
@@ -520,7 +535,7 @@ pub fn desktop_reveal_file(path: String) -> Result<(), String> {
         );
     }
 
-    #[cfg(windows)]
+    #[cfg(target_os = "windows")]
     {
         std::process::Command::new("explorer.exe")
             .arg(format!("/select,{}", target.to_string_lossy()))
@@ -528,8 +543,22 @@ pub fn desktop_reveal_file(path: String) -> Result<(), String> {
             .map_err(|e| format!("无法打开资源管理器：{e}"))?;
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        Err("当前平台不支持资源管理器定位，请手动查看导出路径。".to_string())
+        std::process::Command::new("open")
+            .args(["-R"])
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("无法打开 Finder：{e}"))?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let dir = target.parent().unwrap_or(&target);
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("无法打开文件管理器：{e}"))?;
+        Ok(())
     }
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /*
-  SciArk 发布清单生成/校验（Windows + Android）。
+  SciArk 发布清单生成/校验（Windows ZIP/NSIS/MSI + macOS Universal DMG + Linux AppImage/DEB + Android APK）。
 
   core/Cargo.toml 的 [workspace.package] 是版本唯一来源；本脚本只处理与它同版本的
-  release/SciArk-<version>-win-x64.zip / -android.apk，
+  release/SciArk-<version>-win-x64.zip / -win-x64-setup.exe / -win-x64.msi / -macos-universal.dmg /
+  -linux-x64.AppImage / -linux-x64.deb / -android.apk，
   其余旧产物会打印“忽略”，不会混进 assets。
 
   用法：
@@ -97,6 +98,11 @@ async function readNotes() {
 function expectedAssets(version) {
   return [
     ['windows', `SciArk-${version}-win-x64.zip`],
+    ['windowsInstaller', `SciArk-${version}-win-x64-setup.exe`],
+    ['windowsMsi', `SciArk-${version}-win-x64.msi`],
+    ['macos', `SciArk-${version}-macos-universal.dmg`],
+    ['linux', `SciArk-${version}-linux-x64.AppImage`],
+    ['linuxDeb', `SciArk-${version}-linux-x64.deb`],
     ['android', `SciArk-${version}-android.apk`],
   ];
 }
@@ -135,7 +141,7 @@ async function generate() {
 
   // 只提示旧版本或未知命名的产物，不把它们写进 assets。
   for (const name of await readdir(RELEASE_DIR)) {
-    if (!/^SciArk-.*\.(zip|tar\.gz|apk)$/.test(name)) continue;
+    if (!/^SciArk-.*\.(zip|exe|msi|dmg|AppImage|deb|tar\.gz|apk)$/.test(name)) continue;
     if (Object.values(assets).some((asset) => asset.file === name)) continue;
     ignored.push(`${name}（版本或平台不匹配 ${version}，未纳入清单）`);
   }
@@ -234,7 +240,7 @@ async function check() {
     errors.push('assets 至少要有 1 个平台条目。');
   }
 
-  const knownPlatforms = new Set(['windows', 'android']);
+  const knownPlatforms = new Set(['windows', 'windowsInstaller', 'windowsMsi', 'macos', 'linux', 'linuxDeb', 'android']);
   const assets = manifest.assets && typeof manifest.assets === 'object' ? manifest.assets : {};
   for (const [platform, asset] of Object.entries(assets)) {
     if (!knownPlatforms.has(platform)) {
