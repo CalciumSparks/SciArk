@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { StationId } from '../components/Sidebar';
+import type { StationId } from './workbench';
 
 export interface KeyBinding {
   /** Key value (case-insensitive), e.g. 'k', '/', '?', '1', 'F11', 'Enter', 'Escape'. */
@@ -31,94 +31,67 @@ export const STATION_SHORTCUTS: Record<StationId, string> = {
   synthesis: 'Ctrl+4',
   draft: 'Ctrl+5',
   review: 'Ctrl+6',
-  tools: 'Ctrl+7',
 };
 
 export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
-    category: '全局导航',
+    category: '全局研究航线',
     items: [
-      { keys: 'Ctrl+1', label: '前往 01 案头' },
-      { keys: 'Ctrl+2', label: '前往 02 发现' },
-      { keys: 'Ctrl+3', label: '前往 03 研读' },
-      { keys: 'Ctrl+4', label: '前往 04 综合' },
-      { keys: 'Ctrl+5', label: '前往 05 成稿' },
-      { keys: 'Ctrl+6', label: '前往 06 复核' },
-      { keys: 'Ctrl+7 / Ctrl+,', label: '前往 工具（模型与技能）' },
+      { keys: 'Ctrl+1', label: '01 案头 · 课题驾驶舱与计划' },
+      { keys: 'Ctrl+2', label: '02 发现 · 检索、校园网与分诊' },
+      { keys: 'Ctrl+3', label: '03 研读 · 三栏原文与 PDF 精读' },
+      { keys: 'Ctrl+4', label: '04 综合 · 抽取矩阵与冲突论证' },
+      { keys: 'Ctrl+5', label: '05 成稿 · 三栏学术写作台' },
+      { keys: 'Ctrl+6', label: '06 复核 · 四步出版签发漏斗' },
+      { keys: 'Ctrl+,', label: '打开「设置与运行时」中心' },
     ],
   },
   {
-    category: '全局工作流与窗口',
+    category: '全局检索、AI 与窗口',
     items: [
-      { keys: 'Ctrl+K', label: '打开 / 关闭命令面板（支持 ↑↓/Enter）' },
-      { keys: 'Ctrl+J', label: '打开 / 关闭 AI 科研助手抽屉' },
+      { keys: 'Ctrl+K', label: '全局检索（文献 / 证据 / 章节 / 笔记 / 命令）' },
+      { keys: 'Ctrl+J / Ctrl+Shift+C', label: '展开 / 收起右侧停靠式 Copilot' },
       { keys: 'Ctrl+/ 或 ?', label: '打开 / 关闭快捷键一览' },
-      { keys: 'Ctrl+B', label: '折叠 / 展开左侧导航栏' },
+      { keys: 'Ctrl+B', label: '折叠 / 展开左侧航线导轨' },
       { keys: 'Ctrl+Shift+D', label: '创建离线示范课题' },
-      { keys: 'Ctrl+Shift+R', label: '刷新当前课题与核心数据' },
+      { keys: 'Ctrl+Shift+R', label: '刷新当前课题与实时读数' },
       { keys: 'F11', label: '最大化 / 还原主窗口' },
-      { keys: 'Esc', label: '关闭弹窗 / 阅读器' },
+      { keys: 'Esc', label: '关闭当前弹窗 / 取消确认' },
     ],
   },
   {
-    category: '01 案头',
+    category: '01 案头 & 02 发现',
     items: [
-      { keys: 'Ctrl+S', label: '保存课题档案与研究问题' },
-      { keys: 'Ctrl+Shift+N', label: '聚焦新增计划输入框' },
-      { keys: 'Ctrl+Shift+G', label: '从证据/术语生成复习卡' },
+      { keys: 'Ctrl+S', label: '保存课题档案与研究问题（案头）' },
+      { keys: 'Ctrl+L 或 /', label: '聚焦学术检索框（发现）' },
+      { keys: 'I / M / E', label: 'PRISMA 分诊台：纳入 / 待定 / 排除' },
+      { keys: '↑ / ↓', label: 'PRISMA 分诊台：切换上一篇 / 下一篇' },
+      { keys: 'Ctrl+Shift+O / E', label: '打开隔离校园窗口 / 提取页面文献' },
     ],
   },
   {
-    category: '02 发现 & 校园浏览器',
+    category: '03 研读',
     items: [
-      { keys: 'Ctrl+L 或 /', label: '聚焦免费学术源检索框' },
-      { keys: 'Ctrl+Shift+P', label: '刷新 PRISMA 筛选漏斗' },
-      { keys: 'Ctrl+Shift+O', label: '打开隔离校园窗口' },
-      { keys: 'Ctrl+Shift+E', label: '从校园窗口提取并导入文献' },
-    ],
-  },
-  {
-    category: '03 研读 & PDF 标注',
-    items: [
-      { keys: 'Ctrl+L 或 /', label: '聚焦段落混合检索框' },
+      { keys: '划选文字', label: '弹出微工具条：摘证 / 精讲 / 记笔记 / 记术语' },
+      { keys: 'Alt+1 ~ Alt+4', label: '右侧栏切换 证据标注 / 全库检索 / 笔记 / 术语分析' },
+      { keys: 'Ctrl+L 或 /', label: '聚焦全库段落混合检索框' },
       { keys: 'Ctrl+Shift+V', label: '批量重验证据卡' },
-      { keys: 'Ctrl+S', label: '保存 PDF 标注（阅读器打开时）' },
-      { keys: 'Ctrl+Shift+E', label: '导出标注 PDF（阅读器打开时）' },
-      { keys: 'Esc', label: '关闭 PDF 阅读器' },
     ],
   },
   {
     category: '04 综合',
     items: [
-      { keys: 'Alt+1 ~ Alt+4', label: '切换 证据矩阵 / 多源冲突 / 确定性重算 / 抽取表与共识' },
-      { keys: 'Ctrl+Shift+R', label: '刷新综合视图数据' },
+      { keys: 'Alt+1 ~ Alt+3', label: '切换 证据抽取矩阵 / 论证与冲突 / 研究版图与引文' },
     ],
   },
   {
-    category: '05 成稿',
+    category: '05 成稿 & 06 复核',
     items: [
-      { keys: 'Alt+1 ~ Alt+6', label: '切换 CAS 编辑 / 编译预览 / 模板版本 / LaTeX 检查 / 参考文献 / 本地 Git' },
-      { keys: 'Ctrl+S', label: '保存当前章节（CAS 乐观锁）' },
-      { keys: 'Ctrl+Shift+B', label: '切换至预览并编译 LaTeX' },
-      { keys: 'Ctrl+Shift+L', label: '运行 LaTeX 10 项检查' },
-      { keys: 'Ctrl+Shift+S', label: '保存草稿版本快照' },
-      { keys: 'Ctrl+Shift+G', label: '按当前样式渲染参考文献' },
-    ],
-  },
-  {
-    category: '06 复核 & 运维',
-    items: [
-      { keys: 'Ctrl+Shift+U', label: '运行本地确定性复核规则' },
-      { keys: 'Ctrl+Shift+P', label: '签发 AI 合规护照' },
-      { keys: 'Ctrl+Shift+H', label: '运行数据库健康检查' },
-      { keys: 'Ctrl+Shift+B', label: '执行 VACUUM INTO 一键备份' },
-    ],
-  },
-  {
-    category: '工具（模型 / 任务 / 协作）',
-    items: [
-      { keys: 'Alt+1 ~ Alt+5', label: '切换 模型密钥 / 计算任务 / 局域网协作 / 存储更新 / 技能与 MCP' },
-      { keys: 'Ctrl+Enter', label: '发送流式网关测试（模型页签下）' },
+      { keys: 'Ctrl+S', label: '立即保存当前章节（另支持 1.5s 自动保存）' },
+      { keys: 'Alt+1 ~ Alt+4', label: '右侧栏切换 问题与复核 / 建议 / 参考文献 / 导出' },
+      { keys: 'Ctrl+Shift+B', label: '切换并排预览并编译 LaTeX' },
+      { keys: 'Ctrl+Shift+U', label: '运行本地确定性复核规则（复核站）' },
+      { keys: 'Ctrl+Shift+P', label: '签发 AI 合规护照（复核站）' },
     ],
   },
 ];

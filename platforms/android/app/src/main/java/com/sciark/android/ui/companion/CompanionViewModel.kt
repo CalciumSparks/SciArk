@@ -2058,6 +2058,22 @@ class CompanionViewModel(
         }
     }
 
+    /** Deep link from Review or Synthesis into a specific draft section. */
+    fun openDraftSection(sectionKey: String) {
+        selectSpace(CompanionSpace.DRAFT)
+        if (sectionKey.isNotBlank() && _state.value.document.sections.any { it.key == sectionKey }) {
+            selectDocumentSection(sectionKey)
+        }
+    }
+
+    /** Deep link from any station into Reading search with a pre-filled quote query. */
+    fun openReadingForQuote(query: String) {
+        selectSpace(CompanionSpace.READING)
+        if (query.isNotBlank()) {
+            setReadingQuery(query.take(160))
+        }
+    }
+
     fun addDocumentSection() {
         if (!_state.value.documentLoaded) return
         updateState { it.copy(document = CompanionDocumentRules.addSection(it.document)) }

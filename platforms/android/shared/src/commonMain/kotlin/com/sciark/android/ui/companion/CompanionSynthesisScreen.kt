@@ -70,6 +70,7 @@ fun SynthesisScreen(
     state: CompanionUiState,
     onReload: () -> Unit,
     onDecide: (String, String) -> Unit,
+    onJumpToSection: (String) -> Unit = {},
     matrixSlot: @Composable () -> Unit = {},
     recomputeSlot: @Composable () -> Unit = {},
     researchMapSlot: @Composable () -> Unit = {},
@@ -185,6 +186,7 @@ fun SynthesisScreen(
                         claim = claim,
                         busy = state.claimBusyId == claim.id,
                         onDecide = { decision -> onDecide(claim.id, decision) },
+                        onJumpToSection = onJumpToSection,
                     )
                 }
                 Text(
@@ -220,6 +222,7 @@ private fun ClaimCard(
     claim: ClaimLinkDto,
     busy: Boolean,
     onDecide: (String) -> Unit,
+    onJumpToSection: (String) -> Unit = {},
 ) {
     val statusColor = when (claim.status) {
         "accepted" -> Moss
@@ -302,6 +305,15 @@ private fun ClaimCard(
                         onClick = { onDecide("reject") },
                     )
                 }
+            }
+            if (claim.sectionKey.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "定位正文段落 →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PrimaryDeep,
+                    modifier = Modifier.clickable { onJumpToSection(claim.sectionKey) },
+                )
             }
         }
     }

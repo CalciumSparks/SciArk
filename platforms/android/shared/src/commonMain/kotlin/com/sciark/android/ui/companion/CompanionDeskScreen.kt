@@ -236,6 +236,37 @@ fun DeskScreen(
             }
         }
 
+        // ── Dynamic next-step cue (aligned with Desktop Meridian 4.0) ──────────────
+        val nextCue: Triple<String, String, CompanionSpace> = when {
+            libraryTotal == 0 -> Triple("建议下一步", "先去发现页检索文献、接入校园网或导入 PDF/RIS", CompanionSpace.DISCOVER)
+            activeEvidence == 0 -> Triple("建议下一步", "已收录 $libraryTotal 篇文献，进入研读页摘录首张证据卡", CompanionSpace.READING)
+            pendingClaims > 0 -> Triple("待裁决", "有 $pendingClaims 条断言—证据连接等待你的确认", CompanionSpace.SYNTHESIS)
+            (state.review?.findings?.count { it.disposition == "pending" } ?: 0) > 0 -> {
+                val open = state.review?.findings?.count { it.disposition == "pending" } ?: 0
+                Triple("投稿前核查", "有 $open 条复核发现待处置，点击前往定位", CompanionSpace.REVIEW)
+            }
+            else -> Triple("继续推进", "证据链就绪，去成稿页审阅建议或修改段落", CompanionSpace.DRAFT)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(PrimarySoft, MaterialTheme.shapes.large)
+                .clickable { onOpenSpace(nextCue.third) }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(nextCue.first, style = MaterialTheme.typography.labelSmall, color = PrimaryDeep)
+                Text(nextCue.second, style = MaterialTheme.typography.bodySmall, color = Ink)
+            }
+            Icon(
+                imageVector = SciArkIcons.ChevronRight,
+                contentDescription = null,
+                tint = PrimaryDeep,
+                modifier = Modifier.width(18.dp).height(18.dp),
+            )
+        }
+
         // ── Research route stepper ────────────────────────────────────────────────
         Column(
             modifier = Modifier

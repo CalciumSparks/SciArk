@@ -91,6 +91,7 @@ fun ReviewScreen(
     state: CompanionUiState,
     onReload: () -> Unit,
     onDecide: (fingerprint: String, disposition: String, note: String) -> Unit,
+    onJumpToSection: (sectionKey: String) -> Unit = {},
     reportsSlot: @Composable (draftTitle: String?, canExport: Boolean) -> Unit = { _, _ -> },
     integritySlot: @Composable () -> Unit = {},
     figuresSlot: @Composable () -> Unit = {},
@@ -217,6 +218,7 @@ fun ReviewScreen(
                         ReviewFindingCard(
                             finding = finding,
                             deciding = state.reviewDeciding == finding.fingerprint,
+                            onJumpToSection = onJumpToSection,
                             onSelectDisposition = { disposition ->
                                 if (disposition == "pending") {
                                     onDecide(finding.fingerprint, "pending", "")
@@ -362,6 +364,7 @@ private fun ReviewSummaryCard(
 private fun ReviewFindingCard(
     finding: ReviewFindingDto,
     deciding: Boolean,
+    onJumpToSection: (String) -> Unit = {},
     onSelectDisposition: (String) -> Unit,
 ) {
     val severityLabel = when (finding.severity) {
@@ -465,6 +468,12 @@ private fun ReviewFindingCard(
         if (deciding) {
             Spacer(Modifier.height(6.dp))
             Text("正在保存复核结果…", style = MaterialTheme.typography.bodySmall, color = Muted)
+        }
+        if (finding.anchor.sectionKey.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = { onJumpToSection(finding.anchor.sectionKey) }) {
+                Text("前往正文定位 →", color = PrimaryDeep, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }

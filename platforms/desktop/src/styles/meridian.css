@@ -327,3 +327,187 @@ body {
   color: #64748B;
   white-space: nowrap;
 }
+
+/* ── Meridian 4.0 Evidence-Spined Workbench Primitives ── */
+
+.workbench-shell {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+.workbench-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--raised);
+  border-right: 1px solid var(--line);
+}
+
+.workbench-inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--raised);
+  border-left: 1px solid var(--line);
+}
+
+.reference-row {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 0.6rem 0.72rem;
+  transition: background-color 120ms ease, border-color 120ms ease;
+  cursor: pointer;
+}
+
+.reference-row:hover {
+  background: #F1F5F9;
+}
+
+.reference-row-active {
+  background: #F0FDFA;
+  border-color: #99F6E4;
+}
+
+.evidence-card {
+  border-left: 3px solid var(--beacon);
+  background: #FFFBEB;
+  border-top: 1px solid #FDE68A;
+  border-right: 1px solid #FDE68A;
+  border-bottom: 1px solid #FDE68A;
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+}
+
+.evidence-card-stale {
+  border-left-color: var(--ember);
+  background: #FEF2F2;
+  border-top-color: #FECACA;
+  border-right-color: #FECACA;
+  border-bottom-color: #FECACA;
+}
+
+.cite-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: var(--beacon-soft);
+  color: #92400E;
+  font-family: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  border: 1px solid #FDE68A;
+}
+
+.cite-chip:hover {
+  background: #FDE68A;
+}
+
+.reading-prose {
+  font-size: 15px;
+  line-height: 1.82;
+  color: #1E293B;
+  max-width: 72ch;
+}
+
+.writing-prose {
+  font-size: 15px;
+  line-height: 1.82;
+  color: #0F172A;
+  font-family: "Microsoft YaHei UI", "Segoe UI Variable Text", system-ui, sans-serif;
+}
+
+.selection-popover {
+  position: fixed;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.28rem 0.35rem;
+  border-radius: 10px;
+  background: #0F172A;
+  color: #F8FAFC;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  border: 1px solid #334155;
+}
+
+.selection-popover button {
+  padding: 0.26rem 0.52rem;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #F8FAFC;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease;
+}
+
+.selection-popover button:hover {
+  background: #1E293B;
+}
+
+.diff-del {
+  background: #FEE2E2;
+  color: #991B1B;
+  text-decoration: line-through;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.diff-ins {
+  background: #D1FAE5;
+  color: #065F46;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.dropzone-overlay {
+  border: 2px dashed var(--primary);
+  background: rgba(240, 253, 250, 0.92);
+}
+
+.pulse-highlight {
+  animation: sciark-pulse-ring 1.6s ease-out;
+}
+
+@keyframes sciark-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.55);
+    background-color: #FEF3C7;
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(217, 119, 6, 0);
+  }
+}
+
+.icon-rail-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748B;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.icon-rail-tab:hover {
+  color: #0F172A;
+  background: #F1F5F9;
+}
+
+.icon-rail-tab-active {
+  color: #0F766E;
+  background: #CCFBF1;
+}

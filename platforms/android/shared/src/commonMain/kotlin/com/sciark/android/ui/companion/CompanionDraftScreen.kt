@@ -43,6 +43,7 @@ import com.sciark.android.ui.components.SectionHeader
 import com.sciark.android.ui.components.SegmentedSubTabBar
 import com.sciark.android.ui.components.SelectChip
 import com.sciark.android.ui.components.TintedNote
+import com.sciark.android.ui.components.WindowsCompletionNote
 import com.sciark.android.ui.theme.Gold
 import com.sciark.android.ui.theme.GoldSoft
 import com.sciark.android.ui.theme.Ink
@@ -112,6 +113,12 @@ fun DraftScreen(
             selectedId = activeSubTab,
             onSelect = { activeSubTab = it },
         )
+
+        if (activeSubTab == "quality" || activeSubTab == "bilingual") {
+            WindowsCompletionNote(
+                text = "重型 LaTeX / Typst 并排编译排版与完整投稿包导出请在桌面端完成；手机端专注随身审阅建议与快速修订。",
+            )
+        }
 
         if (showAll || activeSubTab == "compose") {
         SectionCard {

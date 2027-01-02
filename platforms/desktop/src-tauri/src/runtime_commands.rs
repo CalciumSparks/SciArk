@@ -517,7 +517,110 @@ pub async fn desktop_import_ris_file(
 }
 
 #[tauri::command]
-pub fn desktop_reveal_file(path: String) -> Result<(), String> {
+pub async fn desktop_import_uploaded_file(
+    core_state: State<'_, CoreState>,
+    project_id: String,
+    file_name: String,
+    base64: String,
+    target: String,
+) -> Result<Value, String> {
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use base64::Engine;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static UPLOAD_COUNTER: AtomicU64 = AtomicU64::new(1);
+    const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
+
+    let safe_name = std::path::Path::new(file_name.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "文件名无效。".to_string())?;
+    let clean_name: String = safe_name
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+
+    let ext = std::path::Path::new(&clean_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext != "pdf" && ext != "docx" {
+        return Err("仅支持上传导入 .pdf 或 .docx 文件。".to_string());
+    }
+
+    let target_norm = target.trim().to_ascii_lowercase();
+    if target_norm != "paper_pdf" && target_norm != "material" {
+        return Err("未知的导入目标类型。".to_string());
+    }
+    if target_norm == "paper_pdf" && ext != "pdf" {
+        return Err("文献 PDF 仅支持 .pdf 文件。".to_string());
+    }
+
+    let core = Arc::clone(&core_state.core);
+    tokio::task::spawn_blocking(move || {
+        let bytes = BASE64
+            .decode(base64.trim())
+            .map_err(|e| format!("文件编码解析失败：{e}"))?;
+        if bytes.is_empty() {
+            return Err("上传的文件内容为空。".to_string());
+        }
+        if bytes.len() > MAX_UPLOAD_BYTES {
+            return Err("文件超过 50 MiB 导入上限。".to_string());
+        }
+
+        let seq = UPLOAD_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let stamp = chrono::Utc::now().timestamp_millis();
+        let temp_dir = std::env::temp_dir()
+            .join("sciark-uploads")
+            .join(format!("{stamp}-{seq}"));
+        std::fs::create_dir_all(&temp_dir).map_err(|e| format!("无法创建临时目录：{e}"))?;
+        let temp_file = temp_dir.join(&clean_name);
+
+        let result = (|| -> Result<Value, String> {
+            std::fs::write(&temp_file, &bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
+            let path_str = temp_file.to_string_lossy().to_string();
+            if target_norm == "paper_pdf" {
+                call_core_sync(
+                    &core,
+                    "papers.importPdf",
+                    json!({
+                        "projectId": project_id,
+                        "sourcePath": path_str,
+                    }),
+                )
+            } else {
+                call_core_sync(
+                    &core,
+                    "materials.import",
+                    json!({
+                        "projectId": project_id,
+                        "format": ext,
+                        "fileName": clean_name,
+                        "sourcePath": path_str,
+                    }),
+                )
+            }
+        })();
+
+        let _ = std::fs::remove_file(&temp_file);
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        result
+    })
+    .await
+    .map_err(|e| format!("导入文件任务失败：{e}"))?
+}
+
+#[tauri::command]
+pub fn desktop_reveal_file(core_state: State<'_, CoreState>, path: String) -> Result<(), String> {
     let target = std::path::PathBuf::from(path.trim());
     if !target.exists() {
         return Err("目标文件不存在。".to_string());
@@ -526,11 +629,28 @@ pub fn desktop_reveal_file(path: String) -> Result<(), String> {
     let updates_root = data_dir::local_app_data_dir()
         .join("SciArk")
         .join("updates");
-    let inside_allowed = sciark_desktop_runtime::compute_jobs::is_inside(&data_root, &target)
+    let mut inside_allowed = sciark_desktop_runtime::compute_jobs::is_inside(&data_root, &target)
         || sciark_desktop_runtime::compute_jobs::is_inside(&updates_root, &target);
     if !inside_allowed {
+        if let Ok(boot) = call_core_sync(&core_state.core, "app.bootstrap", json!({})) {
+            if let Some(projects) = boot.get("projects").and_then(Value::as_array) {
+                for p in projects {
+                    if let Some(ws) = p.get("workspaceDir").and_then(Value::as_str) {
+                        let ws_path = std::path::PathBuf::from(ws.trim());
+                        if !ws.trim().is_empty()
+                            && sciark_desktop_runtime::compute_jobs::is_inside(&ws_path, &target)
+                        {
+                            inside_allowed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !inside_allowed {
         return Err(
-            "出于安全考虑，仅允许在资源管理器中定位 SciArk 数据目录或更新目录内的文件。"
+            "出于安全考虑，仅允许在资源管理器中定位 SciArk 数据目录、课题目录或更新目录内的文件。"
                 .to_string(),
         );
     }

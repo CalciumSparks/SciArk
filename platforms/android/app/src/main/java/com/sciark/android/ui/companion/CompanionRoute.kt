@@ -464,6 +464,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     state = state,
                     onReload = companion::loadClaims,
                     onDecide = companion::decideClaim,
+                    onJumpToSection = companion::openDraftSection,
                     matrixSlot = { SynthesisMatrixSection(synthesis = state.synthesis, callbacks = synthesisCallbacks) },
                     recomputeSlot = { SynthesisRecomputeSection(synthesis = state.synthesis, callbacks = synthesisCallbacks) },
                     researchMapSlot = { SynthesisResearchMapSection(synthesis = state.synthesis, callbacks = synthesisCallbacks) },
@@ -507,6 +508,7 @@ fun CompanionRoute(appViewModel: AppViewModel) {
                     state = state,
                     onReload = companion::loadReview,
                     onDecide = companion::decideReview,
+                    onJumpToSection = companion::openDraftSection,
                     reportsSlot = { draftTitle, canExport ->
                         ReviewReportSection(
                             reviewDraftTitle = draftTitle,

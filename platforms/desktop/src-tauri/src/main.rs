@@ -18,10 +18,10 @@ use lan_commands::{
 };
 use runtime_commands::{
     desktop_data_dir_reset, desktop_data_dir_set, desktop_data_dir_status, desktop_import_ris_file,
-    desktop_read_paper_pdf, desktop_reveal_file, desktop_update_download, desktop_update_validate,
-    jobs_cancel, jobs_detect_runtimes, jobs_save_runtimes, jobs_start, local_cli_detect_all,
-    model_chat, model_chat_stream, model_key_clear, model_key_has, model_key_save,
-    model_list_remote, RuntimeState,
+    desktop_import_uploaded_file, desktop_read_paper_pdf, desktop_reveal_file,
+    desktop_update_download, desktop_update_validate, jobs_cancel, jobs_detect_runtimes,
+    jobs_save_runtimes, jobs_start, local_cli_detect_all, model_chat, model_chat_stream,
+    model_key_clear, model_key_has, model_key_save, model_list_remote, RuntimeState,
 };
 use sciark_desktop_runtime::window_sizing::{
     compute_adaptive_window_size, compute_centered_position, WindowSizingSpec,
@@ -124,6 +124,7 @@ fn main() {
             desktop_update_download,
             desktop_read_paper_pdf,
             desktop_import_ris_file,
+            desktop_import_uploaded_file,
             desktop_reveal_file,
             lan_set_active_project,
             lan_host_start,

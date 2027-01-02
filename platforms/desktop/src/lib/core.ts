@@ -345,6 +345,19 @@ export const desktopApi = {
   importRisFile: (projectId: string, filePath: string) =>
     invoke<Record<string, unknown>>('desktop_import_ris_file', { projectId, filePath }),
 
+  importUploadedFile: (
+    projectId: string,
+    fileName: string,
+    base64: string,
+    target: 'paper_pdf' | 'material',
+  ) =>
+    invoke<Record<string, unknown>>('desktop_import_uploaded_file', {
+      projectId,
+      fileName,
+      base64,
+      target,
+    }),
+
   revealFile: (path: string) => invoke<void>('desktop_reveal_file', { path }),
 };
 
@@ -408,4 +421,16 @@ export function base64ToBlobUrl(base64: string, mimeType = 'application/pdf'): s
   }
   const blob = new Blob([bytes], { type: mimeType });
   return URL.createObjectURL(blob);
+}
+
+export async function fileToBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
 }

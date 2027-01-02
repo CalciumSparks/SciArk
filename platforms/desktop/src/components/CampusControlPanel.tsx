@@ -85,10 +85,14 @@ function normalizeHttpUrl(raw: string): string {
 
 export function CampusControlPanel({
   projectId,
+  devMode = false,
   onPapersImported,
+  onGoToReading,
 }: {
   projectId: string;
+  devMode?: boolean;
   onPapersImported?: () => void;
+  onGoToReading?: () => void;
 }) {
   const [sources, setSources] = useState<CampusSourceItem[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState('');
@@ -748,8 +752,12 @@ export function CampusControlPanel({
                 </option>
               );
             })}
-            <option value="http://127.0.0.1:18765/ipc-probe.html">PoC 安全渗透测试页</option>
-            <option value="http://127.0.0.1:18765/fixtures/cnki.html">PoC 夹具: cnki.html</option>
+            {devMode && (
+              <>
+                <option value="http://127.0.0.1:18765/ipc-probe.html">PoC 安全渗透测试页</option>
+                <option value="http://127.0.0.1:18765/fixtures/cnki.html">PoC 夹具: cnki.html</option>
+              </>
+            )}
           </select>
           <input
             className="input-field font-mono-code text-xs"
@@ -783,21 +791,36 @@ export function CampusControlPanel({
             }}
             placeholder="检索关键词（替换 {q}）"
           />
-          <label className="flex items-center gap-1.5 text-[#475569] mr-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={pocMode}
-              onChange={(e) => setPocMode(e.target.checked)}
-            />
-            允许本地回环 PoC
-          </label>
-          <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void campusApi.action('back').catch((e) => showNotice(String(e), 'error'))}>后退</button>
-          <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void campusApi.action('forward').catch((e) => showNotice(String(e), 'error'))}>前进</button>
-          <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void campusApi.action('reload').catch((e) => showNotice(String(e), 'error'))}>刷新</button>
-          <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void handleGoAddress()}>跳转</button>
-          <span className="h-4 w-px bg-[#CBD5E1] mx-0.5" />
-          <button type="button" className="btn-primary text-xs py-1 px-2.5" title="提取文献并导入 (Ctrl+Shift+E)" onClick={() => void handleExtract()}>提取文献并导入</button>
-          <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void handleProbe()}>分析页面结构</button>
+          {winState.open && (
+            <div className="flex items-center gap-1 mr-1">
+              <button type="button" className="btn-secondary text-xs py-1 px-2" onClick={() => void campusApi.action('back').catch((e) => showNotice(String(e), 'error'))}>后退</button>
+              <button type="button" className="btn-secondary text-xs py-1 px-2" onClick={() => void campusApi.action('forward').catch((e) => showNotice(String(e), 'error'))}>前进</button>
+              <button type="button" className="btn-secondary text-xs py-1 px-2" onClick={() => void campusApi.action('reload').catch((e) => showNotice(String(e), 'error'))}>刷新</button>
+            </div>
+          )}
+          <button type="button" className="btn-primary text-xs py-1 px-2.5" title="提取文献并导入 (Ctrl+Shift+E)" onClick={() => void handleExtract()}>
+            3. 提取文献并导入
+          </button>
+          {onGoToReading && (
+            <button type="button" className="btn-ghost text-[#0F766E] py-1 px-2" onClick={onGoToReading}>
+              去 03 研读 →
+            </button>
+          )}
+          {devMode && (
+            <>
+              <label className="flex items-center gap-1.5 text-[#475569] ml-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pocMode}
+                  onChange={(e) => setPocMode(e.target.checked)}
+                />
+                回环 PoC
+              </label>
+              <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void handleProbe()}>
+                分析页面结构
+              </button>
+            </>
+          )}
           <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => void handleConfirmSignedIn()}>我已登录</button>
           <button type="button" className="btn-danger text-xs py-1 px-2.5" onClick={() => void handleLogout()}>退出并清除</button>
         </div>
@@ -827,7 +850,7 @@ export function CampusControlPanel({
           )}
         </div>
 
-        {probeOut && (
+        {devMode && probeOut && (
           <pre className="p-3 rounded-lg bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono-code overflow-x-auto max-h-48">
             {probeOut}
           </pre>
