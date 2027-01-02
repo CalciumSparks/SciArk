@@ -1,11 +1,14 @@
-SciArk 1.2.1 — 全平台安装包发布（Windows NSIS & MSI / macOS Universal DMG / Linux AppImage & DEB / Android APK）
+SciArk 1.3.0 — Meridian 4.0 证据主干工作台正式发布
 
-- 版本统一升级至 1.2.1（core / Windows / macOS / Linux Tauri 2 / Android KMP，Android versionCode 38）；`native-core` 契约保持 `1`，累计 21 个增量迁移，与 `1.0.0`–`1.2.0` 本地数据库完全兼容。
-- **全平台 Release 产物**：
-  - Windows：`SciArk-1.2.1-win-x64-setup.exe`（NSIS 中文/英文安装向导）、`SciArk-1.2.1-win-x64.msi`（WiX MSI 安装包）与 `SciArk-1.2.1-win-x64.zip`（便携免安装版）；
-  - macOS：`SciArk-1.2.1-macos-universal.dmg`（Apple Silicon + Intel 通用包，最低 macOS 11.0）；
-  - Linux：`SciArk-1.2.1-linux-x64.AppImage` 与 `SciArk-1.2.1-linux-x64.deb`；
-  - Android：`SciArk-1.2.1-android.apk`。
-- **完整图标与打包配置**：新增 `@tauri-apps/cli`，由官方 `sciark-logo.svg` 生成全套跨平台图标（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.icns`、`icon.ico`），启用 Tauri 2 `bundle.active`。
-- **跨平台体验完善**：更新校验/下载适配当前系统平台，文件定位支持 Windows 资源管理器、macOS Finder（`open -R`）与 Linux `xdg-open`；`release-manifest.mjs` 同步纳入全部 7 个平台产物并生成 SHA-256 校验清单。
-- 包含 `1.2.0` 全部修复（零控制台闪窗、论文检索、高校搜索与隔离校园登录修复、Meridian Studio 7 站与 `Ctrl+J` AI 助手抽屉）。未配置签名时产物保持未签名。
+- 版本统一升级至 1.3.0（core / Windows / macOS / Linux Tauri 2 / Android KMP，Android versionCode 39）；`native-core` 契约保持 `1`，累计 21 个增量迁移，完全兼容 `1.0.0`–`1.2.1` 本地数据库。
+- **三层渐进工作台架构（L0 / L1 / L2）**：顶部 40px 跨站上下文栏整合全局课题切换、`Ctrl+K` 全对象检索（文献/证据/章节/笔记/术语）、校园网状态灯、后台活动与停靠式 Copilot；左侧导轨聚焦 01–06 六站并展示实时待办徽标，模型密钥/计算/协作/同步/MCP/备份统一收拢至 `SettingsModal`（`Ctrl+,`），工程调试开关默认隐藏。
+- **跨站深链与 Grounded Copilot 闭环**：新增 `WorkspaceTarget` 全局对象深链，打通发现 ↔ 研读 ↔ 综合 ↔ 成稿 ↔ 复核；桌面端 Copilot 升级为右侧非遮罩停靠分栏，完整接入证据问答/逐句精讲、本机脱敏、内联出站确认与预算校验、`ai.verify` `[P#]` 点击回跳原文及用量记账。
+- **六大高频分栏工作台重塑**：
+  - `01 案头`：研究问题就地编辑、动态「下一步」行动卡、4 张可跳转 KPI、计划待办与 SRS 单卡翻转复习。
+  - `02 发现`：开放检索 + 3 步校园网状态机 + 邮件式左右两栏键盘 PRISMA 分诊台（`I`/`M`/`E`/`↑↓`）与原生文件拖拽导入（PDF/DOCX/RIS/BibTeX/Zotero JSON）。
+  - `03 研读`：三栏沉浸精读取证台，划词即弹「摘证/精讲/记笔记/术语」微工具条，PDF 支持交互式拖拽归一化矩形框选标注，笔记与术语迁回阅读现场。
+  - `04 综合`：文献 × 维度证据抽取矩阵（绑定真实课题文献与证据卡回跳）+ 冲突置顶论证板、共识仪表与研究版图/引文遍历。
+  - `05 成稿`：IDE 式三栏写作台，1.5s 防抖自动保存、单一事实源派生 LaTeX/Typst 并排预览、双语对照、Inline Diff 部分采纳与统一问题面板。
+  - `06 复核`：四步出版级签发漏斗（确定性体检 + 定位正文、独立对抗审稿、6 大模板 AI 合规护照、交付物打包与只读分享令牌）。
+- **Android 伴侣对齐**：新增案头动态「下一步」引导条、复核发现与断言到正文章节深链跳转，清晰标注重型桌面排版分工。
+- **全平台安装包**：Windows NSIS/MSI/ZIP、macOS Universal DMG、Linux AppImage/DEB 与 Android APK（未配置签名时保持未签名）。

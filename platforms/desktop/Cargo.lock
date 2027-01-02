@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-campus-core"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2926,7 +2926,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-core"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -2941,7 +2941,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-desktop"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "base64 0.21.7",
  "chrono",
@@ -2960,7 +2960,7 @@ dependencies = [
 
 [[package]]
 name = "sciark-desktop-runtime"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "base64 0.21.7",
  "chrono",
