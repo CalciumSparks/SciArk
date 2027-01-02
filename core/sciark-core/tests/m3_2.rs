@@ -530,6 +530,11 @@ fn versions_list_caps_at_thirty_rows_newest_first() {
     snapshot(&tc, &project_id, &draft_id, Some("native"));
 
     let conn = Connection::open(tc.db_path()).expect("open fixture db");
+    conn.execute(
+        "UPDATE draft_versions SET created_at = '2020-01-01T00:00:00.000Z'",
+        [],
+    )
+    .expect("backdate initial native snapshot");
     for index in 0..35 {
         conn.execute(
             "INSERT INTO draft_versions \
